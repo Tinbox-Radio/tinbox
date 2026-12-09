@@ -1,0 +1,445 @@
+import {
+  HOUR_MS,
+  type GenerateInput,
+  type HourRequest,
+  type Library,
+  type LibraryItem,
+  type PlannedEntry,
+  type PlannedHour,
+  type Rule,
+  type Rules,
+  type Start,
+  type Warning,
+  type Why,
+} from "./model.ts";
+import { createRng, hash32 } from "./rng.ts";
+
+/**
+ * Fills hours from their clocks.
+ *
+ * Rotation: a slot plays the item of its categories that has rested longest and breaks no rule,
+ * so every item of a category comes round before any repeats. When every candidate breaks a rule,
+ * the one that breaks the mildest rule plays, and the hour says so.
+ *
+ * Time: elements follow each other from the start of the hour. An element that would start after
+ * the hour is full, or after a fixed or soft element has taken over, becomes a reserve entry. Only
+ * entries that are expected to play count as plays, so an item never loses its turn to a slot that
+ * does not air.
+ */
+export function generate(input: GenerateInput): PlannedHour[] {
+  const state = createState(input);
+  const planned: PlannedHour[] = [];
+  let carry = Math.max(0, input.carryInMs);
+  let previousEnd: number | null = null;
+  for (const hour of input.hours) {
+    // What runs over is only known for the hour that follows directly.
+    if (previousEnd !== null && hour.startsAt !== previousEnd) carry = 0;
+    const done = planHour(hour, carry, state, input.rules, input.seed);
+    planned.push(done);
+    carry = done.carryOutMs;
+    previousEnd = hour.startsAt + HOUR_MS;
+  }
+  return planned;
+}
+
+/** The items a set of categories draws from, longest rested first. */
+interface Pool {
+  order: string[];
+}
+
+interface State {
+  items: ReadonlyMap<string, LibraryItem>;
+  /** A category's own id and the ids of every category below it. */
+  tree: ReadonlyMap<string, readonly string[]>;
+  inCategory: ReadonlyMap<string, readonly string[]>;
+  lastPlayed: Map<string, number>;
+  /** When each item last stood in reserve, so the same one is not the reserve of every hour. */
+  reservedAt: Map<string, number>;
+  pools: Map<string, Pool>;
+  poolsOf: Map<string, Pool[]>;
+  artistPlays: Map<string, number[]>;
+  titlePlays: Map<string, number[]>;
+  tieSeed: number;
+}
+
+const push = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+};
+
+function treeOf(categories: Library["categories"]): Map<string, string[]> {
+  const children = new Map<string, string[]>();
+  for (const category of categories) {
+    if (category.parentId !== null) push(children, category.parentId, category.id);
+  }
+  const tree = new Map<string, string[]>();
+  for (const category of categories) {
+    // A walk with a visited set: a loop in the data must not hang the generator.
+    const seen = new Set<string>([category.id]);
+    const queue = [category.id];
+    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+      for (const child of children.get(next) ?? []) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        queue.push(child);
+      }
+    }
+    tree.set(category.id, [...seen]);
+  }
+  return tree;
+}
+
+function createState(input: GenerateInput): State {
+  const items = new Map<string, LibraryItem>();
+  const inCategory = new Map<string, string[]>();
+  for (const item of input.library.items) {
+    if (items.has(item.id)) continue;
+    items.set(item.id, item);
+    for (const categoryId of item.categoryIds) push(inCategory, categoryId, item.id);
+  }
+  const state: State = {
+    items,
+    tree: treeOf(input.library.categories),
+    inCategory,
+    lastPlayed: new Map(input.lastPlayed),
+    reservedAt: new Map(),
+    pools: new Map(),
+    poolsOf: new Map(),
+    artistPlays: new Map(),
+    titlePlays: new Map(),
+    tieSeed: input.seed,
+  };
+  for (const play of input.around) {
+    const item = items.get(play.itemId);
+    if (item) notePlay(state, item, play.at);
+  }
+  return state;
+}
+
+/** Separation is a rule for music: a jingle package has one "artist" and plays all day. */
+function notePlay(state: State, item: LibraryItem, at: number): void {
+  if (item.kind !== "song") return;
+  for (const artistId of item.artistIds) push(state.artistPlays, artistId, at);
+  push(state.titlePlays, item.titleKey, at);
+}
+
+function poolFor(state: State, categoryIds: readonly string[]): Pool {
+  const key = categoryIds.toSorted().join(" ");
+  const known = state.pools.get(key);
+  if (known) return known;
+  const ids = new Set<string>();
+  for (const categoryId of categoryIds) {
+    for (const member of state.tree.get(categoryId) ?? [categoryId]) {
+      for (const itemId of state.inCategory.get(member) ?? []) ids.add(itemId);
+    }
+  }
+  // Never played comes first. Items that tie are ordered by the seed, not by their ids.
+  const rank = (itemId: string): number => state.lastPlayed.get(itemId) ?? Number.NEGATIVE_INFINITY;
+  const tie = (itemId: string): number => hash32(`${state.tieSeed}:${itemId}`);
+  const order = [...ids].toSorted((a, b) => rank(a) - rank(b) || tie(a) - tie(b) || (a < b ? -1 : 1));
+  const pool: Pool = { order };
+  state.pools.set(key, pool);
+  for (const itemId of order) push(state.poolsOf, itemId, pool);
+  return pool;
+}
+
+/** Records a play that is expected to air: the item goes to the back of every rotation it is in. */
+function commitPlay(state: State, item: LibraryItem, at: number): void {
+  state.lastPlayed.set(item.id, at);
+  notePlay(state, item, at);
+  for (const pool of state.poolsOf.get(item.id) ?? []) {
+    const index = pool.order.indexOf(item.id);
+    if (index === -1) continue;
+    pool.order.splice(index, 1);
+    // Hours are generated in time order, so the new play is the latest; walk back in case not.
+    let place = pool.order.length;
+    while (place > 0 && (state.lastPlayed.get(pool.order[place - 1] ?? "") ?? Number.NEGATIVE_INFINITY) > at) place--;
+    pool.order.splice(place, 0, item.id);
+  }
+}
+
+const SEVERITY: Record<Rule, number> = { title_separation: 1, artist_separation: 2, day_part: 4, same_hour: 8 };
+const BY_SEVERITY: readonly Rule[] = ["same_hour", "day_part", "artist_separation", "title_separation"];
+
+const rulesIn = (mask: number): Rule[] => BY_SEVERITY.filter((rule) => (mask & SEVERITY[rule]) !== 0);
+
+const within = (times: readonly number[] | undefined, at: number, distance: number): boolean =>
+  times !== undefined && times.some((time) => Math.abs(time - at) < distance);
+
+interface Moment {
+  at: number;
+  weekHour: number;
+  inHour: ReadonlySet<string>;
+}
+
+/** The rules an item would break at this moment, as a sum of severities; 0 when it breaks none. */
+function brokenBy(state: State, rules: Rules, item: LibraryItem, moment: Moment): number {
+  let mask = 0;
+  if (moment.inHour.has(item.id)) mask |= SEVERITY.same_hour;
+  if (rules.enforceDayParts && item.hours !== null && item.hours.charAt(moment.weekHour) !== "1") {
+    mask |= SEVERITY.day_part;
+  }
+  if (item.kind === "song") {
+    if (
+      rules.artistSeparationMs > 0 &&
+      item.artistIds.some((artistId) => within(state.artistPlays.get(artistId), moment.at, rules.artistSeparationMs))
+    ) {
+      mask |= SEVERITY.artist_separation;
+    }
+    if (
+      rules.titleSeparationMs > 0 &&
+      within(state.titlePlays.get(item.titleKey), moment.at, rules.titleSeparationMs)
+    ) {
+      mask |= SEVERITY.title_separation;
+    }
+  }
+  return mask;
+}
+
+const LISTED = 5;
+const NEXT_IN_LINE = 3;
+const RESERVE_REST_MS = 24 * HOUR_MS;
+
+interface Choice {
+  item: LibraryItem;
+  why: Why;
+}
+
+/**
+ * Picks for a slot. A real pick walks the rotation from the longest rested. A reserve pick starts
+ * a third of the way in: an item that is neither due for its turn nor just played.
+ */
+function choose(
+  state: State,
+  rules: Rules,
+  pool: Pool,
+  moment: Moment,
+  reserve: boolean,
+  random: () => number,
+): Choice | null {
+  const size = pool.order.length;
+  if (size === 0) return null;
+  const from = reserve ? Math.floor(size / 3) : 0;
+  const wanted = reserve ? 1 : Math.max(1, Math.round((size * rules.rotationSpreadPct) / 100));
+  const passing: { item: LibraryItem; rank: number }[] = [];
+  const passedOver: { itemId: string; rule: Rule }[] = [];
+  let passedOverMore = 0;
+  let mildest: { item: LibraryItem; rank: number; mask: number } | null = null;
+
+  for (let step = 0; step < size && passing.length < wanted + NEXT_IN_LINE; step++) {
+    const rank = (from + step) % size;
+    const item = state.items.get(pool.order[rank] ?? "");
+    if (!item) continue;
+    let mask = brokenBy(state, rules, item, moment);
+    if (reserve && mask === 0) {
+      const reserved = state.reservedAt.get(item.id);
+      if (reserved !== undefined && Math.abs(moment.at - reserved) < RESERVE_REST_MS) mask = SEVERITY.title_separation;
+    }
+    if (mask === 0) {
+      passing.push({ item, rank });
+      continue;
+    }
+    if (mildest === null || mask < mildest.mask) mildest = { item, rank, mask };
+    if (passing.length > 0) continue;
+    const worst = rulesIn(mask)[0];
+    if (worst === undefined) continue;
+    if (passedOver.length < LISTED) passedOver.push({ itemId: item.id, rule: worst });
+    else passedOverMore++;
+  }
+
+  const candidates = passing.slice(0, wanted);
+  const picked = candidates[Math.floor(random() * candidates.length)];
+  if (picked) {
+    return {
+      item: picked.item,
+      why: {
+        pool: size,
+        rank: picked.rank,
+        lastPlayedAt: state.lastPlayed.get(picked.item.id) ?? null,
+        broken: [],
+        passedOver: reserve ? [] : passedOver,
+        passedOverMore: reserve ? 0 : passedOverMore,
+        nextInLine: reserve
+          ? []
+          : passing
+              .filter((other) => other !== picked)
+              .slice(0, NEXT_IN_LINE)
+              .map((other) => other.item.id),
+      },
+    };
+  }
+  if (mildest === null) return null;
+  return {
+    item: mildest.item,
+    why: {
+      pool: size,
+      rank: mildest.rank,
+      lastPlayedAt: state.lastPlayed.get(mildest.item.id) ?? null,
+      broken: rulesIn(mildest.mask),
+      passedOver: [],
+      passedOverMore: 0,
+      nextInLine: [],
+    },
+  };
+}
+
+/** For each element, where the next fixed or soft element after it takes over. */
+function takeovers(elements: readonly { start: Start }[]): number[] {
+  const out: number[] = [];
+  let next = HOUR_MS;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    out[index] = next;
+    const start = elements[index]?.start;
+    if (start && start.kind !== "follow") next = Math.min(next, start.offsetMs);
+  }
+  return out;
+}
+
+function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rules, seed: number): PlannedHour {
+  const entries: PlannedEntry[] = [];
+  const warnings: Warning[] = [];
+  const plan: PlannedHour = {
+    startsAt: hour.startsAt,
+    clockId: hour.clock?.id ?? null,
+    entries,
+    warnings,
+    carryInMs,
+    carryOutMs: 0,
+  };
+  if (!hour.clock) {
+    warnings.push({ kind: "no_clock" });
+    return plan;
+  }
+  const elements = hour.clock.elements;
+  const takeover = takeovers(elements);
+  const inHour = new Set<string>();
+  /** Where the next entry that plays starts. */
+  let clock = carryInMs;
+  /** Where the next entry would start if every entry listed played: the time of a reserve entry. */
+  let listed = carryInMs;
+  let anchored = 0;
+
+  for (const [index, element] of elements.entries()) {
+    const start = element.start;
+    let reserve: boolean;
+    if (start.kind === "follow") {
+      reserve = clock >= (takeover[index] ?? HOUR_MS);
+    } else {
+      // Anchors keep their order, whatever their offsets say.
+      const offset = Math.min(Math.max(start.offsetMs, anchored), HOUR_MS - 1);
+      anchored = offset;
+      if (start.kind === "fixed") {
+        if (clock < offset) warnings.push({ kind: "short", before: index, shortMs: offset - clock });
+        clock = offset;
+      } else if (clock < offset) {
+        warnings.push({ kind: "early", element: index, earlyMs: offset - clock });
+      }
+      listed = clock;
+      // A later fixed or soft element with the same or an earlier time takes over first.
+      reserve = clock >= (takeover[index] ?? HOUR_MS);
+    }
+    const moment: Moment = { at: hour.startsAt + (reserve ? listed : clock), weekHour: hour.weekHour, inHour };
+
+    let entry: PlannedEntry;
+    let item: LibraryItem | null = null;
+    if (element.kind === "bulletin" || element.kind === "break") {
+      entry = {
+        element: index,
+        kind: element.kind,
+        origin: "fixed",
+        itemId: null,
+        feedId: element.kind === "bulletin" ? element.feedId : null,
+        breakTypeId: element.kind === "break" ? element.breakTypeId : null,
+        categoryIds: null,
+        start,
+        offsetMs: null,
+        durationMs: Math.max(0, element.durationMs),
+        reserve,
+        why: null,
+      };
+    } else {
+      const pinned = hour.pins?.get(index);
+      const named = pinned ?? (element.kind === "item" ? element.itemId : undefined);
+      let why: Why | null = null;
+      if (named !== undefined) {
+        item = state.items.get(named) ?? null;
+        if (!item) warnings.push({ kind: "item_unavailable", element: index, itemId: named });
+      }
+      if (!item && element.kind === "category") {
+        const random = createRng(hash32(`${seed}:${hour.startsAt}:${index}`));
+        const choice = choose(state, rules, poolFor(state, element.categoryIds), moment, reserve, random);
+        if (!choice) {
+          warnings.push({ kind: "empty_pool", element: index });
+          continue;
+        }
+        item = choice.item;
+        why = choice.why;
+        if (!reserve && why.broken.length > 0) {
+          warnings.push({ kind: "rule_broken", element: index, rules: why.broken });
+        }
+      }
+      if (!item) continue;
+      entry = {
+        element: index,
+        kind: "item",
+        origin: why ? "category" : pinned === item.id ? "pinned" : "fixed",
+        itemId: item.id,
+        feedId: null,
+        breakTypeId: null,
+        categoryIds: element.kind === "category" ? element.categoryIds : null,
+        start,
+        offsetMs: null,
+        durationMs: item.durationMs,
+        reserve,
+        why,
+      };
+      inHour.add(item.id);
+    }
+
+    if (reserve) {
+      if (item && entry.origin === "category") state.reservedAt.set(item.id, moment.at);
+      listed += entry.durationMs;
+    } else {
+      entry.offsetMs = clock;
+      if (item) commitPlay(state, item, moment.at);
+      clock += entry.durationMs;
+      listed = clock;
+    }
+    entries.push(entry);
+  }
+
+  if (clock < HOUR_MS) warnings.push({ kind: "short", before: "hour_end", shortMs: HOUR_MS - clock });
+  plan.carryOutMs = hour.endsWith === "overrun" ? Math.max(0, clock - HOUR_MS) : 0;
+  return plan;
+}
+
+/**
+ * Lays out an hour whose entries are known, by the same rules as generating it: after a person
+ * swaps an item, the times after it and what stands in reserve follow. Returns each entry's
+ * planned start (null for a reserve entry) and how far the hour runs over.
+ */
+export function retime(
+  entries: readonly { start: Start; durationMs: number }[],
+  carryInMs: number,
+  endsWith: HourRequest["endsWith"],
+): { offsets: (number | null)[]; carryOutMs: number } {
+  const takeover = takeovers(entries);
+  const offsets: (number | null)[] = [];
+  let clock = Math.max(0, carryInMs);
+  let anchored = 0;
+  for (const [index, entry] of entries.entries()) {
+    if (entry.start.kind !== "follow") {
+      const offset = Math.min(Math.max(entry.start.offsetMs, anchored), HOUR_MS - 1);
+      anchored = offset;
+      if (entry.start.kind === "fixed") clock = offset;
+    }
+    if (clock >= (takeover[index] ?? HOUR_MS)) {
+      offsets.push(null);
+      continue;
+    }
+    offsets.push(clock);
+    clock += Math.max(0, entry.durationMs);
+  }
+  return { offsets, carryOutMs: endsWith === "overrun" ? Math.max(0, clock - HOUR_MS) : 0 };
+}

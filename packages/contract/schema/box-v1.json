@@ -43,6 +43,34 @@
       ],
       "additionalProperties": false
     },
+    "AnalysedCues": {
+      "title": "AnalysedCues",
+      "type": "object",
+      "properties": {
+        "inMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "segueMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "outMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "inMs",
+        "segueMs",
+        "outMs"
+      ],
+      "additionalProperties": false,
+      "description": "Where the audio starts and ends (silence trimmed) and where the next item should start: after segueMs the level never comes back near programme level."
+    },
     "AsRunEntry": {
       "title": "AsRunEntry",
       "type": "object",
@@ -80,11 +108,248 @@
       ],
       "additionalProperties": false
     },
+    "AudioAnalysis": {
+      "title": "AudioAnalysis",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AudioMeasurement"
+        },
+        {
+          "$ref": "#/$defs/AudioUnreadable"
+        }
+      ]
+    },
+    "AudioFormat": {
+      "title": "AudioFormat",
+      "type": "object",
+      "properties": {
+        "container": {
+          "type": "string",
+          "minLength": 1
+        },
+        "codec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lossy": {
+          "type": "boolean"
+        },
+        "sampleRate": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "bitrateKbps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "container",
+        "codec",
+        "lossy",
+        "sampleRate",
+        "channels",
+        "bitrateKbps"
+      ],
+      "additionalProperties": false,
+      "description": "How the file is coded. The bit rate is the audio data only (no tags, no cover art), averaged over the file."
+    },
+    "AudioMeasurement": {
+      "title": "AudioMeasurement",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "measured"
+        },
+        "analysisVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "file": {
+          "$ref": "#/$defs/FileRef"
+        },
+        "format": {
+          "$ref": "#/$defs/AudioFormat"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "damagedPackets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "loudness": {
+          "$ref": "#/$defs/Loudness"
+        },
+        "channels": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChannelLevel"
+          }
+        },
+        "correlation": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clipping": {
+          "$ref": "#/$defs/Clipping"
+        },
+        "cues": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnalysedCues"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "longestGapMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "longestGapAtMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "kind",
+        "analysisVersion",
+        "file",
+        "format",
+        "durationMs",
+        "damagedPackets",
+        "loudness",
+        "channels",
+        "correlation",
+        "clipping",
+        "cues",
+        "longestGapMs",
+        "longestGapAtMs"
+      ],
+      "additionalProperties": false,
+      "description": "A file that decodes. correlation is left against right (null unless stereo with signal on both sides); cues is null for a silent file; the longest gap is silence between cue in and cue out."
+    },
+    "AudioUnreadable": {
+      "title": "AudioUnreadable",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "unreadable"
+        },
+        "analysisVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "file": {
+          "$ref": "#/$defs/FileRef"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "unsupported",
+            "no_audio",
+            "damaged"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "analysisVersion",
+        "file",
+        "reason",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "description": "A file the decoder cannot play, so the engine could not either."
+    },
     "BoxId": {
       "title": "BoxId",
       "type": "string",
       "pattern": "^box_[0-9a-z]{20,32}$",
       "description": "A playout box's id, assigned at enrolment."
+    },
+    "ChannelLevel": {
+      "title": "ChannelLevel",
+      "type": "object",
+      "properties": {
+        "rmsDbfs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "peakDbfs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rmsDbfs",
+        "peakDbfs"
+      ],
+      "additionalProperties": false,
+      "description": "One channel over the whole file."
+    },
+    "Clipping": {
+      "title": "Clipping",
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "longestRunSamples": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "runs",
+        "samples",
+        "longestRunSamples"
+      ],
+      "additionalProperties": false,
+      "description": "Runs of three or more samples in a row at full scale, counted per channel."
     },
     "DayLogRef": {
       "title": "DayLogRef",
@@ -130,6 +395,42 @@
       "format": "date",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
       "description": "A broadcast day at the station, YYYY-MM-DD."
+    },
+    "Loudness": {
+      "title": "Loudness",
+      "type": "object",
+      "properties": {
+        "integratedLufs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rangeLu": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "truePeakDbtp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "integratedLufs",
+        "rangeLu",
+        "truePeakDbtp"
+      ],
+      "additionalProperties": false,
+      "description": "EBU R 128 (ITU-R BS.1770). Integrated loudness and range are null when nothing passes the gate: silence, or under 0.4 s of audio."
     },
     "Manifest": {
       "title": "Manifest",

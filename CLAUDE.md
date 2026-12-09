@@ -4,20 +4,23 @@ Radio automation for local stations, sold as a subscription. Stations plan in a 
 a playout box at the station plays the schedule around the clock, also when the internet is down.
 Radio Beach is the first customer.
 
-Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box/`.
+Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box/`, `importers/`.
 
 ## Layout
 
 ```
 apps/web          React 19 SPA (Vite, TanStack Router, Tailwind on Grid tokens)
 apps/api          Hono API on Bun: people and boxes (/box/v1)
-apps/worker       pg-boss jobs (planned)        apps/site   public sites (v2)
+apps/worker       Audio ingest (store, analyse, link); pg-boss jobs to come
+apps/site         Public sites (v2)
 packages/ui       Grid design system: tokens (source of truth), CSS, React components, preview
 packages/contract Box <-> cloud contract: Zod -> JSON Schema -> Rust (typify)
 packages/scheduler Pure schedule generator (no I/O, seeded, deterministic)
-packages/db       Drizzle schema, migrations, RLS (planned)
-box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, analyze, testkit
-box/image         mkosi + RAUC (planned)    drivers/  device YAML    importers/caliope    infra/ (OpenTofu)
+packages/db       Drizzle schema, migrations, row-level security, test databases
+packages/library  Library rules without I/O: file faults, playback gain, cue points, path matching
+box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, audio, analyze, testkit
+importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
+box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (OpenTofu)
 ```
 
 ## Commands
@@ -31,8 +34,11 @@ box/image         mkosi + RAUC (planned)    drivers/  device YAML    importers/c
 | Lint + type check            | `bun run lint` (Oxlint type-aware with `--type-check`; this is the type check)           |
 | Tests                        | `bun test` (one file: `bun test path/to/file.test.ts`) / `cargo nextest run --workspace` |
 | Regenerate tokens + contract | `bun run gen` (commit the result; CI fails on drift)                                     |
+| Postgres 18 for tests        | `bun run db:up` (Docker Compose; tests make and drop their own databases)                |
+| New migration                | change `packages/db/src/schema`, then `bun run --filter @tinbox/db gen -- --name <what>` |
 | Design system preview        | `bun run design` -> http://localhost:4600                                                |
 | Web app / API                | `bun run dev:web` / `bun run dev:api`                                                    |
+| Audio analyser               | `cargo build --release -p tinbox-analyze` (the worker's tests use it when it is built)   |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.
 

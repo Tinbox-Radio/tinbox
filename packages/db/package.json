@@ -1,0 +1,26 @@
+{
+  "name": "@tinbox/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Postgres schema (Drizzle), migrations and row-level security. Every tenant query runs inside withOrg().",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "gen": "drizzle-kit generate",
+    "gen:check": "bun scripts/check-migrations.ts",
+    "migrate": "bun scripts/migrate.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11"
+  }
+}

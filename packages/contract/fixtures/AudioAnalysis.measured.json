@@ -1,0 +1,46 @@
+{
+  "analysisVersion": 1,
+  "channels": [
+    {
+      "peakDbfs": -6.36,
+      "rmsDbfs": -12.19
+    },
+    {
+      "peakDbfs": -6.4,
+      "rmsDbfs": -12.19
+    }
+  ],
+  "clipping": {
+    "longestRunSamples": 0,
+    "runs": 0,
+    "samples": 0
+  },
+  "correlation": 0.0,
+  "cues": {
+    "inMs": 199,
+    "outMs": 1798,
+    "segueMs": 1640
+  },
+  "damagedPackets": 0,
+  "durationMs": 2000,
+  "file": {
+    "sha256": "ef87fd5879e53f30b8679d8e019940dba1c88991349084068ba91bdb7117b173",
+    "sizeBytes": 24809
+  },
+  "format": {
+    "bitrateKbps": 98,
+    "channels": 2,
+    "codec": "mp3",
+    "container": "mp3",
+    "lossy": true,
+    "sampleRate": 44100
+  },
+  "kind": "measured",
+  "longestGapAtMs": 199,
+  "longestGapMs": 1,
+  "loudness": {
+    "integratedLufs": -8.65,
+    "rangeLu": 0.0,
+    "truePeakDbtp": -6.35
+  }
+}

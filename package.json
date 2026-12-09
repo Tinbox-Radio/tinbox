@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "importers/*"
   ],
   "type": "module",
   "scripts": {
@@ -14,7 +15,8 @@
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test",
     "gen": "bun run --filter @tinbox/ui gen && bun run --filter @tinbox/contract gen",
-    "gen:check": "bun run gen && git diff --exit-code -- packages/ui/generated packages/contract/schema",
+    "gen:check": "bun run gen && git diff --exit-code -- packages/ui/generated packages/contract/schema && bun run --filter @tinbox/db gen:check",
+    "db:up": "docker compose up -d --wait db",
     "dev:web": "bun run --filter @tinbox/web dev",
     "dev:api": "bun run --filter @tinbox/api dev",
     "design": "bun run --filter @tinbox/ui preview",

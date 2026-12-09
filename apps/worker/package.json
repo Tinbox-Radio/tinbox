@@ -1,0 +1,17 @@
+{
+  "name": "@tinbox/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Background work: audio ingest (store, analyse, link) now; generated days, imports and reports as jobs later.",
+  "type": "module",
+  "scripts": {
+    "ingest": "bun scripts/ingest-folder.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@tinbox/contract": "workspace:*",
+    "@tinbox/db": "workspace:*",
+    "@tinbox/library": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  }
+}

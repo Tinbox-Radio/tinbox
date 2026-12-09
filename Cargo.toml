@@ -13,10 +13,30 @@ publish = false
 tinbox-contract = { path = "box/crates/contract" }
 tinbox-control = { path = "box/crates/control" }
 tinbox-testkit = { path = "box/crates/testkit" }
+tinbox-audio = { path = "box/crates/audio" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }
 regress = "0.10"
+# audio: one decoder for playout and analysis.
+# AAC ("aac", "isomp4") is left out on purpose: shipping an AAC decoder needs a patent licence
+# (Via LA: an initial fee plus a fee per unit). Turn it on here once that licence is taken.
+symphonia = { version = "0.6.1", default-features = false, features = [
+  "mp3",
+  "mp2",
+  "mp1",
+  "wav",
+  "aiff",
+  "pcm",
+  "flac",
+  "ogg",
+  "vorbis",
+  "id3v2",
+  "id3v1",
+] }
+ebur128 = "0.1.11"
+sha2 = "0.11.3"
+hound = "3.5.1"
 # build-time contract generation
 typify = "0.10.2"
 prettyplease = "0.2"

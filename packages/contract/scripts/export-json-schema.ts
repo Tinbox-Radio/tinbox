@@ -5,6 +5,7 @@
  */
 import { join } from "node:path";
 import { z } from "zod";
+import { analysisMessages } from "../src/analysis.ts";
 import { boxV1Messages } from "../src/box-v1.ts";
 
 const out = z.toJSONSchema(z.globalRegistry, {
@@ -29,5 +30,5 @@ const doc = {
 const path = join(import.meta.dir, "..", "schema", "box-v1.json");
 await Bun.write(path, `${JSON.stringify(doc, null, 2)}\n`);
 console.log(
-  `Wrote ${Object.keys(defs).length} types (${Object.keys(boxV1Messages).join(", ")} and their parts) to packages/contract/schema/box-v1.json`,
+  `Wrote ${Object.keys(defs).length} types (${Object.keys({ ...boxV1Messages, ...analysisMessages }).join(", ")} and their parts) to packages/contract/schema/box-v1.json`,
 );
