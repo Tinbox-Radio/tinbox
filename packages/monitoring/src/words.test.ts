@@ -178,3 +178,32 @@ group("the words of a notice", () => {
     expect(long.subject.length).toBeLessThanOrEqual(250);
   });
 });
+
+const off = (detail: object) =>
+  describe({ code: "stream_off", subjectName: "Radio Pier 192", severity: "error", detail }, NOW, ZONE);
+
+group("a stream that is off, in words", () => {
+  test("a silent stream says its level and what listeners hear", () => {
+    const words = off({ code: "stream_off", state: "silent", reason: null, levelDbfs: -71.4 });
+    expect(words).toEqual({
+      title: 'The stream "Radio Pier 192" is silent',
+      text: "The stream plays, but without sound: its level is -71 dBFS. Whoever listens to it hears nothing.",
+      resolved: 'The stream "Radio Pier 192" can be heard again',
+    });
+    expect(off({ code: "stream_off", state: "silent", reason: null, levelDbfs: null }).text).toContain(
+      "there is no signal at all",
+    );
+  });
+
+  test("a stream that is down says why, in words for whoever looks after it", () => {
+    const words = off({ code: "stream_off", state: "down", reason: "not_found", levelDbfs: null });
+    expect(words.title).toBe('The stream "Radio Pier 192" cannot be heard');
+    expect(words.text).toBe(
+      "The stream's server says there is no stream at this address. That is what a server says while no encoder " +
+        "is sending to it. Whoever tries to listen to it gets nothing.",
+    );
+    expect(off({ code: "stream_off", state: "down", reason: "timeout", levelDbfs: null }).text).toStartWith(
+      "The stream's server takes too long to answer.",
+    );
+  });
+});

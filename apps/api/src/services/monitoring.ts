@@ -9,6 +9,7 @@ import {
   member,
   stationRole,
   stationWatch,
+  stream,
   type AlertEvent,
   type AlertResolution,
   type AlertSeverity,
@@ -24,6 +25,8 @@ import {
   reconcile,
   recipientsOf,
   settleFor,
+  STREAM_DOWN_REASONS,
+  streamFinding,
   whoToTell,
   type AlertCode,
   type Finding,
@@ -32,6 +35,7 @@ import {
   type Problem,
   type Recipient,
   type Severity,
+  type StreamDownReason,
   type WatchLimits,
 } from "@tinbox/monitoring";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
@@ -50,8 +54,12 @@ import { feedsNow } from "./bulletins.ts";
 
 type AlertRow = typeof alert.$inferSelect;
 
-/** The kinds of trouble found from what the cloud already knows about boxes and about feeds. */
-const BOX_CODES = ["box_silent"] as const satisfies readonly AlertCode[];
+/**
+ * The kinds of trouble, by how they are found. What is read off a row or two is looked for in
+ * every round: is a box heard from, what did the last look at a stream find. The feeds take
+ * the station's programme and schedule, and are looked at less often.
+ */
+const EVERY_ROUND_CODES = ["box_silent", "stream_off"] as const satisfies readonly AlertCode[];
 const FEED_CODES = ["bulletin_late", "source_failing"] as const satisfies readonly AlertCode[];
 
 export interface WatchOptions {
@@ -83,6 +91,10 @@ export interface WatchReport {
 
 const ms = (at: Date | null): number | null => (at === null ? null : at.getTime());
 const date = (at: number | null): Date | null => (at === null ? null : new Date(at));
+
+/** A stream's stored reason, when it is one this version knows. */
+const downReason = (stored: string | null): StreamDownReason | null =>
+  STREAM_DOWN_REASONS.find((reason) => reason === stored) ?? null;
 
 const isFailing = (found: FeedAlert): found is Extract<FeedAlert, { kind: "source_failing" }> =>
   found.kind === "source_failing";
@@ -117,6 +129,35 @@ async function findingsOf(
       lastSeenAt: ms(row.lastSeenAt),
     };
     const finding = deaf ? boxUnknown(watched) : boxFinding(watched, now.getTime(), limits);
+    if (finding !== null) findings.push(finding);
+  }
+  const streams = await tx
+    .select({
+      id: stream.id,
+      name: stream.name,
+      archivedAt: stream.archivedAt,
+      checkEveryS: stream.checkEveryS,
+      checkedAt: stream.checkedAt,
+      outcome: stream.checkOutcome,
+      reason: stream.checkReason,
+      levelDbfs: stream.levelDbfs,
+      badInRow: stream.badInRow,
+      badSince: stream.badSince,
+    })
+    .from(stream)
+    .where(and(eq(stream.orgId, orgId), eq(stream.stationId, station.id), isNull(stream.archivedAt)));
+  for (const row of streams) {
+    const finding = streamFinding(
+      {
+        ...row,
+        archivedAt: ms(row.archivedAt),
+        checkedAt: ms(row.checkedAt),
+        badSince: ms(row.badSince),
+        reason: downReason(row.reason),
+      },
+      now.getTime(),
+      limits.stream,
+    );
     if (finding !== null) findings.push(finding);
   }
   if (feeds) {
@@ -243,7 +284,7 @@ export async function watchStation(
   const changes = reconcile({
     open,
     findings,
-    codes: new Set<AlertCode>(feeds ? [...BOX_CODES, ...FEED_CODES] : BOX_CODES),
+    codes: new Set<AlertCode>(feeds ? [...EVERY_ROUND_CODES, ...FEED_CODES] : EVERY_ROUND_CODES),
     now: now.getTime(),
     settleMs: settleFor(limits),
   });

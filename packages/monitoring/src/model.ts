@@ -22,7 +22,7 @@ export type Severity = (typeof SEVERITIES)[number];
  */
 export type Level = "ok" | Severity | "unknown";
 
-/** What an alert is about. Streams and devices come with their own checks. */
+/** What an alert is about. Devices come with their own checks. */
 export const SUBJECT_KINDS = ["box", "feed", "stream", "device"] as const;
 export type SubjectKind = (typeof SUBJECT_KINDS)[number];
 
@@ -36,6 +36,25 @@ export interface Subject {
 const Instant = z.int().min(0);
 
 /**
+ * Why a stream could not be listened to. `not_allowed`: its address is not on the public
+ * internet. `unreachable`: no connection. `timeout`: too slow. `not_found`: the server has no
+ * stream there, which is what most say while no encoder is sending. `refused`: any other "no"
+ * from the server. `no_sound`: it answers and then sends nothing. `not_a_stream`: a web page or
+ * a kind of stream Tinbox cannot listen to. `bad_response`: an answer that makes no sense.
+ */
+export const STREAM_DOWN_REASONS = [
+  "not_allowed",
+  "unreachable",
+  "timeout",
+  "not_found",
+  "refused",
+  "no_sound",
+  "not_a_stream",
+  "bad_response",
+] as const;
+export type StreamDownReason = (typeof STREAM_DOWN_REASONS)[number];
+
+/**
  * The facts behind an alert, by kind of trouble. They are kept with the alert and made into
  * words when someone reads it (`describe`), so the wording can change without touching what is
  * stored.
@@ -44,6 +63,7 @@ const Instant = z.int().min(0);
  * - `bulletin_late`: a feed's next airing has no bulletin that is good to air, and its deadline
  *   has passed.
  * - `source_failing`: Tinbox cannot read where a feed's bulletin comes from.
+ * - `stream_off`: a public stream cannot be listened to (`down`), or plays without sound (`silent`).
  */
 export const AlertDetail = z.discriminatedUnion("code", [
   z.strictObject({
@@ -66,11 +86,24 @@ export const AlertDetail = z.discriminatedUnion("code", [
     /** Why, in words written for people; never a raw error. */
     error: z.string().max(500).nullable(),
   }),
+  z.strictObject({
+    code: z.literal("stream_off"),
+    state: z.enum(["down", "silent"]),
+    /** Why it could not be listened to; null when it is silent. */
+    reason: z.enum(STREAM_DOWN_REASONS).nullable(),
+    /** The loudest channel's level while silent, in dBFS; null for no signal at all, and when down. */
+    levelDbfs: z.number().nullable(),
+  }),
 ]);
 export type AlertDetail = z.infer<typeof AlertDetail>;
 export type AlertCode = AlertDetail["code"];
 
-export const ALERT_CODES = ["box_silent", "bulletin_late", "source_failing"] as const satisfies readonly AlertCode[];
+export const ALERT_CODES = [
+  "box_silent",
+  "bulletin_late",
+  "source_failing",
+  "stream_off",
+] as const satisfies readonly AlertCode[];
 
 /** What one check says about one subject, now. */
 export type Finding =

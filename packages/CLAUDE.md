@@ -100,6 +100,9 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   afterwards; `user_id` has no foreign key on purpose, what was sent stays on record),
   `alert_recipient` (who hears about a station; no rows = its defaults) and `station_watch`
   (when the station was last looked at, so "no alerts" is never mistaken for "nobody looked").
+  `stream` is a public stream of a station and what the last look at it found (`check_outcome`,
+  `bad_in_row`, `bad_since`, the level and the coding last heard). The listener writes those
+  columns and nobody else; a new address clears them.
 - The library (`schema/library.ts`) belongs to the organisation, not to a station. An importer
   finds what it brought in before through `import_link` (old system's id -> Tinbox id), so domain
   tables carry no import columns.
@@ -264,8 +267,9 @@ type; `testing.ts` has the builders the tests use.
 
 ## monitoring
 
-Pure functions only (the same lint rule as the scheduler): no I/O, no clock. It knows nothing of
-boxes' sockets, mail or the database: `apps/api` reads, writes and sends.
+The files in `src/` are pure functions only (the same lint rule as the scheduler): no I/O, no
+clock. They know nothing of sockets, mail or the database: `apps/api` reads, writes and sends.
+Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
 
 - A check gives a `Finding` about a subject (a box, a feed; later a stream, a device) and a
   code: `ok`, `unknown`, or a severity (`warning`, `error`: the contract's and Grid's words)
@@ -287,7 +291,37 @@ boxes' sockets, mail or the database: `apps/api` reads, writes and sends.
   time they are shown: nothing rendered is stored. An alert whose code or facts this version
   does not know still gets general words. Names pass through `oneLine()`: a name becomes part
   of a mail's subject, and must not be able to add a line to it.
+- `stream.ts`: what a look at a public stream means. `lookOf()` judges the analyser's
+  measurement of a few captured seconds (every channel under -50 dBFS for a second or more is
+  silence; a capture with no decoder for it, AAC until its licence is taken, is "up, silence not
+  known"). `streamFinding()` makes it a finding: two bad looks in a row before anyone is told,
+  nothing said either way about a stream nobody listened to lately. Down and silent are one
+  alert, `stream_off`, whose facts change: an encoder restarting while the stream was silent
+  is not a second mail.
 - `whoToTell()` and `recipientsOf()` decide who hears; `noticeText()` writes the mail.
 - Example tests per rule next to each file; `reconcile.property.test.ts` checks with fast-check
   against a small model of the store that there is never more than one open alert per subject
   and code, that severity never goes down, and that the same look twice changes nothing more.
+
+### monitoring/probe: listening to a public stream (`@tinbox/monitoring/probe`)
+
+- `createListener()` connects the way a player does and takes 64 KiB of sound or five seconds,
+  whichever comes first. It speaks to the socket itself (`listen.ts`): a SHOUTcast server
+  answers `ICY 200 OK`, which no HTTP library takes for an answer. It follows an address that
+  sends on and an `.m3u` or `.pls` that names the stream; HLS is not listened to yet.
+- A stream's address is typed by a customer and listened to from inside Tinbox's network, so
+  every hop goes through `pin()` of `@tinbox/bulletins/ingest`: all addresses of the name must
+  be public, and the connection is made to the address that was checked. Certificates are
+  checked against the name. Never loosen either; tests pass their own policy and authority.
+- `lookAtStream()` writes the capture to a folder of its own, has the analyser measure it and
+  removes the folder. A stream that cannot be listened to is `down` with a `StreamDownReason`;
+  anything else that fails (no analyser, no disk) is thrown, since it says nothing of the stream.
+- `checkDueStreams()` claims the streams whose turn has come (`for update skip locked`, the next
+  turn set in the same statement) and writes down what was heard. It makes no alert: the watch
+  reads the row. Every limit is a number in `DEFAULT_LISTEN_LIMITS`: bytes, hops, the head's
+  size, the time of a whole look.
+- Tests: `listen.test.ts` against a stream server inside the test (`streamTestServer`, `plays`,
+  `says` of `@tinbox/monitoring/testing`): ICY, chunks, redirects into the private network,
+  playlists, every way a server can make no sense. `listen-tls.test.ts` makes its certificate
+  with `openssl` when it runs, so no key lives in the repository. `scriptedListener` is the
+  listener for everyone else's tests.

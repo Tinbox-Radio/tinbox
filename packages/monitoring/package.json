@@ -2,17 +2,23 @@
   "name": "@tinbox/monitoring",
   "version": "0.0.0",
   "private": true,
-  "description": "What is wrong at a station and who is told, as pure rules: what a check finds, the alerts that follow, and the words of a notice. No I/O.",
+  "description": "What is wrong at a station and who is told, as pure rules: what a check finds, the alerts that follow, and the words of a notice. Listening to a public stream is under ./probe.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./probe": "./src/probe/index.ts",
+    "./testing": "./src/probe/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
   },
   "dependencies": {
     "@tinbox/bulletins": "workspace:*",
+    "@tinbox/contract": "workspace:*",
+    "@tinbox/db": "workspace:*",
+    "@tinbox/media": "workspace:*",
     "@tinbox/scheduler": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "zod": "4.6.7"
   },
   "devDependencies": {

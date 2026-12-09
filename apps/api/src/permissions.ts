@@ -28,7 +28,7 @@ export const STATION_PERMISSIONS = {
   "boxes.manage": ["admin"],
   /** Say "I have seen it" to an alert. */
   "alerts.acknowledge": ["admin", "programmer", "bulletin_editor"],
-  /** Who hears about the station's alerts. */
+  /** What is watched and who hears of it: the station's public streams, and who gets its alerts. */
   "monitoring.manage": ["admin"],
 } as const satisfies Record<string, readonly StationRole[]>;
 

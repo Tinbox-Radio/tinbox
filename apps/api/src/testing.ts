@@ -9,6 +9,8 @@ import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import type { OrgRole, StationRole } from "@tinbox/db/schema";
 import { diskStore, type MediaStore } from "@tinbox/media";
 import { contentAnalyzer, scratchFolder } from "@tinbox/media/testing";
+import type { StreamDeps } from "@tinbox/monitoring/probe";
+import { scriptedListener, type ScriptedSound } from "@tinbox/monitoring/testing";
 import { generateKeyPairSync, sign as signBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
@@ -47,6 +49,16 @@ export interface TestApp {
    * repeats); `requests` lists what was asked, with the password given.
    */
   sources: ReturnType<typeof scriptedFetcher>;
+  /**
+   * What streams sound like: no network is listened to. Each look takes the next answer of
+   * `sounds` (the last one stays); `asked` lists the addresses listened to.
+   */
+  streams: { sounds: ScriptedSound[]; asked: readonly string[] };
+  /**
+   * What the worker's standing listening runs on (`checkDueStreams` of @tinbox/monitoring/probe):
+   * this app's database, clock, scripted streams and pretend analyser.
+   */
+  listening: StreamDeps;
   /** The files the pretend analyser was asked to measure. */
   analysed: readonly string[];
   /** Where the API keeps audio, for a test that needs a real file behind an item. */
@@ -126,6 +138,8 @@ export async function createTestApp(): Promise<TestApp> {
   const answers: ScriptedAnswer[] = [];
   const sources = scriptedFetcher(answers);
   const analyzer = contentAnalyzer();
+  const sounds: ScriptedSound[] = [];
+  const listenStream = scriptedListener(sounds);
   const deps = {
     db: t.db,
     auth,
@@ -139,6 +153,7 @@ export async function createTestApp(): Promise<TestApp> {
       fetchSource: sources,
       scratch: folder.path,
     },
+    listenStream,
     boxTokens: await createBoxTokens(TEST_SECRET_KEY),
     onError: (error: unknown) => {
       errors.push(error);
@@ -201,6 +216,8 @@ export async function createTestApp(): Promise<TestApp> {
     mails: mailer.sent,
     errors,
     sources,
+    streams: { sounds, asked: listenStream.asked },
+    listening: { db: t.db, now: () => now, listen: listenStream, analyzer, scratch: folder.path },
     analysed: analyzer.calls,
     store: deps.bulletins.store,
     watch: {

@@ -73,6 +73,17 @@ function startOf(path: string): string {
   }
 }
 
+/** What the analyser says of a file without any signal: no cue points, no levels, no loudness. */
+const NOTHING_TO_HEAR: Partial<AudioMeasurement> = {
+  cues: null,
+  channels: [
+    { rmsDbfs: null, peakDbfs: null },
+    { rmsDbfs: null, peakDbfs: null },
+  ],
+  correlation: null,
+  loudness: { integratedLufs: null, rangeLu: null, truePeakDbtp: null },
+};
+
 /**
  * A pretend analyser that judges a file by how it starts, for tests that send bytes in: a web
  * page (`<html`) cannot be read, a file that starts with `silence` has nothing to hear, and
@@ -82,6 +93,6 @@ export function contentAnalyzer(): ReturnType<typeof fakeAnalyzer> {
   return fakeAnalyzer((path) => {
     const start = startOf(path);
     if (start.startsWith("<html")) return "unreadable";
-    return start.startsWith("silence") ? { cues: null } : {};
+    return start.startsWith("silence") ? NOTHING_TO_HEAR : {};
   });
 }

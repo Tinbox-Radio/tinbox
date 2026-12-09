@@ -36,6 +36,7 @@ export {
   FETCH_ERRORS,
   FetchError,
   MAX_EDITION_BYTES,
+  pin,
   PUBLIC_ONLY,
   SourceState,
   type AddressPolicy,
@@ -43,6 +44,7 @@ export {
   type FetchErrorCode,
   type FetchLimits,
   type FetchRequest,
+  type PinnedAddress,
   type SourceFetcher,
 } from "./fetch.ts";
 export { createSecretBox, SecretError, type SecretBox } from "./secret.ts";

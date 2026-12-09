@@ -59,6 +59,7 @@
         "@tinbox/db": "workspace:*",
         "@tinbox/library": "workspace:*",
         "@tinbox/media": "workspace:*",
+        "@tinbox/monitoring": "workspace:*",
         "drizzle-orm": "0.45.4",
       },
     },
@@ -141,7 +142,11 @@
       "version": "0.0.0",
       "dependencies": {
         "@tinbox/bulletins": "workspace:*",
+        "@tinbox/contract": "workspace:*",
+        "@tinbox/db": "workspace:*",
+        "@tinbox/media": "workspace:*",
         "@tinbox/scheduler": "workspace:*",
+        "drizzle-orm": "0.45.4",
         "zod": "4.6.7",
       },
       "devDependencies": {

@@ -14,6 +14,7 @@ export {
   AlertDetail,
   isWorse,
   SEVERITIES,
+  STREAM_DOWN_REASONS,
   SUBJECT_KINDS,
   type AlertCode,
   type Change,
@@ -23,6 +24,7 @@ export {
   type Problem,
   type Resolution,
   type Severity,
+  type StreamDownReason,
   type Subject,
   type SubjectKind,
 } from "./model.ts";
@@ -37,4 +39,16 @@ export {
   type Recipient,
 } from "./notice.ts";
 export { reconcile, sameJson, type ReconcileInput } from "./reconcile.ts";
-export { clockTime, describe, oneLine, type AlertFacts, type AlertWords } from "./words.ts";
+export {
+  DEFAULT_STREAM_LIMITS,
+  lookOf,
+  runAfter,
+  staleAfterMs,
+  streamFinding,
+  type StreamFormat,
+  type StreamLimits,
+  type StreamLook,
+  type StreamRun,
+  type WatchedStream,
+} from "./stream.ts";
+export { clockTime, describe, downWords, oneLine, type AlertFacts, type AlertWords } from "./words.ts";
