@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, type Api } from "../api/client.ts";
 import { FIRST_PAGE, STATION_PAGES, currentPage, pagesFor } from "./pages.ts";
-import { createQueries, meQuery, wayBackAfterSignIn, worthAnotherTry } from "./queries.ts";
+import { alertHistoryQuery, createQueries, meQuery, wayBackAfterSignIn, worthAnotherTry } from "./queries.ts";
 import { pickOrg } from "./remember.ts";
 
 const signedOut = () => new ApiError(401, "unauthorized", "Sign in first.");
@@ -67,6 +67,51 @@ describe("what the app has read", () => {
     for (const status of [400, 401, 403, 404, 409, 422]) {
       expect(worthAnotherTry(0, new ApiError(status, "refused", "No."))).toBe(false);
     }
+  });
+});
+
+/** An alert that is over, as the API gives it. */
+const over = (id: string) => ({
+  id,
+  code: "box_silent",
+  severity: "error",
+  state: "resolved",
+  subject: { kind: "box", id: "box_01", name: "Studio rack" },
+  title: "The box was silent",
+  text: "It is heard again.",
+  openedAt: "2026-12-08T13:04:00.000Z",
+  resolvedAt: "2026-12-08T13:09:00.000Z",
+  resolution: "recovered",
+  acknowledgedAt: null,
+  acknowledgedBy: null,
+});
+
+describe("the alerts that are over, a page at a time", () => {
+  test("the next page is asked for from the last alert of the page before, until none are left", async () => {
+    const asked: string[] = [];
+    const pages = [
+      { alerts: [over("alr_04"), over("alr_03")], more: true },
+      { alerts: [over("alr_02"), over("alr_01")], more: false },
+    ];
+    const api: Api = {
+      get: (path, reply) => {
+        asked.push(path);
+        return Promise.resolve(reply.parse(pages[asked.length - 1]));
+      },
+      send: () => Promise.reject(signedOut()),
+    };
+    const queries = createQueries();
+    const read = await queries.client.fetchInfiniteQuery({ ...alertHistoryQuery(api, "org_1", "sta_1"), pages: 5 });
+
+    const base = "/api/orgs/org_1/stations/sta_1/monitoring/alerts?state=resolved&limit=50";
+    expect(asked).toEqual([base, `${base}&before=alr_03`]);
+    expect(read.pages.flatMap((page) => page.alerts.map((alert) => alert.id))).toEqual([
+      "alr_04",
+      "alr_03",
+      "alr_02",
+      "alr_01",
+    ]);
+    queries.client.clear();
   });
 });
 

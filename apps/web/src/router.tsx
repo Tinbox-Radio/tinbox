@@ -1,5 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
 import type { AppContext } from "./app/context.tsx";
+import { alertHistoryRoute, alertRoute, alertsRoute, openAlertsRoute } from "./routes/alerts.tsx";
 import { authedRoute } from "./routes/authed.tsx";
 import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
 import { inviteRoute } from "./routes/invite.tsx";
@@ -7,7 +8,7 @@ import { homeRoute, orgRoute } from "./routes/org.tsx";
 import { resetPasswordRoute } from "./routes/reset-password.tsx";
 import { NotFound, rootRoute } from "./routes/root.tsx";
 import { signInRoute } from "./routes/sign-in.tsx";
-import { alertsRoute, stationIndexRoute, stationRoute } from "./routes/station.tsx";
+import { stationIndexRoute, stationRoute } from "./routes/station.tsx";
 import { stationsRoute } from "./routes/stations.tsx";
 
 /**
@@ -25,7 +26,13 @@ const routeTree = rootRoute.addChildren([
   inviteRoute,
   authedRoute.addChildren([
     homeRoute,
-    orgRoute.addChildren([stationsRoute, stationRoute.addChildren([stationIndexRoute, alertsRoute])]),
+    orgRoute.addChildren([
+      stationsRoute,
+      stationRoute.addChildren([
+        stationIndexRoute,
+        alertsRoute.addChildren([openAlertsRoute, alertHistoryRoute, alertRoute]),
+      ]),
+    ]),
   ]),
 ]);
 

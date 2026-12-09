@@ -12,6 +12,10 @@
   `/o/$org/s/$station/<screen>`. `$org` and `$station` are slugs. A station's screens are listed
   in `src/app/pages.ts`; the sidebar offers a screen only once it is there, and only to who holds
   the permission it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
+- A station's alerts (`src/routes/alerts.tsx`): `.../alerts` is what is open, with "I have seen
+  it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time;
+  `.../alerts/$alertId` one alert with who was told. The alert's own words come from the API;
+  what the screens add is in `src/lib/alert-words.ts`, on the station's clock.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -154,7 +158,8 @@
   `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
   `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest
   first, `state`, `limit`, `before`), `GET /alerts/:alertId` (with who was told what),
-  `POST /alerts/:alertId/acknowledge` (`alerts.acknowledge`; the first one is kept), and
+  `POST /alerts/:alertId/acknowledge` (`alerts.acknowledge`; the first one is kept, and an
+  alert says who that was by id and name: `acknowledgedBy`), and
   `GET|PUT /recipients` (`monitoring.manage`). An alert's words are made on reading
   (`describe` of `@tinbox/monitoring`); they never say where a feed is read from.
 - Streams, for people: `.../stations/:stationId/streams` (`routes/streams.ts`,

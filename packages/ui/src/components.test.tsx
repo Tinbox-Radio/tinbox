@@ -81,6 +81,8 @@ describe("components", () => {
   test("Alert uses role=alert only for errors", () => {
     expect(html(<Alert tone="error" title="Dead air" />)).toContain('role="alert"');
     expect(html(<Alert tone="warning" title="Weather bulletin is stale" />)).toContain('role="status"');
+    // One of a list is read, not announced.
+    expect(html(<Alert tone="error" quiet title="The box is silent" />)).not.toContain("role=");
   });
 
   test("SegmentedControl marks the current value", () => {

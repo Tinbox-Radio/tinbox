@@ -38,7 +38,7 @@ const Alert = z.object({
   resolvedAt: z.string().nullable(),
   resolution: z.enum(["recovered", "gone"]).nullable(),
   acknowledgedAt: z.string().nullable(),
-  acknowledgedBy: z.string().nullable(),
+  acknowledgedBy: z.object({ userId: z.string(), name: z.string().nullable() }).nullable(),
 });
 const Overview = z.object({
   now: z.string(),
@@ -716,10 +716,18 @@ describe("a station's alerts", () => {
 
       const seenAt = api.now().toISOString();
       const seen = ok(Alert, await at(main, editor).send("POST", `/monitoring/alerts/${id}/acknowledge`));
-      expect(seen).toMatchObject({ id, state: "open", acknowledgedAt: seenAt, acknowledgedBy: editor.userId });
+      // With the name, so that a screen can say who is on it.
+      const byEditor = { userId: editor.userId, name: "editor" };
+      expect(seen).toMatchObject({ id, state: "open", acknowledgedAt: seenAt, acknowledgedBy: byEditor });
       api.advance(MINUTE);
       const again = ok(Alert, await at(main, admin).send("POST", `/monitoring/alerts/${id}/acknowledge`));
-      expect(again).toMatchObject({ acknowledgedAt: seenAt, acknowledgedBy: editor.userId });
+      expect(again).toMatchObject({ acknowledgedAt: seenAt, acknowledgedBy: byEditor });
+      // The same in the overview, the list and the alert by itself.
+      expect((await overview(main, viewer)).alerts.find((one) => one.id === id)?.acknowledgedBy).toEqual(byEditor);
+      const listed = ok(Listed, await at(main, viewer).get("/monitoring/alerts?state=open"));
+      expect(listed.alerts.find((one) => one.id === id)?.acknowledgedBy).toEqual(byEditor);
+      const alone = ok(Alert, await at(main, viewer).get(`/monitoring/alerts/${id}`));
+      expect(alone.acknowledgedBy).toEqual(byEditor);
       expect(
         await count("select count(*)::int as n from audit_log where action = 'alert.acknowledge' and entity_id = $1", [
           id,
@@ -729,7 +737,7 @@ describe("a station's alerts", () => {
       // It is still open, still watched, and still ends by itself.
       await heard(rack);
       expect(await watch(true)).toEqual(NOTHING);
-      expect(await alertOf("bulletin_late", news)).toMatchObject({ id, state: "open", acknowledgedBy: editor.userId });
+      expect(await alertOf("bulletin_late", news)).toMatchObject({ id, state: "open", acknowledgedBy: byEditor });
       const sent = await api.call("PUT", `/api/orgs/${org.orgId}/stations/${main}/bulletins/${news}/edition`, {
         cookie: editor.cookie,
         bytes: audio("news of three"),
@@ -739,7 +747,7 @@ describe("a station's alerts", () => {
       await send();
       // An alert that is over is not acknowledged any more.
       const late = ok(Alert, await at(main, admin).send("POST", `/monitoring/alerts/${id}/acknowledge`));
-      expect(late).toMatchObject({ state: "resolved", acknowledgedBy: editor.userId });
+      expect(late).toMatchObject({ state: "resolved", acknowledgedBy: byEditor });
     });
 
     test("an alert this version has no words for still shows, and the watch leaves it alone", async () => {

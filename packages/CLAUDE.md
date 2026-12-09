@@ -25,6 +25,8 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   person), `FormField` (label, hint or error, tied together for screen readers), `EmptyState`,
   and `Stage` for a screen that stands alone (sign in). A screen never has an `h1` of its own
   besides the one of `Trail` or `Stage`.
+- An `Alert` is read out by a screen reader the moment it shows (an error at once). One of a
+  list the page is about, such as a station's open alerts, is `quiet`: content, not news.
 
 ## contract
 

@@ -21,6 +21,8 @@ type Scene = z.infer<typeof Scene>;
 const Mail = z.object({ subject: z.string(), text: z.string() });
 
 let scene: Scene;
+/** The viewer's password: a test below has them choose another. */
+let viewerPassword = "";
 /** What broke inside a page: an exception nobody caught. A refusal by the API is not one. */
 let broken: string[] = [];
 
@@ -30,6 +32,7 @@ test.beforeAll(async ({ request }) => {
   const reply = await request.get("/__test/scene");
   expect(reply.ok()).toBe(true);
   scene = Scene.parse(await reply.json());
+  viewerPassword = scene.password;
 });
 
 test.beforeEach(({ page }) => {
@@ -49,7 +52,10 @@ async function signIn(page: Page, email: string, password: string): Promise<void
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
+const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { level: 1, name });
+
+/** What is wrong at the station now, one item each. */
+const openAlerts = (page: Page) => page.getByRole("list", { name: "Open alerts" }).getByRole("listitem");
 
 async function mailTo(page: Page, to: string): Promise<string> {
   const reply = await page.request.get(`/__test/mail?to=${encodeURIComponent(to)}`);
@@ -130,7 +136,8 @@ test("a box falls silent: the overview shows it without being asked, and the sta
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts`);
   await expect(heading(page, "Alerts")).toBeVisible();
   await expect(page.getByText("1 thing is wrong at Radio Dune.")).toBeVisible();
-  const alert = page.getByRole("alert");
+  const alert = openAlerts(page);
+  await expect(alert).toHaveCount(1);
   await expect(alert).toContainText('Tinbox does not hear from the box on air "Studio rack"');
   await expect(alert).toContainText("this does not say the station is off the air");
   await shot(page, "alerts-light");
@@ -167,7 +174,7 @@ test("the look: dark, kept after a reload, and back to the device's own", async 
   await page.getByRole("button", { name: /your account/ }).click();
   await page.getByRole("menuitemradio", { name: "Dark" }).click();
   await expect(html).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(openAlerts(page)).toHaveCount(1);
   await shot(page, "alerts-dark");
 
   await page.goto(`/o/${scene.org.slug}`);
@@ -279,6 +286,7 @@ test("a forgotten password: the mail's link leads to choosing a new one, and the
   await expect(page.getByRole("alert")).toHaveText("That address and password do not go together.");
   await signIn(page, scene.viewer, chosen);
   await expect(heading(page, "Stations")).toBeVisible();
+  viewerPassword = chosen;
 });
 
 test("a link to choose a password that is used up says so, and offers a new one", async ({ page }) => {
@@ -295,11 +303,86 @@ test("the screens fit a phone", async ({ page }) => {
   await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
   await signIn(page, scene.owner, scene.password);
   await expect(heading(page, "Alerts")).toBeVisible();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(openAlerts(page)).toHaveCount(1);
   // Nothing sticks out at the side.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, "alerts-phone-light");
+});
+
+test("a viewer reads an alert and who was told, but cannot say they have seen it", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(openAlerts(page)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "I have seen it" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Who was told" }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/alerts\/alr_[0-9a-z]+$/);
+  await expect(heading(page, /Tinbox does not hear from the box on air/)).toBeVisible();
+  await expect(page.getByText("Nobody", { exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: /owner It started Sent/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "I have seen it" })).toHaveCount(0);
+});
+
+test("who may say 'I have seen it' says so, and it stays said", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(openAlerts(page)).toHaveCount(1);
+
+  await page.getByRole("button", { name: "I have seen it" }).click();
+  await expect(page.getByText(/^Seen by owner, \d\d:\d\d$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "I have seen it" })).toHaveCount(0);
+  // Seen is not over: it is still what is wrong at the station.
+  await expect(page.getByText("1 thing is wrong at Radio Dune.")).toBeVisible();
+  await shot(page, "alerts-seen-light");
+
+  await page.reload();
+  await expect(page.getByText(/^Seen by owner, \d\d:\d\d$/)).toBeVisible();
+  await page.getByRole("link", { name: "Who was told" }).click();
+  await expect(page.getByText(/^owner, \d\d:\d\d$/)).toBeVisible();
+  await expect(page.getByText("Going on for")).toBeVisible();
+  await shot(page, "alert-open-light");
+
+  // The way back is in the line that says where you are.
+  await page.getByRole("navigation", { name: "You are here" }).getByRole("link", { name: "Alerts" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts`);
+});
+
+test("the box is back: the alert is over, and in the history with who saw it and who was told", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(openAlerts(page)).toHaveCount(1);
+
+  await page.getByRole("radio", { name: "History" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts/history`);
+  await expect(page.getByText("Nothing has been wrong here yet")).toBeVisible();
+  await page.getByRole("radio", { name: "Open" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts`);
+
+  expect((await page.request.post("/__test/back")).ok()).toBe(true);
+  // No reload here either.
+  await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("No open alerts")).toBeVisible();
+
+  await page.getByRole("radio", { name: "History" }).click();
+  const row = page.getByRole("row", { name: /Studio rack/ });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Error");
+  // From the look that found the box silent to the one that called it over.
+  await expect(row).toContainText("3 min");
+  await expect(row).toContainText("owner");
+  await shot(page, "alert-history-light");
+
+  await row.getByRole("link").click();
+  await expect(page.getByText("Over: it came right again")).toBeVisible();
+  await expect(page.getByText(/^owner, \d\d:\d\d$/)).toBeVisible();
+  await expect(page.getByRole("row", { name: /owner It started Sent/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /owner It was over Sent/ })).toBeVisible();
+  await shot(page, "alert-over-light");
+
+  // An alert that is not this station's, or not at all, does not exist.
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts/alr_00000000000000000000000000`);
+  await expect(page.getByText("This alert does not exist")).toBeVisible();
 });
 
 test("nothing became a 500", async ({ request }) => {
