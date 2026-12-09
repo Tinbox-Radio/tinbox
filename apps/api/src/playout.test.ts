@@ -117,6 +117,11 @@ describe("what a station's boxes are given to play", () => {
 
   beforeAll(async () => {
     api = await createTestApp();
+    // The tests move the clock by up to an hour and count on the day staying the day, so they
+    // start well away from the station's midnight: in its last two hours, the next day begins first.
+    const midnight = hoursOfDay(addDays(wallTime(api.now().getTime(), ZONE).day, 1), ZONE)[0]?.startsAt ?? 0;
+    const untilMidnight = midnight - api.now().getTime();
+    if (untilMidnight < 2 * HOUR_MS) api.advance(untilMidnight + MINUTE);
     today = wallTime(api.now().getTime(), ZONE).day;
     org = await api.newOrg("shore");
     const station = async (slug: string): Promise<string> =>
