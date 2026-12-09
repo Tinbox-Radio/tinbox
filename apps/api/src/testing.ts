@@ -35,6 +35,8 @@ export interface TestApp {
   errors: unknown[];
   /** Moves the API's clock forward. */
   advance(ms: number): void;
+  /** What the API's clock shows. */
+  now(): Date;
   call(method: string, path: string, options?: { cookie?: string | undefined; body?: unknown }): Promise<Reply>;
   /** The token in the newest invitation mail to this address. */
   invitationToken(email: string): string;
@@ -125,6 +127,7 @@ export async function createTestApp(): Promise<TestApp> {
     advance(ms) {
       now = new Date(now.getTime() + ms);
     },
+    now: () => now,
     call,
     invitationToken,
     async newOrg(slug) {

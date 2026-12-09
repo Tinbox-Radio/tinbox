@@ -18,6 +18,8 @@ export const STATION_PERMISSIONS = {
   "station.manage": ["admin"],
   /** The audit trail. */
   "audit.view": ["admin"],
+  /** Clocks, day templates, the week, rules, feeds and break types; and the schedule itself. */
+  "programming.edit": ["admin", "programmer"],
 } as const satisfies Record<string, readonly StationRole[]>;
 
 /**

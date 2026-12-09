@@ -13,8 +13,20 @@
 - Hono on Bun. `src/app.ts` builds the app from `AppDeps` (database, auth, mailer, clock) with no I/O
   at import; tests call `app.request()`. `src/server.ts` is the only file that listens.
 - Paths: `/api/auth/*` (Better Auth: sign-in, sessions, password reset), `/api/me`,
-  `/api/orgs/:orgId/...` (everything of one organisation; `.../library` is its library), `/api/invitations/:token`, and `/box/v1`
-  for boxes (`BOX_API_PREFIX`).
+  `/api/orgs/:orgId/...` (everything of one organisation; `.../library` is its library),
+  `/api/invitations/:token`, and `/box/v1` for boxes (`BOX_API_PREFIX`).
+- A station's programming lives under `/api/orgs/:orgId/stations/:stationId`: `clocks`, `feeds`,
+  `break-types`, `day-templates`, `week`, `special-days`, `rules` (`routes/programming.ts`) and
+  `schedule` (`routes/schedule.ts`: read days, `generate`, `hours/:id/regenerate`,
+  `entries/:id`). `requireStation` puts the station (id and time zone) in `c.get("station")`.
+  Reading needs `station.view`, changing `programming.edit`.
+- The schedule service (`services/schedule.ts`) loads the library, clocks and history, calls
+  `generate()` from `@tinbox/scheduler` and stores the hours. It never changes an hour that has
+  started, takes one change at a time per station (advisory lock), keeps locked entries when an
+  hour is generated again, and after any change lays out the hours that follow (`flowOn`).
+  Planned entries count as plays for the rotation until the box reports what really aired.
+- A sub-app mounted at a path answers every path under it, so mount the more specific one first
+  (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.
   Check access with `requireInOrg` / `requireAtStation` against the two lists in `src/permissions.ts`:
   `STATION_PERMISSIONS` for what belongs to one station, `ORG_PERMISSIONS` for what its stations

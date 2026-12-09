@@ -58,7 +58,9 @@ describe("stations, members and the audit trail", () => {
           ],
         },
       });
-      expect(JSON.stringify(view.body)).toContain('"permissions":["station.view","station.manage","audit.view"]');
+      expect(JSON.stringify(view.body)).toContain(
+        '"permissions":["station.view","station.manage","audit.view","programming.edit"]',
+      );
     });
 
     test("a member sees only the stations where they hold a role", async () => {

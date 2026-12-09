@@ -80,7 +80,10 @@ describe("invitations", () => {
     const view = await api.call("GET", `/api/orgs/${org.orgId}`, { cookie: accepted.cookie ?? undefined });
     expect(view).toMatchObject({
       status: 200,
-      body: { role: "member", stations: [{ id: stationId, roles: ["programmer"], permissions: ["station.view"] }] },
+      body: {
+        role: "member",
+        stations: [{ id: stationId, roles: ["programmer"], permissions: ["station.view", "programming.edit"] }],
+      },
     });
   });
 

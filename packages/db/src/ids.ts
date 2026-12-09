@@ -19,6 +19,14 @@ export const ID_PREFIXES = {
   dayPart: "dpt",
   attribute: "atr",
   attributeValue: "atv",
+  feed: "fed",
+  breakType: "brk",
+  clock: "clk",
+  clockElement: "cel",
+  dayTemplate: "dtp",
+  scheduleHour: "shr",
+  scheduleEntry: "sen",
+  play: "ply",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

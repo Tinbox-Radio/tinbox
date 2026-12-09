@@ -1,6 +1,7 @@
 import { isId, type Db, type Tx } from "@tinbox/db";
-import { member, stationRole, type StationRole } from "@tinbox/db/schema";
+import { member, station, stationRole, type StationRole } from "@tinbox/db/schema";
 import { and, eq } from "drizzle-orm";
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { Auth } from "./auth.ts";
 import { forbidden, notFound, unauthenticated } from "./http.ts";
@@ -18,6 +19,17 @@ export interface UserEnv {
 
 export interface OrgEnv {
   Variables: { user: SessionUser; principal: Principal };
+}
+
+/** The station a route under `/stations/:stationId` is about. */
+export interface StationContext {
+  id: string;
+  /** IANA time zone of its broadcast day. */
+  timezone: string;
+}
+
+export interface StationEnv {
+  Variables: { user: SessionUser; principal: Principal; station: StationContext };
 }
 
 /** Reads the session cookie; answers 401 without one. */
@@ -75,4 +87,32 @@ export function requireInOrg(principal: Principal, permission: OrgPermission): v
 export function requireAtStation(principal: Principal, permission: StationPermission, stationId: string): void {
   if (canAtStation(principal, permission, stationId)) return;
   throw canAtStation(principal, "station.view", stationId) ? forbidden() : notFound();
+}
+
+/**
+ * For routes under `/orgs/:orgId/stations/:stationId`: the station must exist in the caller's
+ * organisation and the caller must be allowed to see it. Anything else is "not found".
+ */
+export const requireStation = (db: Db) =>
+  createMiddleware<StationEnv>(async (c, next) => {
+    const principal = c.get("principal");
+    const stationId = c.req.param("stationId");
+    if (!stationId || !isId("station", stationId)) throw notFound();
+    requireAtStation(principal, "station.view", stationId);
+    const [found] = await db.withOrg(principal.orgId, (tx) =>
+      tx
+        .select({ id: station.id, timezone: station.timezone })
+        .from(station)
+        .where(and(eq(station.orgId, principal.orgId), eq(station.id, stationId))),
+    );
+    if (!found) throw notFound();
+    c.set("station", found);
+    await next();
+  });
+
+/** A path parameter that must be an id of this kind; anything else is "not found". */
+export function idParam(c: Context, name: string, kind: Parameters<typeof isId>[0]): string {
+  const value = c.req.param(name);
+  if (!value || !isId(kind, value)) throw notFound();
+  return value;
 }

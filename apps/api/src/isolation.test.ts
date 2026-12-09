@@ -43,10 +43,52 @@ describe("organisations are kept apart", () => {
       categoryId: await library("/categories", { name: "Hits" }),
       dayPartId: await library("/day-parts", { name: "Always", hours: "1".repeat(168) }),
       attributeId: await library("/attributes", { name: "Language", values: ["Dutch"] }),
-      itemId: await library("/items", { kind: "song", title: "Binnen", artists: ["Marco Borsato"] }),
+      itemId: await library("/items", {
+        kind: "song",
+        title: "Binnen",
+        artists: ["Marco Borsato"],
+        cues: { outMs: 200_000 },
+      }),
     });
     const [artist] = await api.t.admin("select id from artist where org_id = $1", [victim.orgId]);
     examples["artistId"] = String(artist?.["id"]);
+
+    // The victim's station has programming and a schedule of its own.
+    const atStation = async (method: string, path: string, body: unknown): Promise<unknown> => {
+      const reply = await api.call(method, `/api/orgs/${victim.orgId}/stations/${examples["stationId"]}${path}`, {
+        cookie: victim.owner.cookie,
+        body,
+      });
+      if (reply.status >= 300) throw new Error(`${method} ${path} answered ${reply.status}`);
+      return reply.body;
+    };
+    const day = "2040-05-14";
+    const clockId = Id.parse(
+      await atStation("POST", "/clocks", {
+        name: "Day",
+        elements: [{ kind: "item", itemId: examples["itemId"] }],
+      }),
+    ).id;
+    const templateId = Id.parse(
+      await atStation("POST", "/day-templates", {
+        name: "Every day",
+        hours: Array.from({ length: 24 }, () => clockId),
+      }),
+    ).id;
+    await atStation("PUT", `/special-days/${day}`, { templateId });
+    await atStation("POST", "/schedule/generate", { from: day, allowMissingAudio: true });
+    const [entry] = await api.t.admin("select id, hour_id from schedule_entry where org_id = $1 order by id limit 1", [
+      victim.orgId,
+    ]);
+    Object.assign(examples, {
+      clockId,
+      templateId,
+      day,
+      feedId: Id.parse(await atStation("POST", "/feeds", { name: "News", kind: "news", expectedMs: 180_000 })).id,
+      breakTypeId: Id.parse(await atStation("POST", "/break-types", { name: "Mid-hour", expectedMs: 60_000 })).id,
+      hourId: String(entry?.["hour_id"]),
+      entryId: String(entry?.["id"]),
+    });
   });
 
   afterAll(async () => {

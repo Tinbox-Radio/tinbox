@@ -1,0 +1,852 @@
+import { inOrder, newId, type Tx } from "@tinbox/db";
+import {
+  artist,
+  category,
+  item,
+  itemArtist,
+  scheduleEntry,
+  scheduleHour,
+  specialDay,
+  type EntryOrigin,
+  type ItemKind,
+} from "@tinbox/db/schema";
+import {
+  addDays,
+  generate,
+  hash32,
+  HOUR_MS,
+  hoursOfDay,
+  retime,
+  weekdayOf,
+  type Clock,
+  type DayHour,
+  type HourRequest,
+  type Library,
+  type LibraryItem,
+  type PlannedHour,
+  type Play,
+  type Start,
+} from "@tinbox/scheduler";
+import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { StationContext } from "../principal.ts";
+import {
+  listBreakTypes,
+  listFeeds,
+  readClocks,
+  readDayTemplates,
+  readRules,
+  readWeek,
+  type ClockJson,
+} from "./programming.ts";
+
+/**
+ * A station's schedule: generating hours from its clocks (packages/scheduler does the picking),
+ * reading them back, and the changes a person makes to an hour.
+ */
+
+/** Faults that mean a file cannot go on air, whatever else is allowed. */
+const UNPLAYABLE = ["unreadable", "silent"];
+
+const ItemRow = z.object({
+  id: z.string(),
+  kind: z.enum(["song", "jingle", "spot", "promo", "other"]),
+  title_key: z.string(),
+  cue_in_ms: z.number().nullable(),
+  segue_ms: z.number().nullable(),
+  cue_out_ms: z.number().nullable(),
+  media_ms: z.number().nullable(),
+  has_audio: z.boolean(),
+  playable: z.boolean(),
+  hours: z.string().nullable(),
+  artist_ids: z.array(z.string()),
+  category_ids: z.array(z.string()),
+});
+
+/** An item's time on air: from where playback starts to where the next item starts. */
+function airTime(row: z.output<typeof ItemRow>): number | null {
+  const start = row.cue_in_ms ?? 0;
+  const end = row.segue_ms ?? row.cue_out_ms ?? row.media_ms;
+  return end !== null && end > start ? end - start : null;
+}
+
+/**
+ * What the generator may pick from: live items with a known length and, unless the caller allows
+ * otherwise, stored audio. A file that cannot be played is never offered.
+ */
+export async function loadLibrary(tx: Tx, orgId: string, allowMissingAudio: boolean): Promise<Library> {
+  const items = await loadItems(tx, orgId, allowMissingAudio, null);
+  const categories = await tx
+    .select({ id: category.id, parentId: category.parentId })
+    .from(category)
+    .where(eq(category.orgId, orgId));
+  return { items, categories };
+}
+
+/** The items the generator may pick, or just the ones named. */
+async function loadItems(
+  tx: Tx,
+  orgId: string,
+  allowMissingAudio: boolean,
+  onlyIds: readonly string[] | null,
+): Promise<LibraryItem[]> {
+  if (onlyIds?.length === 0) return [];
+  const only = onlyIds === null ? sql`` : sql`and i.id in ${[...onlyIds]}`;
+  const found = await tx.execute(
+    sql`select i.id, i.kind::text as kind, i.title_key, i.cue_in_ms, i.segue_ms, i.cue_out_ms,
+               m.duration_ms as media_ms,
+               (i.media_file_id is not null) as has_audio,
+               not (coalesce(m.faults, '{}') && ${sql.raw(`'{${UNPLAYABLE.join(",")}}'::text[]`)}) as playable,
+               d.hours,
+               coalesce((select array_agg(ia.artist_id order by ia.position) from item_artist ia
+                          where ia.org_id = i.org_id and ia.item_id = i.id), '{}') as artist_ids,
+               coalesce((select array_agg(ic.category_id order by ic.category_id) from item_category ic
+                          where ic.org_id = i.org_id and ic.item_id = i.id), '{}') as category_ids
+          from item i
+          left join media_file m on m.org_id = i.org_id and m.id = i.media_file_id
+          left join day_part d on d.org_id = i.org_id and d.id = i.day_part_id
+         where i.org_id = ${orgId} and i.archived_at is null ${only}
+         order by i.id`,
+  );
+  const items: LibraryItem[] = [];
+  for (const row of ItemRow.array().parse(found.rows)) {
+    const durationMs = airTime(row);
+    if (durationMs === null || !row.playable || (!row.has_audio && !allowMissingAudio)) continue;
+    items.push({
+      id: row.id,
+      kind: row.kind,
+      titleKey: row.title_key,
+      artistIds: row.artist_ids,
+      categoryIds: row.category_ids,
+      durationMs,
+      hours: row.hours,
+    });
+  }
+  return items;
+}
+
+/**
+ * One schedule change at a time per station: two people generating the same day would otherwise
+ * both write its hours. Held until the transaction ends.
+ */
+async function lockSchedule(tx: Tx, stationId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`schedule:${stationId}`}, 0))`);
+}
+
+/** Everything that says which clock plays when, loaded once per request. */
+interface Programme {
+  clocks: Map<string, Clock>;
+  templates: Map<string, (string | null)[]>;
+  week: (string | null)[];
+  special: Map<string, string>;
+}
+
+async function loadProgramme(tx: Tx, orgId: string, stationId: string, library: Library): Promise<Programme> {
+  const durations = new Map(library.items.map((entry) => [entry.id, entry.durationMs]));
+  const lengthOf = (itemId: string | null): number => (itemId === null ? 0 : (durations.get(itemId) ?? 0));
+  const feeds = new Map(
+    (await listFeeds(tx, orgId, stationId)).map((feed) => [
+      feed.id,
+      lengthOf(feed.introItemId) + feed.expectedMs + lengthOf(feed.outroItemId),
+    ]),
+  );
+  const breaks = new Map(
+    (await listBreakTypes(tx, orgId, stationId)).map((type) => [
+      type.id,
+      lengthOf(type.openItemId) + type.expectedMs + lengthOf(type.closeItemId),
+    ]),
+  );
+  const toClock = (clock: ClockJson): Clock => ({
+    id: clock.id,
+    elements: clock.elements.map((element) => {
+      if (element.kind === "bulletin") return { ...element, durationMs: feeds.get(element.feedId) ?? 0 };
+      if (element.kind === "break") return { ...element, durationMs: breaks.get(element.breakTypeId) ?? 0 };
+      return element;
+    }),
+  });
+  const clocks = new Map((await readClocks(tx, orgId, stationId)).map((clock) => [clock.id, toClock(clock)]));
+  const templates = new Map((await readDayTemplates(tx, orgId, stationId)).map((entry) => [entry.id, entry.hours]));
+  const { days: week } = await readWeek(tx, orgId, stationId);
+  const special = new Map(
+    (
+      await tx
+        .select({ day: specialDay.day, templateId: specialDay.templateId })
+        .from(specialDay)
+        .where(and(eq(specialDay.orgId, orgId), eq(specialDay.stationId, stationId)))
+    ).map((row) => [row.day, row.templateId]),
+  );
+  return { clocks, templates, week, special };
+}
+
+function clockFor(programme: Programme, hour: DayHour): Clock | null {
+  const templateId = programme.special.get(hour.day) ?? programme.week[weekdayOf(hour.day) - 1] ?? null;
+  const clockId = templateId === null ? null : (programme.templates.get(templateId)?.[hour.hour] ?? null);
+  return clockId === null ? null : (programme.clocks.get(clockId) ?? null);
+}
+
+/** An hour ends with a cut when the next hour's clock starts with an element fixed at its top. */
+function endOf(programme: Programme, next: DayHour | undefined): HourRequest["endsWith"] {
+  const first = next ? clockFor(programme, next)?.elements[0] : undefined;
+  return first?.start.kind === "fixed" && first.start.offsetMs === 0 ? "cut" : "overrun";
+}
+
+const Count = z.object({ item_id: z.string(), at: z.coerce.number() });
+
+/** Each item's most recent play before an instant: what aired and what is planned to. */
+async function lastPlayedBefore(tx: Tx, orgId: string, stationId: string, before: Date): Promise<Map<string, number>> {
+  const found = await tx.execute(
+    sql`select item_id, (extract(epoch from max(at)) * 1000)::bigint as at from (
+          select p.item_id, p.started_at as at from play p
+           where p.org_id = ${orgId} and p.station_id = ${stationId} and p.item_id is not null
+             and p.started_at < ${before}
+          union all
+          select e.item_id, h.starts_at + e.offset_ms * interval '1 millisecond' from schedule_entry e
+            join schedule_hour h on h.org_id = e.org_id and h.id = e.hour_id
+           where h.org_id = ${orgId} and h.station_id = ${stationId} and h.starts_at < ${before}
+             and e.item_id is not null and not e.reserve
+        ) plays group by item_id`,
+  );
+  return new Map(
+    Count.array()
+      .parse(found.rows)
+      .map((row) => [row.item_id, row.at]),
+  );
+}
+
+/** Plays that stand in a window, planned or aired, leaving out the hours about to be generated. */
+async function playsAround(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  from: Date,
+  to: Date,
+  without: readonly string[],
+): Promise<Play[]> {
+  const skip = without.length > 0 ? sql`and h.id not in ${[...without]}` : sql``;
+  const found = await tx.execute(
+    sql`select p.item_id, (extract(epoch from p.started_at) * 1000)::bigint as at from play p
+         where p.org_id = ${orgId} and p.station_id = ${stationId} and p.item_id is not null
+           and p.started_at >= ${from} and p.started_at < ${to}
+        union all
+        select e.item_id, (extract(epoch from h.starts_at) * 1000)::bigint + e.offset_ms from schedule_entry e
+          join schedule_hour h on h.org_id = e.org_id and h.id = e.hour_id
+         where h.org_id = ${orgId} and h.station_id = ${stationId}
+           and h.starts_at >= ${new Date(from.getTime() - HOUR_MS)} and h.starts_at < ${to}
+           and e.item_id is not null and not e.reserve ${skip}`,
+  );
+  return Count.array()
+    .parse(found.rows)
+    .map((row) => ({ itemId: row.item_id, at: row.at }));
+}
+
+type HourRow = typeof scheduleHour.$inferSelect;
+type EntryRow = typeof scheduleEntry.$inferSelect;
+
+function startOf(row: EntryRow): Start {
+  return row.startKind === "follow" || row.startOffsetMs === null
+    ? { kind: "follow" }
+    : { kind: row.startKind, offsetMs: row.startOffsetMs };
+}
+
+export interface GenerateOptions {
+  from: string;
+  days: number;
+  /** Also hours that have a schedule already and have not started; their locked entries stay. */
+  replace: boolean;
+  allowMissingAudio: boolean;
+}
+
+export interface GenerateResult {
+  /** Hours given a schedule in this call. */
+  generated: number;
+  /** Hours left as they were: scheduled already, or on air or past. */
+  kept: number;
+  entries: number;
+  /** Hours the generator had something to say about. */
+  hoursWithWarnings: number;
+}
+
+interface Target {
+  hour: DayHour;
+  existing: HourRow | null;
+  next: DayHour | undefined;
+}
+
+/** Generates and stores a run of hours that follow each other directly. */
+async function generateRun(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  run: readonly Target[],
+  programme: Programme,
+  library: Library,
+  now: Date,
+): Promise<{ entries: number; hoursWithWarnings: number }> {
+  const first = run[0];
+  const last = run.at(-1);
+  if (!first || !last) return { entries: 0, hoursWithWarnings: 0 };
+  const rules = await readRules(tx, orgId, stationId);
+  const separationMs = Math.max(rules.artistSeparationMin, rules.titleSeparationMin) * 60_000;
+  const start = new Date(first.hour.startsAt);
+  const replacedIds = run.flatMap((target) => (target.existing ? [target.existing.id] : []));
+
+  // What a person locked stays: by the clock element it fills.
+  const locked = new Map<string, Map<number, EntryRow>>();
+  if (replacedIds.length > 0) {
+    const rows = await tx
+      .select()
+      .from(scheduleEntry)
+      .where(
+        and(eq(scheduleEntry.orgId, orgId), inArray(scheduleEntry.hourId, replacedIds), eq(scheduleEntry.locked, true)),
+      );
+    for (const row of rows) {
+      const ofHour = locked.get(row.hourId) ?? new Map<number, EntryRow>();
+      ofHour.set(row.element, row);
+      locked.set(row.hourId, ofHour);
+    }
+  }
+
+  const [before] = await tx
+    .select({ carryOutMs: scheduleHour.carryOutMs })
+    .from(scheduleHour)
+    .where(
+      and(
+        eq(scheduleHour.orgId, orgId),
+        eq(scheduleHour.stationId, stationId),
+        eq(scheduleHour.startsAt, new Date(first.hour.startsAt - HOUR_MS)),
+      ),
+    );
+
+  const seed = hash32(`${stationId}:${first.hour.startsAt}:${now.getTime()}`);
+  const requests = run.map((target): HourRequest => {
+    const pins = new Map<number, string>();
+    for (const [element, row] of target.existing ? (locked.get(target.existing.id) ?? []) : []) {
+      if (row.itemId !== null) pins.set(element, row.itemId);
+    }
+    return {
+      startsAt: target.hour.startsAt,
+      weekHour: target.hour.weekHour,
+      clock: clockFor(programme, target.hour),
+      endsWith: endOf(programme, target.next),
+      pins: pins.size > 0 ? pins : null,
+    };
+  });
+  // What a person put in an hour stays there, also when its audio is not stored yet. It joins
+  // no category, so no slot picks it.
+  const known = new Set(library.items.map((entry) => entry.id));
+  const pinned = new Set(requests.flatMap((request) => [...(request.pins?.values() ?? [])]));
+  const chosen = await loadItems(
+    tx,
+    orgId,
+    true,
+    [...pinned].filter((id) => !known.has(id)),
+  );
+  const planned = generate({
+    library: {
+      categories: library.categories,
+      items:
+        chosen.length > 0
+          ? [...library.items, ...chosen.map((entry) => ({ ...entry, categoryIds: [] }))]
+          : library.items,
+    },
+    rules: {
+      artistSeparationMs: rules.artistSeparationMin * 60_000,
+      titleSeparationMs: rules.titleSeparationMin * 60_000,
+      rotationSpreadPct: rules.rotationSpreadPct,
+      enforceDayParts: rules.enforceDayParts,
+    },
+    hours: requests,
+    lastPlayed: await lastPlayedBefore(tx, orgId, stationId, start),
+    around: await playsAround(
+      tx,
+      orgId,
+      stationId,
+      new Date(first.hour.startsAt - separationMs),
+      new Date(last.hour.startsAt + HOUR_MS + separationMs),
+      replacedIds,
+    ),
+    seed,
+    carryInMs: before?.carryOutMs ?? 0,
+  });
+
+  if (replacedIds.length > 0) {
+    await tx
+      .delete(scheduleEntry)
+      .where(and(eq(scheduleEntry.orgId, orgId), inArray(scheduleEntry.hourId, replacedIds)));
+  }
+  const hourRows: (typeof scheduleHour.$inferInsert)[] = [];
+  const hourUpdates: (() => Promise<unknown>)[] = [];
+  const entryRows: (typeof scheduleEntry.$inferInsert)[] = [];
+  let hoursWithWarnings = 0;
+  for (const [index, target] of run.entries()) {
+    const plan: PlannedHour | undefined = planned[index];
+    const request = requests[index];
+    if (!plan || !request) continue;
+    if (plan.warnings.length > 0) hoursWithWarnings++;
+    const values = {
+      clockId: plan.clockId,
+      seed,
+      carryInMs: plan.carryInMs,
+      carryOutMs: plan.carryOutMs,
+      endsWith: request.endsWith,
+      warnings: plan.warnings,
+      generatedAt: now,
+    };
+    const hourId = target.existing?.id ?? newId("scheduleHour");
+    if (target.existing) {
+      const revision = target.existing.revision + 1;
+      hourUpdates.push(() =>
+        tx
+          .update(scheduleHour)
+          .set({ ...values, revision })
+          .where(eq(scheduleHour.id, hourId)),
+      );
+    } else {
+      hourRows.push({
+        id: hourId,
+        orgId,
+        stationId,
+        startsAt: new Date(target.hour.startsAt),
+        day: target.hour.day,
+        hour: target.hour.hour,
+        ...values,
+      });
+    }
+    const kept = target.existing ? locked.get(target.existing.id) : undefined;
+    for (const [position, entry] of plan.entries.entries()) {
+      // A locked entry keeps what it was: a pick someone held on to still shows why it was picked.
+      const old = entry.origin === "pinned" ? kept?.get(entry.element) : undefined;
+      const origin: EntryOrigin = entry.origin === "pinned" ? (old?.origin ?? "manual") : entry.origin;
+      entryRows.push({
+        id: old?.id ?? newId("scheduleEntry"),
+        orgId,
+        hourId,
+        position,
+        element: entry.element,
+        kind: entry.kind,
+        origin,
+        itemId: entry.itemId,
+        feedId: entry.feedId,
+        breakTypeId: entry.breakTypeId,
+        categoryIds: entry.categoryIds ? [...entry.categoryIds] : null,
+        startKind: entry.start.kind,
+        startOffsetMs: entry.start.kind === "follow" ? null : entry.start.offsetMs,
+        offsetMs: entry.offsetMs,
+        durationMs: entry.durationMs,
+        reserve: entry.reserve,
+        locked: entry.origin === "pinned",
+        why: entry.origin === "pinned" ? (old?.why ?? null) : entry.why,
+      });
+    }
+  }
+  if (hourRows.length > 0) await tx.insert(scheduleHour).values(hourRows);
+  await inOrder(hourUpdates);
+  for (let from = 0; from < entryRows.length; from += 1000) {
+    // oxlint-disable-next-line no-await-in-loop
+    await tx.insert(scheduleEntry).values(entryRows.slice(from, from + 1000));
+  }
+  await flowOn(tx, orgId, stationId, last.hour.startsAt, planned.at(-1)?.carryOutMs ?? 0);
+  return { entries: entryRows.length, hoursWithWarnings };
+}
+
+/**
+ * Lays an hour out again from what flows into it: every entry's planned start and what stands in
+ * reserve. Returns what flows out of it. The hour's revision goes up, so a box fetches it again.
+ */
+async function layOut(tx: Tx, orgId: string, hour: HourRow, carryInMs: number): Promise<number> {
+  const entries = await tx
+    .select()
+    .from(scheduleEntry)
+    .where(and(eq(scheduleEntry.orgId, orgId), eq(scheduleEntry.hourId, hour.id)))
+    .orderBy(asc(scheduleEntry.position));
+  const laidOut = retime(
+    entries.map((row) => ({ start: startOf(row), durationMs: row.durationMs })),
+    carryInMs,
+    hour.endsWith,
+  );
+  for (const [index, row] of entries.entries()) {
+    const offsetMs = laidOut.offsets[index] ?? null;
+    if (offsetMs === row.offsetMs) continue;
+    // oxlint-disable-next-line no-await-in-loop
+    await tx
+      .update(scheduleEntry)
+      .set({ offsetMs, reserve: offsetMs === null })
+      .where(eq(scheduleEntry.id, row.id));
+  }
+  await tx
+    .update(scheduleHour)
+    .set({ carryInMs, carryOutMs: laidOut.carryOutMs, revision: hour.revision + 1 })
+    .where(eq(scheduleHour.id, hour.id));
+  return laidOut.carryOutMs;
+}
+
+/** The most hours a change is followed into: a day, far more than any item runs. */
+const FLOW_LIMIT = 24;
+
+/**
+ * After an hour changed, the hours that follow it start where it now ends. Stops at the first
+ * hour that starts as it did before, which an hour that begins on a fixed element always does.
+ */
+async function flowOn(tx: Tx, orgId: string, stationId: string, afterStartsAt: number, carryOutMs: number) {
+  let carry = carryOutMs;
+  for (let step = 1; step <= FLOW_LIMIT; step++) {
+    // oxlint-disable-next-line no-await-in-loop
+    const [next] = await tx
+      .select()
+      .from(scheduleHour)
+      .where(
+        and(
+          eq(scheduleHour.orgId, orgId),
+          eq(scheduleHour.stationId, stationId),
+          eq(scheduleHour.startsAt, new Date(afterStartsAt + step * HOUR_MS)),
+        ),
+      );
+    if (!next || next.carryInMs === carry) return;
+    // oxlint-disable-next-line no-await-in-loop
+    carry = await layOut(tx, orgId, next, carry);
+  }
+}
+
+/** The hours of a range of days, each with the hour that follows it. */
+function hoursOf(station: StationContext, from: string, days: number): Target[] {
+  const hours: DayHour[] = [];
+  for (let offset = 0; offset <= days; offset++) hours.push(...hoursOfDay(addDays(from, offset), station.timezone));
+  const inRange = hours.filter((hour) => hour.day < addDays(from, days));
+  return inRange.map((hour, index) => ({ hour, existing: null, next: hours[index + 1] }));
+}
+
+async function existingHours(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  targets: readonly Target[],
+): Promise<Map<number, HourRow>> {
+  const first = targets[0];
+  const last = targets.at(-1);
+  if (!first || !last) return new Map();
+  const rows = await tx
+    .select()
+    .from(scheduleHour)
+    .where(
+      and(
+        eq(scheduleHour.orgId, orgId),
+        eq(scheduleHour.stationId, stationId),
+        gte(scheduleHour.startsAt, new Date(first.hour.startsAt)),
+        lt(scheduleHour.startsAt, new Date(last.hour.startsAt + HOUR_MS)),
+      ),
+    );
+  return new Map(rows.map((row) => [row.startsAt.getTime(), row]));
+}
+
+/**
+ * Gives every hour of the days a schedule. Hours that have one are left alone unless `replace`
+ * is set; an hour that has started is never touched.
+ */
+export async function generateSchedule(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  options: GenerateOptions,
+  now: Date,
+): Promise<GenerateResult> {
+  await lockSchedule(tx, station.id);
+  const targets = hoursOf(station, options.from, options.days);
+  const existing = await existingHours(tx, orgId, station.id, targets);
+  const todo: Target[] = [];
+  for (const target of targets) {
+    const row = existing.get(target.hour.startsAt) ?? null;
+    const started = target.hour.startsAt <= now.getTime();
+    // An hour on air without a schedule gets one, so a new station can start at once; an hour
+    // that is over gets none, because nothing of it would ever play.
+    if (row ? !options.replace || started : target.hour.startsAt + HOUR_MS <= now.getTime()) continue;
+    todo.push({ ...target, existing: row });
+  }
+  const result: GenerateResult = {
+    generated: todo.length,
+    kept: targets.length - todo.length,
+    entries: 0,
+    hoursWithWarnings: 0,
+  };
+  if (todo.length === 0) return result;
+
+  const library = await loadLibrary(tx, orgId, options.allowMissingAudio);
+  const programme = await loadProgramme(tx, orgId, station.id, library);
+  // Hours that follow each other are generated together; a gap starts a new run, which reads the
+  // history again so that what stands in the gap counts.
+  let run: Target[] = [];
+  const runs: Target[][] = [];
+  for (const target of todo) {
+    const previous = run.at(-1);
+    if (previous && target.hour.startsAt !== previous.hour.startsAt + HOUR_MS) {
+      runs.push(run);
+      run = [];
+    }
+    run.push(target);
+  }
+  runs.push(run);
+  for (const next of runs) {
+    // One run after the other: each reads what the one before it wrote.
+    // oxlint-disable-next-line no-await-in-loop
+    const done = await generateRun(tx, orgId, station.id, next, programme, library, now);
+    result.entries += done.entries;
+    result.hoursWithWarnings += done.hoursWithWarnings;
+  }
+  return result;
+}
+
+export type RegenerateOutcome = "done" | "not_found" | "started";
+
+/** Generates one hour again, keeping its locked entries. An hour that has started stays. */
+export async function regenerateHour(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  hourId: string,
+  allowMissingAudio: boolean,
+  now: Date,
+): Promise<RegenerateOutcome> {
+  await lockSchedule(tx, station.id);
+  const [row] = await tx
+    .select()
+    .from(scheduleHour)
+    .where(and(eq(scheduleHour.orgId, orgId), eq(scheduleHour.stationId, station.id), eq(scheduleHour.id, hourId)));
+  if (!row) return "not_found";
+  if (row.startsAt.getTime() <= now.getTime()) return "started";
+  // The hour is found again among the hours of its own day and the next: the day gives it its
+  // place in the week, the next hour says how it ends.
+  const target = hoursOf(station, row.day, 1).find((entry) => entry.hour.startsAt === row.startsAt.getTime());
+  if (!target) return "not_found";
+  const library = await loadLibrary(tx, orgId, allowMissingAudio);
+  const programme = await loadProgramme(tx, orgId, station.id, library);
+  await generateRun(tx, orgId, station.id, [{ ...target, existing: row }], programme, library, now);
+  return "done";
+}
+
+export interface EntryJson {
+  id: string;
+  position: number;
+  element: number;
+  kind: EntryRow["kind"];
+  origin: EntryOrigin;
+  itemId: string | null;
+  feedId: string | null;
+  breakTypeId: string | null;
+  categoryIds: string[] | null;
+  start: Start;
+  /** Planned start in the hour; null for a reserve entry. */
+  offsetMs: number | null;
+  durationMs: number;
+  reserve: boolean;
+  locked: boolean;
+  /** Why this item, for a pick: see `Why` in @tinbox/scheduler. */
+  why: unknown;
+}
+
+export interface HourJson {
+  id: string;
+  startsAt: string;
+  day: string;
+  hour: number;
+  clockId: string | null;
+  revision: number;
+  endsWith: HourRow["endsWith"];
+  carryInMs: number;
+  carryOutMs: number;
+  warnings: unknown;
+  generatedAt: string;
+  entries: EntryJson[];
+}
+
+export interface ItemRef {
+  title: string;
+  kind: ItemKind;
+  artists: string[];
+}
+
+export interface ScheduleJson {
+  hours: HourJson[];
+  /** Every item the hours name, also in a pick's "passed over" and "next in line". */
+  items: Record<string, ItemRef>;
+}
+
+const entryJson = (row: EntryRow): EntryJson => ({
+  id: row.id,
+  position: row.position,
+  element: row.element,
+  kind: row.kind,
+  origin: row.origin,
+  itemId: row.itemId,
+  feedId: row.feedId,
+  breakTypeId: row.breakTypeId,
+  categoryIds: row.categoryIds,
+  start: startOf(row),
+  offsetMs: row.offsetMs,
+  durationMs: row.durationMs,
+  reserve: row.reserve,
+  locked: row.locked,
+  why: row.why,
+});
+
+/** The item ids a pick's record names. */
+const WhyIds = z.object({
+  passedOver: z.array(z.object({ itemId: z.string() })).default([]),
+  nextInLine: z.array(z.string()).default([]),
+});
+
+async function itemRefs(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promise<Record<string, ItemRef>> {
+  const refs: Record<string, ItemRef> = {};
+  const wanted = [...ids];
+  for (let from = 0; from < wanted.length; from += 5000) {
+    const chunk = wanted.slice(from, from + 5000);
+    // One query after the other: the transaction's connection takes one at a time.
+    // oxlint-disable-next-line no-await-in-loop
+    const rows = await tx
+      .select({ id: item.id, title: item.title, kind: item.kind })
+      .from(item)
+      .where(and(eq(item.orgId, orgId), inArray(item.id, chunk)));
+    for (const row of rows) refs[row.id] = { title: row.title, kind: row.kind, artists: [] };
+    // oxlint-disable-next-line no-await-in-loop
+    const names = await tx
+      .select({ itemId: itemArtist.itemId, name: artist.name })
+      .from(itemArtist)
+      .innerJoin(artist, and(eq(artist.orgId, itemArtist.orgId), eq(artist.id, itemArtist.artistId)))
+      .where(and(eq(itemArtist.orgId, orgId), inArray(itemArtist.itemId, chunk)))
+      .orderBy(asc(itemArtist.itemId), asc(itemArtist.position));
+    for (const row of names) refs[row.itemId]?.artists.push(row.name);
+  }
+  return refs;
+}
+
+async function hoursJson(tx: Tx, orgId: string, rows: readonly HourRow[]): Promise<ScheduleJson> {
+  if (rows.length === 0) return { hours: [], items: {} };
+  const entries = await tx
+    .select()
+    .from(scheduleEntry)
+    .where(
+      and(
+        eq(scheduleEntry.orgId, orgId),
+        inArray(
+          scheduleEntry.hourId,
+          rows.map((row) => row.id),
+        ),
+      ),
+    )
+    .orderBy(asc(scheduleEntry.hourId), asc(scheduleEntry.position));
+  const ofHour = new Map<string, EntryJson[]>();
+  const ids = new Set<string>();
+  for (const row of entries) {
+    const list = ofHour.get(row.hourId);
+    if (list) list.push(entryJson(row));
+    else ofHour.set(row.hourId, [entryJson(row)]);
+    if (row.itemId !== null) ids.add(row.itemId);
+    const named = WhyIds.safeParse(row.why);
+    if (!named.success) continue;
+    for (const passed of named.data.passedOver) ids.add(passed.itemId);
+    for (const next of named.data.nextInLine) ids.add(next);
+  }
+  return {
+    hours: rows.map((row) => ({
+      id: row.id,
+      startsAt: row.startsAt.toISOString(),
+      day: row.day,
+      hour: row.hour,
+      clockId: row.clockId,
+      revision: row.revision,
+      endsWith: row.endsWith,
+      carryInMs: row.carryInMs,
+      carryOutMs: row.carryOutMs,
+      warnings: row.warnings,
+      generatedAt: row.generatedAt.toISOString(),
+      entries: ofHour.get(row.id) ?? [],
+    })),
+    items: await itemRefs(tx, orgId, ids),
+  };
+}
+
+/** The scheduled hours of the days, in order. A day or an hour without a schedule is not listed. */
+export async function readSchedule(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  from: string,
+  days: number,
+): Promise<ScheduleJson> {
+  const rows = await tx
+    .select()
+    .from(scheduleHour)
+    .where(
+      and(
+        eq(scheduleHour.orgId, orgId),
+        eq(scheduleHour.stationId, stationId),
+        gte(scheduleHour.day, from),
+        lt(scheduleHour.day, addDays(from, days)),
+      ),
+    )
+    .orderBy(asc(scheduleHour.startsAt));
+  return hoursJson(tx, orgId, rows);
+}
+
+export async function readHour(tx: Tx, orgId: string, stationId: string, hourId: string): Promise<ScheduleJson | null> {
+  const rows = await tx
+    .select()
+    .from(scheduleHour)
+    .where(and(eq(scheduleHour.orgId, orgId), eq(scheduleHour.stationId, stationId), eq(scheduleHour.id, hourId)));
+  return rows.length === 0 ? null : hoursJson(tx, orgId, rows);
+}
+
+export type EntryChange =
+  | { outcome: "done"; hourId: string; before: EntryJson; after: EntryJson }
+  | { outcome: "not_found" | "started" | "not_an_item" | "item_unavailable" };
+
+/**
+ * Puts another item in an entry, or locks and unlocks it. A swapped entry is locked unless the
+ * caller says otherwise, and the hour is laid out again around its new length.
+ */
+export async function changeEntry(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  entryId: string,
+  change: { itemId?: string | undefined; locked?: boolean | undefined },
+  now: Date,
+): Promise<EntryChange> {
+  await lockSchedule(tx, stationId);
+  const [found] = await tx
+    .select({ entry: scheduleEntry, hour: scheduleHour })
+    .from(scheduleEntry)
+    .innerJoin(
+      scheduleHour,
+      and(eq(scheduleHour.orgId, scheduleEntry.orgId), eq(scheduleHour.id, scheduleEntry.hourId)),
+    )
+    .where(and(eq(scheduleEntry.orgId, orgId), eq(scheduleHour.stationId, stationId), eq(scheduleEntry.id, entryId)));
+  if (!found) return { outcome: "not_found" };
+  if (found.hour.startsAt.getTime() <= now.getTime()) return { outcome: "started" };
+  const before = entryJson(found.entry);
+
+  // A bulletin or a break is filled by its own module; only an item's place is a person's to change.
+  if (found.entry.kind !== "item") return { outcome: "not_an_item" };
+  if (change.itemId !== undefined && change.itemId !== found.entry.itemId) {
+    // Without audio is fine here: a person chose it, and the hour is checked before it goes to a box.
+    const [chosen] = await loadItems(tx, orgId, true, [change.itemId]);
+    if (!chosen) return { outcome: "item_unavailable" };
+    await tx
+      .update(scheduleEntry)
+      .set({
+        itemId: chosen.id,
+        durationMs: chosen.durationMs,
+        origin: "manual",
+        why: null,
+        locked: change.locked ?? true,
+      })
+      .where(eq(scheduleEntry.id, entryId));
+    const carryOutMs = await layOut(tx, orgId, found.hour, found.hour.carryInMs);
+    if (carryOutMs !== found.hour.carryOutMs) {
+      await flowOn(tx, orgId, stationId, found.hour.startsAt.getTime(), carryOutMs);
+    }
+  } else if (change.locked !== undefined) {
+    await tx.update(scheduleEntry).set({ locked: change.locked }).where(eq(scheduleEntry.id, entryId));
+  }
+  const [after] = await tx.select().from(scheduleEntry).where(eq(scheduleEntry.id, entryId));
+  if (!after) return { outcome: "not_found" };
+  return { outcome: "done", hourId: found.hour.id, before, after: entryJson(after) };
+}

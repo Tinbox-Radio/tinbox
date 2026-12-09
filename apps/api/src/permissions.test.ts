@@ -42,7 +42,12 @@ describe("permissions", () => {
 
   test("several roles at one station add up", () => {
     const both = member({ stn_a: ["viewer", "admin"] });
-    expect(permissionsAtStation(both, "stn_a")).toEqual(["station.view", "station.manage", "audit.view"]);
+    expect(permissionsAtStation(both, "stn_a")).toEqual([
+      "station.view",
+      "station.manage",
+      "audit.view",
+      "programming.edit",
+    ]);
   });
 
   test("what the stations share needs the role at any one station", () => {
