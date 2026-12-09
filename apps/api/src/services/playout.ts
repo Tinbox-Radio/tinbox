@@ -27,6 +27,7 @@ import {
   type BuiltDay,
   type FeedPlay,
   type NeededFile,
+  type NotPlayable,
   type PlannedEntry,
   type PlannedHour,
   type PlayItem,
@@ -160,6 +161,23 @@ async function loadItems(tx: Tx, orgId: string, ids: Iterable<string>): Promise<
     }
   }
   return items;
+}
+
+/**
+ * Why each of the items named cannot go on air, for those that cannot: the same judgement a
+ * day log is made with, so what is named here is what a box is not given.
+ */
+export async function notPlayable(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promise<Map<string, NotPlayable>> {
+  const reasons = new Map<string, NotPlayable>();
+  if (ids.size === 0) return reasons;
+  const items = await loadItems(tx, orgId, ids);
+  for (const id of ids) {
+    const item = items.get(id);
+    // The loudness target sets a clip's gain, never whether it can play.
+    const made = item === undefined ? { reason: "unknown_item" as const } : clipOf(item, DEFAULT_PLAYOUT);
+    if ("reason" in made) reasons.set(id, made.reason);
+  }
+  return reasons;
 }
 
 const freshRuleOf = (row: { freshRule: "any" | "max_age" | "same_day"; maxAgeMin: number | null }): FreshRule =>

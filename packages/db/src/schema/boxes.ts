@@ -100,7 +100,7 @@ export const boxEntry = pgTable(
     boxId: text("box_id").notNull(),
     outboxId: text("outbox_id").notNull(),
     seq: bigint("seq", { mode: "number" }).notNull(),
-    /** The entry's kind: `as_run`, `reading` or `alarm`. */
+    /** The entry's kind: `as_run`, `on_air`, `reading` or `alarm`. */
     kind: text("kind").notNull(),
     /** When it happened, by the box's clock. */
     at: timestamptz("at").notNull(),

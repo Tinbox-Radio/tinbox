@@ -158,8 +158,8 @@
   Only the on-air box's reports become `play` rows (source `box`, library items that sounded);
   a standby's are kept in `box_entry` and count for nothing. A play is made from an `as_run`
   entry, which comes when a clip has ended. An `on_air` entry comes when a clip starts and is
-  only kept: the newest one of the on-air box, as long as no `as_run` entry with the same `at`
-  followed it, is what the station plays now. A reading of the box itself (source
+  only kept: the newest one of the on-air box, as long as the box has not said that this clip
+  or a later one has left the air, is what the station plays now (see "On air" below). A reading of the box itself (source
   `box`, a metric of `BoxMetric`) also becomes the newest of its kind in `reading_now`
   (`noteReadings`: a backlog that arrives late never replaces a newer number), and every batch
   measures the box's clock against ours (`sentAt` minus now). A box in the list for people
@@ -167,6 +167,20 @@
   box up before its organisation is known is `db.withSystem("box-sign-in")`, in two places only:
   by code and by id.
   Not there yet: a limit on how often a stranger may try the open paths (comes with deployment).
+- On air: `GET .../stations/:stationId/on-air` (`routes/on-air.ts`, `services/on-air.ts`), for
+  anyone who sees the station: `now`, the `box` on air (with `heard`: it spoke to the cloud in
+  the last minute), `current` (the clip on air: its title, artists, category, the break or feed
+  it is `of`, `startedAt`, `endsAt`, `cut` when a fixed start will end it, `introMs`), `next`
+  (up to three entries with `expectedAt`, also of the hour after) and `hour` (the hour of the
+  station's wall clock: `scheduled`, and its `rows`). A row is an entry of the schedule with how
+  it went (`played`, `on_air`, `queued`, `skipped`, `failed`; a `note`: `fallback`, `stale`,
+  `cut`), or something that aired without being planned (`kind` `emergency` or `other`). The
+  rules are `onAirView()` of `@tinbox/playout`; the service reads what they need (the two
+  schedule hours, the on-air box's newest `on_air` entry and its `as_run` entries from ten
+  minutes before the hour) and puts names to ids. Nothing is taken to have played because its
+  time has come: only the box says so. An item entry whose item cannot play (`notPlayable` of
+  the playout service: the judgement a day log is made with) is not expected and says why
+  (`problem`). A spot on air goes by its title, as in the breaks list; whose it is, is not said.
 - Monitoring, for people: `.../stations/:stationId/monitoring` (`routes/monitoring.ts`,
   `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
   `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest

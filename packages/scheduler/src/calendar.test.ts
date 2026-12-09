@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addDays, hoursOfDay, isDay, wallTime, weekdayOf } from "./calendar.ts";
+import { addDays, hoursOfDay, hourStartAt, isDay, wallTime, weekdayOf } from "./calendar.ts";
 import { HOUR_MS } from "./model.ts";
 
 describe("dates", () => {
@@ -73,6 +73,21 @@ describe("the hours of a day", () => {
     const hours = hoursOfDay("2026-12-09", "Asia/Kathmandu");
     expect(hours).toHaveLength(24);
     expect(new Date(hours[0]?.startsAt ?? 0).toISOString()).toBe("2026-12-08T18:15:00.000Z");
+  });
+
+  test("an instant lies in the hour of the wall clock that started last, in any zone", () => {
+    const at = Date.parse("2026-12-09T13:23:07.250Z");
+    expect(hourStartAt(at, "Europe/Brussels")).toBe(Date.parse("2026-12-09T13:00:00.000Z"));
+    expect(hourStartAt(at, "Asia/Kathmandu")).toBe(Date.parse("2026-12-09T13:15:00.000Z"));
+    expect(hourStartAt(at, "Asia/Kolkata")).toBe(Date.parse("2026-12-09T12:30:00.000Z"));
+    // The first instant of an hour is in that hour, the last one before it in the hour before.
+    const top = Date.parse("2026-12-09T14:00:00.000Z");
+    expect(hourStartAt(top, "Europe/Brussels")).toBe(top);
+    expect(hourStartAt(top - 1, "Europe/Brussels")).toBe(top - HOUR_MS);
+    // Every hour of a day the clocks change starts where the day's own list says.
+    for (const hour of hoursOfDay("2026-10-25", "Europe/Brussels")) {
+      expect(hourStartAt(hour.startsAt + 59 * 60_000 + 59_999, "Europe/Brussels")).toBe(hour.startsAt);
+    }
   });
 
   test("zones far from Greenwich get their own day", () => {
