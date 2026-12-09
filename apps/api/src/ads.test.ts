@@ -78,7 +78,7 @@ describe("advertisers, spots and campaigns", () => {
   let salesElsewhere: Person; // ad sales at second only
   let today: string;
   let opticians: string;
-  let lantern: string;
+  let alfa: string;
   let spotA: string;
   let spotB: string;
   let song: string;
@@ -91,9 +91,9 @@ describe("advertisers, spots and campaigns", () => {
 
   const day = (offset: number): string => addDays(today, offset);
 
-  /** A campaign of Lantern with one spot; rules and everything else as given. */
+  /** A campaign of Alfa with one spot; rules and everything else as given. */
   const booking = (more: Record<string, unknown> = {}) => ({
-    advertiserId: lantern,
+    advertiserId: alfa,
     name: "Spring glasses",
     startsOn: day(10),
     endsOn: day(20),
@@ -121,8 +121,8 @@ describe("advertisers, spots and campaigns", () => {
 
     const item = async (body: unknown): Promise<string> =>
       made(await api.call("POST", `/api/orgs/${org.orgId}/library/items`, { cookie: org.owner.cookie, body }));
-    spotA = await item({ kind: "spot", title: "Lantern spring", code: "CP00000310", cues: { outMs: 20_000 } });
-    spotB = await item({ kind: "spot", title: "Lantern summer", code: "CP00000311", cues: { outMs: 30_000 } });
+    spotA = await item({ kind: "spot", title: "Alfa spring", code: "CP00000310", cues: { outMs: 20_000 } });
+    spotB = await item({ kind: "spot", title: "Alfa summer", code: "CP00000311", cues: { outMs: 30_000 } });
     song = await item({ kind: "song", title: "Zomer", artists: ["De Zon"], cues: { outMs: 180_000 } });
   });
 
@@ -158,26 +158,26 @@ describe("advertisers, spots and campaigns", () => {
   describe("advertisers", () => {
     test("an advertiser is made with what the station knows about them", async () => {
       const reply = await ads(sales).send("POST", "/advertisers", {
-        name: "Optiek Lantern",
+        name: "Optiek Alfa",
         sectorId: opticians,
-        email: "info@lantern.example",
+        email: "info@alfa.example",
         notes: "  Pays per quarter.  ",
         phone: "",
       });
-      lantern = made(reply);
+      alfa = made(reply);
       expect(Advertiser.parse(reply.body)).toMatchObject({
-        name: "Optiek Lantern",
+        name: "Optiek Alfa",
         sectorId: opticians,
-        email: "info@lantern.example",
+        email: "info@alfa.example",
         notes: "Pays per quarter.",
         archived: false,
       });
       expect(reply.body).toMatchObject({ phone: null });
-      expect(ok(Advertiser, await ads(sales).get(`/advertisers/${lantern}`)).name).toBe("Optiek Lantern");
+      expect(ok(Advertiser, await ads(sales).get(`/advertisers/${alfa}`)).name).toBe("Optiek Alfa");
     });
 
     test("what is wrong with an advertiser is refused", async () => {
-      expect(await ads(sales).send("POST", "/advertisers", { name: "optiek  lantern" })).toMatchObject({
+      expect(await ads(sales).send("POST", "/advertisers", { name: "optiek  alfa" })).toMatchObject({
         status: 409,
         body: { error: { code: "name_taken" } },
       });
@@ -193,16 +193,16 @@ describe("advertisers, spots and campaigns", () => {
     });
 
     test("only what is sent changes, and an archived advertiser leaves the list", async () => {
-      const cafe = made(await ads(sales).send("POST", "/advertisers", { name: "Café Anchor", phone: "09 123" }));
-      const patched = await ads(sales).send("PATCH", `/advertisers/${cafe}`, { contactName: "Guido", archived: true });
+      const cafe = made(await ads(sales).send("POST", "/advertisers", { name: "Café Gamma", phone: "09 123" }));
+      const patched = await ads(sales).send("PATCH", `/advertisers/${cafe}`, { contactName: "Gus", archived: true });
       expect(patched).toMatchObject({
         status: 200,
-        body: { name: "Café Anchor", phone: "09 123", contactName: "Guido", archived: true },
+        body: { name: "Café Gamma", phone: "09 123", contactName: "Gus", archived: true },
       });
       const listed = ok(z.array(Advertiser), await ads(sales).get("/advertisers"));
-      expect(listed.map((entry) => entry.name)).toEqual(["Optiek Lantern"]);
+      expect(listed.map((entry) => entry.name)).toEqual(["Optiek Alfa"]);
       const all = ok(z.array(Advertiser), await ads(sales).get("/advertisers?archived=true"));
-      expect(all.map((entry) => entry.name)).toEqual(["Café Anchor", "Optiek Lantern"]);
+      expect(all.map((entry) => entry.name)).toEqual(["Café Gamma", "Optiek Alfa"]);
       expect((await ads(sales).send("DELETE", `/advertisers/${cafe}`)).status).toBe(204);
     });
 
@@ -216,30 +216,30 @@ describe("advertisers, spots and campaigns", () => {
 
   describe("spots", () => {
     test("a spot from the library becomes an advertiser's spot", async () => {
-      const reply = await ads(sales).send("PUT", `/spots/${spotA}`, { advertiserId: lantern, voice: "An" });
+      const reply = await ads(sales).send("PUT", `/spots/${spotA}`, { advertiserId: alfa, voice: "An" });
       expect(ok(Spot, reply)).toEqual({
         itemId: spotA,
-        advertiserId: lantern,
+        advertiserId: alfa,
         voice: "An",
-        title: "Lantern spring",
+        title: "Alfa spring",
         code: "CP00000310",
         durationMs: 20_000,
         hasAudio: false,
       });
-      expect((await ads(sales).send("PUT", `/spots/${spotB}`, { advertiserId: lantern })).status).toBe(200);
-      const listed = ok(z.array(Spot), await ads(sales).get(`/spots?advertiserId=${lantern}`));
+      expect((await ads(sales).send("PUT", `/spots/${spotB}`, { advertiserId: alfa })).status).toBe(200);
+      const listed = ok(z.array(Spot), await ads(sales).get(`/spots?advertiserId=${alfa}`));
       expect(listed.map((entry) => [entry.title, entry.voice])).toEqual([
-        ["Lantern spring", "An"],
-        ["Lantern summer", null],
+        ["Alfa spring", "An"],
+        ["Alfa summer", null],
       ]);
     });
 
     test("music is not sold, and an item that is not there is not found", async () => {
-      expect(await ads(sales).send("PUT", `/spots/${song}`, { advertiserId: lantern })).toMatchObject({
+      expect(await ads(sales).send("PUT", `/spots/${song}`, { advertiserId: alfa })).toMatchObject({
         status: 409,
         body: { error: { code: "not_a_spot" } },
       });
-      const missing = await ads(sales).send("PUT", "/spots/itm_00000000000000000000000000", { advertiserId: lantern });
+      const missing = await ads(sales).send("PUT", "/spots/itm_00000000000000000000000000", { advertiserId: alfa });
       expect(missing.status).toBe(404);
       const stranger = await ads(sales).send("PUT", `/spots/${spotB}`, {
         advertiserId: "adv_00000000000000000000000000",
@@ -299,7 +299,7 @@ describe("advertisers, spots and campaigns", () => {
       expect(await names("?status=running")).toEqual(["Now"]);
       expect(await names("?status=finished")).toEqual(["Then"]);
       expect(await names("?status=planned")).toEqual(["Spring glasses"]);
-      expect(await names(`?advertiserId=${lantern}`)).toEqual(["Then", "Now", "Spring glasses"]);
+      expect(await names(`?advertiserId=${alfa}`)).toEqual(["Then", "Now", "Spring glasses"]);
       expect((await ads(sales).send("DELETE", `/campaigns/${running}`)).status).toBe(204);
       expect((await ads(sales).send("DELETE", `/campaigns/${finished}`)).status).toBe(204);
     });
@@ -365,12 +365,12 @@ describe("advertisers, spots and campaigns", () => {
         status: 409,
         body: { error: { code: "in_use" } },
       });
-      expect(await ads(sales).send("DELETE", `/advertisers/${lantern}`)).toMatchObject({
+      expect(await ads(sales).send("DELETE", `/advertisers/${alfa}`)).toMatchObject({
         status: 409,
         body: { error: { code: "in_use" } },
       });
       expect((await ads(sales).send("DELETE", `/spots/${spotB}`)).status).toBe(204);
-      expect((await ads(sales).send("PUT", `/spots/${spotB}`, { advertiserId: lantern })).status).toBe(200);
+      expect((await ads(sales).send("PUT", `/spots/${spotB}`, { advertiserId: alfa })).status).toBe(200);
     });
 
     test("a campaign that never aired can be removed", async () => {
@@ -387,8 +387,8 @@ describe("advertisers, spots and campaigns", () => {
       expect((await ads(programmer).get("/campaigns")).status).toBe(200);
       expect((await ads(programmer).send("POST", "/advertisers", { name: "Mine" })).status).toBe(403);
       expect((await ads(programmer).send("POST", "/campaigns", booking())).status).toBe(403);
-      expect((await ads(programmer).send("PUT", `/spots/${spotA}`, { advertiserId: lantern })).status).toBe(403);
-      for (const path of ["/sectors", "/advertisers", `/advertisers/${lantern}`, "/spots", "/campaigns"]) {
+      expect((await ads(programmer).send("PUT", `/spots/${spotA}`, { advertiserId: alfa })).status).toBe(403);
+      for (const path of ["/sectors", "/advertisers", `/advertisers/${alfa}`, "/spots", "/campaigns"]) {
         expect((await ads(viewer).get(path)).status).toBe(403);
       }
       expect((await ads(viewer).send("POST", "/sectors", { name: "Mine" })).status).toBe(403);

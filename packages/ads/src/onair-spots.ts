@@ -5,7 +5,7 @@ import type { SourceBreak, SourceSpot } from "./fill.ts";
  * file per day, `YYYYMMDD.asc`, in Windows-1252 with fixed columns.
  *
  *     202612090703 pingel 01            PINGLE BEFORE
- *     202612090703 CP00000310           harbourcycles                         Sam
+ *     202612090703 CP00000310           fietsen de molen                         De Molen
  *     202612090703 pingel 02            PINGLE AFTER
  *
  * Columns: 1-12 date and time of the break, 14-33 the file to play, 35-74 the title, 76-100 the
