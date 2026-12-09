@@ -21,4 +21,13 @@ One package per system a station can move from. `caliope/` is the first and the 
 - A mapping rule that rests on a guess about the old system is checked against its real data
   first, and the check is written next to the rule (see `cuesOf` in `caliope/src/map.ts`).
 - Tests never need the real database: `caliope/src/fixture.ts` builds a small one in a schema of
-  the test database. Queries on one connection run one at a time (`inOrder` from `@tinbox/db`).
+  the test database. Queries on one connection run one at a time (`inOrder` from `@tinbox/db`;
+  `readInChunks` in `links.ts` for reads by a long list of keys).
+- OnAir Spots (Caliope's ad planner) follows the same three layers on an export folder of CSV
+  files: `spots-source.ts`, `spots-map.ts`, `spots-load.ts` (`importSpots`), links under the source
+  `onair-spots`. An importer never depends on `apps/api`: what must happen after it (planning the
+  days whose ads changed) is passed in as a callback (`SpotsOptions.replan`), and
+  `apps/api/src/services/import-spots.ts` wires it to `replanAds`.
+- Fixtures hold invented names only. A customer's export (clients, campaigns) never goes into the
+  repository; `spots-fixture.ts` has rows shaped like the real ones, and `spotsFixture(days)` moves
+  its two live campaigns for tests that plan against today's date.
