@@ -29,11 +29,18 @@ Hear a day log without a sound card: `cargo run --release -p tinbox-engine -- re
 --media <folder> --out hour.wav [--from <instant>] [--seconds 3600] [--editions e.json] [--filler f.json]`.
 It prints every start, end, skip and failure with its instant. An hour takes about 7 seconds.
 
+Run the engine as the box does: `tinbox-engine run --state <folder> --media <folder> --output <null |
+command> [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for everything that
+happens. `--output null` plays to nobody at the clock's pace; on a machine with PipeWire the command
+is `"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -"`.
+
 ## The engine
 
 Time is counted in frames at 48 kHz since 1970 (`FrameTime`); a millisecond is 48 frames, so every
-instant of the cloud is a whole frame. Nothing in `crates/engine` reads a clock: `Player::render(at,
-block)` is told the instant of the block's first frame.
+instant of the cloud is a whole frame. Only `clock.rs` reads a clock: `Player::render(at, block)` is
+told the instant of the block's first frame, and everything that waits or measures takes a `Clock`.
+
+Playing a log:
 
 - `log.rs`: the contract's `DayLog` in frames. The engine never refuses a log: cue points out of
   order and start times that go back are bent into order.
@@ -52,22 +59,54 @@ block)` is told the instant of the block's first frame.
   bulletin, outro, or the slot's own clip, or nothing. When nothing of the log may play, the
   emergency list does. Three files in a row that do not open are passed over at once; from the
   fourth on each keeps its place in time, so a box without its files does not run through the day.
-- `render.rs`, `cli.rs`: rendering to a WAV file, and the command above.
+- `render.rs`, `cli.rs`: rendering to a WAV file, and the commands above.
 - Everything the player keeps is bounded: tails (`TAILS`), events (`EVENTS`, the oldest is pushed
   out and counted), the entries remembered to find the place in a new log.
 - Tests play made-up audio (`src/testing.rs`: every sample known) and assert starts to the frame
   and levels to the bit; `player/tests.rs` also renders generated days. A change to a rule of play
   starts with a test there.
-- Not there yet: the real-time loop and the sound card (the player runs on the thread that feeds
-  the card's buffer, not on the card's own thread), the control socket beyond its messages, and
-  preloading the next file.
+
+In real time (`run`), two threads with a ring between them:
+
+- `ring.rs`: half a second of frames, one writer, one reader, atomic cells (no `unsafe`).
+- `output.rs`: the `Pump` thread moves the ring to the `Output` a chunk (10 ms) at a time and hands
+  over silence when the ring is empty, so the output is never kept waiting: its pace is the measure
+  of time. It notes after every chunk when it went (`Progress`). Once running it allocates nothing
+  and takes no lock (`tests/no_alloc.rs`). `CommandOutput` pipes 32-bit floats to a command
+  (`pw-cat`) and starts it again when it stops, after a wait that grows; `NullOutput` goes by the
+  clock. An output that takes audio faster than the clock (a file) is held to it.
+- `discipline.rs`: a sound card's crystal is off by seconds a day, so the count of frames and the
+  time of day drift apart. The discipline (pure) is told when the ring's first frame is heard going
+  by the latest measurement, smooths that, and moves the engine's time by at most 5 ms before a
+  block; a difference over 250 ms that stands for a second is a clock that was set (or an output
+  that stood still) and is taken at once. Moving time never touches a sound that plays, only what
+  is still to start.
+- `feeder.rs`: `Feeder::step(clock reading)` renders what fits in the ring, each block for the
+  instant at which it will be heard (output progress + clock + `latency`), and says what happened
+  (`Note`). After a jump of more than 10 s it calls `Player::resync`, which finds the place in the
+  log by the time as after a start. All of the engine's behaviour in real time is tested here, on
+  made-up clocks and a made-up card (`testing::{FakeClock, Card}`).
+- `state.rs`: the folder the agent writes and the engine reads every five seconds:
+  `days/<YYYY-MM-DD>.json` (a `DayLog`), `editions.json` (`FeedEdition[]`), `filler.json`
+  (`Clip[]`, the emergency list). Files must be written under another name and moved into place. The
+  days from yesterday to the day after tomorrow (UTC) are read; those not ended play as one log,
+  three at most. A file that cannot be read changes nothing and is said once; a file taken away
+  takes its day with it.
+- `live.rs`: the two threads and the loop around `Feeder::step`. `tests/live.rs` runs it for three
+  seconds on real files.
+- Not there yet: PipeWire without `pw-cat` in between (the latency through the pipe, about 200 ms,
+  must be measured on the box and given as `--latency-ms`), the control socket beyond its
+  messages, the as-run journal (events go to standard output), stopping on a signal at a hard cut,
+  a second output for the stream encoder, and preloading the next file.
 
 ## Rules (the box runs for months)
 
 - `unsafe` is forbidden; `unwrap`, `panic!` and `mem::forget` are denied outside tests (workspace lints).
 - Every channel, queue and cache is bounded. Unbounded growth is a bug even if it is slow.
-- The audio thread never allocates, locks or does I/O (`assert_no_alloc` test when the loop lands).
-- Scheduling logic takes time as an argument; tests drive a `SimClock`, never sleep.
+- The thread that feeds the output never allocates or locks, and waits for nothing but the output
+  (`crates/engine/tests/no_alloc.rs`, with the `assert_no_alloc` allocator).
+- Scheduling logic takes time as an argument; tests drive a made-up clock and never sleep. The few
+  tests that need real time or real processes are under `tests/` and say so.
 - Wire types: `serde` with `deny_unknown_fields`; enums tagged on `kind`, snake_case.
 - Every message type has a round-trip test; the box <-> cloud golden fixtures live in `packages/contract/fixtures`.
 - Audio tests read the small files in `crates/audio/tests/fixtures` (made once with ffmpeg by

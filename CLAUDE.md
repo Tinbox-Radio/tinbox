@@ -43,6 +43,7 @@ box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (Ope
 | Web app / API                | `bun run dev:web` / `bun run dev:api`                                                    |
 | Audio analyser               | `cargo build --release -p tinbox-analyze` (the worker's tests use it when it is built)   |
 | Hear a day log               | `cargo run --release -p tinbox-engine -- render --log ... --media ... --out hour.wav`    |
+| Run the engine in real time  | `cargo run --release -p tinbox-engine -- run --state ... --media ... --output null`      |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.
 

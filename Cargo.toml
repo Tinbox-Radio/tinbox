@@ -38,6 +38,8 @@ ebur128 = "0.1.11"
 # engine: sample-rate conversion to the output's 48 kHz
 rubato = "5.1.0"
 proptest = "1.12.0"
+# tests only: an allocator that tells when the output thread allocates
+assert_no_alloc = { version = "1.1.2", features = ["warn_debug"] }
 sha2 = "0.11.3"
 hound = "3.5.1"
 # build-time contract generation
