@@ -224,6 +224,7 @@ function checksOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">, nam
     const broken = brokenOf(entry, hour);
     for (const rule of broken) checks.push({ word: RULE_BADGES[rule], tone: "warning" });
     if (broken.length === 0) checks.push({ word: "Rules met", tone: "ok" });
+    if (entry.why?.fitted === true) checks.push({ word: "Picked to fit", tone: "neutral" });
     if (entry.locked) checks.push({ word: "Locked", tone: "neutral" });
   } else if (entry.start.kind === "follow") {
     checks.push({ word: "From clock", tone: "neutral" });

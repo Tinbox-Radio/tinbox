@@ -25,6 +25,11 @@ import { createRng, hash32 } from "./rng.ts";
  * the hour is full, or after a fixed or soft element has taken over, becomes a reserve entry. Only
  * entries that are expected to play count as plays, so an item never loses its turn to a slot that
  * does not air.
+ *
+ * Fit: close to a fixed or soft start, or to the end of an hour that ends with a cut, the length
+ * of a pick matters: one that starts seconds before the start is cut after seconds. There the
+ * pick is the longest rested in the first tenth of the rotation whose length loses the least
+ * (`fitCost`), and its `Why` says so (`fitted`). Everywhere else the rotation alone decides.
  */
 export function generate(input: GenerateInput): PlannedHour[] {
   const state = createState(input);
@@ -45,6 +50,11 @@ export function generate(input: GenerateInput): PlannedHour[] {
 /** The items a set of categories draws from, longest rested first. */
 interface Pool {
   order: string[];
+  /** How long a short and a long item of the pool are (one in ten is shorter, one in ten longer). */
+  shortMs: number;
+  longMs: number;
+  /** How long its longest item is. */
+  maxMs: number;
 }
 
 interface State {
@@ -145,7 +155,9 @@ function poolFor(state: State, categoryIds: readonly string[]): Pool {
   const rank = (itemId: string): number => state.lastPlayed.get(itemId) ?? Number.NEGATIVE_INFINITY;
   const tie = (itemId: string): number => hash32(`${state.tieSeed}:${itemId}`);
   const order = [...ids].toSorted((a, b) => rank(a) - rank(b) || tie(a) - tie(b) || (a < b ? -1 : 1));
-  const pool: Pool = { order };
+  const lengths = order.map((itemId) => state.items.get(itemId)?.durationMs ?? 0).toSorted((a, b) => a - b);
+  const lengthAt = (share: number): number => lengths[Math.round(share * (lengths.length - 1))] ?? 0;
+  const pool: Pool = { order, shortMs: lengthAt(0.1), longMs: lengthAt(0.9), maxMs: lengthAt(1) };
   state.pools.set(key, pool);
   for (const itemId of order) push(state.poolsOf, itemId, pool);
   return pool;
@@ -208,6 +220,41 @@ const LISTED = 5;
 const NEXT_IN_LINE = 3;
 const RESERVE_REST_MS = 24 * HOUR_MS;
 
+/** What a pick should fit into: the time left before something takes over. */
+export interface Fit {
+  /** How long the pick may be to end where the next fixed or soft start, or the hour's end, takes over. */
+  targetMs: number;
+  /** No other pick follows before that start: what this one leaves open stays open. */
+  last: boolean;
+}
+
+/** Losing this much to a start is not worth leaving the rotation for: it falls in a song's last notes. */
+const FIT_TOLERANCE_MS = 10_000;
+/**
+ * How far down the rotation a pick may come from for its length: this share of the pool (or the
+ * station's own spread, when that is wider), and never more than this many. On a made-up
+ * library of 200 to 1,000 songs a tenth brings what the last song of an hour loses from about
+ * 110 seconds to under 10, and every song still plays as often as the next.
+ */
+const FIT_SHARE = 0.1;
+const FIT_MOST = 60;
+
+/**
+ * What a pick of this length costs in air time when `fit.targetMs` is left before the next start.
+ * One that reaches the start loses what goes past it. A shorter one leaves time for a later pick:
+ * nothing is lost as long as an item of ordinary length (`shortMs` to `longMs`) still fits there,
+ * or two of them; where only part of one fits, that one loses its end. After the last pick, what
+ * is left stays open.
+ */
+export function fitCost(durationMs: number, fit: Fit, shortMs: number, longMs: number): number {
+  const left = fit.targetMs - durationMs;
+  if (left <= 0) return durationMs - fit.targetMs;
+  if (fit.last) return left;
+  if (left < shortMs) return shortMs - left;
+  if (left > longMs && left < 2 * shortMs) return 2 * shortMs - left;
+  return 0;
+}
+
 interface Choice {
   item: LibraryItem;
   why: Why;
@@ -215,7 +262,8 @@ interface Choice {
 
 /**
  * Picks for a slot. A real pick walks the rotation from the longest rested. A reserve pick starts
- * a third of the way in: an item that is neither due for its turn nor just played.
+ * a third of the way in: an item that is neither due for its turn nor just played. With a `fit`,
+ * the pick is checked against the time that is left: see `fitCost`.
  */
 function choose(
   state: State,
@@ -224,17 +272,23 @@ function choose(
   moment: Moment,
   reserve: boolean,
   random: () => number,
+  fit: Fit | null,
 ): Choice | null {
   const size = pool.order.length;
   if (size === 0) return null;
   const from = reserve ? Math.floor(size / 3) : 0;
   const wanted = reserve ? 1 : Math.max(1, Math.round((size * rules.rotationSpreadPct) / 100));
+  // Far from the next start no length loses anything: two of the longest and a short one still fit.
+  const near = !reserve && fit !== null && fit.targetMs < 2 * pool.maxMs + pool.shortMs ? fit : null;
+  /** How many of the rotation's first a pick may come from for its length: the spread's own share at least. */
+  const fitFrom = near === null ? 0 : Math.max(wanted, Math.min(FIT_MOST, Math.ceil(size * FIT_SHARE)));
+  const looked = Math.max(wanted + NEXT_IN_LINE, fitFrom);
   const passing: { item: LibraryItem; rank: number }[] = [];
   const passedOver: { itemId: string; rule: Rule }[] = [];
   let passedOverMore = 0;
   let mildest: { item: LibraryItem; rank: number; mask: number } | null = null;
 
-  for (let step = 0; step < size && passing.length < wanted + NEXT_IN_LINE; step++) {
+  for (let step = 0; step < size && passing.length < looked; step++) {
     const rank = (from + step) % size;
     const item = state.items.get(pool.order[rank] ?? "");
     if (!item) continue;
@@ -256,23 +310,37 @@ function choose(
   }
 
   const candidates = passing.slice(0, wanted);
-  const picked = candidates[Math.floor(random() * candidates.length)];
+  let picked = candidates[Math.floor(random() * candidates.length)];
+  let fitted = false;
+  if (picked && near !== null) {
+    const cost = (one: { item: LibraryItem }): number => fitCost(one.item.durationMs, near, pool.shortMs, pool.longMs);
+    // The rotation's own pick stays unless another loses clearly less; then the longest rested of those plays.
+    const first = passing.slice(0, fitFrom);
+    const fine = Math.min(...first.map(cost)) + FIT_TOLERANCE_MS;
+    const better = cost(picked) > fine ? first.find((one) => cost(one) <= fine) : undefined;
+    if (better) {
+      picked = better;
+      fitted = true;
+    }
+  }
   if (picked) {
+    const chosen = picked;
     return {
-      item: picked.item,
+      item: chosen.item,
       why: {
         pool: size,
-        rank: picked.rank,
-        lastPlayedAt: state.lastPlayed.get(picked.item.id) ?? null,
+        rank: chosen.rank,
+        lastPlayedAt: state.lastPlayed.get(chosen.item.id) ?? null,
         broken: [],
         passedOver: reserve ? [] : passedOver,
         passedOverMore: reserve ? 0 : passedOverMore,
         nextInLine: reserve
           ? []
           : passing
-              .filter((other) => other !== picked)
+              .filter((other) => other !== chosen)
               .slice(0, NEXT_IN_LINE)
               .map((other) => other.item.id),
+        ...(fitted ? { fitted: true as const } : {}),
       },
     };
   }
@@ -338,6 +406,33 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
   });
   // Neither takes anything over: a fixed element that is not there does not cut the song on air.
   const takeover = takeovers(elements, (index) => empty(index) || absent[index] === true);
+  /** How long the named item of an element is; 0 for one that is not in the library. */
+  const namedMs = (index: number, itemId: string): number =>
+    state.items.get(hour.pins?.get(index) ?? itemId)?.durationMs ?? 0;
+  /**
+   * What a pick at this place should fit into. What follows it directly and is no pick (a jingle,
+   * a break, a bulletin) is meant to play before the next start too, so its time is kept free.
+   * An hour that runs over loses nothing at its end: there the rotation alone decides.
+   */
+  const fitAt = (index: number, at: number): Fit | null => {
+    const until = takeover[index] ?? HOUR_MS;
+    if (until >= HOUR_MS && hour.endsWith === "overrun") return null;
+    let after = 0;
+    let last = true;
+    for (let next = index + 1; next < elements.length; next++) {
+      const element = elements[next];
+      if (element === undefined) break;
+      // It plays nothing and takes nothing over.
+      if (empty(next) || absent[next] === true) continue;
+      if (element.start.kind !== "follow") break;
+      if (element.kind === "category") {
+        last = false;
+        break;
+      }
+      after += element.kind === "item" ? namedMs(next, element.itemId) : Math.max(0, element.durationMs);
+    }
+    return { targetMs: until - at - after, last };
+  };
   const inHour = new Set<string>();
   /** Where the next entry that plays starts. */
   let clock = carryInMs;
@@ -417,7 +512,8 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
       }
       if (!item && element.kind === "category") {
         const random = createRng(hash32(`${seed}:${hour.startsAt}:${index}`));
-        const choice = choose(state, rules, poolFor(state, element.categoryIds), moment, reserve, random);
+        const fit = reserve ? null : fitAt(index, clock);
+        const choice = choose(state, rules, poolFor(state, element.categoryIds), moment, reserve, random, fit);
         if (!choice) {
           warnings.push({ kind: "empty_pool", element: index });
           continue;

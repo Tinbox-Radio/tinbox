@@ -123,6 +123,11 @@ export interface Why {
   passedOverMore: number;
   /** Who would have played otherwise: the next in line that break no rule. */
   nextInLine: string[];
+  /**
+   * Set when the pick is not the rotation's own: it stood a little further down the line and was
+   * taken for its length, which fits the time left before the next fixed or soft start.
+   */
+  fitted?: true;
 }
 
 export interface PlannedEntry {

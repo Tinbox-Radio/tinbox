@@ -225,6 +225,14 @@ seed, same hours.
   plays, never-played first. Rules (title and artist separation, day part, same item twice in an
   hour) pass a candidate over; when none passes, the mildest break wins and the hour gets a
   `rule_broken` warning. Every pick carries a `Why` record.
+- Fit: close to a fixed or soft start, or to the end of an hour that ends with a cut, a pick is
+  also judged by its length (`fitCost`): one that reaches the start loses what goes past it, a
+  shorter one costs what a later pick will lose (a song that starts for a minute). The rotation's
+  own pick stays unless another of the first tenth of the rotation (the spread's share when that
+  is wider, sixty at most) loses over ten seconds less; then the longest rested of those plays
+  and its `Why` says `fitted`. What follows the pick directly and is no pick (a jingle, a break)
+  keeps its time. Reserve picks, named and pinned items, and the end of an hour that runs over
+  are left to the rotation.
 - Entries that start at or after the next fixed element or the end of the hour are `reserve`
   (no offset): the box plays them only when the hour runs short. Reserve picks are not counted as
   plays and never take a song's turn.

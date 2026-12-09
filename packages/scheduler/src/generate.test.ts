@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { generate, retime } from "./generate.ts";
+import { fitCost, generate, retime } from "./generate.ts";
 import { HOUR_MS, type LibraryItem } from "./model.ts";
 import {
   adBreak,
@@ -420,6 +420,125 @@ describe("what a person fixed and what is missing", () => {
   test("an hour without a clock is empty and says so", () => {
     const [hour] = generate(inputOf(five, [hourAt(0, null)]));
     expect(hour).toMatchObject({ clockId: null, entries: [], warnings: [{ kind: "no_clock" }], carryOutMs: 0 });
+  });
+});
+
+/**
+ * Forty songs of three minutes that rested in the order of their numbers, some with another
+ * length (in minutes). A pick may come from the first tenth of its pool for its length: four here.
+ */
+const songsOf = (lengths: Record<number, number> = {}): LibraryItem[] =>
+  Array.from({ length: 40 }, (_, index) => song(`s${index}`, { durationMs: (lengths[index] ?? 3) * MINUTE }));
+const inTurn = new Map(Array.from({ length: 40 }, (_, index) => [`s${index}`, MONDAY - (100 - index) * HOUR_MS]));
+/** Songs of four minutes far down the rotation: enough of them that four minutes is an ordinary length. */
+const SOME_OF_FOUR = { 30: 4, 31: 4, 32: 4, 33: 4, 34: 4 };
+const fittedAt = (hour: ReturnType<typeof generate>[number] | undefined): boolean[] =>
+  (hour?.entries ?? []).map((entry) => entry.why?.fitted === true);
+
+describe("a pick that fits the time before the next start", () => {
+  test("the last song before a fixed start is the one whose length fits, from the first tenth of the rotation", () => {
+    // Seven minutes before the news: three for the first song, so four are left for the second.
+    const clock = clockOf(slot(), slot(), bulletin(3, fixedAt(7)), slot());
+    const [hour] = generate(inputOf(songsOf({ 2: 4, ...SOME_OF_FOUR }), [hourAt(0, clock)], { lastPlayed: inTurn }));
+    expect(aired(hour).slice(0, 3)).toEqual(["s0", "s2", "bulletin"]);
+    expect(offsets(hour).slice(0, 3)).toEqual([0, 3, 7]);
+    expect(fittedAt(hour).slice(0, 2)).toEqual([false, true]);
+    // The song that had rested longer was passed for its length, not for a rule: it is still next in line.
+    expect(hour?.entries[1]?.why).toMatchObject({
+      rank: 1,
+      broken: [],
+      passedOver: [],
+      nextInLine: ["s1", "s3", "s4"],
+    });
+    expect(aired(hour)[3]).toBe("s1");
+    expect(hour?.warnings.filter((warning) => warning.kind !== "short")).toEqual([]);
+  });
+
+  test("a song is not left to start for a minute: a pick before it makes the room come out", () => {
+    // Five minutes before the news and every song takes three, but for one of two minutes.
+    const clock = clockOf(slot(), slot(), slot(), bulletin(3, fixedAt(5)));
+    const [hour] = generate(inputOf(songsOf({ 3: 2 }), [hourAt(0, clock)], { lastPlayed: inTurn }));
+    expect(aired(hour)).toEqual(["s3", "s0", "bulletin"]);
+    expect(offsets(hour)).toEqual([0, 2, null, 5]);
+    expect(fittedAt(hour)).toEqual([true, false, false, false]);
+  });
+
+  test("a few seconds lost at the end of a song are not worth leaving the rotation for", () => {
+    const eightSeconds = 8 / 60;
+    const clock = clockOf(slot(), slot(), bulletin(3, fixedAt(6)));
+    const [hour] = generate(inputOf(songsOf({ 1: 3 + eightSeconds }), [hourAt(0, clock)], { lastPlayed: inTurn }));
+    expect(aired(hour)).toEqual(["s0", "s1", "bulletin"]);
+    expect(fittedAt(hour)).toEqual([false, false, false]);
+  });
+
+  test("a song further down the rotation than its first tenth is not taken for its length", () => {
+    const clock = clockOf(slot(), slot(), bulletin(3, fixedAt(7)));
+    // The only song of four minutes is the seventh in line: a minute stays open before the news instead.
+    const [hour] = generate(inputOf(songsOf({ 6: 4 }), [hourAt(0, clock)], { lastPlayed: inTurn }));
+    expect(aired(hour)).toEqual(["s0", "s1", "bulletin"]);
+    expect(fittedAt(hour)).toEqual([false, false, false]);
+    expect(hour?.warnings[0]).toEqual({ kind: "short", before: 2, shortMs: MINUTE });
+  });
+
+  test("what follows a pick before the start keeps its time: a break is not pushed out of the hour", () => {
+    const clock = clockOf(slot(), slot(), adBreak(1), bulletin(3, fixedAt(8)));
+    const [hour] = generate(
+      inputOf(songsOf({ 2: 4, 3: 4, ...SOME_OF_FOUR }), [hourAt(0, clock)], { lastPlayed: inTurn }),
+    );
+    // Four and three minutes of music, the break from seven to eight, the news on time.
+    expect(aired(hour)).toEqual(["s2", "s0", "break", "bulletin"]);
+    expect(offsets(hour)).toEqual([0, 4, 7, 8]);
+    expect(hour?.warnings).toEqual([{ kind: "short", before: "hour_end", shortMs: 49 * MINUTE }]);
+  });
+
+  test("a soft start is kept on time the same way", () => {
+    const clock = clockOf(slot(), slot(), bulletin(3, softAt(7)));
+    const [hour] = generate(inputOf(songsOf({ 2: 4, ...SOME_OF_FOUR }), [hourAt(0, clock)], { lastPlayed: inTurn }));
+    expect(aired(hour)).toEqual(["s0", "s2", "bulletin"]);
+    expect(offsets(hour)).toEqual([0, 3, 7]);
+    // Without the fit the news would have started a minute early.
+    expect(hour?.warnings.some((warning) => warning.kind === "early")).toBe(false);
+  });
+
+  test("the end of an hour that ends with a cut is a start like any other; one that runs over is left alone", () => {
+    const long = Array.from({ length: 12 }, (_, index) =>
+      song(`long${index}`, { durationMs: (index === 2 ? 25 : 20) * MINUTE }),
+    );
+    const rested = new Map(long.map((item, index) => [item.id, MONDAY - (100 - index) * HOUR_MS]));
+    const clock = clockOf(slot(), slot(), slot());
+    const [cut] = generate(inputOf(long, [hourAt(0, clock)], { lastPlayed: rested }));
+    expect(aired(cut)).toEqual(["long0", "long1", "long3"]);
+    expect(fittedAt(cut)).toEqual([false, false, true]);
+    const [over] = generate(inputOf(long, [hourAt(0, clock, { endsWith: "overrun" })], { lastPlayed: rested }));
+    expect(aired(over)).toEqual(["long0", "long1", "long2"]);
+    expect(over?.carryOutMs).toBe(5 * MINUTE);
+    expect(fittedAt(over)).toEqual([false, false, false]);
+  });
+
+  test("songs of one length are picked as the rotation has them, wherever the next start is", () => {
+    const clock = clockOf(slot(), slot(), slot(), bulletin(3, fixedAt(7)), slot());
+    const [hour] = generate(inputOf(songsOf(), [hourAt(0, clock)], { lastPlayed: inTurn }));
+    expect(aired(hour)).toEqual(["s0", "s1", "s2", "bulletin", "s3"]);
+    expect(fittedAt(hour).some(Boolean)).toBe(false);
+  });
+
+  test("what a length costs: what goes past the start, or what a later pick will lose", () => {
+    const short = 3 * MINUTE;
+    const long = 4.5 * MINUTE;
+    const cost = (minutes: number, leftMinutes: number, last = false): number =>
+      fitCost(minutes * MINUTE, { targetMs: leftMinutes * MINUTE, last }, short, long) / MINUTE;
+    // It reaches the start: what goes past it is cut.
+    expect(cost(4, 3.5)).toBe(0.5);
+    expect(cost(4, 4)).toBe(0);
+    // It leaves room for one more song, or for two.
+    expect(cost(3, 7)).toBe(0);
+    expect(cost(3, 9)).toBe(0);
+    // It leaves a minute: the next song, three minutes at least, loses two.
+    expect(cost(3, 4)).toBe(2);
+    // It leaves five: too long for one song, a minute too short for two.
+    expect(cost(3, 8)).toBe(1);
+    // Nothing follows: what is left stays open.
+    expect(cost(3, 4, true)).toBe(1);
   });
 });
 

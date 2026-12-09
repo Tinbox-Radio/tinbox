@@ -330,6 +330,8 @@ describe("the rows of an hour", () => {
   test("what a person did to an entry shows", () => {
     expect(checks({ origin: "manual", locked: true, why: null })).toEqual(["Placed by hand"]);
     expect(checks({ locked: true })).toEqual(["Rules met", "Locked"]);
+    // The generator took it for its length: it ends where the next start takes over.
+    expect(checks({ why: { broken: [], fitted: true } })).toEqual(["Rules met", "Picked to fit"]);
     expect(checks({ why: { broken: ["title_separation", "artist_separation", "day_part"] } })).toEqual([
       "Title separation",
       "Artist separation",

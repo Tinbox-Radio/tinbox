@@ -42,7 +42,8 @@ export const ScheduleEntry = z.object({
   /** It stays when the hour is generated again. */
   locked: z.boolean(),
   /** Why this item, for a pick: here only the rules it breaks. */
-  why: z.object({ broken: z.array(Rule) }).nullable(),
+  /** `fitted`: not the rotation's own pick, but one a little further down whose length fits the time before the next start. */
+  why: z.object({ broken: z.array(Rule), fitted: z.boolean().optional() }).nullable(),
 });
 export type ScheduleEntry = z.infer<typeof ScheduleEntry>;
 
