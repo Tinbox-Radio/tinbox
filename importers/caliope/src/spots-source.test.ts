@@ -89,6 +89,12 @@ describe("the export's dates", () => {
   });
 });
 
+/** The tunes of an export whose one edition names these two files. */
+const tunesOf = (before: string, after: string) =>
+  spotsExportOf(
+    spotsFixtureWith("edition", spotsCsv(["editionid", "tunebeforefile", "tuneafterfile"], [[1, before, after]])),
+  ).tunes;
+
 describe("an OnAir Spots export", () => {
   test("clients, commercials and blocks as plain data", () => {
     const source = spotsExportOf(SPOTS_FIXTURE);
@@ -109,6 +115,16 @@ describe("an OnAir Spots export", () => {
       { minute: 14, name: "Blok om 14", blockPosition: 2, event: 4, maxSpots: 10, maxMs: 300_000 },
       { minute: 42, name: "Reclame 42", blockPosition: 2, event: 4, maxSpots: 10, maxMs: 300_000 },
     ]);
+  });
+
+  test("the tunes around every block are known by the name of their file", () => {
+    expect(spotsExportOf(SPOTS_FIXTURE).tunes).toEqual({ before: "tune in", after: "tune out" });
+    // A path is cut down to the file; a name with dots keeps them; no file is no tune.
+    expect(tunesOf("U:\\Jingles\\Reclame\\pingel 01.mp3", "")).toEqual({ before: "pingel 01", after: null });
+    expect(tunesOf("ads/open.v2.wav", "  ")).toEqual({ before: "open.v2", after: null });
+    // A database without an edition names no tunes.
+    const none = spotsFixtureWith("edition", spotsCsv(["editionid", "tunebeforefile", "tuneafterfile"], []));
+    expect(spotsExportOf(none).tunes).toEqual({ before: null, after: null });
   });
 
   test("a campaign with its client, days and state", () => {

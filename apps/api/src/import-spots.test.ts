@@ -346,6 +346,39 @@ describe("OnAir Spots' campaigns in a station's breaks", () => {
     expect((await campaigns()).find((entry) => entry.name === "Koopjes")?.status).toBe("cancelled");
   });
 
+  test("the tunes Spots plays around every block become the break types' jingles, also in stored hours", async () => {
+    const generated = await station.send("POST", "/schedule/generate", {
+      from: day(2),
+      days: 1,
+      allowMissingAudio: true,
+    });
+    expect(generated.status).toBe(200);
+    expect(await hourOf(day(2), 10)).toEqual({ revision: 1, breaks: [30 * SECOND, 0, 0] });
+
+    // The library gets the two tunes, under the names of their files.
+    for (const code of ["Tune In", "TUNE OUT"]) {
+      const reply = await api.call("POST", `/api/orgs/${org.orgId}/library/items`, {
+        cookie: org.owner.cookie,
+        body: { kind: "jingle", title: code, code, cues: { outMs: 5 * SECOND } },
+      });
+      expect(reply.status).toBe(201);
+    }
+    const report = await run();
+    expect(report.breakJingles).toBe(2);
+    // This export has the sale again: it is no longer cancelled.
+    expect(report.campaigns).toEqual({ created: 0, updated: 1, unchanged: 5, cancelled: 0 });
+    // The break is its opening tune, its spot and its closing tune; one without spots still does not play.
+    const at10 = await hourOf(day(2), 10);
+    expect(at10.breaks).toEqual([40 * SECOND, 0, 0]);
+    expect(at10.revision).toBeGreaterThan(1);
+    const held = (await breaksOf(day(3))).breaks.find((entry) => entry.hour === 10 && entry.breakTypeId === top);
+    expect(held?.lengthMs).toBe(40 * SECOND);
+
+    const again = await run();
+    expect(again.breakJingles).toBe(0);
+    expect(again.planning).toBeNull();
+  });
+
   test("nothing became a 500", () => {
     expect(api.errors).toEqual([]);
   });

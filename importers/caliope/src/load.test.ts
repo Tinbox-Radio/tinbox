@@ -130,7 +130,7 @@ describe("importing a Caliope library", () => {
     });
     expect(report.notes).toEqual([
       { code: "no_length", count: 1, examples: ["155: WALKING ON SUNSHINE"] },
-      { code: "no_audio_file", count: 1, examples: ["25927: Dune Bakery - 02042019"] },
+      { code: "no_audio_file", count: 1, examples: ["25927: De Meeuw - 02042019"] },
       { code: "unused_sound_files", count: 1, examples: [] },
     ]);
   });
@@ -177,7 +177,7 @@ describe("importing a Caliope library", () => {
         attributes: ["Language=Engels", "Rating=5 stars"],
       },
       {
-        title: "Dune Bakery - 02042019",
+        title: "De Meeuw - 02042019",
         kind: "spot",
         code: null,
         album: null,
@@ -196,7 +196,7 @@ describe("importing a Caliope library", () => {
         attributes: null,
       },
       {
-        title: "Seaglass Jewels 031126",
+        title: "Juwelen zeester 031126",
         kind: "spot",
         code: "CP00000331",
         album: null,

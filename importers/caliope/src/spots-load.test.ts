@@ -4,7 +4,13 @@ import { breakType, importLink, item, org, station } from "@tinbox/db/schema";
 import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import { z } from "zod";
 import { SPOTS_FIXTURE } from "./spots-fixture.ts";
-import { describeSpotsReport, importSpots, type SpotsOptions, type SpotsReport } from "./spots-load.ts";
+import {
+  describeSpotsReport,
+  importSpots,
+  type SpotsOptions,
+  type SpotsReplan,
+  type SpotsReport,
+} from "./spots-load.ts";
 import type { SpotsExport } from "./spots-model.ts";
 import { spotsExportOf } from "./spots-source.ts";
 
@@ -80,9 +86,11 @@ describe("importing OnAir Spots' clients and campaigns", () => {
   const otherStation = newId("station");
   const top = newId("breakType");
   const mid = newId("breakType");
+  const tuneIn = newId("item");
+  const ownOpen = newId("item");
 
   /** What the import asked to plan, and what the caller's planning said. */
-  let planned: { from: string; to: string }[] = [];
+  let planned: SpotsReplan[] = [];
   const options = (now: Date, more: Partial<SpotsOptions> = {}): SpotsOptions => ({
     now,
     replan: (_tx, range) => {
@@ -179,19 +187,29 @@ describe("importing OnAir Spots' clients and campaigns", () => {
         code,
         ...more,
       });
-      await tx
-        .insert(item)
-        .values([
-          spot("CP00000001", "Zeezicht lente"),
-          spot("CP00000002", "De Duin koopjes (old)", { archivedAt: DAY_ONE }),
-          spot("cp00000002 ", "De Duin koopjes"),
-          spot("CP00000003", "Zeezicht lente V2"),
-          spot("CP00000004", "Het Strand vers brood"),
-          spot("CP00000009", "Nobody's spot"),
-        ]);
+      await tx.insert(item).values([
+        spot("CP00000001", "Zeezicht lente"),
+        spot("CP00000002", "De Duin koopjes (old)", { archivedAt: DAY_ONE }),
+        spot("cp00000002 ", "De Duin koopjes"),
+        spot("CP00000003", "Zeezicht lente V2"),
+        spot("CP00000004", "Het Strand vers brood"),
+        spot("CP00000009", "Nobody's spot"),
+        // The tune before every ad block, as Caliope has it; the tune after is not in the library.
+        spot("Tune In", "Ads open", { id: tuneIn, kind: "jingle" }),
+        spot("OWN", "Our own opening", { id: ownOpen, kind: "jingle" }),
+      ]);
       await tx.insert(breakType).values([
         { id: top, orgId, stationId, name: "After the news", nameKey: nameKey("After the news"), expectedMs: 60_000 },
-        { id: mid, orgId, stationId, name: "Mid-hour", nameKey: nameKey("Mid-hour"), expectedMs: 90_000, maxSpots: 4 },
+        {
+          id: mid,
+          orgId,
+          stationId,
+          name: "Mid-hour",
+          nameKey: nameKey("Mid-hour"),
+          expectedMs: 90_000,
+          maxSpots: 4,
+          openItemId: ownOpen,
+        },
       ]);
       await tx.insert(importLink).values(
         [
@@ -229,7 +247,8 @@ describe("importing OnAir Spots' clients and campaigns", () => {
       breakLimits: 2,
     });
     expect(report.planning).toEqual({ from: "2026-12-07", to: "2027-06-30", placed: 40, unplacedPlays: 2 });
-    expect(planned).toHaveLength(1);
+    expect(report.breakJingles).toBe(1);
+    expect(planned).toEqual([{ from: "2026-12-07", to: "2027-06-30", jingles: true }]);
     expect(await counts()).toEqual({
       sectors: 0,
       advertisers: 0,
@@ -276,6 +295,27 @@ describe("importing OnAir Spots' clients and campaigns", () => {
       { name: 'Bakkerij "Het Strand", Koksijde', reference: "AC00000003", sector: null },
       { name: "Brillen Noordzee", reference: "AC00000004", sector: "Optiek" },
     ]);
+  });
+
+  test("a break type without jingles takes the tune Spots plays around every block", async () => {
+    // The first run said so to the planning: breaks with a jingle are longer.
+    const report = await run(DAY_ONE, source, { dryRun: true });
+    expect(report.breakJingles).toBe(0);
+    expect(
+      await t.admin(
+        `select name, open_item_id as open, close_item_id as close from break_type where station_id = $1 order by name`,
+        [stationId],
+      ),
+    ).toEqual([
+      { name: "After the news", open: tuneIn, close: null },
+      // Its own opening jingle stays.
+      { name: "Mid-hour", open: ownOpen, close: null },
+    ]);
+    expect(report.notes.find((note) => note.code === "tune_not_in_library")).toEqual({
+      code: "tune_not_in_library",
+      count: 1,
+      examples: ["tune out"],
+    });
   });
 
   test("a commercial is the client's spot when the library has its code, whatever its case", async () => {
@@ -401,7 +441,7 @@ describe("importing OnAir Spots' clients and campaigns", () => {
     const report = await run(DAY_TWO, { ...source, campaigns: source.campaigns.filter((entry) => entry.id !== 1) });
     // "Lente 2027" left Spots: it is cancelled, and its days are planned again.
     expect(report.campaigns).toEqual({ created: 0, updated: 0, unchanged: 5, cancelled: 1 });
-    expect(planned).toEqual([{ from: "2027-03-01", to: "2027-06-30" }]);
+    expect(planned).toEqual([{ from: "2027-03-01", to: "2027-06-30", jingles: false }]);
     expect(report.planning).toEqual({ from: "2027-03-01", to: "2027-06-30", placed: 40, unplacedPlays: 2 });
     expect((await campaigns()).find((entry) => entry.name === "Lente 2027")).toMatchObject({ cancelled: true });
 
@@ -421,6 +461,7 @@ describe("importing OnAir Spots' clients and campaigns", () => {
       "code_on_several_items",
       "rule_dates_differ",
       "spot_not_in_library",
+      "tune_not_in_library",
     ]);
     expect(report.notes.find((note) => note.code === "spot_not_in_library")).toEqual({
       code: "spot_not_in_library",
@@ -492,7 +533,7 @@ describe("importing OnAir Spots' clients and campaigns", () => {
       campaigns: { created: 1, updated: 1, unchanged: 4, cancelled: 0 },
       breakLimits: 0,
     });
-    expect(planned).toEqual([{ from: "2027-02-01", to: "2027-07-31" }]);
+    expect(planned).toEqual([{ from: "2027-02-01", to: "2027-07-31", jingles: false }]);
 
     expect(
       await t.admin(

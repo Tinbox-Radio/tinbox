@@ -131,7 +131,7 @@ describe("the library", () => {
     });
     await make("/items", { kind: "song", title: "Café del Mar 100%", artists: ["Energy 52", "Beyoncé"], year: 1993 });
     await make("/items", { kind: "jingle", title: "Top of the hour", categoryIds: [jingles], dayPartId: nights });
-    await make("/items", { kind: "spot", title: "Seaglass Jewels", code: "CP00000331" });
+    await make("/items", { kind: "spot", title: "Juwelen Zeester", code: "CP00000331" });
   });
 
   afterAll(async () => {
@@ -355,7 +355,7 @@ describe("the library", () => {
       expect(await titles("q=borsato")).toEqual(["Binnen", "Halo"]);
       expect(await titles("q=binnen+BORSATO")).toEqual(["Binnen"]);
       expect(await titles("q=parsons+sky")).toEqual(["Eye in the Sky"]);
-      expect(await titles("q=cp0000")).toEqual(["Seaglass Jewels"]);
+      expect(await titles("q=cp0000")).toEqual(["Juwelen Zeester"]);
       expect(await titles("q=borsato+sky")).toEqual([]);
     });
 
@@ -618,7 +618,7 @@ describe("the library", () => {
         loudnessLufs: -14.2,
         faults: ["flipped_channel", "low_bitrate"],
       });
-      await storeAudio("3", ["Seaglass Jewels"], { durationMs: null, loudnessLufs: null, faults: ["unreadable"] });
+      await storeAudio("3", ["Juwelen Zeester"], { durationMs: null, loudnessLufs: null, faults: ["unreadable"] });
       await storeAudio("4", ["Top of the hour"], null);
     });
 
@@ -653,9 +653,9 @@ describe("the library", () => {
 
     test("items are found by one fault, or by having any", async () => {
       expect(await titles("fault=flipped_channel")).toEqual(["Café del Mar 100%", "Eye in the Sky"]);
-      expect(await titles("fault=unreadable")).toEqual(["Seaglass Jewels"]);
+      expect(await titles("fault=unreadable")).toEqual(["Juwelen Zeester"]);
       expect(await titles("fault=clipping")).toEqual([]);
-      expect(await titles("fault=any")).toEqual(["Café del Mar 100%", "Eye in the Sky", "Seaglass Jewels"]);
+      expect(await titles("fault=any")).toEqual(["Café del Mar 100%", "Eye in the Sky", "Juwelen Zeester"]);
       expect(await titles("fault=any&kind=song&q=sky")).toEqual(["Eye in the Sky"]);
     });
 

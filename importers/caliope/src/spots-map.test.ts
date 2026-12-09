@@ -59,6 +59,7 @@ const tiny = (more: Partial<SpotsExport> = {}): SpotsExport => ({
     { minute: 14, name: "Block at 14", blockPosition: 2, event: 4, maxSpots: 10, maxMs: 300_000 },
     { minute: 42, name: "Block at 42", blockPosition: 2, event: 4, maxSpots: 10, maxMs: 300_000 },
   ],
+  tunes: { before: null, after: null },
   ...more,
 });
 

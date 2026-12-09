@@ -12,8 +12,9 @@
  * dry run of both on an empty organisation stops after the library.
  *
  * --history-days: every play of that many days, counted back from the newest, plus the last play
- * of every item before that. --break names the break type of one of Caliope's ad blocks; blocks
- * given the same name share a break type.
+ * of every item before that. Of spots and promos every play comes over, however old: they are the
+ * proof of play. --break names the break type of one of Caliope's ad blocks; blocks given the same
+ * name share a break type.
  */
 import { createDb, isId } from "@tinbox/db";
 import { station } from "@tinbox/db/schema";
@@ -28,6 +29,7 @@ import {
   readCaliopePlays,
   readCaliopeProgramming,
 } from "../src/index.ts";
+import { kindOf } from "../src/map.ts";
 
 function fail(message: string): never {
   console.error(message);
@@ -77,7 +79,15 @@ try {
     if (!found) fail(`The organisation has no station ${stationId}.`);
     const programming = await readCaliopeProgramming(caliope.query);
     console.log(`Read ${programming.clocks.length} clocks and ${programming.templates.length} templates from Caliope.`);
-    const plays = readCaliopePlays(caliope.query, { timeZone: found.timezone, days: Number(historyDays) });
+    // Every play of a spot or promo, however old: the proof of play of the years before Tinbox.
+    const everyPlayOf = library.items
+      .filter((entry) => ["spot", "promo"].includes(kindOf(entry.type)))
+      .map((entry) => entry.id);
+    const plays = readCaliopePlays(caliope.query, {
+      timeZone: found.timezone,
+      days: Number(historyDays),
+      everyPlayOf,
+    });
     const done = await importProgramming(
       db,
       orgId,

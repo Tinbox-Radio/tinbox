@@ -45,9 +45,21 @@
 - Whatever moves breaks or spots replans (`replanAds`): a campaign, an advertiser's sector, a
   spot's voice, a clock, break type, day template, the week, a special day, an ad source's mapping,
   a placement. A new such change must call it too, or the breaks go stale.
+- Ads reports (`services/ad-reports.ts`). `.../stations/:stationId/ads/reports/proof` sets the
+  planned spots of a period (a year at most) against the `play` table, per advertiser, campaign
+  and spot; `lines=true` adds every line, `format=csv` answers with them as a file (`csv.ts`,
+  the station's own time). A spot is `aired`, `missed` (the play log reaches past its hour and
+  does not have it), `pending` (the log does not reach its hour yet) or `unplanned` (on air
+  without a plan, as everything was before Tinbox planned the station; it goes to the campaign
+  that runs the spot that day). A break type's opening and closing tunes are no ads. It names
+  clients: `ads.view`. `.../ads/reports/fill` counts breaks, spots and what is free under the
+  break types' limits, by type, hour of day and day, for anyone who sees the station.
+  `/api/orgs/:orgId/ads/reports/renewals` lists campaigns that end soon (or just ended, with
+  `endedDays`) with what the client has after: `ads.view`.
 - OnAir Spots' clients and campaigns come in with `scripts/import-onair-spots.ts`
   (`services/import-spots.ts`): `importSpots` from `@tinbox/importer-caliope` plus `replanAds` for
-  the days it changed, in one transaction. The API depends on the importer, never the other way.
+  the days it changed (and `syncBreaksFrom` when break types got jingles), in one transaction.
+  The API depends on the importer, never the other way.
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.

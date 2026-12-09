@@ -105,6 +105,15 @@ export interface SpotsBlock {
   maxMs: number | null;
 }
 
+/**
+ * The tunes the playout plays before and after every ad block: the names of their files without
+ * the extension, which is how the library knows them (an item's code). Null where Spots names none.
+ */
+export interface SpotsTunes {
+  before: string | null;
+  after: string | null;
+}
+
 export interface SpotsExport {
   branches: SpotsBranch[];
   accounts: SpotsAccount[];
@@ -113,4 +122,5 @@ export interface SpotsExport {
   rules: SpotsRule[];
   ruleCommercials: SpotsRuleCommercial[];
   blocks: SpotsBlock[];
+  tunes: SpotsTunes;
 }
