@@ -14,17 +14,22 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    sync::{mpsc, watch},
+};
 
 use crate::{
     AGENT_VERSION, BOX_API_PREFIX,
     cloud::Cloud,
+    devices::{Ask, Plans, WAITING, keep_reading},
     enrol::{EnrolError, enrol},
     http::{AddressError, HttpCloud},
     identity::{IDENTITY_FILE, Identity, IdentityError},
-    outbox::{BROKEN_FILE, Opened, Outbox, OutboxError, random_id},
+    outbox::{BROKEN_FILE, Opened, Outbox, OutboxError, Reading, random_id},
     reports::{Pace, Reports},
     session::Session,
+    snmp::Snmp,
     store::{Disk, Media, RealDisk, StateFolder},
     sync::{Settings, Step, Sync},
     vitals::{Health, LinuxMachine},
@@ -47,7 +52,8 @@ enrol makes this machine a station's box, with the code the web app shows for it
 run keeps the box in step with the cloud until it is stopped, and prints what happens.
 Once a minute it looks at how the machine is doing (room on the disk the audio is on,
 memory, heat, load, time since it started) and reports the numbers; the cloud says when
-one of them is bad.
+one of them is bad. The box on air also reads the station's devices (an encoder, a
+transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they say.
   --state       the folder the engine plays from: the days, the newest bulletins and the
                 emergency list, each given to the engine when all its audio is here
   --media       the audio, named by SHA-256, under the first two characters of the name
@@ -229,9 +235,15 @@ fn keep(
                 _ = interrupted.recv() => {}
             }
         };
-        keep_going(&mut sync, reporting.as_ref(), &time_of_day, out, stop)
-            .await
-            .map_err(CliError::Report)
+        match &reporting {
+            // A box that runs and reports also reads the station's devices.
+            Some(reporting) => {
+                let mut asker = Snmp::default();
+                keep_going_reading(&mut sync, reporting, &mut asker, &time_of_day, out, stop).await
+            }
+            None => keep_going(&mut sync, None, &time_of_day, out, stop).await,
+        }
+        .map_err(CliError::Report)
     })
 }
 
@@ -447,6 +459,7 @@ pub async fn report_once<C: Cloud + Clone>(
 /// tried again every minute: the box is kept in step all the same.
 pub async fn keep_reporting<C: Cloud + Clone>(
     reporting: &Reporting<C>,
+    readings: Option<mpsc::Receiver<Reading>>,
     wall: &dyn Fn() -> DateTime<Utc>,
     out: &mut dyn Write,
 ) -> io::Result<Infallible> {
@@ -468,6 +481,9 @@ pub async fn keep_reporting<C: Cloud + Clone>(
             }
         }
     };
+    if let Some(readings) = readings {
+        reports.take_readings(readings);
+    }
     loop {
         match one_report(&mut reports, wall, out).await? {
             // The other side of the agent gets its turn in between.
@@ -523,7 +539,39 @@ pub async fn keep_going<C: Cloud + Clone, D: Disk>(
     tokio::select! {
         biased;
         ended = keep_in_step(sync, wall, &mut for_sync, until) => ended,
-        failed = keep_reporting(reporting, wall, &mut for_reports) => match failed {
+        failed = keep_reporting(reporting, None, wall, &mut for_reports) => match failed {
+            Err(e) => Err(e),
+        },
+    }
+}
+
+/// Keeps the box in step, reports, and reads the station's devices through `asker`, side
+/// by side, until `until` is done. What the manifest lists of devices goes from the side
+/// that keeps in step to the side that reads them; what is read goes to the side that
+/// reports, [`WAITING`] readings at most on the way.
+pub async fn keep_going_reading<C: Cloud + Clone, D: Disk, A: Ask>(
+    sync: &mut Sync<C, D>,
+    reporting: &Reporting<C>,
+    asker: &mut A,
+    wall: &dyn Fn() -> DateTime<Utc>,
+    out: &mut dyn Write,
+    until: impl Future<Output = ()>,
+) -> io::Result<()> {
+    let (listed, plans) = watch::channel(Plans::default());
+    sync.tell_devices(listed);
+    let (read, readings) = mpsc::channel(WAITING);
+    let shared = RefCell::new(out);
+    let (mut for_sync, mut for_reports, mut for_devices) =
+        (Shared(&shared), Shared(&shared), Shared(&shared));
+    tokio::select! {
+        biased;
+        ended = keep_in_step(sync, wall, &mut for_sync, until) => ended,
+        failed = keep_reporting(reporting, Some(readings), wall, &mut for_reports) => {
+            match failed {
+                Err(e) => Err(e),
+            }
+        }
+        failed = keep_reading(plans, asker, wall, &read, &mut for_devices) => match failed {
             Err(e) => Err(e),
         },
     }
@@ -609,8 +657,9 @@ mod tests {
 
     use super::*;
     use crate::{
+        devices::tests::{Devices, TX, listed_transmitter, looks},
         outbox::tests::aired,
-        testing::{FakeCloud, Fault, bytes_of, date, day_log, manifest, t0},
+        testing::{COMMUNITY, FakeCloud, Fault, bytes_of, date, day_log, manifest, t0},
     };
 
     fn run_words(words: &[&str], input: &str) -> (Result<(), CliError>, String) {
@@ -1092,6 +1141,100 @@ mod tests {
         let (_scratch, _cloud, mut sync, reporting) = rig_that_reports("reports-shut");
         let never = std::future::pending();
         let ended = keep_going(&mut sync, Some(&reporting), &t0, &mut Full(1), never).await;
+        assert_eq!(ended.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    /// The cloud lists these devices from now on, next to what the box holds already.
+    fn lists(cloud: &FakeCloud, devices: Vec<tinbox_contract::box_v1::DevicePlan>) {
+        let song = cloud.store(&bytes_of(1, 3000));
+        let mut listed = manifest(&[("2027-01-11", 1)], &[], &[], &[(&song, 3000)]);
+        listed.devices = devices;
+        cloud.publish(listed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn run_reads_the_station_s_devices_and_reports_what_it_read() {
+        let (_scratch, cloud, mut sync, reporting) = rig_that_reports("run-devices");
+        std::fs::create_dir_all(&reporting.data).unwrap();
+        // A transmitter, asked every seven seconds.
+        let mut transmitter = listed_transmitter();
+        transmitter.every_s = 7;
+        lists(&cloud, vec![transmitter]);
+        let devices = Devices::new();
+        devices.gives(TX, &[200.0, 81.0]);
+        let mut asker = devices.clone();
+        let mut out = Vec::new();
+        let stop = tokio::time::sleep(Duration::from_secs(65));
+        let (ended, ()) = tokio::join!(
+            keep_going_reading(&mut sync, &reporting, &mut asker, &t0, &mut out, stop),
+            async {
+                tokio::time::sleep(Duration::from_secs(16)).await;
+                devices.gives(TX, &[200.0, 83.0]);
+                // The cloud takes the transmitter off the list: the box hears of it at
+                // its next look at the manifest, forty seconds in.
+                tokio::time::sleep(Duration::from_secs(14)).await;
+                lists(&cloud, Vec::new());
+            }
+        );
+        ended.unwrap();
+        assert_eq!(
+            devices.asked(),
+            looks(&[(TX, 0), (TX, 7), (TX, 14), (TX, 21), (TX, 28), (TX, 35)])
+        );
+        let inner = cloud.inner();
+        let told: Vec<(&str, &str, f64)> = inner
+            .outboxes
+            .values()
+            .flat_map(|entries| entries.values())
+            .map(|entry| {
+                assert_eq!(entry["kind"], "reading");
+                (
+                    entry["source"].as_str().unwrap(),
+                    entry["metric"].as_str().unwrap(),
+                    entry["value"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (TX, "answers", 1.0),
+                (TX, "forward_power_w", 100.0),
+                (TX, "temperature_c", 41.0),
+                (TX, "temperature_c", 43.0),
+            ]
+        );
+        let lines = lines(&out);
+        let about_devices: Vec<&&str> = lines
+            .iter()
+            .filter(|line| line.starts_with("devices: "))
+            .collect();
+        assert_eq!(
+            about_devices,
+            [&"devices: reading 1", &"devices: none to read"],
+            "{lines:?}"
+        );
+        assert_eq!(lines.last(), Some(&"stopped"));
+        // Nothing that was printed holds the device's community.
+        assert!(!lines.iter().any(|line| line.contains(COMMUNITY)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_report_that_cannot_be_written_ends_the_reading_of_devices_too() {
+        struct Shut;
+        impl Write for Shut {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (_scratch, _cloud, mut sync, reporting) = rig_that_reports("devices-shut");
+        let mut asker = Devices::new();
+        let never = std::future::pending();
+        let ended =
+            keep_going_reading(&mut sync, &reporting, &mut asker, &t0, &mut Shut, never).await;
         assert_eq!(ended.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
     }
 

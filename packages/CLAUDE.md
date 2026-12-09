@@ -326,7 +326,8 @@ Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
   standby box is never more than a warning. The limits are the cloud's on purpose: changing one
   needs no box update.
 - `devices.ts`: studio devices. `Driver` is the schema of a file in `drivers/` (`parseDriver`
-  answers with the driver or with what is wrong, a line a problem); `planOf()` makes what the
+  answers with the driver or with what is wrong, a line a problem; an object id with a number
+  past 32 bits is refused, because no box could ask for it); `planOf()` makes what the
   box is sent, the numbers without their meaning; `judge()` says what a value means (limits
   with `above`/`below`, the error first; a state by its value, and `unknown` for a value the
   driver has no meaning for). `deviceFindings()` gives, per watched device, one `device_silent`

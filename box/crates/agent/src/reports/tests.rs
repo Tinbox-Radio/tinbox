@@ -826,3 +826,127 @@ async fn readings_that_go_for_want_of_room_are_said_when_that_begins_and_what_ai
     assert_eq!(held.len(), 12);
     assert_eq!(rig.waiting(), 0);
 }
+
+const TX: &str = "dev_01jeb7k4tq9v3m2x8c5n0p6r1c";
+
+/// A number read from the transmitter this many seconds past six.
+fn read(metric: &str, value: f64, seconds: i64) -> Reading {
+    Reading {
+        at: t0() + chrono::Duration::seconds(seconds),
+        source: TX.parse().unwrap(),
+        metric: metric.parse().unwrap(),
+        value,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_was_read_from_the_station_s_devices_goes_up_stamped_as_it_was_read() {
+    let mut rig = Rig::new("devices").await;
+    let (into, from) = mpsc::channel(8);
+    rig.reports.take_readings(from);
+    into.try_send(read("answers", 1.0, 3)).unwrap();
+    into.try_send(read("forward_power_w", 97.5, 4)).unwrap();
+    // The step is ten seconds past six: a reading keeps the time of its look.
+    let wall = t0() + chrono::Duration::seconds(10);
+    assert_eq!(rig.step_at(wall).await, Pace::Rest(LOOK_EVERY));
+    assert_eq!(
+        rig.cloud.take_calls(),
+        ["challenge", "token", "outbox 1..2"]
+    );
+    let held = rig.cloud.inner().outboxes[FIRST].clone();
+    let told: Vec<(&str, &str, &str, f64)> = held
+        .values()
+        .map(|entry| {
+            assert_eq!(entry["kind"], "reading");
+            (
+                entry["source"].as_str().unwrap(),
+                entry["metric"].as_str().unwrap(),
+                entry["at"].as_str().unwrap(),
+                entry["value"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (TX, "answers", "2027-01-11T06:00:03Z", 1.0),
+            (TX, "forward_power_w", "2027-01-11T06:00:04Z", 97.5),
+        ]
+    );
+    // Nothing new was read: the cloud is not asked anything.
+    rig.after(LOOK_EVERY).await;
+    assert!(rig.sent().is_empty());
+    // Whoever read the devices is gone: nothing more comes, and nothing is wrong.
+    drop(into);
+    rig.after(LOOK_EVERY).await;
+    assert!(rig.sent().is_empty());
+    assert!(rig.take_said().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_box_s_own_numbers_and_its_devices_go_up_together() {
+    let mut rig = Rig::new("devices-and-health").await;
+    rig.measures([well()]);
+    let (into, from) = mpsc::channel(8);
+    rig.reports.take_readings(from);
+    into.try_send(read("answers", 0.0, 1)).unwrap();
+    rig.settle().await;
+    let held = rig.cloud.inner().outboxes[FIRST].clone();
+    let sources: Vec<&str> = held
+        .values()
+        .map(|entry| entry["source"].as_str().unwrap())
+        .collect();
+    assert_eq!(sources.len(), 8);
+    assert!(sources[..7].iter().all(|source| *source == "box"));
+    assert_eq!(sources[7], TX);
+    assert_eq!(held[&8]["value"], 0.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_readings_at_once_are_taken_in_parts_without_a_rest_in_between() {
+    let mut rig = Rig::new("devices-many").await;
+    let (into, from) = mpsc::channel(2000);
+    rig.reports.take_readings(from);
+    for n in 0..1200 {
+        into.try_send(read("forward_power_w", f64::from(n), 0))
+            .unwrap();
+    }
+    assert_eq!(rig.step().await, Pace::Again);
+    assert_eq!(rig.step().await, Pace::Again);
+    assert_eq!(rig.step().await, Pace::Rest(LOOK_EVERY));
+    assert_eq!(
+        rig.sent(),
+        ["outbox 1..500", "outbox 501..1000", "outbox 1001..1200"]
+    );
+    assert_eq!(rig.waiting(), 0);
+    let held = rig.cloud.inner().outboxes[FIRST].clone();
+    assert_eq!(held[&1200]["value"], 1199.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn device_readings_the_outbox_cannot_take_are_said_once_and_the_next_ones_go_up() {
+    let mut rig = Rig::new("devices-spoiled").await;
+    let (into, from) = mpsc::channel(8);
+    rig.reports.take_readings(from);
+    spoil(rig.reports.outbox());
+    into.try_send(read("forward_power_w", 97.5, 1)).unwrap();
+    rig.step().await;
+    into.try_send(read("forward_power_w", 98.5, 6)).unwrap();
+    rig.after(LOOK_EVERY).await;
+    let said = rig.take_said();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("reports: the outbox cannot be read or written: "),
+        "{said:?}"
+    );
+    assert!(rig.sent().is_empty());
+    // The disk is itself again. What was read meanwhile is gone: every number comes again
+    // within five minutes, as how things stand then.
+    mend(rig.reports.outbox());
+    into.try_send(read("forward_power_w", 99.5, 11)).unwrap();
+    rig.after(LOOK_EVERY).await;
+    assert_eq!(rig.sent(), ["outbox 1..1"]);
+    let held = rig.cloud.inner().outboxes[FIRST].clone();
+    assert_eq!(held[&1]["value"], 99.5);
+    assert!(rig.take_said().is_empty());
+}

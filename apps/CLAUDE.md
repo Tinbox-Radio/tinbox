@@ -135,8 +135,10 @@
   name: the box must find it when the line is down. Its community is taken in and never given
   out: sealed in the database (`SecretBox`, context `secretContext(orgId, deviceId)`), absent
   from every reply, and in the audit trail only as `communityChanged`. Another address, port
-  or driver, the archive and coming back from it forget what was read. Twenty live devices a
-  station at most. The drivers are the files in `drivers/`, read once at start
+  or driver, the archive and coming back from it forget what was read. The box asks every
+  `pollEveryS` seconds, 5 to 300: a reading is `unknown` once it is a quarter of an hour old
+  and a device is silent after three looks without an answer, so a slower pace would have
+  devices go unknown between looks. Twenty live devices a station at most. The drivers are the files in `drivers/`, read once at start
   (`src/drivers.ts`, `deps.drivers`); a file that is not a driver stops the start.
 - Devices, for boxes: the manifest of the box on air lists what to read (`devicePlans`), with
   the communities in the clear; a standby box gets none. This is the one place a community

@@ -22,8 +22,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256 as Hasher};
 use tinbox_contract::{
     box_v1::{
-        Challenge, ChallengeRequest, Clip, DayLog, EnrolReply, EnrolRequest, FeedEdition, Manifest,
-        OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
+        Challenge, ChallengeRequest, Clip, DayLog, DevicePlan, EnrolReply, EnrolRequest,
+        FeedEdition, Manifest, OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
     },
     sign_in_message,
 };
@@ -535,6 +535,27 @@ pub fn manifest(
         "filler": filler.iter().map(|sha256| clip(sha256)).collect::<Vec<_>>(),
         "files": files.iter().map(|(sha256, size)| json!({ "sha256": sha256, "sizeBytes": size })).collect::<Vec<_>>(),
         "devices": [],
+    }))
+    .unwrap()
+}
+
+/// The community of every made-up device: a word no test should ever find printed.
+pub const COMMUNITY: &str = "s3cret-word-of-the-mast";
+
+/// A device for the box to read, as the cloud lists one: asked every ten seconds with
+/// version 2c at an address nobody has (192.0.2.10), for these numbers (metric and OID),
+/// each as the device gives it and sent at any change.
+pub fn device(id: &str, readings: &[(&str, &str)]) -> DevicePlan {
+    serde_json::from_value(json!({
+        "deviceId": id,
+        "host": "192.0.2.10",
+        "port": 161,
+        "snmp": { "version": "v2c", "community": COMMUNITY },
+        "everyS": 10,
+        "readings": readings
+            .iter()
+            .map(|(metric, oid)| json!({ "metric": metric, "oid": oid, "scale": 1.0, "offset": 0.0, "step": 0.0 }))
+            .collect::<Vec<_>>(),
     }))
     .unwrap()
 }

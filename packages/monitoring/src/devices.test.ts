@@ -94,6 +94,10 @@ group("a driver file", () => {
     expect(problemsOf({ ...FILE, readings: [] })[0]).toStartWith("readings: ");
     expect(problemsOf(withReading(0, { oid: "forwardPower.0" }))[0]).toStartWith("readings.0.oid: ");
     expect(problemsOf(withReading(0, { metric: "Forward Power" }))[0]).toStartWith("readings.0.metric: ");
+    expect(problemsOf(withReading(0, { oid: "1.3.6.1.4294967296.0" }))).toEqual([
+      "readings.0.oid: A number in this object id is larger than SNMP allows (4294967295 at most).",
+    ]);
+    expect(problemsOf(withReading(0, { oid: "1.3.6.1.4294967295.0" }))).toEqual([]);
     expect(problemsOf(withReading(0, { scale: 0 }))).toEqual(["readings.0.scale: A scale of 0 makes every reading 0."]);
     expect(problemsOf(withReading(0, { warning: {} }))[0]).toStartWith("readings.0.warning: Say above which");
     expect(problemsOf(withReading(0, { colour: "red" }))[0]).toStartWith("readings.0: ");

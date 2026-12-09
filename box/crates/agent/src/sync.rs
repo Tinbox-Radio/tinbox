@@ -19,11 +19,12 @@ use std::{
 
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use tinbox_contract::box_v1::{DayLog, FeedEdition, FileRef, Manifest, Sha256};
-use tokio::time::Instant;
+use tokio::{sync::watch, time::Instant};
 
 use crate::{
     backoff::{Backoff, LONGEST},
     cloud::{Body, Cloud, CloudError, FileReply, ManifestReply},
+    devices::Plans,
     plan::{Have, Plan, files_of, plan},
     session::Session,
     store::{Disk, Live, Media, StateFolder},
@@ -270,6 +271,8 @@ pub struct Sync<C, D> {
     signed_out: bool,
     /// Said that the cloud sent another station's manifest.
     said_other_station: bool,
+    /// Who reads the station's devices, when anyone does: told what every manifest lists.
+    devices: Option<watch::Sender<Plans>>,
 }
 
 impl<C, D> fmt::Debug for Sync<C, D> {
@@ -308,7 +311,14 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             outage: false,
             signed_out: false,
             said_other_station: false,
+            devices: None,
         }
+    }
+
+    /// From now on, what every manifest lists of the station's devices is told to `to`.
+    /// Without this the devices of a manifest are dropped: nobody reads them.
+    pub fn tell_devices(&mut self, to: watch::Sender<Plans>) {
+        self.devices = Some(to);
     }
 
     /// Does the next thing. `wall` is the time of day, for the expiry of tokens only.
@@ -417,10 +427,22 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
     /// Takes a new manifest in place of the one before.
     fn adopt(
         &mut self,
-        manifest: Manifest,
+        mut manifest: Manifest,
         etag: Option<String>,
         say: &mut dyn FnMut(Note),
     ) -> Result<(), Halt> {
+        // The devices leave the manifest here and go to whoever reads them, in a form that
+        // cannot print their communities. Nothing else of the agent ever holds one.
+        let plans = Plans::of(&std::mem::take(&mut manifest.devices));
+        if let Some(devices) = &self.devices {
+            devices.send_if_modified(|held| {
+                let news = *held != plans;
+                if news {
+                    *held = plans;
+                }
+                news
+            });
+        }
         let before = self.wanted.take();
         let sizes: HashMap<Sha256, u64> = manifest
             .files

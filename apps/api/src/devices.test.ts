@@ -379,7 +379,8 @@ describe("a station's devices", () => {
         { port: 0 },
         { port: 65_536 },
         { pollEveryS: 4 },
-        { pollEveryS: 3601 },
+        // Slower than every five minutes, what the cloud holds would be old before the next look.
+        { pollEveryS: 301 },
         { snmpVersion: "v3" },
         { name: "  " },
         { driver: "UPS RFC1628" },
@@ -442,7 +443,8 @@ describe("a station's devices", () => {
           port: 1161,
           snmpVersion: "v2c",
           community: "link-Read",
-          pollEveryS: 60,
+          // The slowest pace there is.
+          pollEveryS: 300,
         }),
         201,
       );
@@ -504,7 +506,7 @@ describe("a station's devices", () => {
         host: "fd00::17",
         port: 1161,
         snmp: { version: "v2c", community: "link-Read" },
-        everyS: 60,
+        everyS: 300,
         readings: [{ metric: "uptime_s", oid: "1.3.6.1.2.1.1.3.0", scale: 0.01, offset: 0, step: 1_000_000_000 }],
       });
     });

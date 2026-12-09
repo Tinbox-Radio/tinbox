@@ -10,11 +10,13 @@
 use std::{fs, path::Path};
 
 use chrono::TimeDelta;
+use tinbox_contract::box_v1::DevicePlan;
 use tinbox_testkit::Scratch;
 
 use super::*;
 use crate::testing::{
-    FakeCloud, Fault, bytes_of, clip, date, day_log, edition, manifest, sha256_of, t0,
+    COMMUNITY, FakeCloud, Fault, bytes_of, clip, date, day_log, device, edition, manifest,
+    sha256_of, t0,
 };
 
 /// A disk of a fixed size that holds nothing but the media folder.
@@ -1010,6 +1012,101 @@ async fn a_token_that_runs_out_during_a_long_night_is_renewed_without_a_word() {
             .count()
             >= 1440
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_devices_a_manifest_lists_are_handed_on_and_not_kept() {
+    let mut rig = Rig::new("devices");
+    let (to, mut listed) = watch::channel(Plans::default());
+    rig.sync.tell_devices(to);
+    let station = Station::on(&rig.cloud);
+    let tx = device("dev_tx", &[("forward_power_w", "1.3.6.1.4.1.99999.1.1.0")]);
+    let ups = device(
+        "dev_ups",
+        &[("battery_charge_pct", "1.3.6.1.2.1.33.1.2.4.0")],
+    );
+    let with = |devices: &[&DevicePlan]| {
+        let mut manifest = station.manifest(1, "fe_1");
+        manifest.devices = devices.iter().map(|plan| (*plan).clone()).collect();
+        manifest
+    };
+    let ids = |plans: &Plans| -> Vec<String> {
+        plans
+            .list()
+            .iter()
+            .map(|plan| plan.id.to_string())
+            .collect()
+    };
+
+    rig.cloud.publish(with(&[&tx, &ups]));
+    rig.run_and_wait().await;
+    assert!(listed.has_changed().unwrap());
+    assert_eq!(ids(&listed.borrow_and_update()), ["dev_tx", "dev_ups"]);
+    // The manifest the sync keeps has no devices in it: nothing here holds a community.
+    let kept = &rig.sync.wanted.as_ref().unwrap().manifest;
+    assert!(kept.devices.is_empty());
+    assert!(!format!("{:?} {kept:?}", rig.sync).contains(COMMUNITY));
+
+    // A new manifest with the same devices is no news for whoever reads them.
+    let mut same = with(&[&tx, &ups]);
+    same.days.pop();
+    rig.cloud.publish(same);
+    let notes = rig.run_and_wait().await;
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.starts_with("new manifest: 1 days")),
+        "{notes:?}"
+    );
+    assert!(!listed.has_changed().unwrap());
+
+    // One device less, and the other asked another way.
+    let mut slower = tx.clone();
+    slower.every_s = 45;
+    rig.cloud.publish(with(&[&slower]));
+    rig.run_and_wait().await;
+    assert!(listed.has_changed().unwrap());
+    let now = listed.borrow_and_update().clone();
+    assert_eq!(ids(&now), ["dev_tx"]);
+    assert_eq!(now.list()[0].every, Duration::from_secs(45));
+
+    // None listed any more.
+    rig.cloud.publish(with(&[]));
+    rig.run_and_wait().await;
+    assert!(listed.has_changed().unwrap());
+    assert!(listed.borrow_and_update().list().is_empty());
+
+    // Nobody reads them any more: the manifest is taken all the same.
+    drop(listed);
+    rig.cloud.publish(with(&[&tx]));
+    let notes = rig.run_and_wait().await;
+    assert!(
+        notes.iter().any(|note| note.starts_with("new manifest: ")),
+        "{notes:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_anyone_to_read_them_the_devices_of_a_manifest_are_dropped() {
+    let mut rig = Rig::new("devices-unread");
+    let station = Station::on(&rig.cloud);
+    let mut manifest = station.manifest(1, "fe_1");
+    manifest.devices = vec![device(
+        "dev_tx",
+        &[("forward_power_w", "1.3.6.1.4.1.99999.1.1.0")],
+    )];
+    rig.cloud.publish(manifest);
+    rig.run().await;
+    assert!(
+        rig.sync
+            .wanted
+            .as_ref()
+            .unwrap()
+            .manifest
+            .devices
+            .is_empty()
+    );
+    assert_eq!(rig.state().0.len(), 2);
 }
 
 #[test]

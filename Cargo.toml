@@ -54,6 +54,9 @@ rustix = { version = "1.1.6", features = ["fs"] }
 # agent: the outbox, on disk until the cloud has it. SQLite is built in, so the box image
 # needs no library for it.
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# agent: asking the station's devices. Without its default features it speaks SNMP v1 and v2c
+# and brings no cryptography; version 3 would turn `crypto-rustcrypto` on.
+async-snmp = { version = "0.19.1", default-features = false }
 # build-time contract generation
 typify = "0.10.2"
 prettyplease = "0.2"

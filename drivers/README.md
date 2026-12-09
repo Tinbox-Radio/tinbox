@@ -47,8 +47,12 @@ readings:
 - `answers` is not a metric a driver may use: it is the box's own word for whether the device
   answers at all.
 - Up to 100 readings. Every metric and every object identifier once.
-- Write object identifiers as numbers. A MIB's names are not read; say them in a comment.
-- Leave out what nobody acts on. Every reading is asked every half minute and kept for weeks.
+- Write object identifiers as numbers. A MIB's names are not read; say them in a comment. No
+  number in one is larger than 4294967295.
+- Leave out what nobody acts on. Every reading is asked every half minute (a station chooses
+  between five seconds and five minutes per device) and kept for weeks.
+- The box sends a reading when it moved by its `step` and every five minutes while it has not,
+  so a `step` only saves traffic: what the cloud holds is about five minutes old at most.
 
 ## Trying a file
 

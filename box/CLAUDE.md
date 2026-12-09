@@ -5,8 +5,9 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
 - `crates/engine`: plays the day log. Must keep playing if the agent stops or is updated. See
   "The engine" below.
 - `crates/agent`: the box's only line to the cloud. Today: enrol, sign in, keep the engine's
-  folders in step with the cloud, report what aired and how the machine itself is doing. To
-  come: studio devices, alarms, handover, updates. See "The agent" below.
+  folders in step with the cloud, report what aired and how the machine itself is doing, and
+  read the station's studio devices over SNMP. To come: alarms, handover, updates. See "The
+  agent" below.
 - `crates/control`: what the engine and the agent say to each other, and nothing either of them
   does: the local socket's messages (newline-delimited JSON) and the as-run journal's line and
   file names (`journal.rs`).
@@ -182,8 +183,38 @@ real folder and tokio's paused clock.
   by their step (64 MiB of disk or memory, 3 degrees, a load of 1), or not sent for five minutes.
   The box measures and never judges: every limit is the cloud's (`@tinbox/monitoring`
   `health.ts`), so one can change without a box update. Names are the contract's `BoxMetric`.
+- `devices.rs`: the station's studio devices (an encoder, a transmitter, a UPS). The manifest
+  lists what to read (`Manifest.devices`); `Sync::adopt` takes that list out of the manifest at
+  once and hands it on as `Plans` (`tell_devices`, a `watch` channel), so nothing else of the
+  agent ever holds a community, and `Community` prints as `Community(..)`. Never `{:?}` a
+  manifest or one of the contract's plans: the generated types would print it. Plans are not
+  kept on the disk: a box that starts without the cloud reads no devices until it has a
+  manifest again. `Watch` (pure, time as an argument) decides what is worth sending, as
+  `Health` does for the box: a number the first time, when it moved by its `step` (0: any
+  change), and every five minutes while it has not; plus `answers` (the contract's
+  `ANSWERS_METRIC`), 1 when the device answered and 0 once it has not for three looks in a row
+  (`MISSES`), said to the cloud again every five minutes either way. A number the device does
+  not give is left out, never made up. `keep_reading` is the third side of the one thread:
+  each device at its own pace (5 s to an hour whatever the manifest says), one look at a time
+  through the `Ask` trait, a look given up after 15 s (`LOOK_AT_MOST`), readings stamped with
+  the time of day of their look and handed to the reports through a channel of `WAITING`
+  (8,192). A reading that finds no room counts as not sent and comes again at the next look;
+  that is said once when it begins and once when it is over. The box sends numbers and never
+  judges them: what a number means is the driver's, in the cloud. At most 50 devices of 100
+  numbers each, as the contract says. Tests: `devices/tests.rs`, a scripted asker (`Devices`)
+  on the paused clock.
+- `snmp.rs`: the real `Ask`, and the only file that knows the SNMP library (`async-snmp`, with
+  its default features off: versions 1 and 2c need no cryptography). A look is one question
+  for all numbers of a plan (the library sends ten at a time) over a socket of its own that
+  is closed when the look ends. An answer is waited for two seconds and asked for once more.
+  Version 1 refuses a whole question for one name it does not know, so then every number is
+  asked for alone. A number sent as text ("98.5") is read. What went wrong is told in the
+  box's own words (`Unanswered`), never in the library's or the device's, so nothing a device
+  sends ends up in a log. `tests/devices.rs` asks the library's own agent over a real UDP
+  socket on this machine.
 - `reports.rs`: `Reports::step`, next to `Sync::step` with a session of its own: the machine's
-  numbers (`watch_health`) and the journal (when there is one) into the outbox, outbox to the
+  numbers (`watch_health`), what was read from the devices (`take_readings`: 500 at a step,
+  as they were stamped) and the journal (when there is one) into the outbox, outbox to the
   cloud (`POST /outbox`, 500 entries at a time, in the order of their numbers), remove what the
   answer says the cloud holds. Rules:
   - A reading is stamped with the time of day of the step that measured it. A batch is stamped
@@ -202,15 +233,24 @@ real folder and tokio's paused clock.
     gave means its name was in use (a copied disk): it goes on under a new name.
 - `cli.rs`: the commands, the only reading of the time of day (`time_of_day`), and the stop on
   SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. `run`
-  always reports (how the machine is doing; with `--journal` also what aired): keeping in step
-  and reporting take turns on the one thread (`keep_going`), keeping in step first. `sync`
-  measures nothing and reports only with `--journal`. An outbox that cannot be opened is said
-  once and tried every minute, and the box is kept in step all the same.
-- `tests/http.rs` (real sockets, a scripted server), `tests/with_engine.rs` (the engine reads and
-  plays what the agent fetched; the agent reports what the engine wrote down) and
-  `apps/api/src/box-agent.test.ts` (the built agent and engine against the real API; CI's
-  end-to-end job) are the tests that need more than a made-up clock.
-- Not there yet: studio devices (SNMP) and alarms in the outbox, the control socket, updates,
+  always reports (how the machine is doing and what its devices say; with `--journal` also
+  what aired): keeping in step, reporting and reading the devices take turns on the one thread
+  (`keep_going_reading`; `keep_going` is the same without devices), keeping in step first.
+  `sync` measures nothing, reads no devices and reports only with `--journal`. An outbox that
+  cannot be opened is said once and tried every minute, and the box is kept in step all the
+  same; device readings wait in their channel meanwhile and the newest are left out when it
+  is full.
+- `tests/http.rs` (real sockets, a scripted server), `tests/devices.rs` (a device that speaks
+  SNMP on a real socket), `tests/with_engine.rs` (the engine reads and plays what the agent
+  fetched; the agent reports what the engine wrote down) and `apps/api/src/box-agent.test.ts`
+  (the built agent and engine against the real API, with a made-up SNMP device; CI's end-to-end
+  job) are the tests that need more than a made-up clock.
+- The contract is strict (`deny_unknown_fields`), so an agent built before a field was added to
+  the manifest refuses the manifest ("the box is not in step with the cloud"): rebuild the agent
+  after `bun run gen`. Before a box is in the field this needs a rule for adding fields without
+  updating every box first.
+- Not there yet: SNMP version 3 and traps, devices read over HTTP, alarms in the outbox, the
+  control socket, updates,
   and a second try for an enrolment whose answer got lost on the way (the code is used up: make a
   new one in the web app).
 
