@@ -12,10 +12,12 @@ import {
   CampaignBody,
   CampaignQuery,
   NewAdvertiser,
+  RenewalsQuery,
   SectorBody,
   SpotBody,
   SpotQuery,
 } from "../schemas-ads.ts";
+import { renewals } from "../services/ad-reports.ts";
 import {
   campaignsUsing,
   createAdvertiser,
@@ -221,6 +223,14 @@ export const adsRoutes = (deps: AppDeps) =>
         return gone && { entityId: itemId, before: gone, value: gone };
       });
       return c.body(null, 204);
+    })
+
+    /** The campaigns that end soon, or just ended, with what each client has booked after. */
+    .get("/reports/renewals", queryParams(RenewalsQuery), async (c) => {
+      const principal = c.get("principal");
+      requireInOrg(principal, "ads.view");
+      const window = c.req.valid("query");
+      return c.json(await deps.db.withOrg(principal.orgId, (tx) => renewals(tx, principal.orgId, window, deps.now())));
     })
 
     .get("/campaigns", queryParams(CampaignQuery), async (c) => {

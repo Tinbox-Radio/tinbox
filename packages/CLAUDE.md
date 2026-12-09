@@ -131,4 +131,7 @@ choice. `model.ts` has every type.
   columns); `fillFromSource()` lays any planner's day onto the station's breaks through the
   station's mapping and reports what cannot play. A new format needs only a parser that returns
   `SourceBreak[]`.
-- `proofOfPlay(planned, aired, tolerance)` pairs planned spots with plays of the same item.
+- `proofOfPlay(planned, aired, slack)` pairs planned spots with plays of the same item. A plan
+  knows a spot's hour, not its minute: a play in that hour counts first, and only a spot still
+  without one takes a play up to `slack` outside it, so a spot that did not air never takes the
+  next hour's play.

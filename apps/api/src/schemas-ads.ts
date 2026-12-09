@@ -1,3 +1,4 @@
+import { daysBetween } from "@tinbox/ads";
 import { isId, isWeekMask, nameKey, type IdKind } from "@tinbox/db";
 import { AD_SOURCE_FORMATS, RULE_POSITIONS, RULE_SPREADS } from "@tinbox/db/schema";
 import { isDay } from "@tinbox/scheduler";
@@ -262,3 +263,36 @@ export const SourceDaysQuery = z.strictObject({
 });
 
 export const SourceDay = Day;
+
+/** The longest period one proof-of-play report covers: a year, leap day included. */
+export const PROOF_DAYS = 366;
+
+/** Proof of play for the days from `from` to `to`, both included. */
+export const ProofQuery = z
+  .strictObject({
+    from: Day,
+    to: Day,
+    advertiserId: idOf("advertiser").optional(),
+    campaignId: idOf("campaign").optional(),
+    /** Also every planned spot and play, one by one. */
+    lines: flag.default(false),
+    /** `csv` answers with the lines as a file for a spreadsheet. */
+    format: z.enum(["json", "csv"]).default("json"),
+  })
+  .refine((query) => query.from <= query.to, { path: ["to"], message: "Ends before it starts." })
+  .refine((query) => daysBetween(query.from, query.to) < PROOF_DAYS, {
+    path: ["to"],
+    message: "A report covers a year at most.",
+  });
+
+export const FillQuery = z.strictObject({
+  from: Day,
+  days: z.coerce.number().int().min(1).max(92).default(7),
+});
+
+export const RenewalsQuery = z.strictObject({
+  /** How many days ahead a campaign may end. */
+  days: z.coerce.number().int().min(0).max(366).default(30),
+  /** Also campaigns that ended this many days ago or less. */
+  endedDays: z.coerce.number().int().min(0).max(366).default(0),
+});

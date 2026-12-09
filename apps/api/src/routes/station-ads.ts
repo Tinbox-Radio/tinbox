@@ -2,12 +2,14 @@ import { isForeignKeyViolation, isUniqueViolation, type Tx } from "@tinbox/db";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { writeAudit } from "../audit.ts";
+import { csvOf } from "../csv.ts";
 import type { AppDeps } from "../deps.ts";
 import { conflict, invalid, jsonBody, notFound, queryParams } from "../http.ts";
 import { canInOrg, type StationPermission } from "../permissions.ts";
 import {
   idParam,
   requireAtStation,
+  requireInOrg,
   requireMember,
   requireStation,
   requireUser,
@@ -17,9 +19,11 @@ import {
 import {
   AdSourceBody,
   BreaksQuery,
+  FillQuery,
   NewPlacement,
   PlacementPatch,
   PlanBody,
+  ProofQuery,
   SourceDay,
   SourceDaysQuery,
 } from "../schemas-ads.ts";
@@ -41,6 +45,7 @@ import {
   type AdSourceSaved,
 } from "../services/ad-sources.ts";
 import type { PlanOutcome } from "../services/ad-plan.ts";
+import { fillReport, PROOF_CSV_HEADER, proofReport, proofRows } from "../services/ad-reports.ts";
 import { replanAds } from "../services/schedule.ts";
 
 /** The most a source's file of one day may weigh: a busy day is a few hundred lines of 100 bytes. */
@@ -286,6 +291,32 @@ export const stationAdsRoutes = (deps: AppDeps) =>
         );
       });
       return c.body(null, 204);
+    })
+
+    /**
+     * Proof of play: the planned spots of a period against the play log, per advertiser,
+     * campaign and spot. It names the clients, so it needs `ads.view`. `format=csv` answers with
+     * every line as a file for a spreadsheet, in the station's own time.
+     */
+    .get("/reports/proof", queryParams(ProofQuery), async (c) => {
+      const principal = c.get("principal");
+      const station = c.get("station");
+      requireInOrg(principal, "ads.view");
+      const { format, ...query } = c.req.valid("query");
+      const filter = { ...query, lines: query.lines || format === "csv" };
+      const report = await deps.db.withOrg(principal.orgId, (tx) => proofReport(tx, principal.orgId, station, filter));
+      if (format === "json") return c.json(report);
+      return c.body(csvOf(PROOF_CSV_HEADER, proofRows(report, station.timezone)), 200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="proof-of-play-${query.from}-${query.to}.csv"`,
+      });
+    })
+    /** How full the breaks are. It names no client: anyone who sees the station may read it. */
+    .get("/reports/fill", queryParams(FillQuery), async (c) => {
+      const { orgId } = c.get("principal");
+      const station = c.get("station");
+      const { from, days } = c.req.valid("query");
+      return c.json(await deps.db.withOrg(orgId, (tx) => fillReport(tx, orgId, station, from, days, deps.now())));
     })
 
     .get("/sources/:sourceId/days", queryParams(SourceDaysQuery), async (c) => {
