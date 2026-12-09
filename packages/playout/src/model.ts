@@ -100,7 +100,7 @@ export interface DayInput {
 export type NotPlayable =
   /** No file is stored for the item. */
   | "no_audio"
-  /** Its file cannot be played: unreadable, or nothing to hear. */
+  /** Its file cannot be played: unreadable, nothing to hear, or a sample rate the box refuses. */
   | "bad_file"
   /** Its cue points and its file leave nothing to play. */
   | "no_length"

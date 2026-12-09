@@ -162,6 +162,7 @@ describe("ingesting the audio of an imported library", () => {
         // The golden measurement is a 96 kbit/s MP3, and three files answer with it.
         low_bitrate: 3,
         low_sample_rate: 0,
+        odd_sample_rate: 0,
         clipping: 0,
         dropouts: 0,
         dead_air: 0,

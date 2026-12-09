@@ -63,6 +63,10 @@ describe("an item as the box plays it", () => {
       reason: "bad_file",
     });
     expect(clipOf(song("a", { audio: audio("a", { faults: ["silent"] }) }), TARGET)).toEqual({ reason: "bad_file" });
+    // The engine refuses to open it, so it would be a gap on air.
+    expect(clipOf(song("a", { audio: audio("a", { faults: ["odd_sample_rate"] }) }), TARGET)).toEqual({
+      reason: "bad_file",
+    });
     // Starts where it stops.
     expect(clipOf(song("a", { cueInMs: 198_000 }), TARGET)).toEqual({ reason: "no_length" });
     // Starts past the end of the audio.

@@ -688,6 +688,7 @@ describe("the library", () => {
           one_side_silent: 0,
           low_bitrate: 2,
           low_sample_rate: 0,
+          odd_sample_rate: 0,
           clipping: 0,
           dropouts: 0,
           dead_air: 0,
