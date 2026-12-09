@@ -25,6 +25,15 @@
   (`alertsAbout` by the alert's `subject`). Its words are in `src/lib/system-words.ts`; sizes
   are said like the alerts say them (`sizeWords` follows `amount` of `@tinbox/monitoring`,
   which the browser cannot import). A box whose access was taken away is not shown.
+- What a station plays (`src/routes/on-air.tsx`, `.../on-air`, where a station opens): the
+  clip on air with the time it has left, up to three entries that come next, and the hour with
+  how each entry went, for anyone who sees the station. The box says what plays and the API sets
+  it against the plan; the screen decides nothing (`src/lib/on-air-words.ts`). It counts down on
+  the API's clock, never the browser's (`screenNow`: the answer's `now` plus the time since it
+  came), asks again every five seconds and every two around a hand-over (`askAgainIn`), and
+  calls nothing live while the box is not heard: what it said last shows without a countdown
+  and without what would come next. A row's time is when it went on air or when it is expected,
+  never where the plan had it.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -49,9 +58,14 @@
 - Browser tests: `bun run e2e` builds the app and runs `e2e/*.e2e.ts` with Playwright in
   Chromium against `e2e/serve.ts`: the built app and the real API behind one address, on a test
   database. `/__test/...` there lets a test read a mail, let the box fall silent, give the first
-  station a stream and a UPS (`studio`) or cut its power (`power?is=out|back`); nothing
-  deployed has those paths. The tests share one organisation and run in order. Each screen is
-  kept as a picture under `e2e/shots/` (CI uploads them as `screens`). The files are named
+  station a stream and a UPS (`studio`), cut its power (`power?is=out|back`), or have its box
+  play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
+  says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
+  without the box); nothing deployed has those paths. The API's clock stands still while the
+  browser's runs, so a test that reads a countdown sets the page's clock to the API's
+  (`page.clock.setFixedTime`). The on-air tests move the clock into the next hour and come
+  last. The tests share one organisation and run in order. Each screen is kept as a picture
+  under `e2e/shots/` (CI uploads them as `screens`). The files are named
   `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for
   its own trouble and calls none silent.
@@ -170,8 +184,9 @@
 - On air: `GET .../stations/:stationId/on-air` (`routes/on-air.ts`, `services/on-air.ts`), for
   anyone who sees the station: `now`, the `box` on air (with `heard`: it spoke to the cloud in
   the last minute), `current` (the clip on air: its title, artists, category, the break or feed
-  it is `of`, `startedAt`, `endsAt`, `cut` when a fixed start will end it, `introMs`), `next`
-  (up to three entries with `expectedAt`, also of the hour after) and `hour` (the hour of the
+  it is `of`, `startedAt`, `endsAt`, `cut` when a fixed start will end it, `introMs`, and
+  `content`: what it sounds like, the kind of its library item or of its feed), `next` (up to
+  three entries with `expectedAt`, also of the hour after) and `hour` (the hour of the
   station's wall clock: `scheduled`, and its `rows`). A row is an entry of the schedule with how
   it went (`played`, `on_air`, `queued`, `skipped`, `failed`; a `note`: `fallback`, `stale`,
   `cut`), or something that aired without being planned (`kind` `emergency` or `other`). The
@@ -248,8 +263,9 @@
   mailer, a clock the test moves, a pretend analyser (`contentAnalyzer`) and feed sources that
   answer from a script (`api.sources.answers`, no network). Make people with `newOrg()` / `newMember()`, the way real ones
   are made; `api.box()` speaks to `/box/v1` and gives the raw reply, `newBoxKey()` is a box's key
-  pair that signs challenges, `api.store` the media store. `isolation.test.ts` calls every organisation route as a member of another organisation and
-  accepts only 404; a new kind of id in a path needs an example there. End each file with the
+  pair that signs challenges, `api.store` the media store, `giveAudio()` puts a measured file
+  behind a library item (the record only), as an ingest would. `isolation.test.ts` calls every
+  organisation route as a member of another organisation and accepts only 404; a new kind of id in a path needs an example there. End each file with the
   "nothing became a 500" check.
 - `box-agent.test.ts` runs the built Rust agent (`tinbox-agent`) against the API listening on a
   local port: enrol, sign in, fetch a station's days and audio, a new bulletin, a revoked box. For

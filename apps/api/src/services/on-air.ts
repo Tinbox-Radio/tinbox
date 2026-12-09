@@ -1,6 +1,8 @@
 import { AnalysedCues, AsRunEntry, OnAirEntry, type AirPart } from "@tinbox/contract";
 import type { Tx } from "@tinbox/db";
 import {
+  FEED_KINDS,
+  ITEM_KINDS,
   artist,
   box,
   boxEntry,
@@ -47,10 +49,18 @@ export type OnAirKind =
   /** Something that aired and is no entry of the hour's plan as it stands. */
   | "other";
 
+/**
+ * What a row or a clip sounds like: the kind of its library item, or of its feed for a
+ * bulletin. A break is `spot`.
+ */
+export type OnAirContent = "song" | "jingle" | "spot" | "promo" | "news" | "weather" | "other";
+
 export interface OnAirRowJson {
   /** The schedule entry; null for what aired without being planned in the hour. */
   entryId: string | null;
   kind: OnAirKind;
+  /** Null when the item or the feed is not known any more. */
+  content: OnAirContent | null;
   /** The item's title, the feed's name or the break type's name; null when it is not known any more. */
   title: string | null;
   artists: string[];
@@ -75,6 +85,8 @@ export interface OnAirRowJson {
 export interface OnAirNowJson {
   kind: OnAirKind;
   part: AirPart;
+  /** What the clip itself is: a bulletin's intro is a jingle. */
+  content: OnAirContent | null;
   /** The clip's own title: the item's, or the feed's name for a bulletin. */
   title: string | null;
   artists: string[];
@@ -151,6 +163,7 @@ const plannedOf = (row: EntryRow, leftOut: boolean): PlannedRow | null => {
 
 const ItemRow = z.object({
   id: z.string(),
+  kind: z.enum(ITEM_KINDS),
   title: z.string(),
   cue_in_ms: z.number().nullable(),
   intro_ms: z.number().nullable(),
@@ -161,6 +174,7 @@ const ItemRow = z.object({
 
 /** What the screen says of a library item. */
 interface Named {
+  kind: (typeof ITEM_KINDS)[number];
   title: string;
   artists: string[];
   /** Its categories by id, with their names. */
@@ -175,7 +189,7 @@ async function namedItems(tx: Tx, orgId: string, ids: ReadonlySet<string>): Prom
   if (ids.size === 0) return named;
   const wanted = [...ids];
   const found = await tx.execute(
-    sql`select i.id, i.title, i.cue_in_ms, i.intro_ms, i.segue_ms, i.cue_out_ms, m.duration_ms as media_ms
+    sql`select i.id, i.kind::text as kind, i.title, i.cue_in_ms, i.intro_ms, i.segue_ms, i.cue_out_ms, m.duration_ms as media_ms
           from item i
           left join media_file m on m.org_id = i.org_id and m.id = i.media_file_id
          where i.org_id = ${orgId} and i.id in ${wanted}`,
@@ -183,6 +197,7 @@ async function namedItems(tx: Tx, orgId: string, ids: ReadonlySet<string>): Prom
   for (const row of ItemRow.array().parse(found.rows)) {
     const start = row.cue_in_ms ?? 0;
     named.set(row.id, {
+      kind: row.kind,
       title: row.title,
       artists: [],
       categories: new Map(),
@@ -225,6 +240,7 @@ const categoryOf = (named: Named | undefined, slot: readonly string[] | null): s
 
 const EditionRow = z.object({
   feed_name: z.string(),
+  feed_kind: z.enum(FEED_KINDS),
   duration_ms: z.number().nullable(),
   cues: AnalysedCues.nullable().catch(null),
 });
@@ -235,9 +251,9 @@ async function editionOf(
   orgId: string,
   stationId: string,
   editionId: string,
-): Promise<{ feedName: string; lengthMs: number | null } | null> {
+): Promise<{ feedName: string; feedKind: (typeof FEED_KINDS)[number]; lengthMs: number | null } | null> {
   const found = await tx.execute(
-    sql`select f.name as feed_name, m.duration_ms, m.analysis->'cues' as cues
+    sql`select f.name as feed_name, f.kind::text as feed_kind, m.duration_ms, m.analysis->'cues' as cues
           from feed_edition e
           join feed f on f.org_id = e.org_id and f.id = e.feed_id
           join media_file m on m.org_id = e.org_id and m.id = e.media_file_id
@@ -247,6 +263,7 @@ async function editionOf(
   if (row === undefined) return null;
   return {
     feedName: row.feed_name,
+    feedKind: row.feed_kind,
     // A bulletin plays to its end: nothing starts over its last words.
     lengthMs: airTimeMs({
       cueInMs: row.cues?.inMs ?? null,
@@ -360,10 +377,10 @@ export async function onAir(tx: Tx, orgId: string, station: StationContext, now:
     feedIds.length === 0
       ? []
       : await tx
-          .select({ id: feed.id, name: feed.name })
+          .select({ id: feed.id, name: feed.name, kind: feed.kind })
           .from(feed)
           .where(and(eq(feed.orgId, orgId), inArray(feed.id, feedIds)));
-  const feedNames = new Map(feeds.map((row) => [row.id, row.name]));
+  const feedsById = new Map(feeds.map((row) => [row.id, row]));
   const breakTypeIds = [...new Set(entryRows.flatMap((row) => row.breakTypeId ?? []))];
   const breakTypes =
     breakTypeIds.length === 0
@@ -393,7 +410,7 @@ export async function onAir(tx: Tx, orgId: string, station: StationContext, now:
 
   /** The name of a plan's entry that is not one item: its feed, or its break type. */
   const nameOf = (entry: EntryRow | undefined): string | null => {
-    if (entry?.kind === "bulletin") return feedNames.get(entry.feedId ?? "") ?? null;
+    if (entry?.kind === "bulletin") return feedsById.get(entry.feedId ?? "")?.name ?? null;
     if (entry?.kind === "break") return breakNames.get(entry.breakTypeId ?? "") ?? null;
     return null;
   };
@@ -404,9 +421,13 @@ export async function onAir(tx: Tx, orgId: string, station: StationContext, now:
     const ofItem = row.planned === null || row.planned.kind === "item";
     let kind: OnAirKind = row.emergency ? "emergency" : "other";
     if (row.planned !== null) kind = row.planned.kind;
+    let content: OnAirContent | null = named?.kind ?? null;
+    if (entry?.kind === "bulletin") content = feedsById.get(entry.feedId ?? "")?.kind ?? null;
+    else if (entry?.kind === "break") content = "spot";
     return {
       entryId: row.planned?.id ?? null,
       kind,
+      content,
       title: ofItem ? (named?.title ?? null) : nameOf(entry),
       artists: ofItem ? (named?.artists ?? []) : [],
       category: ofItem ? categoryOf(named, entry?.categoryIds ?? null) : null,
@@ -436,6 +457,10 @@ export async function onAir(tx: Tx, orgId: string, station: StationContext, now:
     current = {
       kind,
       part: clip.part,
+      content:
+        clip.editionId === null
+          ? (named?.kind ?? null)
+          : (edition?.feedKind ?? feedsById.get(entry?.feedId ?? "")?.kind ?? null),
       title: clip.editionId === null ? (named?.title ?? null) : group,
       artists: named?.artists ?? [],
       category: categoryOf(named, entry?.kind === "item" ? entry.categoryIds : null),

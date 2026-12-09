@@ -2,9 +2,11 @@ import { QueryCache, QueryClient, infiniteQueryOptions, queryOptions } from "@ta
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
 import { readAlert, readAlertHistory, readMonitoring } from "../api/monitoring.ts";
+import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readMe } from "../api/session.ts";
 import { readBoxes, readDevices, readStreams } from "../api/system.ts";
+import { askAgainIn, screenNow } from "../lib/on-air-words.ts";
 
 const SECOND = 1000;
 
@@ -141,4 +143,18 @@ export const devicesQuery = (api: Api, orgId: string, stationId: string) =>
     queryKey: [...stationKey(orgId, stationId), "devices"] as const,
     queryFn: ({ signal }) => readDevices(api, orgId, stationId, { signal }),
     refetchInterval: LIVE_EVERY_MS,
+  });
+
+/**
+ * What the station plays now. Asked every few seconds, and faster around a hand-over: what goes
+ * on air next is only known once the box has said so. An answer is never served from before: a
+ * countdown is counted from the moment the API gave it.
+ */
+export const onAirQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "on-air"] as const,
+    queryFn: ({ signal }) => readOnAir(api, orgId, stationId, { signal }),
+    staleTime: 0,
+    refetchInterval: ({ state }) =>
+      askAgainIn(state.data, state.data === undefined ? 0 : screenNow(Date.now(), state.data, state.dataUpdatedAt)),
   });

@@ -14,6 +14,7 @@ export * from "./components/Menu.tsx";
 export * from "./components/Mono.tsx";
 export * from "./components/Nav.tsx";
 export * from "./components/Panel.tsx";
+export * from "./components/Progress.tsx";
 export * from "./components/SegmentedControl.tsx";
 export * from "./components/Switcher.tsx";
 export * from "./components/Table.tsx";

@@ -3,21 +3,24 @@
  * database, with a small organisation to look at (`src/testing/scene.ts`). Mail is kept in
  * memory, and the API's clock stands still until a test moves it.
  *
- * `/__test/...` lets a test do what a person cannot: read a mail, let time pass. Those paths
- * exist in this file only; nothing that is deployed has them.
+ * `/__test/...` lets a test do what a person cannot: read a mail, let time pass, have a box play
+ * an hour. Those paths exist in this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
 import {
+  addProgramme,
   addStudio,
   boxComesBack,
   boxFallsSilent,
+  boxPlaysTo,
   boxTells,
   look,
   mailGoesOut,
   makeScene,
   streamIsHeard,
   studioRunsFor,
+  type Programme,
   type Studio,
 } from "../src/testing/scene.ts";
 
@@ -34,6 +37,9 @@ const scene = await makeScene(app);
 await look(app);
 /** The stream and the UPS of the first station, once a test has asked for them. */
 let studio: Studio | null = null;
+
+/** The hour the first station's box plays, once a test has asked for it. */
+let programme: Programme | null = null;
 
 /** Longer than a reading must stay right before its alert is over (five minutes after the first good look). */
 const SETTLED_AFTER_MS = 7 * 60 * 1000;
@@ -81,6 +87,21 @@ async function control(request: Request, url: URL): Promise<Response> {
     }
     await mailGoesOut(app);
     return json({ ok: true });
+  }
+  if (what === "POST /__test/on-air") {
+    // The first station gets a library and a schedule, and its box plays the hour that starts
+    // next up to `at` seconds into it. The clock goes there with it, and never back.
+    const at = Number(url.searchParams.get("at"));
+    if (!Number.isInteger(at) || at < 0 || at >= 30 * 60)
+      return json({ error: "at: seconds before the half hour" }, 400);
+    programme ??= await addProgramme(app, scene);
+    await boxPlaysTo(app, scene, programme, at * 1000);
+    return json({ now: app.now().toISOString() });
+  }
+  if (what === "POST /__test/quiet") {
+    // A minute and a second pass without a word from the box: it is no longer heard.
+    app.advance(61 * 1000);
+    return json({ now: app.now().toISOString() });
   }
   if (what === "POST /__test/invite") {
     // What an owner does on the screen for members, which is still to be built.

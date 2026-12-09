@@ -102,7 +102,18 @@ function StationRow({
           <span className="text-text-muted">{failed ? "Could not be read" : "…"}</span>
         )}
       </Cell>
-      <Cell className="text-text-secondary">{monitoring === undefined ? "" : alertsWords(monitoring)}</Cell>
+      <Cell className="text-text-secondary">
+        {monitoring === undefined ? (
+          ""
+        ) : monitoring.alerts.length === 0 ? (
+          alertsWords(monitoring)
+        ) : (
+          // The station's name opens what it plays; what is wrong there is one step away as well.
+          <Link to="/o/$org/s/$station/alerts" params={{ org, station: station.slug }}>
+            {alertsWords(monitoring)}
+          </Link>
+        )}
+      </Cell>
       <Cell align="right">
         <Mono>{clockTime(now, station.timezone)}</Mono>
       </Cell>

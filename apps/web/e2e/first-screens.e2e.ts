@@ -1,8 +1,8 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
- * a forgotten password, the stations overview, a station's alerts and devices, the station
- * switcher and the look. One organisation is shared by all tests (`serve.ts`), so they run in
- * this order.
+ * a forgotten password, the stations overview, a station's alerts and devices, what it has on
+ * air, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
+ * so they run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
  */
@@ -133,7 +133,8 @@ test("a box falls silent: the overview shows it without being asked, and the sta
   await expect(page.getByRole("row", { name: /Radio Polder/ }).getByText("OK", { exact: true })).toBeVisible();
   await shot(page, "stations-error-light");
 
-  await dune.getByRole("link", { name: "Radio Dune" }).click();
+  // What is wrong is itself the way to the station's alerts.
+  await dune.getByRole("link", { name: /Tinbox does not hear from the box on air/ }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts`);
   await expect(heading(page, "Alerts")).toBeVisible();
   await expect(page.getByText("1 thing is wrong at Radio Dune.")).toBeVisible();
@@ -160,9 +161,16 @@ test("the station switcher changes the station and keeps the screen", async ({ p
   await expect(page).toHaveURL(`/o/${scene.org.slug}`);
   await expect(heading(page, "Stations")).toBeVisible();
 
-  // A station's bare address opens its first screen.
+  // A station's bare address opens its first screen, and so does its name on the overview.
   await page.goto(`/o/${scene.org.slug}/s/dune`);
-  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts`);
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/on-air`);
+  await expect(heading(page, "On air")).toBeVisible();
+  await page.goto(`/o/${scene.org.slug}`);
+  await page
+    .getByRole("row", { name: /Radio Polder/ })
+    .getByRole("link", { name: "Radio Polder" })
+    .click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/on-air`);
 });
 
 test("the look: dark, kept after a reload, and back to the device's own", async ({ page }) => {
@@ -481,6 +489,153 @@ test("the power goes: the UPS says so on the Devices screen, with the way to its
   await expect(things(page, "Streams").getByText("Sound", { exact: true })).toBeVisible();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Alerts" }).click();
   await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible();
+});
+
+test("on air at a station with no box and nothing planned says so", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/polder/on-air`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "On air")).toBeVisible();
+  await expect(page.getByText("No box plays this station yet")).toBeVisible();
+  await expect(page.getByText("Nothing is planned for this hour")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Hour \d\d:00–\d\d:00$/ })).toBeVisible();
+  await shot(page, "on-air-empty-light");
+});
+
+// From here on the clock is in the hour that Radio Dune's box plays: these tests come last.
+
+const Told = z.object({ now: z.iso.datetime() });
+
+/** The browser's clock stands at this moment of the API's, so what counts down can be read. */
+async function clockStandsAt(page: Page, reply: { ok(): boolean; json(): Promise<unknown> }): Promise<Date> {
+  expect(reply.ok()).toBe(true);
+  const now = new Date(Told.parse(await reply.json()).now);
+  await page.clock.setFixedTime(now);
+  return now;
+}
+
+/** Radio Dune's box plays its hour up to so far into it, and says so. */
+const hourPlaysTo = async (page: Page, minutes: number, seconds: number): Promise<Date> =>
+  clockStandsAt(page, await page.request.post(`/__test/on-air?at=${minutes * 60 + seconds}`));
+
+/** The hour on Radio Dune's clock, as two digits. */
+const hourOf = (at: Date): string =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Brussels", hour: "2-digit", hourCycle: "h23" }).format(at);
+
+const playing = (page: Page) => page.getByRole("region", { name: "Now playing" });
+const upNext = (page: Page) => page.getByRole("list", { name: "Up next" }).getByRole("listitem");
+/** The row of the hour with this title. */
+const hourRow = (page: Page, title: string) =>
+  page.getByRole("row").filter({ has: page.getByRole("cell").getByText(title, { exact: true }) });
+
+test("on air: the clip that plays and the time it has left, what comes next, and the hour as the box played it", async ({
+  page,
+}) => {
+  const hh = hourOf(await hourPlaysTo(page, 23, 7));
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "On air" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/on-air`);
+  await expect(heading(page, "On air")).toBeVisible();
+
+  const now = playing(page);
+  await expect(now.getByRole("heading", { name: "Harbour Wall" })).toBeVisible();
+  await expect(now.getByText("LIVE", { exact: true })).toBeVisible();
+  await expect(now.getByText("The Tidelines")).toBeVisible();
+  await expect(now.getByText("Music · Gold")).toBeVisible();
+  await expect(now).toContainText(`Started ${hh}:20:26 · ends ${hh}:24:40`);
+  // Two minutes forty-one of four fourteen: a minute thirty-three to go, on the API's clock.
+  await expect(now.getByText("−1:33", { exact: true })).toBeVisible();
+  await expect(now.getByText("2:41", { exact: true })).toBeVisible();
+  await expect(now.getByText("4:14", { exact: true })).toBeVisible();
+  await expect(now).toContainText("Intro 0:12");
+
+  // The song without audio and the one in reserve are not what comes next.
+  await expect(upNext(page)).toHaveCount(3);
+  await expect(upNext(page).nth(0)).toContainText(`${hh}:24`);
+  await expect(upNext(page).nth(0)).toContainText("Glass Kites");
+  await expect(upNext(page).nth(0)).toContainText("Juno Hale · 3:31");
+  await expect(upNext(page).nth(1)).toContainText(`${hh}:30`);
+  await expect(upNext(page).nth(1)).toContainText("Station ident");
+  await expect(upNext(page).nth(1).getByText("Fixed", { exact: true })).toBeVisible();
+  await expect(upNext(page).nth(2)).toContainText("Second Wind");
+
+  await expect(page.getByRole("heading", { name: new RegExp(`^Hour ${hh}:00–\\d\\d:00$`) })).toBeVisible();
+  await expect(page.getByText("21 items")).toBeVisible();
+  await expect(page.getByRole("row")).toHaveCount(22);
+  await expect(hourRow(page, "Time signal")).toContainText(`${hh}:00:00`);
+  await expect(hourRow(page, "Time signal")).toContainText("Played");
+  // A bulletin and a break say how long all their clips were on air.
+  await expect(hourRow(page, "News")).toContainText("2:57");
+  await expect(hourRow(page, "After the news")).toContainText("Ads");
+  await expect(hourRow(page, "After the news")).toContainText("0:48");
+  await expect(hourRow(page, "Low Tide")).toContainText("The Breakwaters");
+  await expect(hourRow(page, "Low Tide")).toContainText("3:58");
+  await expect(hourRow(page, "Harbour Wall")).toContainText(`${hh}:20:26`);
+  await expect(hourRow(page, "Harbour Wall").getByText("LIVE", { exact: true })).toBeVisible();
+  // What will not play has no time: only the song after it is expected.
+  await expect(hourRow(page, "Paper Boats").getByText("No audio", { exact: true })).toBeVisible();
+  await expect(hourRow(page, "Paper Boats")).not.toContainText(`${hh}:`);
+  await expect(hourRow(page, "Glass Kites")).toContainText(`${hh}:24:40`);
+  await expect(hourRow(page, "Glass Kites").getByText("Queued", { exact: true })).toBeVisible();
+  await expect(hourRow(page, "Ferris Wheel Summer").getByText("Reserve", { exact: true })).toBeVisible();
+  await expect(hourRow(page, "Station ident")).toContainText(`${hh}:30:00`);
+  await expect(hourRow(page, "Station ident").getByText("Fixed", { exact: true })).toBeVisible();
+  // The clock in the top bar is the station's.
+  await expect(page.getByText(`${hh}:23:07`, { exact: true })).toBeVisible();
+  // Tall enough for the whole hour: the sidebar stands beside all of it in the picture.
+  await page.setViewportSize({ width: 1440, height: 1240 });
+  await shot(page, "on-air-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "on-air-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(now.getByRole("heading", { name: "Harbour Wall" })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, "on-air-phone-light");
+});
+
+test("on air: the next clip takes over on the screen by itself", async ({ page }) => {
+  await hourPlaysTo(page, 23, 7);
+  await page.goto(`/o/${scene.org.slug}/s/dune/on-air`);
+  await signIn(page, scene.viewer, viewerPassword);
+  const now = playing(page);
+  await expect(now.getByRole("heading", { name: "Harbour Wall" })).toBeVisible();
+
+  const hh = hourOf(await hourPlaysTo(page, 24, 45));
+  // Nobody reloads: the screen asks again every few seconds.
+  await expect(now.getByRole("heading", { name: "Glass Kites" })).toBeVisible({ timeout: 20_000 });
+  await expect(now.getByText("Juno Hale")).toBeVisible();
+  await expect(now).toContainText(`Started ${hh}:24:40 · ends ${hh}:28:11`);
+  await expect(now.getByText("−3:26", { exact: true })).toBeVisible();
+  await expect(hourRow(page, "Harbour Wall").getByText("Played", { exact: true })).toBeVisible();
+  await expect(hourRow(page, "Harbour Wall")).toContainText("4:14");
+  // The song without audio was passed over, and still says why.
+  await expect(hourRow(page, "Paper Boats").getByText("No audio", { exact: true })).toBeVisible();
+  await expect(hourRow(page, "Glass Kites").getByText("LIVE", { exact: true })).toBeVisible();
+  await expect(upNext(page).nth(0)).toContainText("Station ident");
+});
+
+test("on air: a box that is not heard is not called live", async ({ page }) => {
+  await hourPlaysTo(page, 24, 45);
+  await page.goto(`/o/${scene.org.slug}/s/dune/on-air`);
+  await signIn(page, scene.owner, scene.password);
+  const now = playing(page);
+  await expect(now.getByText("LIVE", { exact: true })).toBeVisible();
+
+  const hh = hourOf(await clockStandsAt(page, await page.request.post("/__test/quiet")));
+  await expect(page.getByText(`Studio rack was last heard ${hh}:24`)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("A box plays on from its own disk when it cannot reach Tinbox.")).toBeVisible();
+  // What it said last still shows, without a countdown and without what would come next.
+  await expect(now.getByRole("heading", { name: "Glass Kites" })).toBeVisible();
+  await expect(now.getByText("Last heard", { exact: true })).toBeVisible();
+  await expect(page.getByText("LIVE", { exact: true })).toHaveCount(0);
+  await expect(now.getByText("Remaining")).toHaveCount(0);
+  await expect(upNext(page)).toHaveCount(0);
+  await expect(hourRow(page, "Glass Kites").getByText("Last heard", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1240 });
+  await shot(page, "on-air-unheard-light");
 });
 
 test("nothing became a 500", async ({ request }) => {
