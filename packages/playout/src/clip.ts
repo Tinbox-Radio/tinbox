@@ -3,7 +3,7 @@ import { playbackGainDb, type LoudnessTarget } from "@tinbox/library";
 import type { NeededFile, NotPlayable, PlayItem } from "./model.ts";
 
 /** Faults that keep a file off air, whatever else is allowed. */
-const OFF_AIR: ReadonlySet<string> = new Set(["unreadable", "silent"]);
+const OFF_AIR: ReadonlySet<string> = new Set(["unreadable", "silent", "odd_sample_rate"]);
 
 /** The contract's limits for a clip's gain. */
 const GAIN_MIN_DB = -60;

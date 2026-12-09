@@ -105,6 +105,22 @@ describe("faultsOf", () => {
     expect(faults.includes("low_sample_rate")).toBe(low);
   });
 
+  test.each([
+    [44_100, false],
+    [48_000, false],
+    [22_050, false],
+    [96_000, false],
+    [8_000, false],
+    [44_101, true],
+    [44_056, true],
+    [2_000, true],
+    [400_000, true],
+  ])("sampled at %p Hz: a rate the box cannot play %p", (sampleRate, odd) => {
+    // The same rates the engine's own tests open and refuse (box/crates/engine/src/source.rs).
+    const faults = faultsOf(file({ format: format({ sampleRate, bitrateKbps: 192 }) }));
+    expect(faults.includes("odd_sample_rate")).toBe(odd);
+  });
+
   test("clipping is judged per minute of audio, not per file", () => {
     // 100 runs a minute is the limit: 399 in four minutes is under, 400 is on it.
     expect(clipped(399, 240_000)).toBe(false);
@@ -133,10 +149,18 @@ describe("faultsOf", () => {
       damagedPackets: 3,
       longestGapMs: 5_000,
       clipping: { runs: 500, samples: 5_000, longestRunSamples: 40 },
-      format: format({ bitrateKbps: 96, sampleRate: 22_050 }),
+      format: format({ bitrateKbps: 96, sampleRate: 22_051 }),
     });
     const faults = faultsOf(wreck);
-    expect(faults).toEqual(["flipped_channel", "low_bitrate", "low_sample_rate", "clipping", "dropouts", "dead_air"]);
+    expect(faults).toEqual([
+      "flipped_channel",
+      "low_bitrate",
+      "low_sample_rate",
+      "odd_sample_rate",
+      "clipping",
+      "dropouts",
+      "dead_air",
+    ]);
     expect(faults).toEqual(FILE_FAULTS.filter((fault) => faults.includes(fault)));
   });
 

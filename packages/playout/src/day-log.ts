@@ -15,8 +15,8 @@ import type { ClipRole, DayInput, NeededFile, PlannedEntry, PlannedHour, Problem
  *
  * Rules:
  * - What cannot play is left out and named in `problems`: an item without a file, a file that is
- *   unreadable or silent. The box could not play it either, and the day's files stay a list the
- *   cloud can serve.
+ *   unreadable, silent or at a sample rate the box refuses. The box could not play it either, and
+ *   the day's files stay a list the cloud can serve.
  * - A start time is never lost with the entry that carried it. When an entry with a fixed or soft
  *   start is left out, the next entry of the hour that is expected to play takes that start.
  * - An hour that does not go on from a scheduled hour starts on time: its first entry gets a

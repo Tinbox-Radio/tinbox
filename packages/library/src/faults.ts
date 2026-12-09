@@ -18,6 +18,8 @@ export const FILE_FAULTS = [
   "low_bitrate",
   /** Sampled too slowly to carry the 15 kHz that FM does. */
   "low_sample_rate",
+  /** Sampled at a rate the box cannot bring to 48 kHz, such as 44,101 Hz from a broken header. */
+  "odd_sample_rate",
   /** The top of the wave is cut off, again and again. */
   "clipping",
   /** Damaged spots the decoder had to skip: each one is a short dropout. */
@@ -37,6 +39,7 @@ export const noFaultsCounted = (): Record<FileFault, number> => ({
   one_side_silent: 0,
   low_bitrate: 0,
   low_sample_rate: 0,
+  odd_sample_rate: 0,
   clipping: 0,
   dropouts: 0,
   dead_air: 0,
@@ -58,8 +61,17 @@ export interface FaultLimits {
 }
 
 /**
- * Where a careful station would draw the lines. The bit rates follow Radio Beach's own library:
- * of the files Caliope measured, 99.5% are at 160 kbit/s or more, and the rest is the list to redo.
+ * Where a careful station would draw the lines, checked on 516 files of Radio Beach's own library
+ * (9 Dec 2026: 462 songs from MUZIEK7, Muziek11, Muziek12, Jaren2010 and Muziek Kerst, 54 jingles):
+ *
+ * - Bit rate: 99.5% of the files Caliope measured are at 160 kbit/s or more; in the sample one
+ *   file of 516 is under it (140 kbit/s). The rest is the list to redo.
+ * - Clipping: 95% of files have under 12 clipped runs a minute and 3 in 4 have none. At 100 a
+ *   minute 6 files (1.2%) are flagged, all hot masters from 2002 on, two of them past 900.
+ * - Dead air: the longest silence inside a song is 1.7 s (at the end of a song, before a last
+ *   chord) and 2.8 s inside an a cappella jingle. 3 s catches a real hole without those.
+ * - Channels: correlation is never under +0.1 and the two sides are never more than 2.9 dB apart,
+ *   so the flip and one-side limits are far from anything a healthy file does.
  */
 export const DEFAULT_FAULT_LIMITS: FaultLimits = {
   flippedCorrelation: -0.2,
@@ -69,6 +81,30 @@ export const DEFAULT_FAULT_LIMITS: FaultLimits = {
   clippedRunsPerMinute: 100,
   deadAirMs: 3_000,
 };
+
+/** The box's output rate: every file is resampled to it when it is opened. */
+const BOX_RATE = 48_000;
+/** The rates the engine opens at all. */
+const LOWEST_RATE = 4_000;
+const HIGHEST_RATE = 384_000;
+/** The engine resamples in stretches of `rate / gcd(rate, 48000)` frames and refuses longer ones. */
+const LONGEST_STRETCH = 640;
+
+/**
+ * Whether the box's engine opens a file at this sample rate. A copy of the rule in
+ * `box/crates/engine/src/source.rs` (`Resample::new`); change both together. 44.1 kHz needs a
+ * stretch of 147 frames; a rate nobody uses, such as 44,101 Hz, needs the whole rate.
+ */
+export function boxPlaysRate(sampleRate: number): boolean {
+  if (!Number.isInteger(sampleRate) || sampleRate < LOWEST_RATE || sampleRate > HIGHEST_RATE) return false;
+  return sampleRate / gcd(sampleRate, BOX_RATE) <= LONGEST_STRETCH;
+}
+
+function gcd(a: number, b: number): number {
+  let [x, y] = [a, b];
+  while (y !== 0) [x, y] = [y, x % y];
+  return x;
+}
 
 /** The faults of one analysed file, in the order of `FILE_FAULTS`. */
 export function faultsOf(analysis: AudioAnalysis, limits: FaultLimits = DEFAULT_FAULT_LIMITS): FileFault[] {
@@ -92,6 +128,7 @@ function* measuredFaults(m: AudioMeasurement, limits: FaultLimits): Generator<Fi
     if (m.format.bitrateKbps < floor) yield "low_bitrate";
   }
   if (m.format.sampleRate < limits.minSampleRate) yield "low_sample_rate";
+  if (!boxPlaysRate(m.format.sampleRate)) yield "odd_sample_rate";
 
   const minutes = m.durationMs / 60_000;
   if (minutes > 0 && m.clipping.runs / minutes >= limits.clippedRunsPerMinute) yield "clipping";
