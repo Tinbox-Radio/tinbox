@@ -1,20 +1,9 @@
 import { basename } from "node:path";
-import { ANALYSIS_VERSION, AudioAnalysis } from "@tinbox/contract";
-import { newId, type Db, type Tx } from "@tinbox/db";
-import { auditLog, item, mediaFile } from "@tinbox/db/schema";
-import {
-  cuesAfterAnalysis,
-  DEFAULT_FAULT_LIMITS,
-  faultsOf,
-  FILE_FAULTS,
-  noFaultsCounted,
-  pathKey,
-  type FaultLimits,
-  type FileFault,
-} from "@tinbox/library";
+import { type Db, type Tx } from "@tinbox/db";
+import { auditLog, item } from "@tinbox/db/schema";
+import { cuesAfterAnalysis, FILE_FAULTS, noFaultsCounted, pathKey, type FileFault } from "@tinbox/library";
+import { takeFile, type MediaDeps } from "@tinbox/media";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import type { Analyzer } from "./analyzer.ts";
-import { sha256OfFile, type MediaStore } from "./store.ts";
 
 /**
  * Brings the audio of an imported library in: every file that an item points at is stored under
@@ -22,13 +11,8 @@ import { sha256OfFile, type MediaStore } from "./store.ts";
  * already stored and analysed is only hashed, and an item already linked is left alone.
  */
 
-export interface IngestDeps {
-  db: Db;
-  store: MediaStore;
-  analyzer: Analyzer;
-  now: () => Date;
-  limits?: FaultLimits;
-}
+/** What the ingest needs from outside: the database, the media store, the analyser and the clock. */
+export type IngestDeps = MediaDeps;
 
 export interface FolderFile {
   /** Where the file is on this machine. */
@@ -155,80 +139,24 @@ export interface FileOutcome {
   itemsCued: number;
 }
 
-/** One file: hash, analyse unless that is done, store, record, link to its items. */
+/** One file: taken into the library's media (`takeFile`), then linked to its items. */
 export async function ingestFile(
   deps: IngestDeps,
   orgId: string,
   file: FolderFile,
   items: readonly ItemRef[],
 ): Promise<FileOutcome> {
-  const { sha256, bytes } = await sha256OfFile(file.path);
-  if (bytes === 0) throw new Error("The file is empty.");
-
-  const known = await deps.db.withOrg(orgId, async (tx) => {
-    const [row] = await tx
-      .select({ id: mediaFile.id, analysis: mediaFile.analysis, analysisVersion: mediaFile.analysisVersion })
-      .from(mediaFile)
-      .where(eq(mediaFile.sha256, sha256));
-    return row;
-  });
-
-  // An analysis by today's analyser is kept; an older one, or one that no longer parses, is redone.
-  const kept =
-    known !== undefined && known.analysisVersion === ANALYSIS_VERSION
-      ? AudioAnalysis.safeParse(known.analysis)
-      : undefined;
-  const analysis = kept?.success ? kept.data : await deps.analyzer.analyze(file.path);
-  if (analysis.file.sha256 !== sha256 || analysis.file.sizeBytes !== bytes) {
-    throw new Error("The file changed while it was being read.");
-  }
-
-  const { added } = await deps.store.put(orgId, sha256, file.path);
-  const faults = faultsOf(analysis, deps.limits ?? DEFAULT_FAULT_LIMITS);
-  const measured = analysis.kind === "measured" ? analysis : null;
-  const now = deps.now();
-
-  return deps.db.withOrg(orgId, async (tx) => {
-    const mediaFileId =
-      known !== undefined && kept?.success
-        ? await keepAnalysis(tx, known.id, faults)
-        : await saveAnalysis(tx, {
-            id: newId("media"),
-            orgId,
-            sha256,
-            bytes,
-            originalName: basename(file.relativePath),
-            analysis,
-            analysisVersion: analysis.analysisVersion,
-            analysedAt: now,
-            durationMs: measured?.durationMs ?? null,
-            loudnessLufs: measured?.loudness.integratedLufs ?? null,
-            faults,
-          });
-    const linked = await linkItems(tx, mediaFileId, measured?.cues ?? null, items, now);
-    return { mediaFileId, sha256, stored: added, analysed: !kept?.success, faults, ...linked };
-  });
-}
-
-/** The analysis stands; only the faults follow today's limits, which may have moved. */
-async function keepAnalysis(tx: Tx, id: string, faults: FileFault[]): Promise<string> {
-  await tx
-    .update(mediaFile)
-    .set({ faults })
-    .where(and(eq(mediaFile.id, id), sql`${mediaFile.faults} is distinct from ${sql.param(faults)}::text[]`));
-  return id;
-}
-
-/** A new file, or a new analysis of a file that is already there. */
-async function saveAnalysis(tx: Tx, row: typeof mediaFile.$inferInsert): Promise<string> {
-  const { id: _id, orgId: _orgId, sha256: _sha256, bytes: _bytes, originalName: _name, ...analysed } = row;
-  const [saved] = await tx
-    .insert(mediaFile)
-    .values(row)
-    .onConflictDoUpdate({ target: [mediaFile.orgId, mediaFile.sha256], set: analysed })
-    .returning({ id: mediaFile.id });
-  if (saved === undefined) throw new Error("The media file was not saved.");
-  return saved.id;
+  const taken = await takeFile(deps, orgId, { path: file.path, name: basename(file.relativePath) });
+  const cues = taken.analysis.kind === "measured" ? taken.analysis.cues : null;
+  const linked = await deps.db.withOrg(orgId, (tx) => linkItems(tx, taken.mediaFileId, cues, items, deps.now()));
+  return {
+    mediaFileId: taken.mediaFileId,
+    sha256: taken.sha256,
+    stored: taken.stored,
+    analysed: taken.analysed,
+    faults: taken.faults,
+    ...linked,
+  };
 }
 
 /** Points the items at the file and gives cue points to those that have none of their own. */

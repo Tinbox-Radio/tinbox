@@ -6,4 +6,5 @@ export * from "./library.ts";
 export * from "./programming.ts";
 export * from "./schedule.ts";
 export * from "./ads.ts";
+export * from "./bulletins.ts";
 export { appRole, systemRole } from "../roles.ts";

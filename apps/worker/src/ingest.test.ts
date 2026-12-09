@@ -6,11 +6,10 @@ import { newId } from "@tinbox/db";
 import { item, org } from "@tinbox/db/schema";
 import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import { DEFAULT_FAULT_LIMITS } from "@tinbox/library";
-import { commandAnalyzer, findAnalyzerBinary } from "./analyzer.ts";
+import { commandAnalyzer, diskStore, findAnalyzerBinary } from "@tinbox/media";
+import { audioFixture, fakeAnalyzer, scratchFolder } from "@tinbox/media/testing";
 import { listAudioFiles } from "./folder.ts";
 import { describeIngest, ingestFolder, type IngestDeps } from "./ingest.ts";
-import { diskStore } from "./store.ts";
-import { audioFixture, fakeAnalyzer, scratchFolder } from "./testing.ts";
 
 const DAY_ONE = new Date("2026-12-09T09:00:00Z");
 const DAY_TWO = new Date("2026-12-10T09:00:00Z");

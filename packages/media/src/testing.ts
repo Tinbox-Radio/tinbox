@@ -1,7 +1,8 @@
 /**
- * Test support for the worker: scratch folders, the audio fixtures of box/crates/audio, and an
+ * Test support for whoever stores or analyses audio: scratch folders, the audio fixtures of box/crates/audio, and an
  * analyser that answers from the contract's golden fixture instead of decoding.
  */
+import { openSync, readSync, closeSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ import { sha256OfFile } from "./store.ts";
 
 /** A folder that exists until `dispose()`. */
 export async function scratchFolder(): Promise<{ path: string; dispose(): Promise<void> }> {
-  const path = await mkdtemp(join(tmpdir(), "tinbox-worker-"));
+  const path = await mkdtemp(join(tmpdir(), "tinbox-media-"));
   return { path, dispose: () => rm(path, { recursive: true, force: true }) };
 }
 
@@ -59,4 +60,28 @@ export function fakeAnalyzer(
       return AudioAnalysis.parse({ ...golden, ...changed, file });
     },
   };
+}
+
+/** How a file starts, as text: enough to tell the test files below apart. */
+function startOf(path: string): string {
+  const file = openSync(path, "r");
+  try {
+    const bytes = new Uint8Array(16);
+    return new TextDecoder().decode(bytes.subarray(0, readSync(file, bytes, 0, bytes.byteLength, 0)));
+  } finally {
+    closeSync(file);
+  }
+}
+
+/**
+ * A pretend analyser that judges a file by how it starts, for tests that send bytes in: a web
+ * page (`<html`) cannot be read, a file that starts with `silence` has nothing to hear, and
+ * anything else is audio with the golden measurement.
+ */
+export function contentAnalyzer(): ReturnType<typeof fakeAnalyzer> {
+  return fakeAnalyzer((path) => {
+    const start = startOf(path);
+    if (start.startsWith("<html")) return "unreadable";
+    return start.startsWith("silence") ? { cues: null } : {};
+  });
 }
