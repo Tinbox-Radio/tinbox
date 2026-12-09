@@ -4,6 +4,7 @@ import { readInvitation } from "../api/invitations.ts";
 import { readAlert, readAlertHistory, readMonitoring } from "../api/monitoring.ts";
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
+import { readScheduleDay } from "../api/schedule.ts";
 import { readMe } from "../api/session.ts";
 import { readBoxes, readDevices, readStreams } from "../api/system.ts";
 import { askAgainIn, screenNow } from "../lib/on-air-words.ts";
@@ -157,4 +158,17 @@ export const onAirQuery = (api: Api, orgId: string, stationId: string) =>
     staleTime: 0,
     refetchInterval: ({ state }) =>
       askAgainIn(state.data, state.data === undefined ? 0 : screenNow(Date.now(), state.data, state.dataUpdatedAt)),
+  });
+
+/** Everything read of a station's schedule starts with this key. */
+export const scheduleKey = (orgId: string, stationId: string) => [...stationKey(orgId, stationId), "schedule"] as const;
+
+/**
+ * The planned hours of one of the station's days. A plan changes when somebody changes it, not
+ * by itself, so it is not asked again on a timer.
+ */
+export const scheduleDayQuery = (api: Api, orgId: string, stationId: string, day: string) =>
+  queryOptions({
+    queryKey: [...scheduleKey(orgId, stationId), day] as const,
+    queryFn: ({ signal }) => readScheduleDay(api, orgId, stationId, day, { signal }),
   });

@@ -3,8 +3,9 @@
  * database, with a small organisation to look at (`src/testing/scene.ts`). Mail is kept in
  * memory, and the API's clock stands still until a test moves it.
  *
- * `/__test/...` lets a test do what a person cannot: read a mail, let time pass, have a box play
- * an hour. Those paths exist in this file only; nothing that is deployed has them.
+ * `/__test/...` lets a test do what a person cannot: read a mail, read the API's clock, let time
+ * pass, have a box play an hour. Those paths exist in this file only; nothing that is deployed
+ * has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
@@ -87,6 +88,13 @@ async function control(request: Request, url: URL): Promise<Response> {
     }
     await mailGoesOut(app);
     return json({ ok: true });
+  }
+  if (what === "GET /__test/now") return json({ now: app.now().toISOString() });
+  if (what === "POST /__test/programme") {
+    // The first station gets a library and a schedule for today and tomorrow, and the hour that
+    // starts next is arranged by hand. Nothing plays yet, and the clock stays where it is.
+    programme ??= await addProgramme(app, scene);
+    return json({ now: app.now().toISOString(), hour: new Date(programme.hourStartsAt).toISOString() });
   }
   if (what === "POST /__test/on-air") {
     // The first station gets a library and a schedule, and its box plays the hour that starts

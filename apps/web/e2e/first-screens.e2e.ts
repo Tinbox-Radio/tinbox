@@ -1,7 +1,7 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
- * a forgotten password, the stations overview, a station's alerts and devices, what it has on
- * air, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
+ * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
+ * what it has on air, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
  * so they run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
@@ -491,6 +491,213 @@ test("the power goes: the UPS says so on the Devices screen, with the way to its
   await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible();
 });
 
+const Told = z.object({ now: z.iso.datetime() });
+
+/** The browser's clock stands at this moment of the API's, so what counts down can be read. */
+async function clockStandsAt(page: Page, reply: { ok(): boolean; json(): Promise<unknown> }): Promise<Date> {
+  expect(reply.ok()).toBe(true);
+  const now = new Date(Told.parse(await reply.json()).now);
+  await page.clock.setFixedTime(now);
+  return now;
+}
+
+/** A moment on the clock of a station in Brussels, as the Schedule screen names it. */
+function inBrussels(at: Date): { day: string; hour: number; hh: string } {
+  const parts: Record<string, string> = {};
+  const format = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Brussels",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+  });
+  for (const part of format.formatToParts(at)) parts[part.type] = part.value;
+  const hh = parts["hour"] ?? "";
+  return { day: `${parts["year"] ?? ""}-${parts["month"] ?? ""}-${parts["day"] ?? ""}`, hour: Number(hh), hh };
+}
+
+const hoursOfDay = (page: Page) => page.getByRole("navigation", { name: "Hours of the day" }).getByRole("link");
+/** The hour that is open beside the list. */
+const openHour = (page: Page) => page.getByRole("region", { name: /^The hour \d\d:00–\d\d:00$/ });
+/** The row of the open hour's plan with this title. */
+const planRow = (page: Page, title: string) =>
+  openHour(page)
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell").getByText(title, { exact: true }) });
+
+test("schedule: a day with nothing planned says so, and who programmes the station generates it", async ({ page }) => {
+  // What is today is asked of the API's clock, which other tests have moved on.
+  await clockStandsAt(page, await page.request.get("/__test/now"));
+  await page.goto(`/o/${scene.org.slug}/s/polder/on-air`);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Schedule" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/schedule`);
+  await expect(heading(page, "Schedule")).toBeVisible();
+  await expect(page.getByText("Today", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Nothing is planned for \w{3} \d{1,2} \w{3} \d{4}$/)).toBeVisible();
+  await shot(page, "schedule-empty-light");
+
+  // Tomorrow, so that the hour on air at this station stays without a plan for the tests after this one.
+  await page.getByRole("link", { name: "The day after" }).click();
+  await expect(page.getByText("Tomorrow", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/schedule\?day=\d{4}-\d\d-\d\d$/);
+  await page.getByRole("button", { name: "Generate this day" }).click();
+  // The station has no clocks yet: every hour is there, empty, and says why.
+  await expect(hoursOfDay(page)).toHaveCount(24);
+  await expect(hoursOfDay(page).first()).toContainText("00:00");
+  await expect(hoursOfDay(page).first()).toContainText("No clock");
+  await expect(hoursOfDay(page).first()).toContainText("1 to look at");
+  await expect(page.getByText("24 hours · 24 hours to look at")).toBeVisible();
+  await expect(openHour(page)).toContainText("00:00–01:00");
+  await expect(openHour(page)).toContainText("No clock is set for this hour, so nothing is planned in it.");
+  await expect(openHour(page).getByText("Nothing is planned in this hour")).toBeVisible();
+  // Tall enough for the whole day: the sidebar stands beside all of it in the picture.
+  await page.setViewportSize({ width: 1440, height: 1140 });
+  await shot(page, "schedule-no-clock-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/schedule`);
+  await expect(page.getByText(/^Nothing is planned for/)).toBeVisible();
+  // A day that is over can no longer be planned.
+  await page.getByRole("link", { name: "The day before" }).click();
+  await expect(page.getByText("Yesterday", { exact: true })).toBeVisible();
+  await expect(page.getByText("This day is over, and no schedule was made for it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate this day" })).toHaveCount(0);
+});
+
+const Programme = z.object({ now: z.iso.datetime(), hour: z.iso.datetime() });
+
+/** Radio Dune has a library and a schedule; answers the hour that starts next, which a programmer arranged. */
+async function programmeIsMade(page: Page): Promise<Date> {
+  const reply = await page.request.post("/__test/programme");
+  expect(reply.ok()).toBe(true);
+  const told = Programme.parse(await reply.json());
+  await page.clock.setFixedTime(new Date(told.now));
+  return new Date(told.hour);
+}
+
+test("schedule: the hours of a day, and one hour as it is planned, entry by entry", async ({ page }) => {
+  const next = inBrussels(await programmeIsMade(page));
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Schedule")).toBeVisible();
+  // Today opens on the hour that is on air: it has a plan like every hour after it, and stays as it is.
+  await expect(hoursOfDay(page).filter({ hasText: "Now" })).toHaveCount(1);
+  await expect(hoursOfDay(page).filter({ hasText: "Now" })).toHaveAttribute("aria-current", "true");
+  await expect(openHour(page)).toContainText("This hour is on air and stays as it is planned.");
+  await expect(openHour(page).getByRole("button", { name: "Regenerate hour" })).toHaveCount(0);
+
+  // The hour that starts next, which may be tomorrow's first: the address names the day and the hour.
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=${next.day}&hour=${next.hour}`);
+  const hour = openHour(page);
+  await expect(hour).toContainText(`${next.hh}:00–`);
+  await expect(hour).toContainText("Clock Daytime");
+  await expect(hoursOfDay(page).filter({ hasText: `${next.hh}:00` })).toHaveAttribute("aria-current", /.+/);
+  await expect(hoursOfDay(page).first()).toContainText("Daytime");
+
+  await expect(hour.getByRole("row")).toHaveCount(22);
+  await expect(planRow(page, "Time signal")).toContainText(`${next.hh}:00:00`);
+  await expect(planRow(page, "Time signal").getByText("Fixed start", { exact: true })).toBeVisible();
+  await expect(planRow(page, "News")).toContainText(`${next.hh}:00:05`);
+  await expect(planRow(page, "News")).toContainText("3:05");
+  await expect(planRow(page, "News").getByText("From clock", { exact: true })).toBeVisible();
+  await expect(planRow(page, "After the news")).toContainText("Ads");
+  await expect(planRow(page, "After the news")).toContainText("0:48");
+  await expect(planRow(page, "Low Tide")).toContainText(`${next.hh}:03:58`);
+  await expect(planRow(page, "Low Tide")).toContainText("The Breakwaters");
+  await expect(planRow(page, "Low Tide")).toContainText("Hits");
+  await expect(planRow(page, "Harbour Wall")).toContainText(`${next.hh}:20:34`);
+  await expect(planRow(page, "Harbour Wall")).toContainText("4:14");
+  // A song without audio can be put in an hour by hand: the plan has it and says the box will pass it over.
+  await expect(planRow(page, "Paper Boats")).toContainText(`${next.hh}:24:48`);
+  await expect(planRow(page, "Paper Boats").getByText("No audio", { exact: true })).toBeVisible();
+  await expect(hour.getByText("No audio", { exact: true })).toHaveCount(1);
+  // The ident keeps its time: the song before it is cut, the one after that stands in reserve.
+  await expect(planRow(page, "Glass Kites").getByText("Cut by 1:39", { exact: true })).toBeVisible();
+  await expect(planRow(page, "Ferris Wheel Summer").getByText("Reserve", { exact: true })).toBeVisible();
+  await expect(planRow(page, "Ferris Wheel Summer")).not.toContainText(`${next.hh}:`);
+  await expect(planRow(page, "Station ident")).toContainText(`${next.hh}:30:00`);
+  await expect(hour.getByText("Placed by hand", { exact: true }).first()).toBeVisible();
+  await expect(hour.getByText("1 entry stands in reserve")).toBeVisible();
+
+  // The hour's figures, and what to look at before it plays.
+  await expect(hour.getByText("the whole hour")).toBeVisible();
+  await expect(hour.getByText("55:57")).toBeVisible();
+  await expect(hour.getByText("16 songs")).toBeVisible();
+  await expect(hour.getByText("2 things to look at in this hour")).toBeVisible();
+  await expect(hour.getByRole("list", { name: "To look at in this hour" }).getByRole("listitem")).toHaveText([
+    `“Paper Boats” at ${next.hh}:24:48 will not play: no audio is stored for it. The box goes on with what follows.`,
+    `“Tin Roof Rain” at ${next.hh}:59:30 plays only 0:30 of its 3:40: the next hour cuts it.`,
+  ]);
+
+  // Tall enough for the whole day: the sidebar stands beside all of it in the picture.
+  await page.setViewportSize({ width: 1440, height: 1240 });
+  await shot(page, "schedule-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "schedule-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // On a phone the hours are a short list that scrolls, with the open hour in sight.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(planRow(page, "Harbour Wall")).toBeVisible();
+  await expect(hoursOfDay(page).filter({ hasText: `${next.hh}:00` })).toBeInViewport();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, "schedule-phone-light");
+});
+
+test("schedule: an hour that has not started is generated again by who may, after being asked", async ({ page }) => {
+  const arranged = await programmeIsMade(page);
+  // The hour after the one arranged by hand: the generator filled it, and it has not started.
+  const after = inBrussels(new Date(arranged.getTime() + 60 * 60 * 1000));
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=${after.day}&hour=${after.hour}`);
+  await signIn(page, scene.owner, scene.password);
+  const hour = openHour(page);
+  await expect(hour).toContainText(`${after.hh}:00–`);
+  await expect(hour.getByText("Rules met", { exact: true }).first()).toBeVisible();
+  await expect(hour.getByText(/^\d+ \/ \d+$/)).toBeVisible();
+  // Nobody booked a spot in this hour: its break keeps its place and takes no time.
+  await expect(planRow(page, "After the news").getByText("Nothing booked", { exact: true })).toBeVisible();
+
+  await hour.getByRole("button", { name: "Regenerate hour" }).click();
+  await expect(hour).toContainText(`Regenerate ${after.hh}:00–`);
+  await expect(hour).toContainText("What is locked or was placed by hand stays.");
+  await hour.getByRole("button", { name: "Keep it as it is" }).click();
+  await expect(hour.getByRole("button", { name: "Regenerate", exact: true })).toHaveCount(0);
+
+  await hour.getByRole("button", { name: "Regenerate hour" }).click();
+  const [answer] = await Promise.all([
+    page.waitForResponse((reply) => reply.url().endsWith("/regenerate")),
+    hour.getByRole("button", { name: "Regenerate", exact: true }).click(),
+  ]);
+  expect(answer.status()).toBe(200);
+  await expect(hour.getByRole("button", { name: "Regenerate hour" })).toBeVisible();
+  await expect(hour.getByText("Rules met", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("schedule: a viewer reads the plan and changes nothing", async ({ page }) => {
+  const arranged = await programmeIsMade(page);
+  const next = inBrussels(arranged);
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=${next.day}&hour=${next.hour}`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(planRow(page, "Harbour Wall")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Regenerate hour" })).toHaveCount(0);
+
+  // A day nobody has generated, well after the ones that have a plan.
+  const far = new Date(arranged.getTime() + 9 * 24 * 60 * 60 * 1000);
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=${inBrussels(far).day}`);
+  await expect(page.getByText(/^Nothing is planned for/)).toBeVisible();
+  await expect(page.getByText("Somebody who programmes the station can generate it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate this day" })).toHaveCount(0);
+  // An address that names no real day or hour opens today, on the hour on air.
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=2026-02-30&hour=77`);
+  await expect(page.getByText("Today", { exact: true })).toBeVisible();
+  await expect(openHour(page)).toContainText("This hour is on air and stays as it is planned.");
+});
+
 test("on air at a station with no box and nothing planned says so", async ({ page }) => {
   await page.goto(`/o/${scene.org.slug}/s/polder/on-air`);
   await signIn(page, scene.owner, scene.password);
@@ -502,16 +709,6 @@ test("on air at a station with no box and nothing planned says so", async ({ pag
 });
 
 // From here on the clock is in the hour that Radio Dune's box plays: these tests come last.
-
-const Told = z.object({ now: z.iso.datetime() });
-
-/** The browser's clock stands at this moment of the API's, so what counts down can be read. */
-async function clockStandsAt(page: Page, reply: { ok(): boolean; json(): Promise<unknown> }): Promise<Date> {
-  expect(reply.ok()).toBe(true);
-  const now = new Date(Told.parse(await reply.json()).now);
-  await page.clock.setFixedTime(now);
-  return now;
-}
 
 /** Radio Dune's box plays its hour up to so far into it, and says so. */
 const hourPlaysTo = async (page: Page, minutes: number, seconds: number): Promise<Date> =>

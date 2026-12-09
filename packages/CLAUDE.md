@@ -27,8 +27,13 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   besides the one of `Trail` or `Stage`.
 - An `Alert` is read out by a screen reader the moment it shows (an error at once). One of a
   list the page is about, such as a station's open alerts, is `quiet`: content, not news.
-- `Progress` (a thin track that fills, with `marks` along it) and `ContentMark` are decorative
-  (`aria-hidden`): say what they show in words and numbers beside them.
+- `Progress` (a thin track that fills, with `marks` along it), `HourBar` (an hour as a strip
+  of parts in their content colours, with a line for now; `compact` in a list) and
+  `ContentMark` are decorative (`aria-hidden`): say what they show in words and numbers beside
+  them.
+- `Stats` with `Stat` (a label, a figure, a note) are a row of numbers about one thing, a
+  `<dl>`. `ChoiceList` with `Choice` is a list to pick one of that leads somewhere (the hours of
+  a day): the chosen one carries `aria-current`, and `asChild` takes a router's link.
 
 ## contract
 

@@ -34,6 +34,23 @@
   calls nothing live while the box is not heard: what it said last shows without a countdown
   and without what would come next. A row's time is when it went on air or when it is expected,
   never where the plan had it.
+- What a station has planned (`src/routes/schedule.tsx`, `.../schedule?day=&hour=`): a day's
+  hours with their clock, and one hour entry by entry with where each entry comes from and how
+  the rules stand, for anyone who sees the station. Today is not written in the address; an
+  hour is its number (`2b` for the second 02:00 of an autumn night), and without one the hour
+  on air opens, else the next to come. Who holds `programming.edit` generates a day that has
+  no plan (today or later) and has an hour that has not started generated again, after being
+  asked. Changing single entries waits for the library screen. The words and sums are in
+  `src/lib/schedule-words.ts`: when an entry airs and for how long (`planRows`: a fixed start
+  cuts what plays before it), the hour's figures (`hourStats`), and what to look at before it
+  plays (`hourNotes`). The notes are told from the entries as they lie now, never from the
+  generator's stored warnings, which go stale once a person changes the hour: only what left
+  no entry behind (no clock, a place that found nothing, an item that got no place) is the
+  generator's word. A pick's broken rules are the generator's too (`why.broken`), except
+  "twice this hour", which holds only while the item still stands twice in the hour
+  (`brokenOf`). An item that cannot play says so (`problems` of the reply). What is today
+  and which hour is on air come from the browser's clock (`useNow`); the day is read once and
+  again after a change (everything under `stationKey` is asked again).
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -61,7 +78,8 @@
   station a stream and a UPS (`studio`), cut its power (`power?is=out|back`), or have its box
   play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
-  without the box); nothing deployed has those paths. The API's clock stands still while the
+  without the box; `programme` makes the library and the schedule alone and answers the hour
+  that starts next, `now` the API's time); nothing deployed has those paths. The API's clock stands still while the
   browser's runs, so a test that reads a countdown sets the page's clock to the API's
   (`page.clock.setFixedTime`). The on-air tests move the clock into the next hour and come
   last. The tests share one organisation and run in order. Each screen is kept as a picture
@@ -93,6 +111,11 @@
   started, takes one change at a time per station (advisory lock), keeps locked entries when an
   hour is generated again, and after any change lays out the hours that follow (`flowOn`).
   Planned entries count as plays for the rotation until the box reports what really aired.
+  A reply (`ScheduleJson`) carries what its hours point at, so that a screen asks once: `items`
+  (also one a warning names; with the item's own `categoryIds`), `clocks`, `feeds`,
+  `breakTypes` and `categories` by id, and `problems`: the planned items that cannot play, by
+  the judgement a day log is made with (`notPlayable`). A change by hand lays the hour out
+  again but leaves its stored `warnings` as the generator wrote them.
 - Ads. The organisation's sectors, advertisers, spots and campaigns are under
   `/api/orgs/:orgId/ads` (`routes/ads.ts`, `services/ads.ts`); a station's breaks, placements and
   ad sources under `.../stations/:stationId/ads` (`routes/station-ads.ts`): `breaks`, `plan`,

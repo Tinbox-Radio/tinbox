@@ -9,7 +9,18 @@ import { acceptInvitation, readInvitation } from "./invitations.ts";
 import { acknowledgeAlert, readAlert, readAlertHistory, readMonitoring } from "./monitoring.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
+import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
 import { kindWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
+import {
+  clockWords as hourClockWords,
+  dayFrom,
+  hourNotes,
+  hourSpanWords,
+  hourStats,
+  keyedHours,
+  planRows,
+  todayAt,
+} from "../lib/schedule-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords } from "../lib/system-words.ts";
 import {
   addProgramme,
@@ -23,6 +34,7 @@ import {
   makeScene,
   streamIsHeard,
   studioRunsFor,
+  type Programme,
   type Scene,
 } from "../testing/scene.ts";
 import { askForPasswordReset, choosePassword, PASSWORD_MIN, readMe, RESET_PATH, signIn, signOut } from "./session.ts";
@@ -41,6 +53,10 @@ const failure = async (run: Promise<unknown>): Promise<ApiError> => {
 describe("the web app and the API", () => {
   let app: TestApp;
   let scene: Scene;
+  /** What Radio Dune plays, once a test has given it a library and a schedule. */
+  let programme: Programme | null = null;
+  /** The viewer's password: a test below has them choose another, which ends what they had open. */
+  let viewerPassword = TEST_PASSWORD;
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -401,6 +417,128 @@ describe("the web app and the API", () => {
     );
     await signIn(tab.api, { email: scene.viewer.email, password: chosen });
     expect((await readMe(tab.api)).user.email).toBe(scene.viewer.email);
+    viewerPassword = chosen;
+  });
+
+  test("a station's schedule: nothing before it is generated, then a day's hours and the hour arranged by hand", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const second = 1000;
+    const minute = 60 * second;
+
+    const before = await readScheduleDay(owner, scene.orgId, dune.id, todayAt(app.now(), dune.timezone));
+    expect(before).toEqual({
+      hours: [],
+      items: {},
+      clocks: {},
+      feeds: {},
+      breakTypes: {},
+      categories: {},
+      problems: {},
+    });
+
+    programme = await addProgramme(app, scene);
+    const { hourStartsAt } = programme;
+    // The hour that starts next may be tomorrow's first.
+    const day = todayAt(new Date(hourStartsAt), dune.timezone);
+    const view = await readScheduleDay(viewer, scene.orgId, dune.id, day);
+    const hour = view.hours.find((one) => Date.parse(one.startsAt) === hourStartsAt);
+    if (hour === undefined) throw new Error("the hour that starts next has no schedule");
+    expect(keyedHours(view.hours).find((one) => one.hour.id === hour.id)?.key).toBe(String(hour.hour));
+    expect(hourClockWords(hour, view)).toBe("Daytime");
+    expect(hourSpanWords(hour, dune.timezone)).toMatch(/^\d\d:00–\d\d:00$/);
+
+    // The hour as a programmer arranged it: every song where it was put, the ident on the half hour.
+    const rows = planRows(hour, view);
+    const into = (row: (typeof rows)[number]): number | null =>
+      row.startsAt === null ? null : row.startsAt - hourStartsAt;
+    expect(rows).toHaveLength(21);
+    expect(rows.slice(0, 5).map((row) => [row.title, row.artists, row.category, into(row), row.lengthMs])).toEqual([
+      ["Time signal", null, "Jingle", 0, 5 * second],
+      ["News", null, "News", 5 * second, 3 * minute + 5 * second],
+      ["After the news", null, "Ads", 3 * minute + 10 * second, 48 * second],
+      ["Low Tide", "The Breakwaters", "Hits", 3 * minute + 58 * second, 3 * minute + 58 * second],
+      ["Dance Hall Sunday", "Rosa and the Regulars", "Gold", 7 * minute + 56 * second, 4 * minute + 21 * second],
+    ]);
+    const words = (row: (typeof rows)[number]): string[] => row.checks.map((check) => check.word);
+    expect(rows.slice(0, 3).map(words)).toEqual([["Fixed start"], ["From clock"], ["From clock"]]);
+    // A song says a person put it there; one the generator had picked for that very place still
+    // says how the rules stand, since nothing was changed about it.
+    const songs = rows.filter((row) => row.content === "song");
+    expect(songs).toHaveLength(17);
+    // The one song without audio says so before anything else.
+    const standing = (row: (typeof rows)[number]): string => words(row).find((word) => word !== "No audio") ?? "";
+    expect(songs.every((row) => ["Placed by hand", "Rules met", "Reserve"].includes(standing(row)))).toBe(true);
+    expect(songs.some((row) => standing(row) === "Placed by hand")).toBe(true);
+    expect(songs.filter((row) => words(row)[0] === "No audio").map((row) => row.title)).toEqual(["Paper Boats"]);
+    expect(rows.flatMap((row) => row.checks).find((check) => check.word === "No audio")?.tone).toBe("warning");
+    // The ident keeps its time: the song before it is cut, and the one after that waits in reserve.
+    expect(rows.slice(9, 12).map((row) => [row.title, into(row), words(row).at(-1)])).toEqual([
+      ["Glass Kites", 28 * minute + 8 * second, "Cut by 1:39"],
+      ["Ferris Wheel Summer", null, "Reserve"],
+      ["Station ident", 30 * minute, "Fixed start"],
+    ]);
+    const stats = hourStats(hour, view);
+    expect(stats).toMatchObject({
+      filledMs: 60 * minute,
+      openMs: 0,
+      overMs: 0,
+      music: { ms: 55 * minute + 57 * second, count: 16 },
+      breaks: { ms: 48 * second, count: 1 },
+      bulletins: { ms: 3 * minute + 5 * second, count: 1 },
+      reserve: 1,
+    });
+    expect(stats.picks.met).toBe(stats.picks.count);
+    // A song without audio will not play, and the last song starts half a minute before the hour ends.
+    const notes = hourNotes(hour, view, dune.timezone);
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatch(
+      /^“Paper Boats” at \d\d:24:48 will not play: no audio is stored for it\. The box goes on with what follows\.$/,
+    );
+    expect(notes[1]).toMatch(/^“Tin Roof Rain” at \d\d:59:30 plays only 0:30 of its 3:40: the next hour cuts it\.$/);
+
+    // An hour the generator filled: every pick comes from a category and says how the rules stand.
+    // It is the hour after the one arranged by hand, which may be the first of the day after.
+    const afterAt = hourStartsAt + 60 * minute;
+    const after = await readScheduleDay(viewer, scene.orgId, dune.id, todayAt(new Date(afterAt), dune.timezone));
+    const generated = after.hours.find((one) => Date.parse(one.startsAt) === afterAt);
+    if (generated === undefined) throw new Error("the hour after the next one has no schedule");
+    const picks = planRows(generated, after).filter((row) => words(row).includes("Rules met"));
+    expect(picks.length).toBeGreaterThan(10);
+    expect(picks.every((row) => row.category === "Hits" || row.category === "Gold")).toBe(true);
+    expect(hourStats(generated, after).picks.met).toBe(hourStats(generated, after).picks.count);
+
+    // Generating is for who may programme the station; a day that has a schedule keeps it.
+    const far = dayFrom(day, 6);
+    const refused = await failure(generateDay(viewer, scene.orgId, dune.id, far));
+    expect(refused.status).toBe(403);
+    expect(await generateDay(owner, scene.orgId, dune.id, far)).toEqual({
+      generated: 24,
+      kept: 0,
+      entries: 24 * 21,
+      hoursWithWarnings: 0,
+    });
+    expect(await generateDay(owner, scene.orgId, dune.id, far)).toMatchObject({ generated: 0, kept: 24 });
+    const later = await readScheduleDay(owner, scene.orgId, dune.id, far);
+    expect(later.hours).toHaveLength(24);
+
+    // One hour again: the same hour comes back, laid out once more.
+    const [first] = later.hours;
+    if (first === undefined) throw new Error("the day has no hours");
+    expect((await failure(regenerateHour(viewer, scene.orgId, dune.id, first.id))).status).toBe(403);
+    const again = await regenerateHour(owner, scene.orgId, dune.id, first.id);
+    expect(again.hours).toHaveLength(1);
+    expect(again.hours[0]).toMatchObject({ id: first.id, revision: first.revision + 1 });
+    // The hour on air has a schedule too, and it stays as it is.
+    const today = await readScheduleDay(owner, scene.orgId, dune.id, todayAt(app.now(), dune.timezone));
+    const running = today.hours.find((one) => Date.parse(one.startsAt) <= app.now().getTime());
+    if (running === undefined) throw new Error("the hour on air has no schedule");
+    const started = await failure(regenerateHour(owner, scene.orgId, dune.id, running.id));
+    expect(started).toMatchObject({ status: 409, code: "hour_started" });
+    expect(started.message).toBe("This hour is on air or over, so its schedule stays as it is.");
   });
 
   // The last to look at a station: the clock moves on to the next hour here.
@@ -416,8 +554,9 @@ describe("the web app and the API", () => {
     expect(bare).toMatchObject({ box: null, current: null, next: [] });
     expect(bare.hour).toMatchObject({ scheduled: false, rows: [] });
 
-    const programme = await addProgramme(app, scene);
-    const at = (intoHourMs: number): string => new Date(programme.hourStartsAt + intoHourMs).toISOString();
+    programme ??= await addProgramme(app, scene);
+    const { hourStartsAt } = programme;
+    const at = (intoHourMs: number): string => new Date(hourStartsAt + intoHourMs).toISOString();
     await boxPlaysTo(app, scene, programme, 23 * minute + 7 * second);
     const seen = await readOnAir(owner, scene.orgId, dune.id);
     const now = Date.parse(seen.now);

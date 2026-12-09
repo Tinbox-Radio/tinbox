@@ -2,12 +2,17 @@ import { numberedBreaks } from "@tinbox/ads";
 import { inOrder, newId, type Tx } from "@tinbox/db";
 import {
   artist,
+  breakType,
   category,
+  clock,
+  feed,
   item,
   itemArtist,
+  itemCategory,
   scheduleEntry,
   scheduleHour,
   type EntryOrigin,
+  type FeedKind,
   type ItemKind,
 } from "@tinbox/db/schema";
 import {
@@ -27,7 +32,9 @@ import {
 } from "@tinbox/scheduler";
 import { and, asc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
+import type { NotPlayable } from "@tinbox/playout";
 import type { StationContext } from "../principal.ts";
+import { notPlayable } from "./playout.ts";
 import {
   planAds,
   readBreakLengths,
@@ -257,11 +264,11 @@ async function generateRun(
     for (const [element, row] of target.existing ? (locked.get(target.existing.id) ?? []) : []) {
       if (row.itemId !== null) pins.set(element, row.itemId);
     }
-    const clock = clockFor(programme, target.hour);
+    const planned = clockFor(programme, target.hour);
     return {
       startsAt: target.hour.startsAt,
       weekHour: target.hour.weekHour,
-      clock: clock ? withBreakLengths(clock, target.hour, lengths) : null,
+      clock: planned ? withBreakLengths(planned, target.hour, lengths) : null,
       endsWith: endOf(programme, target.next),
       pins: pins.size > 0 ? pins : null,
     };
@@ -751,12 +758,74 @@ export interface ItemRef {
   title: string;
   kind: ItemKind;
   artists: string[];
+  /** The item's own categories, in the order of their names. */
+  categoryIds: string[];
 }
 
 export interface ScheduleJson {
   hours: HourJson[];
   /** Every item the hours name, also in a pick's "passed over" and "next in line". */
   items: Record<string, ItemRef>;
+  /** What else the hours point at, by id, as it is called now (also when it has been put away). */
+  clocks: Record<string, { name: string }>;
+  feeds: Record<string, { name: string; kind: FeedKind }>;
+  breakTypes: Record<string, { name: string }>;
+  /** The categories of the slots: what a picked song was picked from. */
+  categories: Record<string, { name: string }>;
+  /**
+   * The planned items that cannot go on air as they are, with why: the judgement a day log is
+   * made with, so a box is not given them and plays on with what follows.
+   */
+  problems: Record<string, NotPlayable>;
+}
+
+/** The names of the clocks, feeds, break types and categories with these ids. */
+async function namesOf(
+  tx: Tx,
+  orgId: string,
+  ids: {
+    clocks: ReadonlySet<string>;
+    feeds: ReadonlySet<string>;
+    breakTypes: ReadonlySet<string>;
+    categories: ReadonlySet<string>;
+  },
+): Promise<Pick<ScheduleJson, "clocks" | "feeds" | "breakTypes" | "categories">> {
+  const names: Pick<ScheduleJson, "clocks" | "feeds" | "breakTypes" | "categories"> = {
+    clocks: {},
+    feeds: {},
+    breakTypes: {},
+    categories: {},
+  };
+  // One query after the other: the transaction's connection takes one at a time.
+  if (ids.clocks.size > 0) {
+    const rows = await tx
+      .select({ id: clock.id, name: clock.name })
+      .from(clock)
+      .where(and(eq(clock.orgId, orgId), inArray(clock.id, [...ids.clocks])));
+    for (const row of rows) names.clocks[row.id] = { name: row.name };
+  }
+  if (ids.feeds.size > 0) {
+    const rows = await tx
+      .select({ id: feed.id, name: feed.name, kind: feed.kind })
+      .from(feed)
+      .where(and(eq(feed.orgId, orgId), inArray(feed.id, [...ids.feeds])));
+    for (const row of rows) names.feeds[row.id] = { name: row.name, kind: row.kind };
+  }
+  if (ids.breakTypes.size > 0) {
+    const rows = await tx
+      .select({ id: breakType.id, name: breakType.name })
+      .from(breakType)
+      .where(and(eq(breakType.orgId, orgId), inArray(breakType.id, [...ids.breakTypes])));
+    for (const row of rows) names.breakTypes[row.id] = { name: row.name };
+  }
+  if (ids.categories.size > 0) {
+    const rows = await tx
+      .select({ id: category.id, name: category.name })
+      .from(category)
+      .where(and(eq(category.orgId, orgId), inArray(category.id, [...ids.categories])));
+    for (const row of rows) names.categories[row.id] = { name: row.name };
+  }
+  return names;
 }
 
 const entryJson = (row: EntryRow): EntryJson => ({
@@ -783,6 +852,9 @@ const WhyIds = z.object({
   nextInLine: z.array(z.string()).default([]),
 });
 
+/** The item a warning names, when it names one. */
+const WarnedIds = z.array(z.looseObject({ itemId: z.string().optional() }));
+
 async function itemRefs(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promise<Record<string, ItemRef>> {
   const refs: Record<string, ItemRef> = {};
   const wanted = [...ids];
@@ -794,7 +866,7 @@ async function itemRefs(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promis
       .select({ id: item.id, title: item.title, kind: item.kind })
       .from(item)
       .where(and(eq(item.orgId, orgId), inArray(item.id, chunk)));
-    for (const row of rows) refs[row.id] = { title: row.title, kind: row.kind, artists: [] };
+    for (const row of rows) refs[row.id] = { title: row.title, kind: row.kind, artists: [], categoryIds: [] };
     // oxlint-disable-next-line no-await-in-loop
     const names = await tx
       .select({ itemId: itemArtist.itemId, name: artist.name })
@@ -803,12 +875,22 @@ async function itemRefs(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promis
       .where(and(eq(itemArtist.orgId, orgId), inArray(itemArtist.itemId, chunk)))
       .orderBy(asc(itemArtist.itemId), asc(itemArtist.position));
     for (const row of names) refs[row.itemId]?.artists.push(row.name);
+    // oxlint-disable-next-line no-await-in-loop
+    const filed = await tx
+      .select({ itemId: itemCategory.itemId, categoryId: itemCategory.categoryId })
+      .from(itemCategory)
+      .innerJoin(category, and(eq(category.orgId, itemCategory.orgId), eq(category.id, itemCategory.categoryId)))
+      .where(and(eq(itemCategory.orgId, orgId), inArray(itemCategory.itemId, chunk)))
+      .orderBy(asc(itemCategory.itemId), asc(category.nameKey));
+    for (const row of filed) refs[row.itemId]?.categoryIds.push(row.categoryId);
   }
   return refs;
 }
 
 async function hoursJson(tx: Tx, orgId: string, rows: readonly HourRow[]): Promise<ScheduleJson> {
-  if (rows.length === 0) return { hours: [], items: {} };
+  if (rows.length === 0) {
+    return { hours: [], items: {}, clocks: {}, feeds: {}, breakTypes: {}, categories: {}, problems: {} };
+  }
   const entries = await tx
     .select()
     .from(scheduleEntry)
@@ -824,16 +906,38 @@ async function hoursJson(tx: Tx, orgId: string, rows: readonly HourRow[]): Promi
     .orderBy(asc(scheduleEntry.hourId), asc(scheduleEntry.position));
   const ofHour = new Map<string, EntryJson[]>();
   const ids = new Set<string>();
+  /** The items that have a place in an hour: only those are asked whether they can play. */
+  const plannedIds = new Set<string>();
+  const named = {
+    clocks: new Set(rows.flatMap((row) => (row.clockId === null ? [] : [row.clockId]))),
+    feeds: new Set<string>(),
+    breakTypes: new Set<string>(),
+    categories: new Set<string>(),
+  };
   for (const row of entries) {
     const list = ofHour.get(row.hourId);
     if (list) list.push(entryJson(row));
     else ofHour.set(row.hourId, [entryJson(row)]);
-    if (row.itemId !== null) ids.add(row.itemId);
-    const named = WhyIds.safeParse(row.why);
-    if (!named.success) continue;
-    for (const passed of named.data.passedOver) ids.add(passed.itemId);
-    for (const next of named.data.nextInLine) ids.add(next);
+    if (row.feedId !== null) named.feeds.add(row.feedId);
+    if (row.breakTypeId !== null) named.breakTypes.add(row.breakTypeId);
+    for (const id of row.categoryIds ?? []) named.categories.add(id);
+    if (row.itemId !== null) {
+      ids.add(row.itemId);
+      plannedIds.add(row.itemId);
+    }
+    const why = WhyIds.safeParse(row.why);
+    if (!why.success) continue;
+    for (const passed of why.data.passedOver) ids.add(passed.itemId);
+    for (const next of why.data.nextInLine) ids.add(next);
   }
+  // A warning can name an item that got no place in the hour: it is said by its title too.
+  for (const row of rows) {
+    const warned = WarnedIds.safeParse(row.warnings);
+    if (!warned.success) continue;
+    for (const warning of warned.data) if (warning.itemId !== undefined) ids.add(warning.itemId);
+  }
+  const items = await itemRefs(tx, orgId, ids);
+  for (const ref of Object.values(items)) for (const id of ref.categoryIds) named.categories.add(id);
   return {
     hours: rows.map((row) => ({
       id: row.id,
@@ -849,7 +953,9 @@ async function hoursJson(tx: Tx, orgId: string, rows: readonly HourRow[]): Promi
       generatedAt: row.generatedAt.toISOString(),
       entries: ofHour.get(row.id) ?? [],
     })),
-    items: await itemRefs(tx, orgId, ids),
+    items,
+    ...(await namesOf(tx, orgId, named)),
+    problems: Object.fromEntries(await notPlayable(tx, orgId, plannedIds)),
   };
 }
 

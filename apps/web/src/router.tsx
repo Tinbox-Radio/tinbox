@@ -8,6 +8,7 @@ import { inviteRoute } from "./routes/invite.tsx";
 import { onAirRoute } from "./routes/on-air.tsx";
 import { homeRoute, orgRoute } from "./routes/org.tsx";
 import { resetPasswordRoute } from "./routes/reset-password.tsx";
+import { scheduleRoute } from "./routes/schedule.tsx";
 import { NotFound, rootRoute } from "./routes/root.tsx";
 import { signInRoute } from "./routes/sign-in.tsx";
 import { stationIndexRoute, stationRoute } from "./routes/station.tsx";
@@ -33,6 +34,7 @@ const routeTree = rootRoute.addChildren([
       stationRoute.addChildren([
         stationIndexRoute,
         onAirRoute,
+        scheduleRoute,
         alertsRoute.addChildren([openAlertsRoute, alertHistoryRoute, alertRoute]),
         devicesRoute,
       ]),

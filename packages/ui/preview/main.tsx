@@ -5,11 +5,14 @@ import {
   Badge,
   Brand,
   Button,
+  ChoiceList,
+  Choice,
   Cell,
   ContentMark,
   EmptyState,
   FormField,
   Frame,
+  HourBar,
   HeadCell,
   Initials,
   LiveBadge,
@@ -31,6 +34,8 @@ import {
   SegmentedControl,
   SidebarFoot,
   Stage,
+  Stat,
+  Stats,
   Switcher,
   Table,
   TextField,
@@ -248,6 +253,68 @@ function Components() {
             <Mono>4:14</Mono>
           </div>
         </div>
+      </Panel>
+      <Panel title="Hour bar and stats" padded={false}>
+        <Stats>
+          <Stat label="Planned to" value="14:59:12" note="0:48 short" />
+          <Stat label="Music" value="48:57" note="14 songs" />
+          <Stat label="Breaks" value="4:00" />
+          <Stat label="Rule checks" value="13 / 14" note="passed" />
+        </Stats>
+        <div className="pv-stack" style={{ padding: 16 }}>
+          <HourBar
+            now={0.385}
+            parts={[
+              { from: 0, to: 0.002, type: "jingles" },
+              { from: 0.002, to: 0.052, type: "news" },
+              { from: 0.052, to: 0.085, type: "ads" },
+              { from: 0.085, to: 0.15, type: "music" },
+              { from: 0.15, to: 0.22, type: "music" },
+              { from: 0.22, to: 0.29, type: "music" },
+              { from: 0.29, to: 0.34, type: "music" },
+              { from: 0.34, to: 0.41, type: "music" },
+              { from: 0.41, to: 0.48, type: "music" },
+              { from: 0.48, to: 0.4925, type: "weather" },
+              { from: 0.5, to: 0.502, type: "jingles" },
+              { from: 0.502, to: 0.57, type: "music" },
+              { from: 0.57, to: 0.64, type: null },
+              { from: 0.64, to: 0.71, type: "music" },
+              { from: 0.71, to: 0.79, type: "music" },
+              { from: 0.79, to: 0.86, type: "music" },
+              { from: 0.86, to: 0.93, type: "music" },
+              { from: 0.93, to: 0.987, type: "music" },
+            ]}
+          />
+        </div>
+      </Panel>
+      <Panel title="Choice list" padded={false}>
+        <ChoiceList aria-label="Example hours">
+          <Choice href="#">
+            <Mono>13:00</Mono>
+            <span>Week 13</span>
+          </Choice>
+          <Choice href="#" chosen>
+            <Mono>14:00</Mono>
+            <span>Week 14</span>
+            <HourBar
+              compact
+              style={{ width: 52, marginLeft: "auto" }}
+              parts={[
+                { from: 0, to: 0.05, type: "news" },
+                { from: 0.05, to: 0.5, type: "music" },
+                { from: 0.5, to: 0.55, type: "ads" },
+                { from: 0.55, to: 1, type: "music" },
+              ]}
+            />
+          </Choice>
+          <Choice href="#">
+            <Mono>15:00</Mono>
+            <span>Week 15</span>
+            <Badge tone="warning" style={{ marginLeft: "auto" }}>
+              1 warning
+            </Badge>
+          </Choice>
+        </ChoiceList>
       </Panel>
       <Panel title="Navigation and alert">
         <div className="pv-stack">
