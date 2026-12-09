@@ -67,6 +67,16 @@
         "@types/pg": "8.23.1",
       },
     },
+    "packages/ads": {
+      "name": "@tinbox/ads",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tinbox/scheduler": "workspace:*",
+      },
+      "devDependencies": {
+        "fast-check": "4.11.0",
+      },
+    },
     "packages/contract": {
       "name": "@tinbox/contract",
       "version": "0.0.0",
@@ -413,6 +423,8 @@
     "@tanstack/router-core": ["@tanstack/router-core@1.172.0", "", { "dependencies": { "@tanstack/history": "1.162.5", "cookie-es": "^3.0.0", "seroval": "^1.6.7", "seroval-plugins": "^1.6.7" } }, "sha512-FtYbpkQYB3EK2TMe2gu/4vz5FM1YCSWmLj8f41+sx6I3RGk/KelZ2ZfmXrTtqkRvz5GG+/gQerAMe2CdzAD0Cg=="],
 
     "@tanstack/store": ["@tanstack/store@0.11.3", "", {}, "sha512-/Mt3h2Qe67HmRMc5SJ+8jM2Fp7O4fBbwOlS0ujUvx34KgAvkvdLSHrJatv0PJG5fbvlDsACTawMMY4ptCpVI8w=="],
+
+    "@tinbox/ads": ["@tinbox/ads@workspace:packages/ads"],
 
     "@tinbox/api": ["@tinbox/api@workspace:apps/api"],
 

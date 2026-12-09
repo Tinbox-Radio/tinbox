@@ -56,19 +56,19 @@
       }
     },
     {
-      "files": ["packages/scheduler/**"],
+      "files": ["packages/scheduler/**", "packages/ads/**"],
       "rules": {
         "no-restricted-properties": [
           "error",
           {
             "object": "Math",
             "property": "random",
-            "message": "Use the seeded RNG: the generator must be deterministic."
+            "message": "Use the seeded RNG: generating and planning must be deterministic."
           },
           {
             "object": "Date",
             "property": "now",
-            "message": "The generator takes time as input; it never reads the clock."
+            "message": "Generating and planning take time as input; they never read the clock."
           }
         ]
       }
