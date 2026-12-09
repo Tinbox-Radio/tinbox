@@ -895,6 +895,75 @@ fn a_fixed_start_that_is_already_past_when_its_log_arrives_starts_at_once() {
 }
 
 #[test]
+fn a_clock_that_slips_over_a_fixed_start_does_not_bring_the_faded_song_back() {
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 100_000)),
+        fixed(10_000, shelf.level("news", 0.25, 3_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(9_990);
+    // Ten frames before the news the song is down to a tenth.
+    assert!(close(rig.left(9_989), 0.5 * 0.11));
+
+    // The sound card runs a little slow, so the engine's time is set 30 frames ahead:
+    // the news' instant is never rendered.
+    rig.at = t(10_020);
+    rig.run(11_000);
+    assert_eq!(
+        rig.story(),
+        ["0 start a", "10020 end a 9990 trimmed", "10020 start news"]
+    );
+    // The song goes on from the tenth it had come down to, to nothing in ten
+    // milliseconds. It does not come back at full level.
+    let after = |frames: u64| rig.left(9_990 + frames);
+    assert!(close(after(0), 0.25 + 0.5 * 0.1));
+    assert!(close(after(240), 0.25 + 0.5 * 0.1 * 0.5));
+    assert_eq!(bits(after(480)), bits(0.25));
+}
+
+#[test]
+fn after_a_jump_of_the_clock_the_player_finds_its_place_by_the_time() {
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 5_000)),
+        follow(shelf.level("b", 0.25, 5_000)),
+        follow(shelf.level("c", 0.25, 5_000)),
+        follow(shelf.level("d", 0.125, 5_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(1_000);
+
+    // The output stood still: it is 11,000 now, in the middle of c's time.
+    rig.at = t(11_000);
+    rig.player.resync(rig.at);
+    rig.run(16_000);
+    // What is on air plays on; then comes the first entry whose time has not started.
+    assert_eq!(
+        rig.story(),
+        ["0 start a", "15000 end a 5000 complete", "15000 start d"]
+    );
+}
+
+#[test]
+fn after_the_clock_went_back_the_emergency_list_is_tried_at_once() {
+    let mut rig = Rig::new(Shelf::new(), Vec::new());
+    rig.run(100);
+    assert_eq!(rig.story(), ["0 silence"]);
+
+    // The emergency list arrives and the clock is set back by twenty seconds: the
+    // second the player meant to wait has not come by that clock for a long time.
+    let filler = rig.player.library().level("x", 0.125, 50_000);
+    rig.player.library().set_filler(vec![filler]);
+    let back = FrameTime(T0 - 960_000);
+    rig.player.resync(back);
+    let mut block = vec![0.0; 64 * CHANNELS];
+    rig.player.render(back, &mut block);
+    assert_eq!(rig.player.on_air().map(|on| on.part), Some(Part::Filler));
+    assert_eq!(bits(block[0]), bits(0.125));
+}
+
+#[test]
 fn a_log_that_starts_later_waits_with_the_emergency_list_on_air() {
     let mut shelf = Shelf::new();
     let filler = vec![shelf.level("x", 0.125, 2_000)];

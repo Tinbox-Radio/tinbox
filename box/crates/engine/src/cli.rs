@@ -1,11 +1,12 @@
-//! The engine's command line. One command for now: render a stretch of a day into a file,
-//! to hear and check a log without a sound card. Playing to a sound card comes with the
-//! engine's real-time loop.
+//! The engine's command line: `run` plays the box's state folder to an output in real
+//! time, which is what the box does all day; `render` plays a stretch of a day log into a
+//! file as fast as the machine goes, to hear and check a log without a sound card.
 
 use std::{
     fmt,
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
 };
 
 use chrono::{DateTime, Utc};
@@ -14,21 +15,35 @@ use tinbox_contract::box_v1;
 
 use crate::{
     CONTROL_PROTOCOL_VERSION, ENGINE_VERSION,
+    live::{self, Live, Sink},
     log::{Clip, Edition, Log},
     player::{Event, Player, Settings},
     render::{RenderError, render_to_wav},
     source::DiskLibrary,
-    timing::{FrameTime, SAMPLE_RATE},
+    timing::{FRAMES_PER_MS, FrameTime, SAMPLE_RATE},
 };
 
 pub const USAGE: &str = "\
 tinbox-engine version
+tinbox-engine run --state <folder> --media <folder> --output <null | command>
+                  [--latency-ms <n>] [--buffer-ms <n>] [--seconds <n>]
 tinbox-engine render --log <day log .json> --media <folder> --out <file.wav>
                      [--from <instant, RFC 3339>] [--seconds <n>]
                      [--editions <feed editions .json>] [--filler <clips .json>]
 
+run plays what the state folder holds, in real time, and prints what happens.
+  --state       days/<date>.json (day logs), editions.json (the newest bulletin of each
+                feed) and filler.json (the emergency list); looked at every five seconds
+  --media       files named by their SHA-256, under the first two characters of that name
+  --output      null (nobody hears it), or a command that plays 32-bit float stereo at
+                48 kHz from its standard input, such as
+                \"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -\"
+  --latency-ms  from the output taking a frame to the ear; without it 200 for a command
+  --buffer-ms   rendered ahead of the output; without it 500
+  --seconds     stop after this long; without it, run until stopped
+
 render plays a stretch of a day log into a WAV file, as fast as the machine goes.
-  --media     files named by their SHA-256, under the first two characters of that name
+  --media     as above
   --from      where to start; without it, where the log starts
   --seconds   how long; without it, one hour
   --editions  a JSON list of the newest bulletin of each feed
@@ -52,6 +67,8 @@ pub enum CliError {
     Render(RenderError),
     /// The report could not be written.
     Report(io::Error),
+    /// The engine could not start or keep its second thread.
+    Run(io::Error),
 }
 
 impl fmt::Display for CliError {
@@ -62,6 +79,7 @@ impl fmt::Display for CliError {
             Self::Parse { path, error } => write!(f, "{} is not valid: {error}", path.display()),
             Self::Render(e) => e.fmt(f),
             Self::Report(e) => write!(f, "cannot write the report: {e}"),
+            Self::Run(e) => write!(f, "cannot run: {e}"),
         }
     }
 }
@@ -84,25 +102,42 @@ pub fn run(args: impl IntoIterator<Item = String>, out: &mut dyn Write) -> Resul
         )
         .map_err(CliError::Report),
         Some("help" | "--help") => writeln!(out, "{USAGE}").map_err(CliError::Report),
-        Some("render") => render(&Flags::parse(args)?, out),
+        Some("render") => render(&Flags::parse(args, &RENDER_FLAGS)?, out),
+        Some("run") => {
+            let live = live(&Flags::parse(args, &RUN_FLAGS)?)?;
+            // Nothing sets this: the engine runs until its process is ended.
+            let stop = AtomicBool::new(false);
+            live::run(&live, &stop, out)
+                .map(|_| ())
+                .map_err(CliError::Run)
+        }
         Some(other) => Err(CliError::Usage(format!("unknown command: {other}"))),
     }
 }
+
+const RENDER_FLAGS: [&str; 7] = [
+    "log", "media", "out", "from", "seconds", "editions", "filler",
+];
+
+const RUN_FLAGS: [&str; 6] = [
+    "state",
+    "media",
+    "output",
+    "latency-ms",
+    "buffer-ms",
+    "seconds",
+];
 
 /// `--name value` pairs.
 struct Flags(Vec<(String, String)>);
 
 impl Flags {
-    const KNOWN: [&str; 7] = [
-        "log", "media", "out", "from", "seconds", "editions", "filler",
-    ];
-
-    fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, CliError> {
+    fn parse(mut args: impl Iterator<Item = String>, known: &[&str]) -> Result<Self, CliError> {
         let mut flags = Vec::new();
         while let Some(word) = args.next() {
             let name = word
                 .strip_prefix("--")
-                .filter(|name| Self::KNOWN.contains(name))
+                .filter(|name| known.contains(name))
                 .ok_or_else(|| CliError::Usage(format!("unknown option: {word}")))?;
             let value = args
                 .next()
@@ -125,6 +160,39 @@ impl Flags {
         self.get(name)
             .ok_or_else(|| CliError::Usage(format!("--{name} is missing")))
     }
+
+    /// A whole number, when the flag is given. `what` names the unit for the complaint.
+    fn number(&self, name: &str, what: &str) -> Result<Option<u64>, CliError> {
+        self.get(name)
+            .map(|text| {
+                text.parse::<u64>().map_err(|_| {
+                    CliError::Usage(format!("--{name} {text} is not a number of {what}"))
+                })
+            })
+            .transpose()
+    }
+}
+
+/// What `run` was asked for.
+fn live(flags: &Flags) -> Result<Live, CliError> {
+    let sink = match flags.need("output")? {
+        "null" => Sink::Null,
+        command if command.trim().is_empty() => {
+            return Err(CliError::Usage("--output is empty".to_owned()));
+        }
+        command => Sink::Command(command.to_owned()),
+    };
+    let mut live = Live::new(flags.need("state")?, flags.need("media")?, sink);
+    if let Some(ms) = flags.number("latency-ms", "milliseconds")? {
+        live.latency = Some(ms.saturating_mul(FRAMES_PER_MS));
+    }
+    if let Some(ms) = flags.number("buffer-ms", "milliseconds")? {
+        live.buffer = usize::try_from(ms.saturating_mul(FRAMES_PER_MS)).unwrap_or(usize::MAX);
+    }
+    if let Some(seconds) = flags.number("seconds", "seconds")? {
+        live.run_for_ns = Some(seconds.saturating_mul(1_000_000_000));
+    }
+    Ok(live)
 }
 
 fn read<T: DeserializeOwned>(path: &str) -> Result<T, CliError> {
@@ -157,15 +225,14 @@ fn render(flags: &Flags, out: &mut dyn Write) -> Result<(), CliError> {
             .map(|at| FrameTime::from(at.with_timezone(&Utc)))
             .map_err(|e| CliError::Usage(format!("--from {text} is not an instant: {e}")))?,
     };
-    let seconds = match flags.get("seconds") {
+    let seconds = match flags.number("seconds", "seconds")? {
         None => 3_600,
-        Some(text) => text
-            .parse::<u64>()
-            .ok()
-            .filter(|seconds| *seconds > 0)
-            .ok_or_else(|| {
-                CliError::Usage(format!("--seconds {text} is not a number of seconds"))
-            })?,
+        Some(0) => {
+            return Err(CliError::Usage(
+                "--seconds 0 is not a number of seconds".to_owned(),
+            ));
+        }
+        Some(seconds) => seconds,
     };
 
     let mut player = Player::new(library, Settings::default());
@@ -243,6 +310,75 @@ mod tests {
         let (result, out) = run_words(&["help"]);
         assert!(result.is_ok());
         assert!(out.contains("render --log"));
+        assert!(out.contains("run --state"));
+    }
+
+    fn live_of(words: &[&str]) -> Result<Live, CliError> {
+        let words = words.iter().map(|word| (*word).to_owned());
+        live(&Flags::parse(words, &RUN_FLAGS)?)
+    }
+
+    #[test]
+    fn run_is_told_where_everything_is() {
+        let live = live_of(&["--state", "/s", "--media", "/m", "--output", "null"]).unwrap();
+        assert_eq!(live, Live::new("/s", "/m", Sink::Null));
+        assert_eq!(live.buffer, 24_000);
+        assert_eq!(live.latency, None);
+        assert_eq!(live.run_for_ns, None);
+
+        let live = live_of(&[
+            "--state",
+            "/s",
+            "--media",
+            "/m",
+            "--output",
+            "pw-cat --playback -",
+            "--latency-ms",
+            "150",
+            "--buffer-ms",
+            "1000",
+            "--seconds",
+            "30",
+        ])
+        .unwrap();
+        assert_eq!(live.sink, Sink::Command("pw-cat --playback -".to_owned()));
+        assert_eq!(live.latency, Some(7_200));
+        assert_eq!(live.buffer, 48_000);
+        assert_eq!(live.run_for_ns, Some(30_000_000_000));
+    }
+
+    #[test]
+    fn run_refuses_what_it_cannot_make_sense_of() {
+        for (words, said) in [
+            (
+                &["--media", "/m", "--output", "null"][..],
+                "--state is missing",
+            ),
+            (&["--state", "/s", "--media", "/m"], "--output is missing"),
+            (
+                &["--state", "/s", "--media", "/m", "--output", " "],
+                "--output is empty",
+            ),
+            (
+                &[
+                    "--state",
+                    "/s",
+                    "--media",
+                    "/m",
+                    "--output",
+                    "null",
+                    "--buffer-ms",
+                    "big",
+                ],
+                "--buffer-ms big is not a number of milliseconds",
+            ),
+            (&["--log", "day.json"], "unknown option: --log"),
+        ] {
+            let Err(CliError::Usage(what)) = live_of(words) else {
+                panic!("{words:?} was not refused");
+            };
+            assert_eq!(what, said);
+        }
     }
 
     #[test]

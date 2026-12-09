@@ -10,16 +10,32 @@
 //! - [`sequence`]: what plays next. Pure.
 //! - [`source`]: where the audio comes from: files through the one decoder, at 48 kHz.
 //! - [`voice`] and [`player`]: the mix, a block at a time, for a given instant.
-//! - [`render`] and [`cli`]: a stretch of a day into a file, without a sound card.
+//! - [`render`]: a stretch of a day into a file, without a sound card.
 //!
-//! The loop that feeds a sound card in real time is not here yet.
+//! And in real time:
+//!
+//! - [`ring`]: the buffer between rendering and the output.
+//! - [`output`]: where the audio goes, and the thread that takes it there.
+//! - [`clock`] and [`discipline`]: the machine's clocks, and keeping the engine's count
+//!   of frames on them.
+//! - [`feeder`]: renders each block for the instant at which it will be heard.
+//! - [`state`]: the folder of day logs, bulletins and emergency list the agent writes.
+//! - [`live`]: the two threads, running.
+//! - [`cli`]: the commands.
 
 pub mod cli;
+pub mod clock;
+pub mod discipline;
+pub mod feeder;
+pub mod live;
 pub mod log;
+pub mod output;
 pub mod player;
 pub mod render;
+pub mod ring;
 pub mod sequence;
 pub mod source;
+pub mod state;
 pub mod timing;
 pub mod voice;
 

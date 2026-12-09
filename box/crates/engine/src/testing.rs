@@ -1,12 +1,72 @@
 //! Made-up audio for the tests: signals whose every sample is known, and a library of them.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
 
 use crate::{
+    clock::{Clock, Reading},
     log::{Clip, Content, Edition, Entry, Start},
+    output::Output,
     source::{ClipSource, Library, SourceError},
-    timing::{CHANNELS, FrameTime},
+    timing::{CHANNELS, FrameTime, ns_to_frames},
 };
+
+/// Clocks that only move when a test moves them, or when something waits on them: a wait
+/// is over at once and the time is then what was waited for.
+#[derive(Debug, Clone)]
+pub struct FakeClock {
+    mono_ns: Arc<AtomicU64>,
+    /// What the time of day was when the forward-only clock showed zero, in frames.
+    wall_at_zero: Arc<AtomicU64>,
+}
+
+impl FakeClock {
+    /// Clocks that show zero and the time of day `wall`.
+    pub fn new(wall: FrameTime) -> Self {
+        Self {
+            mono_ns: Arc::new(AtomicU64::new(0)),
+            wall_at_zero: Arc::new(AtomicU64::new(wall.0)),
+        }
+    }
+
+    pub fn mono_ns(&self) -> u64 {
+        self.mono_ns.load(Ordering::SeqCst)
+    }
+
+    pub fn advance_ns(&self, ns: u64) {
+        self.mono_ns.fetch_add(ns, Ordering::SeqCst);
+    }
+
+    /// Sets the time of day, as chrony does when it finds the clock wrong: `frames` later
+    /// or (negative) earlier. The forward-only clock does not notice.
+    pub fn step_wall(&self, frames: i64) {
+        let wall = FrameTime(self.wall_at_zero.load(Ordering::SeqCst)).shifted(frames);
+        self.wall_at_zero.store(wall.0, Ordering::SeqCst);
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> Reading {
+        let mono_ns = self.mono_ns();
+        let passed = ns_to_frames(i64::try_from(mono_ns).unwrap());
+        Reading {
+            mono_ns,
+            wall: FrameTime(self.wall_at_zero.load(Ordering::SeqCst)).shifted(passed),
+        }
+    }
+
+    fn sleep_until(&self, mono_ns: u64) {
+        self.mono_ns.fetch_max(mono_ns, Ordering::SeqCst);
+    }
+}
 
 /// What a made-up file sounds like.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -168,5 +228,155 @@ pub fn entry(start: Start, clip: Clip) -> Entry {
         start,
         reserve: false,
         content: Content::Clip(clip),
+    }
+}
+
+/// A folder of a test's own, removed when the test is done.
+#[derive(Debug)]
+pub struct Scratch(PathBuf);
+
+impl Scratch {
+    /// `name` tells the tests' folders apart; two tests must not share one.
+    pub fn new(name: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("tinbox-engine-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// Writes a file the way the agent does: whole, under another name, then moved into
+    /// place.
+    pub fn put(&self, name: &str, text: &str) {
+        let path = self.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let new = path.with_extension("new");
+        fs::write(&new, text).unwrap();
+        fs::rename(&new, &path).unwrap();
+    }
+
+    pub fn remove(&self, name: &str) {
+        fs::remove_file(self.0.join(name)).unwrap();
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A name that stands in for a SHA-256 on the wire: the name's own bytes in hex, filled up
+/// with zeros.
+pub fn sha_of(name: &str) -> String {
+    let mut hex = String::new();
+    for byte in name.bytes() {
+        write!(hex, "{byte:02x}").unwrap();
+    }
+    format!("{hex:0<64}")
+}
+
+/// The contract's JSON for a clip that plays one second of the item `name`.
+pub fn clip_json(name: &str) -> String {
+    format!(
+        r#"{{"itemId":"{name}","sha256":"{}","cueInMs":0,"segueMs":1000,"cueOutMs":1000,"gainDb":0,"flipRight":false}}"#,
+        sha_of(name)
+    )
+}
+
+/// The contract's JSON for a day log whose entries follow each other, one per name.
+pub fn day_json(
+    date: &str,
+    version: u32,
+    starts: FrameTime,
+    ends: FrameTime,
+    names: &[&str],
+) -> String {
+    let stamp = |at: FrameTime| at.to_utc().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+    let entries: Vec<String> = names
+        .iter()
+        .map(|name| {
+            format!(
+                r#"{{"kind":"clip","id":"{name}","start":{{"kind":"follow"}},"reserve":false,"clip":{}}}"#,
+                clip_json(name)
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"stationId":"stn_test","date":"{date}","version":{version},"startsAt":"{}","endsAt":"{}","entries":[{}]}}"#,
+        stamp(starts),
+        stamp(ends),
+        entries.join(",")
+    )
+}
+
+/// A made-up sound card: an output that keeps what it gets and remembers when. Each write
+/// takes `takes_ns` on the fake clock, which is how a card sets the pace; a frame counts
+/// as heard the moment its write returns.
+#[derive(Debug, Clone)]
+pub struct Card {
+    clock: FakeClock,
+    takes_ns: Arc<AtomicU64>,
+    refuses: Arc<AtomicBool>,
+    heard: Arc<Mutex<Vec<f32>>>,
+    /// The time of day at which each write returned, and the frames it brought.
+    returns: Arc<Mutex<Vec<(FrameTime, usize)>>>,
+}
+
+impl Card {
+    pub fn new(clock: &FakeClock, takes_ns: u64) -> Self {
+        Self {
+            clock: clock.clone(),
+            takes_ns: Arc::new(AtomicU64::new(takes_ns)),
+            refuses: Arc::default(),
+            heard: Arc::default(),
+            returns: Arc::default(),
+        }
+    }
+
+    /// From now on the card takes nothing (or takes audio again).
+    pub fn refuse(&self, refuses: bool) {
+        self.refuses.store(refuses, Ordering::SeqCst);
+    }
+
+    /// Everything the card took, interleaved.
+    pub fn heard(&self) -> Vec<f32> {
+        self.heard.lock().unwrap().clone()
+    }
+
+    /// The time of day at which the `frame`-th frame the card took was heard.
+    pub fn heard_at(&self, frame: usize) -> FrameTime {
+        let mut first = 0;
+        for (returned, frames) in self.returns.lock().unwrap().iter() {
+            if frame < first + frames {
+                let before_the_end = (first + frames - 1 - frame) as u64;
+                return FrameTime(returned.0 - before_the_end);
+            }
+            first += frames;
+        }
+        panic!("the card never took frame {frame}");
+    }
+}
+
+impl Output for Card {
+    fn write(&mut self, samples: &[f32]) -> std::io::Result<()> {
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        self.clock.advance_ns(self.takes_ns.load(Ordering::SeqCst));
+        self.heard.lock().unwrap().extend_from_slice(samples);
+        self.returns
+            .lock()
+            .unwrap()
+            .push((self.clock.now().wall, samples.len() / CHANNELS));
+        Ok(())
+    }
+
+    fn latency(&self) -> u64 {
+        0
     }
 }

@@ -43,7 +43,8 @@ const ROUNDS: usize = 64;
 /// Emergency clips tried in a row before the box is silent.
 const FILLER_TRIES: u32 = 3;
 
-/// A voice stopped late, without a fade behind it, gets this one: ten milliseconds.
+/// A voice stopped after its cut has passed fades out over this, from the level it had
+/// come down to: ten milliseconds.
 const DECLICK: u64 = 480;
 
 /// How the player behaves around a start. In frames.
@@ -332,6 +333,20 @@ impl<L: Library> Player<L> {
         self.failures = 0;
     }
 
+    /// The clock has jumped (it was set, or the output stood still for a while): finds the
+    /// place in the log again by the time, as a box that starts in the middle of a day
+    /// does. What is on air plays on; see [`Sequencer::seek`] for what follows it.
+    ///
+    /// Blocks may then go on from any instant, earlier or later than the last one. For a
+    /// step of a few milliseconds this is not needed: every rule holds across it.
+    pub fn resync(&mut self, now: FrameTime) {
+        self.sequencer.seek(now);
+        self.hold = None;
+        self.failures = 0;
+        // By the old clock; on the new one that instant may be hours away.
+        self.retry_filler = FrameTime(0);
+    }
+
     /// Takes the oldest event that has not been taken.
     pub fn pop_event(&mut self) -> Option<Event> {
         self.events.pop_front()
@@ -344,8 +359,10 @@ impl<L: Library> Player<L> {
     }
 
     /// Fills `out` (interleaved stereo at 48 kHz) with what plays from the instant `at`.
-    /// Blocks must follow each other without a gap: the next `at` is this one plus the
-    /// frames of `out`.
+    /// Blocks follow each other: the next `at` is this one plus the frames of `out`, give
+    /// or take the few milliseconds by which the engine's time is kept on the clock (the
+    /// sound goes on without a break; only what is still to start moves). After a larger
+    /// step, call [`resync`](Self::resync) first.
     pub fn render(&mut self, at: FrameTime, out: &mut [f32]) {
         out.fill(0.0);
         let frames = out.len() / CHANNELS;
@@ -443,18 +460,24 @@ impl<L: Library> Player<L> {
         let Some(cut) = self.cut().filter(|cut| *cut <= now) else {
             return;
         };
-        // On time, what was still sounding has faded to nothing and stops dead. Late (a log
-        // that came with a fixed start already past), nothing has faded yet.
-        let fade = if cut < now { DECLICK } else { 0 };
-        if fade > 0 {
+        // On time, what was still sounding has faded to nothing and stops dead. Late, it
+        // goes on down from where it was: its full level when a log came with a fixed start
+        // already past, nearly nothing when the clock was set a little ahead over the cut.
+        let late = cut < now;
+        if late {
             for tail in &mut self.tails {
-                tail.fade_out(fade);
+                tail.fade_out_after_cut(DECLICK);
             }
         } else {
             self.tails.clear();
         }
-        if let Some(on) = self.on_air.take() {
-            self.retire(on, now, Ending::Trimmed, Some(fade));
+        if let Some(mut on) = self.on_air.take() {
+            if late {
+                on.voice.fade_out_after_cut(DECLICK);
+            } else {
+                on.voice.fade_out(0);
+            }
+            self.retire(on, now, Ending::Trimmed, None);
         }
         self.queue.clear();
         if self.hold.is_some_and(|hold| hold <= now) {

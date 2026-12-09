@@ -33,6 +33,11 @@ pub struct Voice {
     length: u64,
     /// Being faded out early: frames of the fade left, and its whole length.
     fading: Option<(u64, u64)>,
+    /// The level that fade starts from.
+    fade_from: f32,
+    /// How far the fade towards a cut had brought the voice down after the last frame
+    /// mixed: one when no cut was near.
+    toward_cut: f32,
     ended: bool,
     failure: Option<SourceError>,
 }
@@ -61,6 +66,8 @@ impl Voice {
             until_segue: clip.until_segue(),
             length: clip.length(),
             fading: None,
+            fade_from: 1.0,
+            toward_cut: 1.0,
             ended: clip.length() == 0,
             failure: None,
         }
@@ -110,6 +117,17 @@ impl Voice {
         }
     }
 
+    /// The cut this voice was fading towards has passed without the voice being stopped
+    /// on it: fades the rest out over `frames`, from the level the fade towards the cut
+    /// had brought it down to. A voice that had not been turned down fades from its full
+    /// level.
+    pub fn fade_out_after_cut(&mut self, frames: u64) {
+        if self.fading.is_none() {
+            self.fade_from = self.toward_cut;
+        }
+        self.fade_out(if self.toward_cut > 0.0 { frames } else { 0 });
+    }
+
     /// Adds the next frames of the voice to `out` (interleaved stereo) and returns how many
     /// it added. Fewer than `out` holds means the voice has ended. `scratch` must be at
     /// least as long as `out`.
@@ -157,7 +175,7 @@ impl Voice {
                     gain *= ramp(cut.frames_until.saturating_sub(n), cut.fade);
                 }
                 if let Some((left, whole)) = self.fading {
-                    gain *= ramp(left.saturating_sub(n), whole);
+                    gain *= self.fade_from * ramp(left.saturating_sub(n), whole);
                 }
                 into[0] += from[0] * gain;
                 into[1] += from[1] * gain * right;
@@ -165,6 +183,9 @@ impl Voice {
         }
 
         self.played += frames;
+        self.toward_cut = cut.map_or(1.0, |cut| {
+            ramp(cut.frames_until.saturating_sub(frames), cut.fade)
+        });
         if let Some((left, whole)) = self.fading {
             self.fading = Some((left.saturating_sub(frames), whole));
         }
@@ -376,6 +397,45 @@ mod tests {
         let mut voice = Voice::new(&clip, Box::new(Tone::new(Signal::Level(1.0), 10).source(0)));
         voice.fade_out(0);
         assert!(voice.finished());
+    }
+
+    #[test]
+    fn a_voice_left_playing_past_its_cut_fades_out_from_where_the_cut_had_brought_it() {
+        let clip = clip(0, 100_000, 100_000);
+        let cut = Cut {
+            frames_until: 150,
+            fade: 100,
+        };
+        // Half of the fade towards the cut has played: the voice is at half its level.
+        let mut voice = voice(&clip, Tone::new(Signal::Level(1.0), 100_000));
+        mix(&mut voice, 100, Some(cut));
+        voice.fade_out_after_cut(4);
+        let (out, got) = mix(&mut voice, 10, None);
+        assert_eq!(got, 4);
+        assert_eq!(
+            &out[..8],
+            [0.5, 0.5, 0.375, 0.375, 0.25, 0.25, 0.125, 0.125]
+        );
+        assert!(voice.finished());
+
+        // The cut had brought it down to nothing: it ends without a sound.
+        let mut silent = Voice::new(
+            &clip,
+            Box::new(Tone::new(Signal::Level(1.0), 100_000).source(0)),
+        );
+        mix(&mut silent, 150, Some(cut));
+        silent.fade_out_after_cut(4);
+        assert!(silent.finished());
+
+        // It was not being turned down: it fades from its full level.
+        let mut full = Voice::new(
+            &clip,
+            Box::new(Tone::new(Signal::Level(1.0), 100_000).source(0)),
+        );
+        mix(&mut full, 10, None);
+        full.fade_out_after_cut(4);
+        let (out, _) = mix(&mut full, 10, None);
+        assert_eq!(&out[..8], [1.0, 1.0, 0.75, 0.75, 0.5, 0.5, 0.25, 0.25]);
     }
 
     #[test]

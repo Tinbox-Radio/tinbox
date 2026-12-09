@@ -29,6 +29,23 @@ pub const fn samples_to_ms(samples: u64) -> u64 {
     samples / FRAMES_PER_MS
 }
 
+/// Nanoseconds in a number of frames, rounded down. A frame is 20,833 and a third.
+#[must_use]
+pub fn frames_to_ns(frames: u64) -> u64 {
+    let ns = u128::from(frames) * 1_000_000_000 / u128::from(SAMPLE_RATE);
+    u64::try_from(ns).unwrap_or(u64::MAX)
+}
+
+/// Frames in a span of nanoseconds, to the nearest frame (a half goes away from zero). A
+/// negative span gives a negative count.
+#[must_use]
+pub fn ns_to_frames(ns: i64) -> i64 {
+    let scaled = i128::from(ns) * i128::from(SAMPLE_RATE);
+    let frames = (scaled + scaled.signum() * 500_000_000) / 1_000_000_000;
+    // A span of nanoseconds holds 20,000 times fewer frames: it always fits.
+    i64::try_from(frames).unwrap_or(0)
+}
+
 /// An instant: frames since the Unix epoch at [`SAMPLE_RATE`].
 ///
 /// The year 2026 is about 8.5e13 frames; a `u64` lasts twelve million years.
@@ -58,6 +75,19 @@ impl FrameTime {
     #[must_use]
     pub const fn since(self, earlier: Self) -> u64 {
         self.0.saturating_sub(earlier.0)
+    }
+
+    /// This instant moved by `frames`, later or (negative) earlier. Never before 1970.
+    #[must_use]
+    pub const fn shifted(self, frames: i64) -> Self {
+        Self(self.0.saturating_add_signed(frames))
+    }
+
+    /// Frames from `other` to this instant: negative when this one is the earlier.
+    #[must_use]
+    pub fn offset_from(self, other: Self) -> i64 {
+        let frames = i128::from(self.0) - i128::from(other.0);
+        i64::try_from(frames).unwrap_or(if frames > 0 { i64::MAX } else { i64::MIN })
     }
 
     /// The instant as the wire's timestamp. An instant chrono cannot hold becomes the epoch.
@@ -123,6 +153,37 @@ mod tests {
         assert_eq!(FrameTime(5).since(FrameTime(9)), 0);
         assert_eq!(FrameTime(9).since(FrameTime(5)), 4);
         assert_eq!(FrameTime::from_unix_ms(u64::MAX), FrameTime(u64::MAX));
+    }
+
+    #[test]
+    fn frames_and_nanoseconds_convert_without_drifting() {
+        assert_eq!(frames_to_ns(0), 0);
+        assert_eq!(frames_to_ns(3), 62_500);
+        assert_eq!(frames_to_ns(48_000), 1_000_000_000);
+        // A year of frames is a year of nanoseconds, not a frame less.
+        let year = 365 * 86_400;
+        assert_eq!(frames_to_ns(year * 48_000), year * 1_000_000_000);
+        assert_eq!(frames_to_ns(u64::MAX), u64::MAX);
+
+        assert_eq!(ns_to_frames(1_000_000_000), 48_000);
+        assert_eq!(ns_to_frames(-1_000_000_000), -48_000);
+        // To the nearest frame, away from zero on a half.
+        assert_eq!(ns_to_frames(10_000), 0);
+        assert_eq!(ns_to_frames(10_417), 1);
+        assert_eq!(ns_to_frames(-10_417), -1);
+        assert_eq!(ns_to_frames(31_250), 2);
+    }
+
+    #[test]
+    fn an_instant_moves_both_ways_and_stops_at_the_ends() {
+        assert_eq!(FrameTime(100).shifted(-30), FrameTime(70));
+        assert_eq!(FrameTime(100).shifted(30), FrameTime(130));
+        assert_eq!(FrameTime(100).shifted(-300), FrameTime(0));
+        assert_eq!(FrameTime(u64::MAX).shifted(1), FrameTime(u64::MAX));
+        assert_eq!(FrameTime(70).offset_from(FrameTime(100)), -30);
+        assert_eq!(FrameTime(100).offset_from(FrameTime(70)), 30);
+        assert_eq!(FrameTime(u64::MAX).offset_from(FrameTime(0)), i64::MAX);
+        assert_eq!(FrameTime(0).offset_from(FrameTime(u64::MAX)), i64::MIN);
     }
 
     #[test]
