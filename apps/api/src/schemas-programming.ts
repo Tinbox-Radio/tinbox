@@ -1,5 +1,5 @@
 import { isId, nameKey, type IdKind } from "@tinbox/db";
-import { FEED_KINDS } from "@tinbox/db/schema";
+import { BREAK_POSITIONS, FEED_KINDS } from "@tinbox/db/schema";
 import { isDay } from "@tinbox/scheduler";
 import { z } from "zod";
 
@@ -92,6 +92,15 @@ export const FeedPatch = z.strictObject({
 
 const Limit = z.number().int().min(1);
 
+/**
+ * The places in a break that a campaign may ask for by name. A break type lists the ones it sells;
+ * every spot still gets a place in the break, named or not.
+ */
+const Positions = z
+  .array(z.enum(BREAK_POSITIONS))
+  .max(BREAK_POSITIONS.length)
+  .transform((list) => BREAK_POSITIONS.filter((position) => list.includes(position)));
+
 export const NewBreakType = z.strictObject({
   name: ProgrammingName,
   expectedMs: ExpectedMs,
@@ -99,6 +108,7 @@ export const NewBreakType = z.strictObject({
   maxMs: Limit.max(HOUR_MS).nullable().default(null),
   openItemId: idOf("item").nullable().default(null),
   closeItemId: idOf("item").nullable().default(null),
+  positions: Positions.default([...BREAK_POSITIONS]),
 });
 
 export const BreakTypePatch = z.strictObject({
@@ -108,6 +118,7 @@ export const BreakTypePatch = z.strictObject({
   maxMs: Limit.max(HOUR_MS).nullable().optional(),
   openItemId: idOf("item").nullable().optional(),
   closeItemId: idOf("item").nullable().optional(),
+  positions: Positions.optional(),
   archived: z.boolean().optional(),
 });
 

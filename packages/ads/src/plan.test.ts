@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { addDays } from "@tinbox/scheduler";
-import { breakKey, type BreakSlot, type DayInput, type DayPlan } from "./model.ts";
+import { breakKey, type BreakSlot, type DayInput, type DayPlan, type PlannedSpot } from "./model.ts";
 import { planDay } from "./plan.ts";
 import {
   breakAt,
@@ -80,6 +80,23 @@ const station = (day: string): DayInput => {
   ];
   return dayOf(day, { breaks, campaigns, seed: 7 });
 };
+
+/** The same day once the hours before `hour` have started: what was planned in them stands. */
+const laterThatDay = (input: DayInput, hour: number, planned: DayPlan): DayInput => ({
+  ...input,
+  breaks: input.breaks.map((slot) => (slot.hour < hour ? { ...slot, closed: true } : slot)),
+  kept: planned.spots
+    .filter((placed) => placed.hourStartsAt < hourAt(input.day, hour))
+    .map((placed, index) =>
+      kept(`stood ${index}`, placed, {
+        position: placed.position,
+        itemId: placed.itemId,
+        durationMs: placed.durationMs,
+        campaignId: placed.campaignId,
+        ruleId: placed.ruleId,
+      }),
+    ),
+});
 
 describe("a rule's hours", () => {
   test("every hour: one play in each hour the rule names", () => {
@@ -599,6 +616,22 @@ describe("the plan as a whole", () => {
     }
     const hours = plan.spots.map((placed) => placed.hourStartsAt);
     expect(hours).toEqual(hours.toSorted((a, b) => a - b));
+  });
+
+  test("planning again during the day leaves the hours to come as they were", () => {
+    const morning = planDay(station(MONDAY));
+    const again = planDay(laterThatDay(station(MONDAY), 13, morning));
+    expect(again.spots.map((placed): PlannedSpot => ({ ...placed, keptRef: null }))).toEqual(morning.spots);
+    expect(again.unplaced).toEqual([]);
+  });
+
+  test("a campaign booked during the day gets the plays of the hours to come, not the whole day's", () => {
+    const day = station(MONDAY);
+    const late = campaign("late", { rules: [rule("l", { playsPerDay: [13, 13, 13, 13, 13, 13, 13] })] });
+    const plan = planDay(laterThatDay({ ...day, campaigns: [...day.campaigns, late] }, 13, planDay(day)));
+    // One play in each hour of the day: the seven hours from 13 on are still to come.
+    expect(hoursPlayed(plan.spots, "late", MONDAY)).toEqual([13, 14, 15, 16, 17, 18, 19]);
+    expect(plan.unplaced).toEqual([]);
   });
 
   test("a campaign that changes leaves the other days as they were", () => {

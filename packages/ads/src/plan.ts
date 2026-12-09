@@ -174,11 +174,13 @@ function requestsOf(
   unplaced: Unplaced[],
 ): Request[] {
   const weekday = weekdayOf(input.day);
-  // Open breaks the rule may use, counted per hour.
+  // The hours with a break the rule may use, and how many of those breaks are still open.
+  const known = new Set<number>();
   const choices = new Map<number, number>();
   for (const { slot } of fillings) {
-    if (slot.closed || !allows(rule, slot)) continue;
-    choices.set(slot.hourStartsAt, (choices.get(slot.hourStartsAt) ?? 0) + 1);
+    if (!allows(rule, slot)) continue;
+    known.add(slot.hourStartsAt);
+    if (!slot.closed) choices.set(slot.hourStartsAt, (choices.get(slot.hourStartsAt) ?? 0) + 1);
   }
   // What stands already counts towards the rule: a locked play is one play less to place.
   const standing: number[] = [];
@@ -213,7 +215,9 @@ function requestsOf(
 
   const wanted = Math.max(0, Math.floor(rule.playsPerDay[weekday - 1] ?? 0));
   if (wanted === 0) return [];
-  const hours = [...choices.keys()].toSorted((a, b) => a - b);
+  // The plays are spread over the whole day, also over hours that have started: planning again
+  // in the afternoon gives the evening the plays it had, not the morning's on top.
+  const hours = [...known].toSorted((a, b) => a - b);
   if (hours.length === 0) {
     report("no_break", null, Math.max(0, wanted - standing.length));
     return [];
@@ -240,7 +244,8 @@ function requestsOf(
     }
     if (nearest !== -1) targets.splice(nearest, 1);
   }
-  return targets.map(request);
+  // A play meant for an hour that has started is over; it is not made up for later in the day.
+  return targets.filter((hour) => choices.has(hour)).map(request);
 }
 
 /** The order a campaign's spots take turns in, by share: 2 and 1 give A B A. */

@@ -6,7 +6,6 @@ import {
   itemArtist,
   scheduleEntry,
   scheduleHour,
-  specialDay,
   type EntryOrigin,
   type ItemKind,
 } from "@tinbox/db/schema";
@@ -17,8 +16,6 @@ import {
   HOUR_MS,
   hoursOfDay,
   retime,
-  weekdayOf,
-  type Clock,
   type DayHour,
   type HourRequest,
   type Library,
@@ -30,23 +27,14 @@ import {
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { StationContext } from "../principal.ts";
-import {
-  listBreakTypes,
-  listFeeds,
-  readClocks,
-  readDayTemplates,
-  readRules,
-  readWeek,
-  type ClockJson,
-} from "./programming.ts";
+import { airTimeMs, playable } from "./item-length.ts";
+import { clockFor, endOf, loadProgramme, lockSchedule, type Programme } from "./programme.ts";
+import { readRules } from "./programming.ts";
 
 /**
  * A station's schedule: generating hours from its clocks (packages/scheduler does the picking),
  * reading them back, and the changes a person makes to an hour.
  */
-
-/** Faults that mean a file cannot go on air, whatever else is allowed. */
-const UNPLAYABLE = ["unreadable", "silent"];
 
 const ItemRow = z.object({
   id: z.string(),
@@ -62,13 +50,6 @@ const ItemRow = z.object({
   artist_ids: z.array(z.string()),
   category_ids: z.array(z.string()),
 });
-
-/** An item's time on air: from where playback starts to where the next item starts. */
-function airTime(row: z.output<typeof ItemRow>): number | null {
-  const start = row.cue_in_ms ?? 0;
-  const end = row.segue_ms ?? row.cue_out_ms ?? row.media_ms;
-  return end !== null && end > start ? end - start : null;
-}
 
 /**
  * What the generator may pick from: live items with a known length and, unless the caller allows
@@ -96,7 +77,7 @@ async function loadItems(
     sql`select i.id, i.kind::text as kind, i.title_key, i.cue_in_ms, i.segue_ms, i.cue_out_ms,
                m.duration_ms as media_ms,
                (i.media_file_id is not null) as has_audio,
-               not (coalesce(m.faults, '{}') && ${sql.raw(`'{${UNPLAYABLE.join(",")}}'::text[]`)}) as playable,
+               ${playable} as playable,
                d.hours,
                coalesce((select array_agg(ia.artist_id order by ia.position) from item_artist ia
                           where ia.org_id = i.org_id and ia.item_id = i.id), '{}') as artist_ids,
@@ -110,7 +91,12 @@ async function loadItems(
   );
   const items: LibraryItem[] = [];
   for (const row of ItemRow.array().parse(found.rows)) {
-    const durationMs = airTime(row);
+    const durationMs = airTimeMs({
+      cueInMs: row.cue_in_ms,
+      segueMs: row.segue_ms,
+      cueOutMs: row.cue_out_ms,
+      mediaMs: row.media_ms,
+    });
     if (durationMs === null || !row.playable || (!row.has_audio && !allowMissingAudio)) continue;
     items.push({
       id: row.id,
@@ -123,71 +109,6 @@ async function loadItems(
     });
   }
   return items;
-}
-
-/**
- * One schedule change at a time per station: two people generating the same day would otherwise
- * both write its hours. Held until the transaction ends.
- */
-async function lockSchedule(tx: Tx, stationId: string): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`schedule:${stationId}`}, 0))`);
-}
-
-/** Everything that says which clock plays when, loaded once per request. */
-interface Programme {
-  clocks: Map<string, Clock>;
-  templates: Map<string, (string | null)[]>;
-  week: (string | null)[];
-  special: Map<string, string>;
-}
-
-async function loadProgramme(tx: Tx, orgId: string, stationId: string, library: Library): Promise<Programme> {
-  const durations = new Map(library.items.map((entry) => [entry.id, entry.durationMs]));
-  const lengthOf = (itemId: string | null): number => (itemId === null ? 0 : (durations.get(itemId) ?? 0));
-  const feeds = new Map(
-    (await listFeeds(tx, orgId, stationId)).map((feed) => [
-      feed.id,
-      lengthOf(feed.introItemId) + feed.expectedMs + lengthOf(feed.outroItemId),
-    ]),
-  );
-  const breaks = new Map(
-    (await listBreakTypes(tx, orgId, stationId)).map((type) => [
-      type.id,
-      lengthOf(type.openItemId) + type.expectedMs + lengthOf(type.closeItemId),
-    ]),
-  );
-  const toClock = (clock: ClockJson): Clock => ({
-    id: clock.id,
-    elements: clock.elements.map((element) => {
-      if (element.kind === "bulletin") return { ...element, durationMs: feeds.get(element.feedId) ?? 0 };
-      if (element.kind === "break") return { ...element, durationMs: breaks.get(element.breakTypeId) ?? 0 };
-      return element;
-    }),
-  });
-  const clocks = new Map((await readClocks(tx, orgId, stationId)).map((clock) => [clock.id, toClock(clock)]));
-  const templates = new Map((await readDayTemplates(tx, orgId, stationId)).map((entry) => [entry.id, entry.hours]));
-  const { days: week } = await readWeek(tx, orgId, stationId);
-  const special = new Map(
-    (
-      await tx
-        .select({ day: specialDay.day, templateId: specialDay.templateId })
-        .from(specialDay)
-        .where(and(eq(specialDay.orgId, orgId), eq(specialDay.stationId, stationId)))
-    ).map((row) => [row.day, row.templateId]),
-  );
-  return { clocks, templates, week, special };
-}
-
-function clockFor(programme: Programme, hour: DayHour): Clock | null {
-  const templateId = programme.special.get(hour.day) ?? programme.week[weekdayOf(hour.day) - 1] ?? null;
-  const clockId = templateId === null ? null : (programme.templates.get(templateId)?.[hour.hour] ?? null);
-  return clockId === null ? null : (programme.clocks.get(clockId) ?? null);
-}
-
-/** An hour ends with a cut when the next hour's clock starts with an element fixed at its top. */
-function endOf(programme: Programme, next: DayHour | undefined): HourRequest["endsWith"] {
-  const first = next ? clockFor(programme, next)?.elements[0] : undefined;
-  return first?.start.kind === "fixed" && first.start.offsetMs === 0 ? "cut" : "overrun";
 }
 
 const Count = z.object({ item_id: z.string(), at: z.coerce.number() });
@@ -570,7 +491,7 @@ export async function generateSchedule(
   if (todo.length === 0) return result;
 
   const library = await loadLibrary(tx, orgId, options.allowMissingAudio);
-  const programme = await loadProgramme(tx, orgId, station.id, library);
+  const programme = await loadProgramme(tx, orgId, station.id);
   // Hours that follow each other are generated together; a gap starts a new run, which reads the
   // history again so that what stands in the gap counts.
   let run: Target[] = [];
@@ -617,7 +538,7 @@ export async function regenerateHour(
   const target = hoursOf(station, row.day, 1).find((entry) => entry.hour.startsAt === row.startsAt.getTime());
   if (!target) return "not_found";
   const library = await loadLibrary(tx, orgId, allowMissingAudio);
-  const programme = await loadProgramme(tx, orgId, station.id, library);
+  const programme = await loadProgramme(tx, orgId, station.id);
   await generateRun(tx, orgId, station.id, [{ ...target, existing: row }], programme, library, now);
   return "done";
 }
