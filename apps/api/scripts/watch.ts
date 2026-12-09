@@ -14,6 +14,7 @@
 import { parseArgs } from "node:util";
 import { createDb } from "@tinbox/db";
 import { z } from "zod";
+import { loadDrivers } from "../src/drivers.ts";
 import { consoleMailer } from "../src/mailer.ts";
 import { describeRound, pruneAlerts, runWatchLoop, sendDueNotices, watchOnce, type WatchDeps } from "../src/watch.ts";
 
@@ -46,6 +47,7 @@ try {
   const deps: WatchDeps = {
     db,
     mailer: consoleMailer,
+    drivers: await loadDrivers(),
     now: () => new Date(),
     publicUrl: env.data.PUBLIC_URL,
     // Never an address or a message's text: what broke, and the error.

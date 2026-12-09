@@ -14,6 +14,7 @@ import { invitationRoutes } from "./routes/invitations.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { meRoutes } from "./routes/me.ts";
 import { monitoringRoutes } from "./routes/monitoring.ts";
+import { devicesRoutes } from "./routes/devices.ts";
 import { streamsRoutes } from "./routes/streams.ts";
 import { orgRoutes } from "./routes/orgs.ts";
 import { playoutRoutes } from "./routes/playout.ts";
@@ -54,6 +55,7 @@ export function createApp(deps: AppDeps) {
     .route("/api/orgs/:orgId/stations/:stationId/boxes", boxesRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/monitoring", monitoringRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/streams", streamsRoutes(deps))
+    .route("/api/orgs/:orgId/stations/:stationId/devices", devicesRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))
     .route("/api/orgs/:orgId", orgRoutes(deps))
     .route(BOX_API_PREFIX, boxRoutes(deps));

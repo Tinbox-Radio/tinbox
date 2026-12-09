@@ -76,6 +76,74 @@ export const TokenReply = z
     description: "The token for every other request. Sign in again a few minutes before it expires, or after a 401.",
   });
 
+/** The `source` of what a box says about itself. */
+export const BOX_SOURCE = "box";
+
+export const ReadingSource = z.string().min(1).max(64).meta({
+  id: "ReadingSource",
+  description: "What a reading is about: 'box' for the box itself, else the id of a device at its station.",
+});
+
+export const Metric = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,63}$/)
+  .meta({
+    id: "Metric",
+    description: "What was measured, with its unit at the end: disk_free_bytes, temperature_c, forward_power_w.",
+  });
+
+/** The reading every device has: 1 when it answered the box's last look, 0 when it has not for three looks in a row. */
+export const ANSWERS_METRIC = "answers";
+
+export const Oid = z
+  .string()
+  .max(640)
+  .regex(/^[0-2](\.(0|[1-9][0-9]{0,9})){1,127}$/)
+  .meta({
+    id: "Oid",
+    description: "An SNMP object id in numbers, with its instance: 1.3.6.1.2.1.1.3.0.",
+  });
+
+export const DeviceReading = z
+  .strictObject({
+    metric: Metric,
+    oid: Oid,
+    scale: z.number(),
+    offset: z.number(),
+    step: z.number().min(0),
+  })
+  .meta({
+    id: "DeviceReading",
+    description:
+      "One number to read from a device: the value at oid, times scale, plus offset, is the reading of metric. It is sent when it moved by step or more since it was last sent (0: at every change) and every few minutes while it has not.",
+  });
+
+export const SnmpAccess = z
+  .strictObject({
+    version: z.enum(["v1", "v2c"]),
+    community: z.string().min(1).max(255),
+  })
+  .meta({
+    id: "SnmpAccess",
+    description:
+      "How the box asks a device: the SNMP version and the community to read with. A secret: never logged or printed.",
+  });
+
+export const DevicePlan = z
+  .strictObject({
+    deviceId: ReadingSource,
+    host: z.string().min(2).max(45),
+    port: z.int().min(1).max(65_535),
+    snmp: SnmpAccess,
+    everyS: z.int().min(5).max(3600),
+    readings: z.array(DeviceReading).min(1).max(100),
+  })
+  .meta({
+    id: "DevicePlan",
+    description:
+      "A device at the station that the box reads over SNMP every everyS seconds, at an IP address (host) on the box's own network. Each number becomes a reading with deviceId as its source. The box also sends the reading 'answers' of every device: 1 when it answered, 0 after three looks in a row without an answer.",
+  });
+
 /** Down: what the box should hold. Fetching the same manifest twice changes nothing. */
 export const DayLogRef = z
   .strictObject({
@@ -99,11 +167,12 @@ export const Manifest = z
     editions: z.array(FeedEdition).max(1000),
     filler: z.array(Clip).max(1000),
     files: z.array(FileRef).max(200_000),
+    devices: z.array(DevicePlan).max(50),
   })
   .meta({
     id: "Manifest",
     description:
-      "GET /box/v1/manifest: everything one box should hold. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. playerVersion is the software the box should run, null to stay as it is. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304.",
+      "GET /box/v1/manifest: everything one box should hold and do. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. devices are the devices at the station this box reads; empty for a box that reads none. playerVersion is the software the box should run, null to stay as it is. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304.",
   });
 
 /** Up: outbox entries, sent in batches and acknowledged by highest sequence. */
@@ -135,22 +204,6 @@ export const AsRunEntry = z
     id: "AsRunEntry",
     description:
       "One clip that went on air, reported when it ended. at is its first frame; playedMs runs to where the next one took over. entryId is the day log's entry, null for the emergency list. itemId is the clip's itemId; editionId names the bulletin when it was one.",
-  });
-
-/** The `source` of what a box says about itself. */
-export const BOX_SOURCE = "box";
-
-export const ReadingSource = z.string().min(1).max(64).meta({
-  id: "ReadingSource",
-  description: "What a reading is about: 'box' for the box itself, else the id of a device at its station.",
-});
-
-export const Metric = z
-  .string()
-  .regex(/^[a-z][a-z0-9_]{0,63}$/)
-  .meta({
-    id: "Metric",
-    description: "What was measured, with its unit at the end: disk_free_bytes, temperature_c, forward_power_w.",
   });
 
 export const BoxMetric = z
@@ -239,6 +292,8 @@ export type TokenReply = z.infer<typeof TokenReply>;
 export type DayLogRef = z.infer<typeof DayLogRef>;
 export type FileRef = z.infer<typeof FileRef>;
 export type Manifest = z.infer<typeof Manifest>;
+export type DeviceReading = z.infer<typeof DeviceReading>;
+export type DevicePlan = z.infer<typeof DevicePlan>;
 export type AsRunEntry = z.infer<typeof AsRunEntry>;
 export type BoxMetric = z.infer<typeof BoxMetric>;
 export type ReadingEntry = z.infer<typeof ReadingEntry>;

@@ -37,6 +37,7 @@ export const ID_PREFIXES = {
   alert: "alr",
   alertNotice: "ntc",
   stream: "str",
+  device: "dev",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

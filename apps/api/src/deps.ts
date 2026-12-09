@@ -3,6 +3,7 @@ import type { Db } from "@tinbox/db";
 import type { StreamListener } from "@tinbox/monitoring/probe";
 import type { Auth } from "./auth.ts";
 import type { BoxTokens } from "./box-auth.ts";
+import type { Drivers } from "./drivers.ts";
 import type { Mailer } from "./mailer.ts";
 
 /**
@@ -25,6 +26,8 @@ export interface AppDeps {
   listenStream: StreamListener;
   /** Makes and reads the challenges and tokens boxes sign in with. */
   boxTokens: BoxTokens;
+  /** The device models Tinbox can read, from the `drivers/` folder. */
+  drivers: Drivers;
   /** Told about every error that becomes a 500. */
   onError: (error: unknown) => void;
 }

@@ -2,7 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANALYSIS_VERSION, analysisMessages } from "./analysis.ts";
-import { BOX_SOURCE, BoxMetric, boxV1Messages, Metric, ReadingEntry } from "./box-v1.ts";
+import {
+  ANSWERS_METRIC,
+  BOX_SOURCE,
+  BoxMetric,
+  boxV1Messages,
+  DevicePlan,
+  Manifest,
+  Metric,
+  Oid,
+  ReadingEntry,
+} from "./box-v1.ts";
 import { dayLogMessages } from "./day-log.ts";
 
 const fixture = (name: string): unknown =>
@@ -137,6 +147,39 @@ describe("readings", () => {
     expect(ReadingEntry.safeParse({ ...reading, value: 1, source: "dev_01jeb7k4tq9v3m2x8c5n0p6r1a" }).success).toBe(
       true,
     );
+  });
+});
+
+describe("devices the box reads", () => {
+  const plan = Manifest.parse(fixture("Manifest")).devices[0];
+
+  test("an object id is numbers with dots, as a device spells it", () => {
+    for (const good of ["1.3.6.1.2.1.1.3.0", "0.0", "2.999.1", "1.3.6.1.4.1.4294967295.1"]) {
+      expect(Oid.safeParse(good).success).toBe(true);
+    }
+    for (const bad of ["", "1", "3.1", ".1.3.6", "1.3.6.", "1.3..6", "1.03.6", "1.3.6.x", "sysUpTime.0", "1.3 .6"]) {
+      expect(Oid.safeParse(bad).success).toBe(false);
+    }
+    expect(Oid.safeParse(`1${".1".repeat(128)}`).success).toBe(false);
+  });
+
+  test("a plan names where the device is, how to ask, how often, and at least one number", () => {
+    expect(DevicePlan.safeParse(plan).success).toBe(true);
+    for (const bad of [
+      { readings: [] },
+      { everyS: 4 },
+      { port: 0 },
+      { port: 65_536 },
+      { host: "" },
+      { snmp: { version: "v3", community: "x" } },
+      { snmp: { version: "v2c", community: "" } },
+    ]) {
+      expect(DevicePlan.safeParse({ ...plan, ...bad }).success).toBe(false);
+    }
+  });
+
+  test("whether a device answers is a reading like any other", () => {
+    expect(Metric.safeParse(ANSWERS_METRIC).success).toBe(true);
   });
 });
 

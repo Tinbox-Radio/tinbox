@@ -18,6 +18,7 @@ import { stableJson } from "@tinbox/playout";
 import { and, asc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { writeAudit } from "../audit.ts";
+import type { Drivers } from "../drivers.ts";
 import {
   ENROL_CODE_HOURS,
   hashEnrolCode,
@@ -29,6 +30,7 @@ import {
   type BoxTokens,
 } from "../box-auth.ts";
 import type { StationContext } from "../principal.ts";
+import { deviceMetrics, devicePlans, type DeviceDeps } from "./devices.ts";
 import { stationStock } from "./playout.ts";
 
 /**
@@ -458,11 +460,17 @@ const seen = (tx: Tx, caller: BoxCaller, now: Date) =>
     .where(and(eq(box.orgId, caller.orgId), eq(box.id, caller.id)));
 
 /**
- * Everything the box should hold, as it stands now, and a tag that changes when it does. Asking
- * makes the station's day logs again (see the playout service), so a box always gets what the
- * schedule says at this moment.
+ * Everything the box should hold and read, as it stands now, and a tag that changes when it
+ * does. Asking makes the station's day logs again (see the playout service), so a box always
+ * gets what the schedule says at this moment. The manifest carries the communities of the
+ * station's devices: it goes to the station's own box and is never logged.
  */
-export async function manifestOf(tx: Tx, caller: BoxCaller, now: Date): Promise<{ manifest: Manifest; etag: string }> {
+export async function manifestOf(
+  tx: Tx,
+  caller: BoxCaller,
+  deps: DeviceDeps,
+  now: Date,
+): Promise<{ manifest: Manifest; etag: string }> {
   const stock = await stationStock(tx, caller.orgId, caller.station, now);
   const manifest: Manifest = {
     stationId: caller.station.id,
@@ -472,6 +480,9 @@ export async function manifestOf(tx: Tx, caller: BoxCaller, now: Date): Promise<
     editions: stock.editions.editions,
     filler: stock.emergency.clips,
     files: stock.files,
+    // The devices are read once, by the box on air: two boxes asking would be two answers to
+    // weigh, and a standby box may not even stand at the site.
+    devices: caller.role === "on_air" ? await devicePlans(tx, caller.orgId, caller.station.id, deps) : [],
   };
   await seen(tx, caller, now);
   return { manifest, etag: createHash("sha256").update(stableJson(manifest)).digest("hex") };
@@ -492,9 +503,19 @@ const airedItem = (entry: OutboxEntry): entry is OutboxEntry & { kind: "as_run" 
 
 const OWN_METRICS: ReadonlySet<string> = new Set(BoxMetric.options);
 
-/** A reading of the box itself that Tinbox knows the name of: what `reading_now` keeps. */
-const ownReading = (entry: OutboxEntry): entry is ReadingEntry =>
-  entry.kind === "reading" && entry.source === BOX_SOURCE && OWN_METRICS.has(entry.metric);
+/**
+ * A reading Tinbox knows the name of, which is what `reading_now` keeps: of the box itself, or
+ * of a device of its station (`devices`: the metrics its driver names, by the device's id).
+ * Anything else stays in the box's entries and is no part of how things stand, so a box cannot
+ * fill the table with names of its own making.
+ */
+const knownReading =
+  (devices: ReadonlyMap<string, ReadonlySet<string>>) =>
+  (entry: OutboxEntry): entry is ReadingEntry =>
+    entry.kind === "reading" &&
+    (entry.source === BOX_SOURCE
+      ? OWN_METRICS.has(entry.metric)
+      : devices.get(entry.source)?.has(entry.metric) === true);
 
 /**
  * Keeps how things stand at the box: of each metric the newest reading, by the moment it was
@@ -502,12 +523,27 @@ const ownReading = (entry: OutboxEntry): entry is ReadingEntry =>
  * or an old batch sent twice, never turns the picture back. Of two measured in the same
  * millisecond, the one that arrives last counts.
  */
-async function noteReadings(tx: Tx, caller: BoxCaller, entries: readonly OutboxEntry[], now: Date): Promise<void> {
+async function noteReadings(
+  tx: Tx,
+  caller: BoxCaller,
+  entries: readonly OutboxEntry[],
+  drivers: Drivers,
+  now: Date,
+): Promise<void> {
+  const readings = entries.filter((entry) => entry.kind === "reading");
+  if (readings.length === 0) return;
+  // Only the box on air reads the station's devices; what another box says of them counts for nothing.
+  const devices =
+    caller.role === "on_air" && readings.some((entry) => entry.source !== BOX_SOURCE)
+      ? await deviceMetrics(tx, caller.orgId, caller.station.id, drivers)
+      : new Map<string, ReadonlySet<string>>();
+  const known = knownReading(devices);
   const newest = new Map<string, ReadingEntry>();
-  for (const entry of entries) {
-    if (!ownReading(entry)) continue;
-    const held = newest.get(entry.metric);
-    if (held === undefined || Date.parse(entry.at) >= Date.parse(held.at)) newest.set(entry.metric, entry);
+  for (const entry of readings) {
+    if (!known(entry)) continue;
+    const key = `${entry.source}\n${entry.metric}`;
+    const held = newest.get(key);
+    if (held === undefined || Date.parse(entry.at) >= Date.parse(held.at)) newest.set(key, entry);
   }
   if (newest.size === 0) return;
   await tx
@@ -539,7 +575,13 @@ async function noteReadings(tx: Tx, caller: BoxCaller, entries: readonly OutboxE
  * how far the box's clock is off. The answer is the highest sequence held of that outbox, which
  * the box may delete up to.
  */
-export async function takeOutbox(tx: Tx, caller: BoxCaller, batch: OutboxBatch, now: Date): Promise<OutboxAck> {
+export async function takeOutbox(
+  tx: Tx,
+  caller: BoxCaller,
+  batch: OutboxBatch,
+  drivers: Drivers,
+  now: Date,
+): Promise<OutboxAck> {
   const fresh = await tx
     .insert(boxEntry)
     .values(
@@ -583,7 +625,7 @@ export async function takeOutbox(tx: Tx, caller: BoxCaller, batch: OutboxBatch, 
       });
     if (plays.length > 0) await tx.insert(play).values(plays).onConflictDoNothing();
   }
-  await noteReadings(tx, caller, batch.entries, now);
+  await noteReadings(tx, caller, batch.entries, drivers, now);
 
   await tx
     .update(box)

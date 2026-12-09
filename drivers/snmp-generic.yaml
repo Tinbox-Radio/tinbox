@@ -1,0 +1,14 @@
+# Any device that speaks SNMP: is it there, and since when does it run.
+# The numbers are MIB-II's system group, which every SNMP agent has.
+id: snmp-generic
+name: Any SNMP device
+kind: other
+setup: Switch on the device's SNMP agent (version 1 or 2c) and give Tinbox its read community.
+readings:
+  - metric: uptime_s
+    label: time since its SNMP agent started
+    oid: 1.3.6.1.2.1.1.3.0 # sysUpTime, in hundredths of a second
+    unit: s
+    scale: 0.01
+    # It always moves, and says nothing new by it: sent with the others every few minutes.
+    step: 1000000000

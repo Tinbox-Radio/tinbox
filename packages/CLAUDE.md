@@ -31,16 +31,21 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   code a person read out, the box's own Ed25519 public key) and `EnrolReply`; `ChallengeRequest`,
   `Challenge`, `TokenRequest` (the box signs `signInMessage(boxId, nonce)`) and `TokenReply`;
   `Manifest` (the coming days with the version of each log, the newest bulletin of every feed,
-  the emergency list as `filler`, and every file all of that needs, each once); `OutboxBatch`
+  the emergency list as `filler`, every file all of that needs, each once, and `devices`: what
+  to read from the station's studio devices, a `DevicePlan` each with the address, the SNMP
+  version and community, how often, and per reading a metric, an `Oid`, `scale`, `offset` and
+  `step`; it carries communities, so neither side ever logs a manifest); `OutboxBatch`
   and `OutboxAck`. An outbox entry is `as_run` (one clip that went on air: which part of which
   log entry, for how long, how it ended), `reading` or `alarm`. Sequence numbers count within
   the batch's `outboxId`, which a box draws anew when it starts counting again, so a new disk
   never writes over what the old one reported. A batch says when it left by the box's own clock
   (`sentAt`): the cloud reads that against its own clock, which is how a box's clock being off
   is seen. A reading is one number: a `source` (`BOX_SOURCE`, "box", for the machine itself; a
-  studio device's own name later), a `metric` (small letters, digits, underscores) and a value.
-  What the box measures about itself is the list `BoxMetric`; the box sends numbers and never
-  judges them. Keys and signatures are base64url without padding.
+  studio device's id for what was read from it), a `metric` (small letters, digits,
+  underscores) and a value. What the box measures about itself is the list `BoxMetric`; of a
+  device it sends the plan's metrics and `ANSWERS_METRIC` ("answers": 1 when the device
+  answers, 0 after three looks in a row without one). The box sends numbers and never judges
+  them. Keys and signatures are base64url without padding.
   The fixtures `EnrolRequest.json` and `TokenRequest.json` are a real pair: the public key of the
   Ed25519 key whose 32 bytes are 1 to 32, and that key's signature over the request's own box id
   and nonce. The API's tests check that the cloud takes it and the agent's tests that the box
@@ -79,8 +84,8 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   not revoked (a partial unique index), and no two boxes anywhere share a code. Neither a code
   nor a private key is ever stored. `box` also holds how far the box's clock was off at its last
   report (`clock_offset_ms`, ahead is positive, with `clock_checked_at`). `reading_now` is the
-  newest reading per box, source and metric: what the watch and the box's page read, so neither
-  searches `box_entry`. `box_entry` is trimmed by the API's watch (readings after 35 days, the
+  newest reading per box, source and metric (the box itself, or a device's id): what the watch,
+  the box's page and the device list read, so none searches `box_entry`. `box_entry` is trimmed by the API's watch (readings after 35 days, the
   rest after 400); `reading_now` and `play` are not.
 - A feed (`schema/programming.ts`) also says how its bulletin arrives (`source`, the sealed
   `source_secret`, `check_every_min`), when one is good to air (`fresh_rule`, `max_age_min`,
@@ -102,15 +107,20 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   defaults); `day_log` holds the newest log of every station day with its `version`,
   `content_hash`, the files it needs and what was left out. One row per day: older versions are
   not kept, a box only ever wants the newest.
-- What is wrong at a station (`schema/monitoring.ts`): `alert` (one open alert per station, code
-  and subject: a partial unique index; `detail` is the facts its words are made from, never the
-  words), `alert_notice` (one row per person and event, written with the alert and sent
+- What is wrong at a station (`schema/monitoring.ts`): `alert` (one open alert per station,
+  code, subject and `aspect`: a partial unique index; the aspect is empty except where one
+  subject has several alerts of one code, as a device has one per reading; `detail` is the
+  facts its words are made from, never the words), `alert_notice` (one row per person and event, written with the alert and sent
   afterwards; `user_id` has no foreign key on purpose, what was sent stays on record),
   `alert_recipient` (who hears about a station; no rows = its defaults) and `station_watch`
   (when the station was last looked at, so "no alerts" is never mistaken for "nobody looked").
   `stream` is a public stream of a station and what the last look at it found (`check_outcome`,
   `bad_in_row`, `bad_since`, the level and the coding last heard). The listener writes those
-  columns and nobody else; a new address clears them.
+  columns and nobody else; a new address clears them. `device` is a studio device of a station
+  that its box reads over SNMP: a name, the id of its driver (a file in `drivers/`, so no
+  foreign key), an IP address and port, the SNMP version, how often, and the community sealed
+  (`community_sealed`, opened only to make the box's manifest). What was read from it is in
+  `reading_now` under the device's id as `source`.
 - The library (`schema/library.ts`) belongs to the organisation, not to a station. An importer
   finds what it brought in before through `import_link` (old system's id -> Tinbox id), so domain
   tables carry no import columns.
@@ -279,12 +289,12 @@ The files in `src/` are pure functions only (the same lint rule as the scheduler
 clock. They know nothing of sockets, mail or the database: `apps/api` reads, writes and sends.
 Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
 
-- A check gives a `Finding` about a subject (a box, a feed, a stream; later a device) and a
+- A check gives a `Finding` about a subject (a box, a feed, a stream, a device) and a
   code: `ok`, `unknown`, or a severity (`warning`, `error`: the contract's and Grid's words)
   with the facts (`AlertDetail`, a Zod union on `code`). A new kind of trouble is a new member
   of that union, its check in `checks.ts` and its words in `words.ts`; nothing else changes.
 - `reconcile()` turns the findings of one look into changes to the stored alerts. One open
-  alert per code and subject. A worse finding raises its severity; a milder one never lowers
+  alert per code, subject and `aspect` (which of the subject's readings; empty for most codes). A worse finding raises its severity; a milder one never lowers
   it. `unknown` changes nothing: not knowing is neither trouble nor the end of it. A subject
   that is no longer looked for (a revoked box, an archived feed) ends its alert as `gone`, and
   nobody is told. `ok` ends it as `recovered`, after the code's settle time without a gap
@@ -315,6 +325,17 @@ Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
   that stopped telling is `box_silent`'s to say, and its last numbers are not believed. A
   standby box is never more than a warning. The limits are the cloud's on purpose: changing one
   needs no box update.
+- `devices.ts`: studio devices. `Driver` is the schema of a file in `drivers/` (`parseDriver`
+  answers with the driver or with what is wrong, a line a problem); `planOf()` makes what the
+  box is sent, the numbers without their meaning; `judge()` says what a value means (limits
+  with `above`/`below`, the error first; a state by its value, and `unknown` for a value the
+  driver has no meaning for). `deviceFindings()` gives, per watched device, one `device_silent`
+  finding (the box says it does not answer: a warning, whatever the device is, because the box
+  not seeing it is not the device being off) and one `device_reading` finding per reading the
+  driver judges, each under the metric as its `aspect`: two readings out of bounds are two
+  alerts. While a device does not answer, and when the box has not told about it for a
+  quarter of an hour, its values are `unknown`: alerts neither open nor end. Settle time five
+  minutes (`DEFAULT_DEVICE_LIMITS`).
 - `whoToTell()` and `recipientsOf()` decide who hears; `noticeText()` writes the mail.
 - Example tests per rule next to each file; `reconcile.property.test.ts` checks with fast-check
   against a small model of the store that there is never more than one open alert per subject

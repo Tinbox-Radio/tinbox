@@ -690,6 +690,82 @@
       "additionalProperties": false,
       "description": "A day whose log is at GET /box/v1/days/{date}."
     },
+    "DevicePlan": {
+      "title": "DevicePlan",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "$ref": "#/$defs/ReadingSource"
+        },
+        "host": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 45
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "snmp": {
+          "$ref": "#/$defs/SnmpAccess"
+        },
+        "everyS": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600
+        },
+        "readings": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceReading"
+          }
+        }
+      },
+      "required": [
+        "deviceId",
+        "host",
+        "port",
+        "snmp",
+        "everyS",
+        "readings"
+      ],
+      "additionalProperties": false,
+      "description": "A device at the station that the box reads over SNMP every everyS seconds, at an IP address (host) on the box's own network. Each number becomes a reading with deviceId as its source. The box also sends the reading 'answers' of every device: 1 when it answered, 0 after three looks in a row without an answer."
+    },
+    "DeviceReading": {
+      "title": "DeviceReading",
+      "type": "object",
+      "properties": {
+        "metric": {
+          "$ref": "#/$defs/Metric"
+        },
+        "oid": {
+          "$ref": "#/$defs/Oid"
+        },
+        "scale": {
+          "type": "number"
+        },
+        "offset": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "metric",
+        "oid",
+        "scale",
+        "offset",
+        "step"
+      ],
+      "additionalProperties": false,
+      "description": "One number to read from a device: the value at oid, times scale, plus offset, is the reading of metric. It is sent when it moved by step or more since it was last sent (0: at every change) and every few minutes while it has not."
+    },
     "EnrolReply": {
       "title": "EnrolReply",
       "type": "object",
@@ -949,6 +1025,13 @@
           "items": {
             "$ref": "#/$defs/FileRef"
           }
+        },
+        "devices": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DevicePlan"
+          }
         }
       },
       "required": [
@@ -957,10 +1040,11 @@
         "days",
         "editions",
         "filler",
-        "files"
+        "files",
+        "devices"
       ],
       "additionalProperties": false,
-      "description": "GET /box/v1/manifest: everything one box should hold. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. playerVersion is the software the box should run, null to stay as it is. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304."
+      "description": "GET /box/v1/manifest: everything one box should hold and do. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. devices are the devices at the station this box reads; empty for a box that reads none. playerVersion is the software the box should run, null to stay as it is. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304."
     },
     "Metric": {
       "title": "Metric",
@@ -974,6 +1058,13 @@
       "minLength": 16,
       "maxLength": 512,
       "description": "A challenge's text. The box sends it back as it came."
+    },
+    "Oid": {
+      "title": "Oid",
+      "type": "string",
+      "maxLength": 640,
+      "pattern": "^[0-2](\\.(0|[1-9][0-9]{0,9})){1,127}$",
+      "description": "An SNMP object id in numbers, with its instance: 1.3.6.1.2.1.1.3.0."
     },
     "OutboxAck": {
       "title": "OutboxAck",
@@ -1108,6 +1199,30 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{86}$",
       "description": "An Ed25519 signature: its 64 bytes in base64url, without padding."
+    },
+    "SnmpAccess": {
+      "title": "SnmpAccess",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "enum": [
+            "v1",
+            "v2c"
+          ]
+        },
+        "community": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      },
+      "required": [
+        "version",
+        "community"
+      ],
+      "additionalProperties": false,
+      "description": "How the box asks a device: the SNMP version and the community to read with. A secret: never logged or printed."
     },
     "StartFixed": {
       "title": "StartFixed",

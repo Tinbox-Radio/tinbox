@@ -3,6 +3,7 @@ import { alert, alertNotice, authUser, box, member, station } from "@tinbox/db/s
 import { cloudIsDeaf, DEFAULT_WATCH_LIMITS, noticeText, type WatchLimits } from "@tinbox/monitoring";
 import { and, asc, count, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
+import type { Drivers } from "./drivers.ts";
 import type { Mailer } from "./mailer.ts";
 import { pruneBoxEntries } from "./services/boxes.ts";
 import { watchStation, type WatchOptions, type WatchReport } from "./services/monitoring.ts";
@@ -20,6 +21,8 @@ export interface WatchDeps {
   now: () => Date;
   /** Where people open Tinbox; every notice ends with it. */
   publicUrl: string;
+  /** The device models Tinbox knows (`loadDrivers`). */
+  drivers: Drivers;
   limits?: WatchLimits;
   /** Told when one station's look or one notice breaks; everything else goes on. Never given an address. */
   onError: (error: unknown, what: string) => void;
@@ -89,7 +92,7 @@ export async function watchOnce(deps: WatchDeps, options: Pick<WatchOptions, "fe
       // One station after the other: a round is a handful of small queries each.
       // oxlint-disable-next-line no-await-in-loop
       const one = await deps.db.withOrg(orgId, (tx) =>
-        watchStation(tx, orgId, found, now, { feeds: options.feeds, deaf, limits }),
+        watchStation(tx, orgId, found, now, { feeds: options.feeds, deaf, limits, drivers: deps.drivers }),
       );
       report.opened += one.opened;
       report.worse += one.worse;

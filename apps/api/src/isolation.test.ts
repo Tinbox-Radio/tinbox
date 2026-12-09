@@ -144,6 +144,14 @@ describe("organisations are kept apart", () => {
     examples["streamId"] = Id.parse(
       await atStation("POST", "/streams", { name: "Main stream", url: "https://streams.example.org/live" }),
     ).id;
+    examples["deviceId"] = Id.parse(
+      await atStation("POST", "/devices", {
+        name: "UPS",
+        driver: "ups-rfc1628",
+        host: "192.168.1.104",
+        community: "example",
+      }),
+    ).id;
     // An alert as the watch writes one.
     examples["alertId"] = "alr_000000000000000000000000a1";
     await api.t.admin(

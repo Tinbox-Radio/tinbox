@@ -7,6 +7,7 @@ import {
   alertRecipient,
   authUser,
   box,
+  device,
   member,
   readingNow,
   stationRole,
@@ -23,6 +24,8 @@ import {
   DEFAULT_WATCH_LIMITS,
   describe,
   feedFindings,
+  DEVICE_CODES,
+  deviceFindings,
   HEALTH_CODES,
   healthFindings,
   isWorse,
@@ -44,8 +47,10 @@ import {
 } from "@tinbox/monitoring";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { writeAudit } from "../audit.ts";
+import type { Drivers } from "../drivers.ts";
 import type { StationContext } from "../principal.ts";
 import { feedsNow } from "./bulletins.ts";
+import { deviceReadings } from "./devices.ts";
 
 /**
  * Monitoring: what is wrong at a station, and who is told. The rules are @tinbox/monitoring's.
@@ -63,7 +68,12 @@ type AlertRow = typeof alert.$inferSelect;
  * every round: is a box heard from, what did the last look at a stream find. The feeds take
  * the station's programme and schedule, and are looked at less often.
  */
-const EVERY_ROUND_CODES = ["box_silent", "stream_off", ...HEALTH_CODES] as const satisfies readonly AlertCode[];
+const EVERY_ROUND_CODES = [
+  "box_silent",
+  "stream_off",
+  ...HEALTH_CODES,
+  ...DEVICE_CODES,
+] as const satisfies readonly AlertCode[];
 const FEED_CODES = ["bulletin_late", "source_failing"] as const satisfies readonly AlertCode[];
 
 export interface WatchOptions {
@@ -79,6 +89,8 @@ export interface WatchOptions {
    */
   deaf?: boolean;
   limits?: WatchLimits;
+  /** The device models Tinbox knows: what a device's readings mean. */
+  drivers: Drivers;
 }
 
 /** A station whose last look is older than this is not being watched: its health is not known. */
@@ -112,6 +124,7 @@ async function findingsOf(
   feeds: boolean,
   deaf: boolean,
   limits: WatchLimits,
+  drivers: Drivers,
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
   const boxes = await tx
@@ -170,6 +183,25 @@ async function findingsOf(
         },
         now.getTime(),
         limits.health,
+      ),
+    );
+  }
+  const devices = await tx
+    .select({ id: device.id, name: device.name, driver: device.driver, archivedAt: device.archivedAt })
+    .from(device)
+    .where(and(eq(device.orgId, orgId), eq(device.stationId, station.id), isNull(device.archivedAt)));
+  const told = await deviceReadings(
+    tx,
+    orgId,
+    devices.map((row) => row.id),
+  );
+  for (const row of devices) {
+    findings.push(
+      ...deviceFindings(
+        { id: row.id, name: row.name, archivedAt: ms(row.archivedAt), readings: told.get(row.id) ?? [] },
+        drivers.get(row.driver) ?? null,
+        now.getTime(),
+        limits.devices,
       ),
     );
   }
@@ -301,7 +333,7 @@ export async function watchStation(
     options.feeds === "always" ||
     (options.feeds !== "never" &&
       (feedsWatchedAt === null || now.getTime() - feedsWatchedAt.getTime() >= options.feeds.everyMs));
-  const findings = await findingsOf(tx, orgId, station, now, feeds, options.deaf === true, limits);
+  const findings = await findingsOf(tx, orgId, station, now, feeds, options.deaf === true, limits, options.drivers);
   // Written with whatever the look changes, or not at all: a look that breaks did not happen.
   const looked = { watchedAt: now, feedsWatchedAt: feeds ? now : feedsWatchedAt };
   await tx
@@ -316,6 +348,7 @@ export async function watchStation(
     id: row.id,
     code: row.code,
     subjectId: row.subjectId,
+    aspect: row.aspect,
     subjectName: row.subjectName,
     severity: row.severity,
     since: ms(row.since),
@@ -354,6 +387,7 @@ export async function watchStation(
         code: finding.code,
         subjectKind: finding.subject.kind,
         subjectId: finding.subject.id,
+        aspect: finding.aspect ?? "",
         severity: finding.level,
         openedAt: now,
         updatedAt: now,

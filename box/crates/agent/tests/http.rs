@@ -35,6 +35,7 @@ fn manifest() -> Value {
         "editions": [],
         "filler": [],
         "files": [{ "sha256": name_of('a'), "sizeBytes": 5 }],
+        "devices": [],
     })
 }
 
