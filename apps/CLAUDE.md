@@ -14,5 +14,5 @@
   `src/server.ts` is the only file that listens.
 - Validate every body and query with the Zod schemas from `@tinbox/contract` (boxes) or local
   schemas (people). Box endpoints live under `BOX_API_PREFIX` (`/box/v1`).
-- Every tenant query runs inside a transaction that sets the caller's organisation (RLS); see
-  `packages/db` when it lands.
+- Every tenant query runs inside `db.withOrg(orgId, (tx) => ...)`, a transaction that sets the
+  caller's organisation for row-level security. See `packages/CLAUDE.md`, section db.

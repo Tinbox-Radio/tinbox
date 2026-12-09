@@ -24,6 +24,25 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   `fixtures/` that both `bun test` and `cargo test -p tinbox-contract` round-trip.
 - Incompatible change? Add `box-v2.ts` and `/box/v2`; keep v1 until every box has moved.
 
+## db
+
+- Drizzle schema in `src/schema/`, SQL migrations in `migrations/` (generated; hand-written ones
+  start from `drizzle-kit generate --custom`). Never edit a migration that has merged; add a new one.
+  Migrations only add: expand now, contract in a later release.
+- Tenancy: every table carries `orgIdColumn()` and `...tenantPolicies()`. `tinbox_app` then sees only
+  the organisation set by `db.withOrg()`; outside it, nothing. `schema-guard.test.ts` fails for a table
+  without both policies, so a new table is protected or the build is red. A table with no tenant data
+  goes on that test's `GLOBAL_TABLES` list, which is a reviewed decision.
+- A foreign key between tenant tables includes `org_id` on both sides (the target needs a
+  `unique(org_id, id)`). Foreign keys are checked past row-level security; only the key itself stops
+  a row from pointing into another organisation.
+- `db.withSystem(reason, ...)` sees every organisation. Reasons are a closed list in `client.ts`.
+- The app makes ids (`newId("station")` -> `stn_<ulid>`); add the prefix to `ID_PREFIXES`.
+- Tests: `const t = await createTestDatabase()` in `beforeAll`, `await t.dispose()` in `afterAll`
+  (from `@tinbox/db/testing`). Each file gets its own database, cloned from a migrated template, and
+  queries as the restricted login role. `t.admin()` is the superuser, for arranging and checking only.
+  Read a failed query's real message with `databaseError()`: Drizzle wraps it.
+
 ## scheduler
 
 Pure functions only: no I/O, no `Date.now()`, no `Math.random()` (lint enforces). Same input and seed,

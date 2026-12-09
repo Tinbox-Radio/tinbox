@@ -15,7 +15,7 @@ apps/worker       pg-boss jobs (planned)        apps/site   public sites (v2)
 packages/ui       Grid design system: tokens (source of truth), CSS, React components, preview
 packages/contract Box <-> cloud contract: Zod -> JSON Schema -> Rust (typify)
 packages/scheduler Pure schedule generator (no I/O, seeded, deterministic)
-packages/db       Drizzle schema, migrations, RLS (planned)
+packages/db       Drizzle schema, migrations, row-level security, test databases
 box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, analyze, testkit
 box/image         mkosi + RAUC (planned)    drivers/  device YAML    importers/caliope    infra/ (OpenTofu)
 ```
@@ -31,6 +31,8 @@ box/image         mkosi + RAUC (planned)    drivers/  device YAML    importers/c
 | Lint + type check            | `bun run lint` (Oxlint type-aware with `--type-check`; this is the type check)           |
 | Tests                        | `bun test` (one file: `bun test path/to/file.test.ts`) / `cargo nextest run --workspace` |
 | Regenerate tokens + contract | `bun run gen` (commit the result; CI fails on drift)                                     |
+| Postgres 18 for tests        | `bun run db:up` (Docker Compose; tests make and drop their own databases)                |
+| New migration                | change `packages/db/src/schema`, then `bun run --filter @tinbox/db gen -- --name <what>` |
 | Design system preview        | `bun run design` -> http://localhost:4600                                                |
 | Web app / API                | `bun run dev:web` / `bun run dev:api`                                                    |
 
