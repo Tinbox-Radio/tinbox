@@ -1,17 +1,22 @@
 import { createHash } from "node:crypto";
-import type {
-  EnrolReply,
-  EnrolRequest,
-  Manifest,
-  OutboxAck,
-  OutboxBatch,
-  OutboxEntry,
-  TokenRequest,
+import {
+  BOX_SOURCE,
+  BoxMetric,
+  type EnrolReply,
+  type EnrolRequest,
+  type Manifest,
+  type OutboxAck,
+  type OutboxBatch,
+  type OutboxEntry,
+  type ReadingEntry,
+  type TokenRequest,
 } from "@tinbox/contract";
 import { newId, type Db, type Tx } from "@tinbox/db";
-import { box, boxEntry, item, mediaFile, play, station, type BoxRole } from "@tinbox/db/schema";
+import { box, boxEntry, item, mediaFile, play, readingNow, station, type BoxRole } from "@tinbox/db/schema";
+import { upSince } from "@tinbox/monitoring";
 import { stableJson } from "@tinbox/playout";
-import { and, asc, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max, sql } from "drizzle-orm";
+import { z } from "zod";
 import { writeAudit } from "../audit.ts";
 import {
   ENROL_CODE_HOURS,
@@ -50,17 +55,69 @@ export interface BoxView {
   revokedAt: string | null;
   lastSeenAt: string | null;
   agentVersion: string | null;
+  /** What the box last measured about itself; null when it has told nothing yet. */
+  health: BoxHealthView | null;
+  /** How far the box's clock is ahead of Tinbox's (behind when negative), and when that was measured. */
+  clock: { offsetMs: number; checkedAt: string } | null;
   createdAt: string;
 }
 
+/**
+ * The newest of each thing a box measures about itself. Each was true at its own moment, which
+ * is at most a few minutes before `at`, the newest of them; a box that stopped telling keeps
+ * its last numbers here, so read `at` before believing them.
+ */
+export interface BoxHealthView {
+  at: string;
+  diskFreeBytes: number | null;
+  diskTotalBytes: number | null;
+  memoryAvailableBytes: number | null;
+  memoryTotalBytes: number | null;
+  temperatureC: number | null;
+  load1m: number | null;
+  /** Since when the machine runs, to the minute. */
+  upSince: string | null;
+}
+
+/** A reading of the box itself, as `reading_now` keeps it. */
+interface OwnReading {
+  boxId: string;
+  metric: string;
+  value: number;
+  at: Date;
+}
+
 const iso = (at: Date | null): string | null => (at === null ? null : at.toISOString());
+
+function healthOf(readings: readonly OwnReading[]): BoxHealthView | null {
+  let newest: Date | null = null;
+  const values = new Map<string, OwnReading>();
+  for (const reading of readings) {
+    values.set(reading.metric, reading);
+    if (newest === null || reading.at > newest) newest = reading.at;
+  }
+  if (newest === null) return null;
+  const value = (metric: BoxMetric): number | null => values.get(metric)?.value ?? null;
+  const uptime = values.get("uptime_s" satisfies BoxMetric);
+  return {
+    at: newest.toISOString(),
+    diskFreeBytes: value("disk_free_bytes"),
+    diskTotalBytes: value("disk_total_bytes"),
+    memoryAvailableBytes: value("memory_available_bytes"),
+    memoryTotalBytes: value("memory_total_bytes"),
+    temperatureC: value("temperature_c"),
+    load1m: value("load_1m"),
+    upSince:
+      uptime === undefined ? null : new Date(upSince({ value: uptime.value, at: uptime.at.getTime() })).toISOString(),
+  };
+}
 
 const stateOf = (row: BoxRow): BoxState => {
   if (row.revokedAt !== null) return "revoked";
   return row.publicKey === null ? "pending" : "enrolled";
 };
 
-const viewOf = (row: BoxRow, now: Date): BoxView => ({
+const viewOf = (row: BoxRow, now: Date, readings: readonly OwnReading[]): BoxView => ({
   id: row.id,
   name: row.name,
   role: row.role,
@@ -71,14 +128,37 @@ const viewOf = (row: BoxRow, now: Date): BoxView => ({
   revokedAt: iso(row.revokedAt),
   lastSeenAt: iso(row.lastSeenAt),
   agentVersion: row.agentVersion,
+  health: healthOf(readings.filter((reading) => reading.boxId === row.id)),
+  clock:
+    row.clockOffsetMs === null || row.clockCheckedAt === null
+      ? null
+      : { offsetMs: row.clockOffsetMs, checkedAt: row.clockCheckedAt.toISOString() },
   createdAt: row.createdAt.toISOString(),
 });
 
 const ofStation = (orgId: string, stationId: string) => and(eq(box.orgId, orgId), eq(box.stationId, stationId));
 
+/** What these boxes last measured about themselves. */
+async function ownReadings(tx: Tx, orgId: string, boxIds: readonly string[]): Promise<OwnReading[]> {
+  if (boxIds.length === 0) return [];
+  return tx
+    .select({ boxId: readingNow.boxId, metric: readingNow.metric, value: readingNow.value, at: readingNow.at })
+    .from(readingNow)
+    .where(and(eq(readingNow.orgId, orgId), inArray(readingNow.boxId, [...boxIds]), eq(readingNow.source, BOX_SOURCE)));
+}
+
+/** One box as people see it, with what it last measured. */
+const seeBox = async (tx: Tx, row: BoxRow, now: Date): Promise<BoxView> =>
+  viewOf(row, now, await ownReadings(tx, row.orgId, [row.id]));
+
 export async function listBoxes(tx: Tx, orgId: string, stationId: string, now: Date): Promise<BoxView[]> {
   const rows = await tx.select().from(box).where(ofStation(orgId, stationId)).orderBy(asc(box.createdAt), asc(box.id));
-  return rows.map((row) => viewOf(row, now));
+  const readings = await ownReadings(
+    tx,
+    orgId,
+    rows.map((row) => row.id),
+  );
+  return rows.map((row) => viewOf(row, now, readings));
 }
 
 async function findBox(tx: Tx, orgId: string, stationId: string, boxId: string): Promise<BoxRow | null> {
@@ -189,7 +269,7 @@ export async function createBox(
     .returning();
   if (!row) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.create", id, null, auditView(row));
-  return { box: viewOf(row, now), code: fresh.code };
+  return { box: await seeBox(tx, row, now), code: fresh.code };
 }
 
 export type BoxChange<T> = { outcome: "done"; value: T } | { outcome: "not_found" } | { outcome: "revoked" };
@@ -217,7 +297,7 @@ export async function newCode(
     .returning();
   if (!after) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.code", boxId, null, { codeExpiresAt: fresh.expiresAt.toISOString() });
-  return { outcome: "done", value: { box: viewOf(after, now), code: fresh.code } };
+  return { outcome: "done", value: { box: await seeBox(tx, after, now), code: fresh.code } };
 }
 
 export async function updateBox(
@@ -234,7 +314,7 @@ export async function updateBox(
   if (row.revokedAt !== null) return { outcome: "revoked" };
   const name = change.name ?? row.name;
   const role = change.role ?? row.role;
-  if (name === row.name && role === row.role) return { outcome: "done", value: viewOf(row, now) };
+  if (name === row.name && role === row.role) return { outcome: "done", value: await seeBox(tx, row, now) };
   if (role === "on_air" && row.role !== "on_air") await standDown(tx, orgId, stationId, actor, boxId, now);
   const [after] = await tx
     .update(box)
@@ -243,7 +323,7 @@ export async function updateBox(
     .returning();
   if (!after) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.update", boxId, auditView(row), auditView(after));
-  return { outcome: "done", value: viewOf(after, now) };
+  return { outcome: "done", value: await seeBox(tx, after, now) };
 }
 
 /**
@@ -260,7 +340,7 @@ export async function revokeBox(
 ): Promise<BoxView | null> {
   const row = await findBox(tx, orgId, stationId, boxId);
   if (row === null) return null;
-  if (row.revokedAt !== null) return viewOf(row, now);
+  if (row.revokedAt !== null) return seeBox(tx, row, now);
   const [after] = await tx
     .update(box)
     .set({ revokedAt: now, enrolCodeHash: null, enrolCodeExpiresAt: null, updatedAt: now })
@@ -268,7 +348,7 @@ export async function revokeBox(
     .returning();
   if (!after) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.revoke", boxId, auditView(row), auditView(after));
-  return viewOf(after, now);
+  return seeBox(tx, after, now);
 }
 
 /**
@@ -410,12 +490,54 @@ export async function fileOf(tx: Tx, orgId: string, sha256: string): Promise<num
 const airedItem = (entry: OutboxEntry): entry is OutboxEntry & { kind: "as_run" } =>
   entry.kind === "as_run" && entry.editionId === null && entry.playedMs > 0;
 
+const OWN_METRICS: ReadonlySet<string> = new Set(BoxMetric.options);
+
+/** A reading of the box itself that Tinbox knows the name of: what `reading_now` keeps. */
+const ownReading = (entry: OutboxEntry): entry is ReadingEntry =>
+  entry.kind === "reading" && entry.source === BOX_SOURCE && OWN_METRICS.has(entry.metric);
+
+/**
+ * Keeps how things stand at the box: of each metric the newest reading, by the moment it was
+ * measured. A reading older than the one held changes nothing, so a backlog sent after an outage,
+ * or an old batch sent twice, never turns the picture back. Of two measured in the same
+ * millisecond, the one that arrives last counts.
+ */
+async function noteReadings(tx: Tx, caller: BoxCaller, entries: readonly OutboxEntry[], now: Date): Promise<void> {
+  const newest = new Map<string, ReadingEntry>();
+  for (const entry of entries) {
+    if (!ownReading(entry)) continue;
+    const held = newest.get(entry.metric);
+    if (held === undefined || Date.parse(entry.at) >= Date.parse(held.at)) newest.set(entry.metric, entry);
+  }
+  if (newest.size === 0) return;
+  await tx
+    .insert(readingNow)
+    .values(
+      [...newest.values()].map((entry) => ({
+        orgId: caller.orgId,
+        boxId: caller.id,
+        source: entry.source,
+        metric: entry.metric,
+        value: entry.value,
+        at: new Date(entry.at),
+        receivedAt: now,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [readingNow.orgId, readingNow.boxId, readingNow.source, readingNow.metric],
+      set: { value: sql`excluded.value`, at: sql`excluded.at`, receivedAt: sql`excluded.received_at` },
+      setWhere: sql`excluded.at >= ${readingNow.at}`,
+    });
+}
+
 /**
  * Takes a batch of what a box reports. Every entry is kept once, under the box, its outbox and
  * the entry's sequence number, however often it is sent. What aired on the box on air also
  * becomes the station's play log: one `play` for every clip that is an item of the library (a
- * bulletin is not; it stays in the box's own entries). The answer is the highest sequence held
- * of that outbox, which the box may delete up to.
+ * bulletin is not; it stays in the box's own entries). What the box measured about itself
+ * becomes how it stands now (`reading_now`), and the batch's own time against this moment says
+ * how far the box's clock is off. The answer is the highest sequence held of that outbox, which
+ * the box may delete up to.
  */
 export async function takeOutbox(tx: Tx, caller: BoxCaller, batch: OutboxBatch, now: Date): Promise<OutboxAck> {
   const fresh = await tx
@@ -461,12 +583,51 @@ export async function takeOutbox(tx: Tx, caller: BoxCaller, batch: OutboxBatch, 
       });
     if (plays.length > 0) await tx.insert(play).values(plays).onConflictDoNothing();
   }
+  await noteReadings(tx, caller, batch.entries, now);
 
-  await seen(tx, caller, now);
+  await tx
+    .update(box)
+    .set({ lastSeenAt: now, clockOffsetMs: Date.parse(batch.sentAt) - now.getTime(), clockCheckedAt: now })
+    .where(and(eq(box.orgId, caller.orgId), eq(box.id, caller.id)));
   const [held] = await tx
     .select({ highest: max(boxEntry.seq) })
     .from(boxEntry)
     .where(and(eq(boxEntry.orgId, caller.orgId), eq(boxEntry.boxId, caller.id), eq(boxEntry.outboxId, batch.outboxId)));
   // What was just kept is at least the batch's own highest.
   return { highestSeq: held?.highest ?? Math.max(...batch.entries.map((entry) => entry.seq)) };
+}
+
+const Removed = z.array(z.object({ removed: z.int().min(0) }));
+
+/** A reading is kept this long as it came: enough to look back over a month. */
+export const KEEP_READINGS_DAYS = 35;
+/** What aired on a box, and its alarms: thirteen months, like the alerts. */
+export const KEEP_ENTRIES_DAYS = 400;
+
+/**
+ * Removes what boxes reported longer ago than it is kept. What aired stays in the station's
+ * play log (`play`), which this never touches, and how a box stands now stays in `reading_now`.
+ */
+export async function pruneBoxEntries(
+  db: Db,
+  now: Date,
+  keep: { readingsDays: number; entriesDays: number } = {
+    readingsDays: KEEP_READINGS_DAYS,
+    entriesDays: KEEP_ENTRIES_DAYS,
+  },
+): Promise<number> {
+  const day = 24 * 60 * 60 * 1000;
+  const readingsBefore = new Date(now.getTime() - keep.readingsDays * day);
+  const entriesBefore = new Date(now.getTime() - keep.entriesDays * day);
+  return db.withSystem("fan-out", async (tx) => {
+    // Counted in the database: a month of readings is too many rows to bring back to count.
+    const result = await tx.execute(sql`
+      with gone as (
+        delete from box_entry
+         where (kind = 'reading' and received_at < ${readingsBefore}::timestamptz)
+            or received_at < ${entriesBefore}::timestamptz
+        returning 1)
+      select count(*)::int as removed from gone`);
+    return Removed.parse(result.rows)[0]?.removed ?? 0;
+  });
 }

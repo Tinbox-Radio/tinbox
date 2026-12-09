@@ -4,6 +4,7 @@ import { cloudIsDeaf, DEFAULT_WATCH_LIMITS, noticeText, type WatchLimits } from 
 import { and, asc, count, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Mailer } from "./mailer.ts";
+import { pruneBoxEntries } from "./services/boxes.ts";
 import { watchStation, type WatchOptions, type WatchReport } from "./services/monitoring.ts";
 
 /**
@@ -237,7 +238,7 @@ export interface WatchLoopOptions {
    * boxes are heard from. Kept per station in the database, so it holds across watchers.
    */
   feedsEveryMs: number;
-  /** How often old alerts are cleared out. */
+  /** How often old alerts, and what boxes reported long ago, are cleared out. */
   pruneEveryMs?: number;
   /** Told after every round that changed or sent something. */
   onRound?: (round: RoundReport, mail: SendReport) => void;
@@ -277,6 +278,7 @@ export async function runWatchLoop(deps: WatchDeps, options: WatchLoopOptions): 
       const mail = await sendDueNotices(deps);
       if (started - prunedAt >= pruneEveryMs) {
         await pruneAlerts(deps);
+        await pruneBoxEntries(deps.db, deps.now());
         prunedAt = started;
       }
       rounds += 1;

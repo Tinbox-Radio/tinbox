@@ -137,16 +137,52 @@ export const AsRunEntry = z
       "One clip that went on air, reported when it ended. at is its first frame; playedMs runs to where the next one took over. entryId is the day log's entry, null for the emergency list. itemId is the clip's itemId; editionId names the bulletin when it was one.",
   });
 
+/** The `source` of what a box says about itself. */
+export const BOX_SOURCE = "box";
+
+export const ReadingSource = z.string().min(1).max(64).meta({
+  id: "ReadingSource",
+  description: "What a reading is about: 'box' for the box itself, else the id of a device at its station.",
+});
+
+export const Metric = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,63}$/)
+  .meta({
+    id: "Metric",
+    description: "What was measured, with its unit at the end: disk_free_bytes, temperature_c, forward_power_w.",
+  });
+
+export const BoxMetric = z
+  .enum([
+    "disk_free_bytes",
+    "disk_total_bytes",
+    "memory_available_bytes",
+    "memory_total_bytes",
+    "temperature_c",
+    "load_1m",
+    "uptime_s",
+  ])
+  .meta({
+    id: "BoxMetric",
+    description:
+      "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started.",
+  });
+
 export const ReadingEntry = z
   .strictObject({
     kind: z.literal("reading"),
     seq: Seq,
     at: Timestamp,
-    source: z.string().min(1),
-    metric: z.string().min(1),
+    source: ReadingSource,
+    metric: Metric,
     value: z.number(),
   })
-  .meta({ id: "ReadingEntry" });
+  .meta({
+    id: "ReadingEntry",
+    description:
+      "One measurement, at the instant it was taken. A box sends a reading when the value has changed enough to matter and every few minutes while it has not, so the newest reading of a metric is how things stand.",
+  });
 
 export const AlarmEntry = z
   .strictObject({
@@ -176,12 +212,13 @@ export const OutboxBatch = z
   .strictObject({
     boxId: BoxId,
     outboxId: OutboxId,
+    sentAt: Timestamp,
     entries: z.array(OutboxEntry).min(1).max(1000),
   })
   .meta({
     id: "OutboxBatch",
     description:
-      "POST /box/v1/outbox: entries of one outbox, sent in the order of their sequence numbers. Sending an entry again changes nothing.",
+      "POST /box/v1/outbox: entries of one outbox, sent in the order of their sequence numbers. Sending an entry again changes nothing. sentAt is the box's clock as the request leaves, by which the cloud sees how far that clock is off.",
   });
 
 export const OutboxAck = z
@@ -203,6 +240,8 @@ export type DayLogRef = z.infer<typeof DayLogRef>;
 export type FileRef = z.infer<typeof FileRef>;
 export type Manifest = z.infer<typeof Manifest>;
 export type AsRunEntry = z.infer<typeof AsRunEntry>;
+export type BoxMetric = z.infer<typeof BoxMetric>;
+export type ReadingEntry = z.infer<typeof ReadingEntry>;
 export type OutboxEntry = z.infer<typeof OutboxEntry>;
 export type OutboxId = z.infer<typeof OutboxId>;
 export type OutboxBatch = z.infer<typeof OutboxBatch>;

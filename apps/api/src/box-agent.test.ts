@@ -2,14 +2,15 @@
  * The real box agent against the real API: the program `tinbox-agent` (box/crates/agent) is run
  * as a box runs it, with the API listening on a port of this machine. It proves that the two
  * sides of the contract meet: the Rust agent enrols, signs in and fetches what this API gives,
- * and what the real engine (`tinbox-engine`) then plays comes back as plays.
+ * what the real engine (`tinbox-engine`) then plays comes back as plays, and the numbers the
+ * agent measures on this machine show as the box's health.
  *
  * Needs both built (`cargo build --release -p tinbox-agent -p tinbox-engine`, or `TINBOX_AGENT_BIN`
  * and `TINBOX_ENGINE_BIN`). Without the agent these tests are skipped, and without the engine the
  * one that needs it, except where `TINBOX_REQUIRE_AGENT=1` says they must be there (CI).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { DayLog, FeedEdition, Clip } from "@tinbox/contract";
+import { BoxMetric, DayLog, FeedEdition, Clip } from "@tinbox/contract";
 import { newId } from "@tinbox/db";
 import { sha256OfFile } from "@tinbox/media";
 import { audioFixture, scratchFolder } from "@tinbox/media/testing";
@@ -59,6 +60,26 @@ const Overview = z.object({
   files: z.object({ count: z.number(), bytes: z.number() }),
 });
 const Day = z.object({ log: DayLog });
+const Vitals = z.object({
+  boxes: z.array(
+    z.object({
+      id: z.string(),
+      health: z
+        .object({
+          at: z.string(),
+          diskFreeBytes: z.number().nullable(),
+          diskTotalBytes: z.number().nullable(),
+          memoryAvailableBytes: z.number().nullable(),
+          memoryTotalBytes: z.number().nullable(),
+          temperatureC: z.number().nullable(),
+          load1m: z.number().nullable(),
+          upSince: z.string().nullable(),
+        })
+        .nullable(),
+      clock: z.object({ offsetMs: z.number(), checkedAt: z.string() }).nullable(),
+    }),
+  ),
+});
 
 /** The same value with every instant as a number: the agent writes `...:00Z`, the cloud `...:00.000Z`. */
 const instantsAsNumbers = (value: unknown): unknown =>
@@ -442,6 +463,63 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
     },
     30_000,
   );
+
+  test("a box that runs tells the cloud how the machine is doing", async () => {
+    if (binary === null) throw new Error("not built");
+    const words = ["run", "--data", folder("data"), "--state", folder("state"), "--media", folder("media")];
+    const child = Bun.spawn([binary, ...words, "--reserve-mb", "0"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: "ignore",
+      env: {},
+    });
+    // It measures at its first step; the numbers are here within a moment.
+    let told: z.infer<typeof Vitals>["boxes"][number] | undefined;
+    for (let tries = 0; tries < 150 && (told === undefined || told.health === null); tries += 1) {
+      await Bun.sleep(100);
+      told = Vitals.parse((await atStation("GET", "/boxes")).body).boxes.find((one) => one.id === box.id);
+    }
+    // Stopped the way the box's service manager stops it.
+    child.kill("SIGTERM");
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(out.trimEnd().split("\n").at(-1)).toBe("stopped");
+
+    // This machine's own numbers: a disk with room on it, memory, a load, and a start in the past.
+    const health = told?.health;
+    if (health === null || health === undefined) throw new Error(`no numbers came: ${out}`);
+    const now = Date.now();
+    expect(Math.abs(new Date(health.at).getTime() - now)).toBeLessThan(120_000);
+    expect(health.diskTotalBytes).toBeGreaterThan(0);
+    expect(health.diskFreeBytes).toBeGreaterThanOrEqual(0);
+    expect(health.diskFreeBytes).toBeLessThanOrEqual(health.diskTotalBytes ?? 0);
+    expect(health.memoryTotalBytes).toBeGreaterThan(0);
+    expect(health.memoryAvailableBytes).toBeLessThanOrEqual(health.memoryTotalBytes ?? 0);
+    expect(health.load1m).toBeGreaterThanOrEqual(0);
+    expect(new Date(health.upSince ?? "").getTime()).toBeLessThanOrEqual(now);
+    // A machine without a sensor says nothing about heat; one with a sensor says something a machine can be.
+    if (health.temperatureC !== null) {
+      expect(health.temperatureC).toBeGreaterThan(0);
+      expect(health.temperatureC).toBeLessThan(150);
+    }
+    // The box and the cloud are this one machine, so their clocks agree (the test's clock stands
+    // still from when it started).
+    expect(Math.abs(told?.clock?.offsetMs ?? Number.NaN)).toBeLessThan(120_000);
+
+    // The numbers are kept as the contract spells a reading, by the names the contract knows.
+    const kept = await api.t.admin(
+      "select body->>'metric' as metric from box_entry where box_id = $1 and kind = 'reading' order by seq",
+      [box.id],
+    );
+    const metrics = kept.map((row) => BoxMetric.parse(row["metric"]));
+    expect(metrics.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(metrics).size).toBe(metrics.length);
+  }, 30_000);
 
   test("a box whose access is taken away is told so and keeps what it has", async () => {
     expect((await atStation("DELETE", `/boxes/${box.id}`)).status).toBe(200);

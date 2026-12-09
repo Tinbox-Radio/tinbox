@@ -1,4 +1,5 @@
 import type { FeedAlert } from "@tinbox/bulletins";
+import { BOX_SOURCE } from "@tinbox/contract";
 import { newId, type Tx } from "@tinbox/db";
 import {
   alert,
@@ -7,6 +8,7 @@ import {
   authUser,
   box,
   member,
+  readingNow,
   stationRole,
   stationWatch,
   stream,
@@ -21,6 +23,8 @@ import {
   DEFAULT_WATCH_LIMITS,
   describe,
   feedFindings,
+  HEALTH_CODES,
+  healthFindings,
   isWorse,
   reconcile,
   recipientsOf,
@@ -59,7 +63,7 @@ type AlertRow = typeof alert.$inferSelect;
  * every round: is a box heard from, what did the last look at a stream find. The feeds take
  * the station's programme and schedule, and are looked at less often.
  */
-const EVERY_ROUND_CODES = ["box_silent", "stream_off"] as const satisfies readonly AlertCode[];
+const EVERY_ROUND_CODES = ["box_silent", "stream_off", ...HEALTH_CODES] as const satisfies readonly AlertCode[];
 const FEED_CODES = ["bulletin_late", "source_failing"] as const satisfies readonly AlertCode[];
 
 export interface WatchOptions {
@@ -118,18 +122,56 @@ async function findingsOf(
       enrolledAt: box.enrolledAt,
       revokedAt: box.revokedAt,
       lastSeenAt: box.lastSeenAt,
+      clockOffsetMs: box.clockOffsetMs,
+      clockCheckedAt: box.clockCheckedAt,
     })
     .from(box)
     .where(and(eq(box.orgId, orgId), eq(box.stationId, station.id)));
+  const readings =
+    boxes.length === 0
+      ? []
+      : await tx
+          .select({ boxId: readingNow.boxId, metric: readingNow.metric, value: readingNow.value, at: readingNow.at })
+          .from(readingNow)
+          .where(
+            and(
+              eq(readingNow.orgId, orgId),
+              inArray(
+                readingNow.boxId,
+                boxes.map((row) => row.id),
+              ),
+              eq(readingNow.source, BOX_SOURCE),
+            ),
+          );
   for (const row of boxes) {
     const watched = {
-      ...row,
+      id: row.id,
+      name: row.name,
+      role: row.role,
       enrolledAt: ms(row.enrolledAt),
       revokedAt: ms(row.revokedAt),
       lastSeenAt: ms(row.lastSeenAt),
     };
     const finding = deaf ? boxUnknown(watched) : boxFinding(watched, now.getTime(), limits);
     if (finding !== null) findings.push(finding);
+    // What the box measured stands whether or not the cloud hears boxes right now: a reading
+    // that is too old says nothing by itself.
+    findings.push(
+      ...healthFindings(
+        {
+          ...watched,
+          readings: readings
+            .filter((reading) => reading.boxId === row.id)
+            .map((reading) => ({ metric: reading.metric, value: reading.value, at: reading.at.getTime() })),
+          clock:
+            row.clockOffsetMs === null || row.clockCheckedAt === null
+              ? null
+              : { offsetMs: row.clockOffsetMs, checkedAt: row.clockCheckedAt.getTime() },
+        },
+        now.getTime(),
+        limits.health,
+      ),
+    );
   }
   const streams = await tx
     .select({

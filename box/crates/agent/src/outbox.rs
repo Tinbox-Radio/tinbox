@@ -13,6 +13,11 @@
 //! How far the engine's journal is read is kept here too, and changes in the same
 //! transaction as the entries that came from it: a line of the journal becomes an entry
 //! once, whatever stops the agent in between.
+//!
+//! Two kinds of entries share the numbers. What aired is what a station is paid for and
+//! reports on: it is kept for months without the cloud. A reading says how something stood
+//! at one moment and is worth little a week later: readings are counted on their own and
+//! the oldest of them go first, so no number of readings ever pushes out what aired.
 
 use std::{
     fmt, fs, io,
@@ -21,10 +26,11 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, Datelike};
+use chrono::{DateTime, Datelike, Utc};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use tinbox_contract::box_v1::{
-    AsRunEntry, AsRunEntryKind, BoxId, OutboxEntry, OutboxId, Seq, Timestamp,
+    AsRunEntry, AsRunEntryKind, BoxId, Metric, OutboxEntry, OutboxId, ReadingEntry,
+    ReadingEntryKind, ReadingSource, Seq, Timestamp,
 };
 use tinbox_control::journal::Aired;
 
@@ -36,12 +42,20 @@ pub const OUTBOX_FILE: &str = "outbox.db";
 /// What a file that was not a database (any more) is kept as, for someone to look at.
 pub const BROKEN_FILE: &str = "outbox.db.broken";
 
-/// As many entries are kept. A day of radio is about a thousand, so this is three months
-/// without the cloud, in some 30 MB.
+/// As many entries of what aired are kept. A day of radio is about a thousand, so this is
+/// three months without the cloud, in some 30 MB.
 pub const MOST: u64 = 100_000;
 
+/// As many readings are kept, next to what aired: a week and more of the box's own
+/// numbers, in some 3 MB.
+pub const MOST_READINGS: u64 = 20_000;
+
 /// The layout of the file. Another number is another agent's file.
-const FORMAT: &str = "1";
+const FORMAT: &str = "2";
+
+/// The layout before readings: every entry in it is one that aired. It is brought up to
+/// [`FORMAT`] where it lies, with everything it holds.
+const FORMAT_BEFORE_READINGS: &str = "1";
 
 /// The outbox could not be read or written. The text says why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +111,27 @@ pub struct TakenIn {
     pub dropped: u64,
 }
 
+/// One measurement on its way to the cloud.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    /// When it was taken, by the box's clock.
+    pub at: DateTime<Utc>,
+    pub source: ReadingSource,
+    pub metric: Metric,
+    pub value: f64,
+}
+
+/// What putting readings in came to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Put {
+    /// Readings that are entries now.
+    pub added: u64,
+    /// Readings the contract has no entry for (not a number, a year past 9999): left out.
+    pub unfit: u64,
+    /// The oldest readings, removed because the outbox holds as many as it keeps.
+    pub dropped: u64,
+}
+
 /// The next entries to send, lowest number first.
 #[derive(Debug, Default)]
 pub struct Batch {
@@ -111,6 +146,7 @@ pub struct Outbox {
     db: Connection,
     id: OutboxId,
     most: u64,
+    most_readings: u64,
     draw: Draw,
 }
 
@@ -150,14 +186,24 @@ fn connect(path: &Path) -> Result<Connection, Fail> {
     if check != "ok" {
         return Err(Fail::NotOurs(check));
     }
+    // `light` is 1 for a reading and 0 for what aired: the two are counted apart.
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
-         CREATE TABLE IF NOT EXISTS entry (seq INTEGER PRIMARY KEY, body TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS entry (
+           seq INTEGER PRIMARY KEY, body TEXT NOT NULL, light INTEGER NOT NULL DEFAULT 0);",
     )?;
-    match meta(&db, "format")? {
-        Some(format) if format != FORMAT => Err(Fail::NotOurs(format!("format {format}"))),
-        _ => Ok(db),
+    match meta(&db, "format")?.as_deref() {
+        None | Some(FORMAT) => {}
+        Some(FORMAT_BEFORE_READINGS) => db.execute_batch(&format!(
+            "BEGIN IMMEDIATE;
+             ALTER TABLE entry ADD COLUMN light INTEGER NOT NULL DEFAULT 0;
+             UPDATE meta SET value = '{FORMAT}' WHERE key = 'format';
+             COMMIT;"
+        ))?,
+        Some(format) => return Err(Fail::NotOurs(format!("format {format}"))),
     }
+    db.execute_batch("CREATE INDEX IF NOT EXISTS entry_light ON entry (seq) WHERE light = 1;")?;
+    Ok(db)
 }
 
 fn meta(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
@@ -225,6 +271,41 @@ fn entry_of(aired: &Aired, seq: u64) -> Option<OutboxEntry> {
     }))
 }
 
+/// A reading as the contract's entry with this number, when it is one.
+fn reading_of(reading: &Reading, seq: u64) -> Option<OutboxEntry> {
+    // JSON has no way to write what is not a number, and an instant has a year of four digits.
+    if !reading.value.is_finite() || !(0..=9999).contains(&reading.at.year()) {
+        return None;
+    }
+    Some(OutboxEntry::ReadingEntry(ReadingEntry {
+        at: Timestamp(reading.at),
+        kind: ReadingEntryKind::Reading,
+        metric: reading.metric.clone(),
+        seq: Seq(NonZeroU64::new(seq)?),
+        source: reading.source.clone(),
+        value: reading.value,
+    }))
+}
+
+/// Removes the oldest entries of one kind beyond `most`. Says how many went.
+fn trim(db: &Connection, light: bool, most: u64) -> rusqlite::Result<u64> {
+    let light = i64::from(light);
+    let held: i64 = db.query_row(
+        "SELECT count(*) FROM entry WHERE light = ?1",
+        [light],
+        |row| row.get(0),
+    )?;
+    let over = u64::try_from(held).unwrap_or(0).saturating_sub(most);
+    if over > 0 {
+        db.execute(
+            "DELETE FROM entry WHERE seq IN
+               (SELECT seq FROM entry WHERE light = ?1 ORDER BY seq LIMIT ?2)",
+            [light, int(over)],
+        )?;
+    }
+    Ok(over)
+}
+
 impl Outbox {
     /// Opens the outbox in the agent's folder `data` for this box, or makes it new.
     pub fn open(data: &Path, box_id: &BoxId, draw: Draw) -> Result<(Self, Opened), OutboxError> {
@@ -261,6 +342,7 @@ impl Outbox {
                     .map_err(|e| OutboxError(e.to_string()))?,
             },
             most: MOST,
+            most_readings: MOST_READINGS,
             draw,
         };
         match kept {
@@ -287,9 +369,11 @@ impl Outbox {
         Ok(())
     }
 
-    /// As many entries are kept; the oldest go when more come. For tests.
-    pub const fn keep_at_most(&mut self, most: u64) {
+    /// As many entries of what aired, and as many readings, are kept; the oldest of each
+    /// go when more come. For tests.
+    pub const fn keep_at_most(&mut self, most: u64, most_readings: u64) {
         self.most = most;
+        self.most_readings = most_readings;
     }
 
     /// The outbox's name.
@@ -351,17 +435,35 @@ impl Outbox {
         set(&tx, "next_seq", &next.to_string())?;
         set(&tx, "journal_file", &cursor.file.to_string())?;
         set(&tx, "journal_offset", &cursor.offset.to_string())?;
-        let held: i64 = tx.query_row("SELECT count(*) FROM entry", [], |row| row.get(0))?;
-        let over = u64::try_from(held).unwrap_or(0).saturating_sub(most);
-        if over > 0 {
-            tx.execute(
-                "DELETE FROM entry WHERE seq IN (SELECT seq FROM entry ORDER BY seq LIMIT ?1)",
-                [int(over)],
-            )?;
-            taken.dropped = over;
-        }
+        taken.dropped = trim(&tx, false, most)?;
         tx.commit()?;
         Ok(taken)
+    }
+
+    /// Makes readings entries, each with the next number, in the order given.
+    pub fn put(&mut self, readings: &[Reading]) -> Result<Put, OutboxError> {
+        let most = self.most_readings;
+        let tx = self.db.transaction()?;
+        let mut next = number(&tx, "next_seq")?.unwrap_or(1).max(1);
+        let mut put = Put::default();
+        {
+            let mut insert =
+                tx.prepare_cached("INSERT INTO entry (seq, body, light) VALUES (?1, ?2, 1)")?;
+            for reading in readings {
+                let Some(entry) = reading_of(reading, next) else {
+                    put.unfit += 1;
+                    continue;
+                };
+                let body = serde_json::to_string(&entry).map_err(|e| OutboxError(e.to_string()))?;
+                insert.execute(params![int(next), body])?;
+                next += 1;
+                put.added += 1;
+            }
+        }
+        set(&tx, "next_seq", &next.to_string())?;
+        put.dropped = trim(&tx, true, most)?;
+        tx.commit()?;
+        Ok(put)
     }
 
     /// Entries waiting for the cloud.
@@ -620,12 +722,213 @@ pub(crate) mod tests {
     fn a_full_outbox_lets_go_of_its_oldest_entries() {
         let scratch = Scratch::new("agent-outbox-full").unwrap();
         let (mut outbox, _) = open(&scratch);
-        outbox.keep_at_most(5);
+        outbox.keep_at_most(5, MOST_READINGS);
         let lines: Vec<Aired> = (0..4).map(aired).collect();
         assert_eq!(outbox.take_in(&lines, at(1, 1)).unwrap().dropped, 0);
         assert_eq!(outbox.take_in(&lines, at(1, 2)).unwrap().dropped, 3);
         assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [4, 5, 6, 7, 8]);
         assert_eq!(outbox.waiting().unwrap(), 5);
+    }
+
+    /// Takes the entries' table away, as a disk that lost it would: nothing can be put
+    /// in or read until [`mend`] puts an empty one back.
+    pub fn spoil(outbox: &Outbox) {
+        outbox.db.execute_batch("DROP TABLE entry;").unwrap();
+    }
+
+    pub fn mend(outbox: &Outbox) {
+        outbox
+            .db
+            .execute_batch(
+                "CREATE TABLE entry (
+                   seq INTEGER PRIMARY KEY, body TEXT NOT NULL, light INTEGER NOT NULL DEFAULT 0);",
+            )
+            .unwrap();
+    }
+
+    /// A reading of the box itself, a minute after the one before.
+    pub fn reading(n: u64, metric: &str, value: f64) -> Reading {
+        Reading {
+            at: DateTime::from_timestamp_millis(
+                1_799_647_200_000 + i64::try_from(n).unwrap() * 60_000,
+            )
+            .unwrap(),
+            source: "box".parse().unwrap(),
+            metric: metric.parse().unwrap(),
+            value,
+        }
+    }
+
+    fn kinds(batch: &Batch) -> Vec<String> {
+        serde_json::to_value(&batch.entries)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| format!("{} {}", entry["seq"], entry["kind"].as_str().unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn a_reading_becomes_the_contracts_entry_and_shares_the_numbers_with_what_aired() {
+        let scratch = Scratch::new("agent-outbox-reading").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        outbox.take_in(&[aired(0)], at(1, 100)).unwrap();
+        let put = outbox
+            .put(&[
+                reading(0, "temperature_c", 61.5),
+                reading(0, "disk_free_bytes", 181_822_410_752.0),
+            ])
+            .unwrap();
+        assert_eq!(
+            put,
+            Put {
+                added: 2,
+                unfit: 0,
+                dropped: 0
+            }
+        );
+        outbox.take_in(&[aired(1)], at(1, 200)).unwrap();
+        let batch = outbox.batch(0, 10).unwrap();
+        assert_eq!(
+            kinds(&batch),
+            ["1 as_run", "2 reading", "3 reading", "4 as_run"]
+        );
+        assert_eq!(
+            serde_json::to_value(&batch.entries[1..3]).unwrap(),
+            json!([
+                {
+                    "kind": "reading",
+                    "seq": 2,
+                    "at": "2027-01-11T06:00:00Z",
+                    "source": "box",
+                    "metric": "temperature_c",
+                    "value": 61.5
+                },
+                {
+                    "kind": "reading",
+                    "seq": 3,
+                    "at": "2027-01-11T06:00:00Z",
+                    "source": "box",
+                    "metric": "disk_free_bytes",
+                    "value": 181_822_410_752.0
+                }
+            ])
+        );
+        // Putting readings in leaves the place in the journal alone.
+        assert_eq!(outbox.cursor().unwrap(), Some(at(1, 200)));
+        assert_eq!(outbox.highest_given().unwrap(), 4);
+    }
+
+    #[test]
+    fn what_is_not_a_number_or_not_a_date_is_left_out() {
+        let scratch = Scratch::new("agent-outbox-unfit").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        let far = Reading {
+            at: DateTime::from_timestamp_millis(300_000_000_000_000).unwrap(),
+            ..reading(0, "load_1m", 1.0)
+        };
+        let before = Reading {
+            at: DateTime::from_timestamp_millis(-70_000_000_000_000).unwrap(),
+            ..reading(0, "load_1m", 1.0)
+        };
+        let put = outbox
+            .put(&[
+                reading(0, "load_1m", f64::NAN),
+                reading(0, "load_1m", f64::INFINITY),
+                far,
+                before,
+                reading(0, "load_1m", 0.5),
+            ])
+            .unwrap();
+        assert_eq!(
+            put,
+            Put {
+                added: 1,
+                unfit: 4,
+                dropped: 0
+            }
+        );
+        // No number was spent on what was left out.
+        assert_eq!(kinds(&outbox.batch(0, 10).unwrap()), ["1 reading"]);
+    }
+
+    #[test]
+    fn readings_and_what_aired_are_counted_apart_so_neither_pushes_the_other_out() {
+        let scratch = Scratch::new("agent-outbox-apart").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        outbox.keep_at_most(3, 2);
+        outbox.take_in(&[aired(0), aired(1)], at(1, 1)).unwrap();
+        // A long outage: the box keeps measuring.
+        for minute in 0..50 {
+            let put = outbox.put(&[reading(minute, "load_1m", 0.5)]).unwrap();
+            assert_eq!(put.dropped, u64::from(minute >= 2), "minute {minute}");
+        }
+        assert_eq!(
+            kinds(&outbox.batch(0, 10).unwrap()),
+            ["1 as_run", "2 as_run", "51 reading", "52 reading"]
+        );
+        // And a busy day of radio costs no reading.
+        let taken = outbox
+            .take_in(&[aired(2), aired(3), aired(4)], at(1, 2))
+            .unwrap();
+        assert_eq!(taken.dropped, 2);
+        assert_eq!(
+            kinds(&outbox.batch(0, 10).unwrap()),
+            [
+                "51 reading",
+                "52 reading",
+                "53 as_run",
+                "54 as_run",
+                "55 as_run"
+            ]
+        );
+        assert_eq!(outbox.waiting().unwrap(), 5);
+    }
+
+    #[test]
+    fn an_outbox_from_before_readings_is_kept_with_everything_in_it() {
+        let scratch = Scratch::new("agent-outbox-before").unwrap();
+        // The file as the agent made it before it knew readings.
+        let db = Connection::open(scratch.join(OUTBOX_FILE)).unwrap();
+        db.execute_batch(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+             CREATE TABLE entry (seq INTEGER PRIMARY KEY, body TEXT NOT NULL);",
+        )
+        .unwrap();
+        for (key, value) in [
+            ("format", "1"),
+            ("box_id", BOX),
+            ("outbox_id", "00000000000000b7"),
+            ("next_seq", "42"),
+            ("journal_file", "3"),
+            ("journal_offset", "700"),
+        ] {
+            set(&db, key, value).unwrap();
+        }
+        let body = serde_json::to_string(&entry_of(&aired(0), 41).unwrap()).unwrap();
+        db.execute("INSERT INTO entry (seq, body) VALUES (41, ?1)", [body])
+            .unwrap();
+        drop(db);
+
+        let (mut outbox, opened) = open(&scratch);
+        assert_eq!(opened, Opened::Kept);
+        assert_eq!(outbox.id().as_str(), "00000000000000b7");
+        assert_eq!(outbox.cursor().unwrap(), Some(at(3, 700)));
+        outbox.put(&[reading(0, "load_1m", 0.5)]).unwrap();
+        assert_eq!(
+            kinds(&outbox.batch(0, 10).unwrap()),
+            ["41 as_run", "42 reading"]
+        );
+        // What was there counts as what aired, not as readings.
+        outbox.keep_at_most(MOST, 0);
+        assert_eq!(outbox.put(&[]).unwrap().dropped, 1);
+        assert_eq!(kinds(&outbox.batch(0, 10).unwrap()), ["41 as_run"]);
+        drop(outbox);
+        // Brought up to date once; the next start finds it as any other.
+        let (outbox, opened) = open(&scratch);
+        assert_eq!(opened, Opened::Kept);
+        assert_eq!(outbox.waiting().unwrap(), 1);
     }
 
     #[test]
@@ -672,11 +975,11 @@ pub(crate) mod tests {
         drop(outbox);
         assert_eq!(open(&scratch).1, Opened::Kept);
 
-        // Another agent's file is not guessed at either.
+        // A later agent's file is not guessed at either.
         let scratch = Scratch::new("agent-outbox-format").unwrap();
         drop(open(&scratch));
         let db = Connection::open(scratch.join(OUTBOX_FILE)).unwrap();
-        set(&db, "format", "2").unwrap();
+        set(&db, "format", "3").unwrap();
         drop(db);
         assert_eq!(open(&scratch).1, Opened::Broken);
         assert!(scratch.join(BROKEN_FILE).exists());

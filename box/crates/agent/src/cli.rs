@@ -27,6 +27,7 @@ use crate::{
     session::Session,
     store::{Disk, Media, RealDisk, StateFolder},
     sync::{Settings, Step, Sync},
+    vitals::{Health, LinuxMachine},
 };
 
 pub const USAGE: &str = "\
@@ -44,17 +45,22 @@ enrol makes this machine a station's box, with the code the web app shows for it
   --replace  enrol a machine that is a box already: what it was is gone
 
 run keeps the box in step with the cloud until it is stopped, and prints what happens.
+Once a minute it looks at how the machine is doing (room on the disk the audio is on,
+memory, heat, load, time since it started) and reports the numbers; the cloud says when
+one of them is bad.
   --state       the folder the engine plays from: the days, the newest bulletins and the
                 emergency list, each given to the engine when all its audio is here
   --media       the audio, named by SHA-256, under the first two characters of the name
   --journal     the folder the engine writes what it played to (its --journal): every
                 clip that left the air is reported to the cloud, and waits in --data
-                while the cloud cannot be reached. Without it nothing is reported
+                while the cloud cannot be reached. Without it nothing that aired is
+                reported
   --reserve-mb  this much of the disk stays free; old audio that nothing plays makes way
                 for new. Without it 2048
 
-sync does the same once: it ends when the box holds everything the cloud wants and the
-cloud has everything the box had to report (0), or when something is in the way (1).";
+sync does the same once, without looking at the machine: it ends when the box holds
+everything the cloud wants and the cloud has everything the box had to report (0), or
+when something is in the way (1). Without --journal it reports nothing.";
 
 /// Why a command did not run, or how it ended badly.
 #[derive(Debug)]
@@ -168,11 +174,15 @@ fn keep(
     let data = Path::new(flags.need("data")?);
     let identity = Identity::load(data)?;
     let cloud = HttpCloud::new(&identity.cloud)?;
-    let reporting = flags.get("journal").map(|journal| Reporting {
+    let journal = flags.get("journal").map(PathBuf::from);
+    // `run` always has something to report: how the box is doing. `sync` only reports
+    // what aired, so without a journal it leaves the outbox alone.
+    let reporting = (!once || journal.is_some()).then(|| Reporting {
         cloud: cloud.clone(),
         identity: identity.clone(),
         data: data.to_owned(),
-        journal: PathBuf::from(journal),
+        journal,
+        machine: (!once).then(|| LinuxMachine::new(media)),
     });
     writeln!(
         out,
@@ -319,16 +329,18 @@ pub async fn keep_in_step<C: Cloud, D: Disk>(
     writeln!(out, "stopped")
 }
 
-/// What reporting needs: whose reports, where they are kept, and where the engine writes
-/// what it played.
+/// What reporting needs: whose reports, where they are kept, where the engine writes what
+/// it played, and the machine whose numbers go along.
 #[derive(Debug, Clone)]
 pub struct Reporting<C> {
     pub cloud: C,
     pub identity: Identity,
     /// The agent's own folder; the outbox is in it.
     pub data: PathBuf,
-    /// The engine's journal.
-    pub journal: PathBuf,
+    /// The engine's journal. Without it nothing that aired is reported.
+    pub journal: Option<PathBuf>,
+    /// The machine to measure. Without it how the box is doing is not reported.
+    pub machine: Option<LinuxMachine>,
 }
 
 impl<C: Cloud + Clone> Reporting<C> {
@@ -346,9 +358,14 @@ impl<C: Cloud + Clone> Reporting<C> {
                 "reports: outbox {name}; entries waiting for the cloud: {}",
                 outbox.waiting().unwrap_or(0)
             )?,
-            Opened::First => writeln!(
+            Opened::First if self.journal.is_some() => writeln!(
                 out,
                 "reports: a new outbox, {name}; what airs from now on is reported"
+            )?,
+            Opened::First => writeln!(
+                out,
+                "reports: a new outbox, {name}; without --journal only how the box is \
+                 doing is reported, nothing that airs"
             )?,
             Opened::OtherBox => writeln!(
                 out,
@@ -361,11 +378,15 @@ impl<C: Cloud + Clone> Reporting<C> {
                  had not reached the cloud is lost, and a new one is made, {name}"
             )?,
         }
-        Ok(Ok(Reports::new(
+        let mut reports = Reports::new(
             Session::new(self.cloud.clone(), self.identity.clone()),
             outbox,
-            &self.journal,
-        )))
+            self.journal.clone(),
+        );
+        if let Some(machine) = &self.machine {
+            reports.watch_health(Health::new(Box::new(machine.clone())));
+        }
+        Ok(Ok(reports))
     }
 }
 
@@ -704,7 +725,7 @@ mod tests {
     }
 
     /// The same, with what reporting needs: the agent's folder `data` and the engine's
-    /// journal `journal`, neither of them there yet.
+    /// journal `journal`, neither of them there yet. The machine is not measured.
     fn rig_that_reports(
         name: &str,
     ) -> (
@@ -725,7 +746,8 @@ mod tests {
             cloud: cloud.clone(),
             identity: identity.clone(),
             data: scratch.join("data"),
-            journal: scratch.join("journal"),
+            journal: Some(scratch.join("journal")),
+            machine: None,
         };
         let sync = Sync::new(
             Session::new(cloud.clone(), identity),
@@ -743,11 +765,12 @@ mod tests {
 
     /// The engine writes down clips that left the air.
     fn airs(reporting: &Reporting<FakeCloud>, range: std::ops::Range<u64>) {
-        std::fs::create_dir_all(&reporting.journal).unwrap();
+        let folder = reporting.journal.as_deref().unwrap();
+        std::fs::create_dir_all(folder).unwrap();
         let mut journal = std::fs::OpenOptions::new()
             .append(true)
             .create(true)
-            .open(reporting.journal.join(file_name(1)))
+            .open(folder.join(file_name(1)))
             .unwrap();
         for n in range {
             journal
@@ -912,7 +935,61 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn without_a_journal_run_reports_nothing_and_needs_no_outbox() {
+    async fn run_reports_how_the_box_is_doing_also_without_a_journal() {
+        let (scratch, cloud, mut sync, reporting) = rig_that_reports("run-health");
+        std::fs::create_dir_all(&reporting.data).unwrap();
+        // A made-up machine that says how long it has been up and has no sensors; its
+        // disk is the real one under the scratch folder.
+        std::fs::create_dir_all(scratch.join("proc")).unwrap();
+        std::fs::write(scratch.join("proc/uptime"), "86461.07 340112.51\n").unwrap();
+        let reporting = Reporting {
+            journal: None,
+            machine: Some(LinuxMachine::under(scratch.path(), scratch.path())),
+            ..reporting
+        };
+        let mut out = Vec::new();
+        // Three and a half minutes: four looks at the machine.
+        let stop = tokio::time::sleep(Duration::from_secs(210));
+        keep_going(&mut sync, Some(&reporting), &t0, &mut out, stop)
+            .await
+            .unwrap();
+        let inner = cloud.inner();
+        let entries: Vec<&serde_json::Value> = inner
+            .outboxes
+            .values()
+            .flat_map(|entries| entries.values())
+            .collect();
+        let metrics: Vec<&str> = entries
+            .iter()
+            .map(|entry| entry["metric"].as_str().unwrap())
+            .collect();
+        // Told once: nothing moved enough in these minutes to be told again.
+        assert_eq!(
+            metrics,
+            ["disk_free_bytes", "disk_total_bytes", "uptime_s"],
+            "{entries:?}"
+        );
+        for entry in &entries {
+            assert_eq!(entry["kind"], "reading");
+            assert_eq!(entry["source"], "box");
+        }
+        assert_eq!(entries[2]["value"], 86_461.07);
+        let lines = lines(&out);
+        let about_reports: Vec<&&str> = lines
+            .iter()
+            .filter(|line| line.starts_with("reports: "))
+            .collect();
+        assert_eq!(about_reports.len(), 1, "{lines:?}");
+        assert!(
+            about_reports[0].ends_with(
+                "; without --journal only how the box is doing is reported, nothing that airs"
+            ),
+            "{lines:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn without_reporting_the_box_is_kept_in_step_and_needs_no_outbox() {
         let (scratch, cloud, mut sync, _) = rig_that_reports("run-no-reports");
         let mut out = Vec::new();
         let stop = tokio::time::sleep(Duration::from_secs(30));

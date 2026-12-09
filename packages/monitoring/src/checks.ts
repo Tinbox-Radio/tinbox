@@ -1,4 +1,5 @@
 import type { AiringPlays, AiringState } from "@tinbox/bulletins";
+import { DEFAULT_HEALTH_LIMITS, type HealthLimits } from "./health.ts";
 import type { AlertCode, Finding, Subject } from "./model.ts";
 import { DEFAULT_STREAM_LIMITS, type StreamLimits } from "./stream.ts";
 
@@ -22,6 +23,8 @@ export interface WatchLimits {
   deafFromBoxes: number;
   /** When a public stream counts as off (`streamFinding`). */
   stream: StreamLimits;
+  /** When what a box measures about itself needs a look (`healthFindings`). */
+  health: HealthLimits;
 }
 
 export const DEFAULT_WATCH_LIMITS: WatchLimits = {
@@ -29,6 +32,7 @@ export const DEFAULT_WATCH_LIMITS: WatchLimits = {
   boxSettleMs: 180_000,
   deafFromBoxes: 3,
   stream: DEFAULT_STREAM_LIMITS,
+  health: DEFAULT_HEALTH_LIMITS,
 };
 
 /** How long a subject must stay right before an alert of this kind is over. */
@@ -36,7 +40,12 @@ export const settleFor =
   (limits: WatchLimits) =>
   (code: AlertCode): number => {
     if (code === "box_silent") return limits.boxSettleMs;
-    return code === "stream_off" ? limits.stream.settleMs : 0;
+    if (code === "stream_off") return limits.stream.settleMs;
+    // A restart is over when the machine has been up long enough; that is its own wait.
+    if (code === "box_disk_low" || code === "box_memory_low" || code === "box_hot" || code === "box_clock_off") {
+      return limits.health.settleMs;
+    }
+    return 0;
   };
 
 export interface WatchedBox {

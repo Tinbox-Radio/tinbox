@@ -1,6 +1,7 @@
 {
   "boxId": "box_01jeb7k4tq9v3m2x8c5n0p6r1a",
   "outboxId": "5f1c0a9e37b24d68",
+  "sentAt": "2027-01-11T06:59:02.120Z",
   "entries": [
     {
       "kind": "as_run",
@@ -44,8 +45,16 @@
       "value": -12.4
     },
     {
-      "kind": "alarm",
+      "kind": "reading",
       "seq": 1005,
+      "at": "2027-01-11T06:21:00Z",
+      "source": "box",
+      "metric": "temperature_c",
+      "value": 61.5
+    },
+    {
+      "kind": "alarm",
+      "seq": 1006,
       "at": "2027-01-11T06:21:00Z",
       "source": "feed-weather",
       "severity": "warning",

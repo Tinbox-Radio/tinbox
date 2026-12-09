@@ -22,6 +22,11 @@ pub mod box_v1 {
 /// API path prefix for box endpoints; must match `BOX_API_PREFIX` in packages/contract.
 pub const BOX_API_PREFIX: &str = "/box/v1";
 
+/// The `source` of what a box says about itself in a reading; must match `BOX_SOURCE` in
+/// packages/contract. The golden `OutboxBatch.json` has such a reading, and both sides'
+/// tests look for it under this name.
+pub const BOX_SOURCE: &str = "box";
+
 /// The bytes a box signs to sign in: the three lines `tinbox box sign-in v1`, the box id and
 /// the challenge's nonce, joined by a line feed, with none at the end. It must match
 /// `signInMessage` in packages/contract; the golden pair of `EnrolRequest.json` (the public

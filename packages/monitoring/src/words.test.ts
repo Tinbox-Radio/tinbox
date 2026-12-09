@@ -1,6 +1,6 @@
 import { describe as group, expect, test } from "bun:test";
 import { noticeText, recipientsOf, whoToTell } from "./notice.ts";
-import { clockTime, describe } from "./words.ts";
+import { amount, clockTime, describe, span } from "./words.ts";
 
 const ZONE = "Europe/Brussels";
 // 9 December 2026, 03:12 in Brussels.
@@ -205,5 +205,67 @@ group("a stream that is off, in words", () => {
     expect(off({ code: "stream_off", state: "down", reason: "timeout", levelDbfs: null }).text).toStartWith(
       "The stream's server takes too long to answer.",
     );
+  });
+});
+
+const boxSays = (detail: { code: string } & Record<string, unknown>) =>
+  describe({ code: detail.code, subjectName: "Mast", severity: "warning", detail }, NOW, ZONE);
+
+group("sizes and lengths of time for people", () => {
+  test("a size is told the way a disk is sold", () => {
+    expect([0, 640e6, 999.4e6, 1.5e9, 23e9, 181.8e9, 2e12].map(amount)).toEqual([
+      "0 MB",
+      "640 MB",
+      "999 MB",
+      "1.5 GB",
+      "23 GB",
+      "182 GB",
+      "2.0 TB",
+    ]);
+  });
+
+  test("a length of time is told in its biggest unit", () => {
+    expect([1000, -7000, 119_000, 120_000, 3_600_000, 7_200_000, 172_800_000].map(span)).toEqual([
+      "1 second",
+      "7 seconds",
+      "119 seconds",
+      "2 minutes",
+      "60 minutes",
+      "2 hours",
+      "2 days",
+    ]);
+  });
+});
+
+group("what a box measures about itself, in words", () => {
+  test("a full disk says how much is free and what running out means on air", () => {
+    expect(boxSays({ code: "box_disk_low", freeBytes: 3.2e9, totalBytes: 256e9 })).toEqual({
+      title: 'The disk of box "Mast" is nearly full',
+      text:
+        "3.2 GB of 256 GB is free. A box that runs out of room fetches no more audio: days ahead arrive with " +
+        "files missing, and those items are passed over on air.",
+      resolved: 'The disk of box "Mast" has room again',
+    });
+  });
+
+  test("memory, heat and a restart each say what is known", () => {
+    expect(boxSays({ code: "box_memory_low", availableBytes: 310e6, totalBytes: 8e9 }).text).toStartWith(
+      "310 MB of 8.0 GB is still to be had.",
+    );
+    expect(boxSays({ code: "box_hot", celsius: 91 }).text).toStartWith("Its hottest sensor reads 91 °C.");
+    const restarted = boxSays({ code: "box_restarted", upSince: NOW - 4 * MINUTE });
+    expect(restarted.title).toBe('Box "Mast" restarted');
+    expect(restarted.text).toStartWith("The machine started at 03:08:");
+    expect(restarted.resolved).toBe('Box "Mast" has kept running since it restarted');
+  });
+
+  test("a clock that is off says which way, and what listeners hear of it", () => {
+    const behind = boxSays({ code: "box_clock_off", offsetMs: -42_000 });
+    expect(behind.title).toBe('The clock of box "Mast" is off');
+    expect(behind.text).toStartWith("It runs 42 seconds behind.");
+    expect(behind.text).toContain("is heard that much late");
+    const ahead = boxSays({ code: "box_clock_off", offsetMs: 3_600_000 });
+    expect(ahead.text).toStartWith("It runs 60 minutes ahead.");
+    expect(ahead.text).toContain("is heard that much early");
   });
 });

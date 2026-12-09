@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANALYSIS_VERSION, analysisMessages } from "./analysis.ts";
-import { boxV1Messages } from "./box-v1.ts";
+import { BOX_SOURCE, BoxMetric, boxV1Messages, Metric, ReadingEntry } from "./box-v1.ts";
 import { dayLogMessages } from "./day-log.ts";
 
 const fixture = (name: string): unknown =>
@@ -98,6 +98,45 @@ describe("the day log", () => {
     for (const entry of [withoutFresh, withoutFallback, { ...news, fallback: { kind: "clip" } }]) {
       expect(DayLog.safeParse({ ...log, entries: [entry] }).success).toBe(false);
     }
+  });
+});
+
+describe("readings", () => {
+  const reading = {
+    kind: "reading",
+    seq: 7,
+    at: "2027-01-11T06:21:00Z",
+    source: BOX_SOURCE,
+    metric: "disk_free_bytes",
+  };
+
+  test("a whole number is a value as Rust writes it, with a point", () => {
+    const fromRust: unknown = JSON.parse(
+      JSON.stringify({ ...reading, value: 0 }).replace('"value":0', '"value":181822410752.0'),
+    );
+    expect(ReadingEntry.parse(fromRust).value).toBe(181_822_410_752);
+  });
+
+  test("what is not a number is not a value", () => {
+    for (const value of [null, "61.5", Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(ReadingEntry.safeParse({ ...reading, value }).success).toBe(false);
+    }
+  });
+
+  test("a metric is named in small letters, digits and underscores", () => {
+    for (const good of [...BoxMetric.options, "forward_power_w", "x"])
+      expect(Metric.safeParse(good).success).toBe(true);
+    for (const bad of ["", "Disk", "1st", "forward power", "temp-c", "m".repeat(65)]) {
+      expect(Metric.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  test("a source has a name of at most 64 characters", () => {
+    expect(ReadingEntry.safeParse({ ...reading, value: 1, source: "" }).success).toBe(false);
+    expect(ReadingEntry.safeParse({ ...reading, value: 1, source: "d".repeat(65) }).success).toBe(false);
+    expect(ReadingEntry.safeParse({ ...reading, value: 1, source: "dev_01jeb7k4tq9v3m2x8c5n0p6r1a" }).success).toBe(
+      true,
+    );
   });
 });
 

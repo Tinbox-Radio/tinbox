@@ -15,10 +15,14 @@ use tinbox_testkit::Scratch;
 use super::*;
 use crate::{
     outbox::{
-        Opened,
-        tests::{aired, names},
+        MOST, Opened,
+        tests::{aired, mend, names, spoil},
     },
     testing::{FakeCloud, Fault, t0},
+    vitals::{
+        self, Vitals,
+        tests::{Scripted, well},
+    },
 };
 
 /// The number that gives a wait without spread.
@@ -50,7 +54,7 @@ impl Rig {
         let reports = Reports::new(
             Session::new(cloud.clone(), identity),
             outbox,
-            scratch.join("journal"),
+            Some(scratch.join("journal")),
         );
         (
             Self {
@@ -90,10 +94,60 @@ impl Rig {
     }
 
     async fn step(&mut self) -> Pace {
+        self.step_at(t0()).await
+    }
+
+    /// A step at this time of day.
+    async fn step_at(&mut self, wall: DateTime<Utc>) -> Pace {
         let said = &mut self.said;
         self.reports
-            .step(t0(), MIDDLE, &mut |note| said.push(note.to_string()))
+            .step(wall, MIDDLE, &mut |note| said.push(note.to_string()))
             .await
+    }
+
+    /// From now on the box measures itself: one look after the other, the last one for
+    /// as long as the test goes on.
+    fn measures(&mut self, looks: impl IntoIterator<Item = Vitals>) {
+        self.reports
+            .watch_health(Health::new(Box::new(Scripted::says(looks))));
+    }
+
+    /// A minute passes and the agent takes its steps, at this many minutes past six.
+    async fn minute(&mut self, minute: u32) {
+        tokio::time::advance(vitals::LOOK_EVERY).await;
+        let wall = t0() + chrono::Duration::minutes(i64::from(minute));
+        for _ in 0..10_000 {
+            if let Pace::Rest(_) = self.step_at(wall).await {
+                return;
+            }
+        }
+        panic!("never at rest: {:?}", self.said);
+    }
+
+    /// What the cloud holds of an outbox, a line an entry: `<number> <metric> <value>` for
+    /// a reading, `<number> <item>` for what aired.
+    fn lines(&self, outbox: &str) -> Vec<String> {
+        self.cloud
+            .inner()
+            .outboxes
+            .get(outbox)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|(seq, entry)| match entry["kind"].as_str().unwrap() {
+                        "reading" => {
+                            assert_eq!(entry["source"], "box");
+                            format!(
+                                "{seq} {} {}",
+                                entry["metric"].as_str().unwrap(),
+                                entry["value"]
+                            )
+                        }
+                        _ => format!("{seq} {}", entry["itemId"].as_str().unwrap()),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// Steps until there is nothing to do at once.
@@ -560,7 +614,9 @@ async fn more_than_the_outbox_keeps_costs_the_oldest_and_is_said() {
     let cloud = FakeCloud::with_box().0;
     let (mut rig, _) = Rig::open(scratch, cloud);
     rig.settle().await;
-    rig.reports.outbox.keep_at_most(3);
+    rig.reports
+        .outbox
+        .keep_at_most(3, crate::outbox::MOST_READINGS);
     for _ in 0..2 {
         rig.cloud.fail("outbox", Fault::Unreachable);
     }
@@ -581,4 +637,192 @@ async fn more_than_the_outbox_keeps_costs_the_oldest_and_is_said() {
             (5, "itm_4".to_owned())
         ]
     );
+}
+
+const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+#[tokio::test(start_paused = true)]
+async fn the_boxs_own_numbers_go_up_as_readings_measured_at_the_time_of_day() {
+    let mut rig = Rig::new("health").await;
+    rig.measures([well()]);
+    let wall = t0() + chrono::Duration::seconds(90);
+    assert_eq!(rig.step_at(wall).await, Pace::Rest(LOOK_EVERY));
+    assert_eq!(
+        rig.cloud.take_calls(),
+        ["challenge", "token", "outbox 1..7"]
+    );
+    assert_eq!(
+        rig.lines(FIRST),
+        [
+            format!("1 disk_free_bytes {:?}", 120.0 * GIB),
+            format!("2 disk_total_bytes {:?}", 238.0 * GIB),
+            format!("3 memory_available_bytes {:?}", 6.0 * GIB),
+            format!("4 memory_total_bytes {:?}", 8.0 * GIB),
+            "5 temperature_c 52.0".to_owned(),
+            "6 load_1m 0.4".to_owned(),
+            "7 uptime_s 3600.0".to_owned(),
+        ]
+    );
+    let first = rig.cloud.inner().outboxes[FIRST][&1].clone();
+    assert_eq!(first["kind"], "reading");
+    assert_eq!(first["at"], "2027-01-11T06:01:30Z");
+    assert_eq!(rig.waiting(), 0);
+    assert!(rig.take_said().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_the_first_look_only_what_moved_goes_up_and_every_five_minutes_all_of_it() {
+    let mut rig = Rig::new("health-moves").await;
+    let hot = Vitals {
+        temperature_c: Some(71.5),
+        ..well()
+    };
+    rig.measures([well(), well(), hot]);
+    rig.settle().await;
+    rig.cloud.take_calls();
+    // A minute on nothing moved: nothing is sent.
+    rig.minute(1).await;
+    assert!(rig.cloud.take_calls().is_empty());
+    rig.minute(2).await;
+    assert_eq!(rig.cloud.take_calls(), ["outbox 8..8"]);
+    assert_eq!(rig.lines(FIRST).last().unwrap(), "8 temperature_c 71.5");
+    assert_eq!(
+        rig.cloud.inner().outboxes[FIRST][&8]["at"],
+        "2027-01-11T06:02:00Z"
+    );
+    rig.minute(3).await;
+    rig.minute(4).await;
+    assert!(rig.cloud.take_calls().is_empty());
+    // Five minutes after they were first told, the six that stood still; the heat has
+    // its own five minutes.
+    rig.minute(5).await;
+    assert_eq!(rig.cloud.take_calls(), ["outbox 9..14"]);
+    rig.minute(6).await;
+    assert!(rig.cloud.take_calls().is_empty());
+    rig.minute(7).await;
+    assert_eq!(rig.cloud.take_calls(), ["outbox 15..15"]);
+    assert_eq!(rig.lines(FIRST).last().unwrap(), "15 temperature_c 71.5");
+}
+
+#[tokio::test(start_paused = true)]
+async fn readings_and_what_aired_wait_out_an_outage_together_and_go_up_in_their_order() {
+    let mut rig = Rig::new("health-outage").await;
+    rig.measures([well()]);
+    rig.airs(0..1);
+    rig.cloud.fail("outbox", Fault::Unreachable);
+    rig.settle().await;
+    rig.airs(1..2);
+    for minute in 1..=5 {
+        rig.cloud.fail("outbox", Fault::Unreachable);
+        rig.minute(minute).await;
+    }
+    // Seven numbers, a clip, another clip, and the seven again after five minutes.
+    assert_eq!(rig.waiting(), 16);
+    assert!(rig.lines(FIRST).is_empty());
+    // The cloud is back. After six failures the agent waits 64 seconds for its next try.
+    rig.after(Duration::from_secs(70)).await;
+    let held = rig.lines(FIRST);
+    assert_eq!(held.len(), 16);
+    assert_eq!(held[0], format!("1 disk_free_bytes {:?}", 120.0 * GIB));
+    assert_eq!(
+        &held[7..10],
+        [
+            "8 itm_0",
+            "9 itm_1",
+            &format!("10 disk_free_bytes {:?}", 120.0 * GIB)
+        ]
+    );
+    assert_eq!(rig.waiting(), 0);
+    assert_eq!(
+        rig.take_said(),
+        ["reports: the cloud has what was waiting; entries sent: 16"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_batch_says_when_it_left_by_the_boxs_clock_also_after_a_slow_sign_in() {
+    let mut rig = Rig::new("health-sent-at").await;
+    rig.cloud.inner().sign_in_takes = Duration::from_secs(3);
+    rig.airs(0..1);
+    rig.settle().await;
+    // The step began at six sharp; the batch left three seconds later.
+    assert_eq!(
+        rig.cloud.inner().sent_at,
+        [t0() + chrono::Duration::seconds(3)]
+    );
+    // With the token in hand it leaves at once.
+    rig.airs(1..2);
+    tokio::time::advance(LOOK_EVERY).await;
+    let wall = t0() + chrono::Duration::seconds(8);
+    while rig.step_at(wall).await == Pace::Again {}
+    assert_eq!(rig.cloud.inner().sent_at.last(), Some(&wall));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_box_without_a_journal_reports_its_own_numbers_and_nothing_else() {
+    let scratch = Scratch::new("agent-reports-health-only").unwrap();
+    let (cloud, identity) = FakeCloud::with_box();
+    let (outbox, _) = Outbox::open(scratch.path(), &identity.box_id, names()).unwrap();
+    let mut reports = Reports::new(Session::new(cloud.clone(), identity), outbox, None);
+    reports.watch_health(Health::new(Box::new(Scripted::says([well()]))));
+    let mut said = Vec::new();
+    let pace = reports
+        .step(t0(), MIDDLE, &mut |note| said.push(note.to_string()))
+        .await;
+    assert_eq!(pace, Pace::Rest(LOOK_EVERY));
+    assert_eq!(cloud.take_calls(), ["challenge", "token", "outbox 1..7"]);
+    assert!(said.is_empty(), "{said:?}");
+    // Nothing looked for a journal: there is no place noted in one.
+    assert_eq!(reports.outbox().cursor().unwrap(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn numbers_the_outbox_cannot_take_are_said_once_and_taken_again_when_it_can() {
+    let mut rig = Rig::new("health-spoiled").await;
+    rig.measures([well()]);
+    spoil(rig.reports.outbox());
+    rig.step().await;
+    rig.after(LOOK_EVERY).await;
+    let said = rig.take_said();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with("reports: the outbox cannot be read or written: "),
+        "{said:?}"
+    );
+    assert!(rig.sent().is_empty());
+    // The disk is itself again: the look that was lost is taken at the next step, not
+    // a minute later.
+    mend(rig.reports.outbox());
+    rig.after(LOOK_EVERY).await;
+    assert_eq!(rig.sent(), ["outbox 1..7"]);
+    assert!(rig.take_said().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn readings_that_go_for_want_of_room_are_said_when_that_begins_and_what_aired_stays() {
+    let mut rig = Rig::new("health-full").await;
+    rig.reports.outbox.keep_at_most(MOST, 10);
+    rig.measures([well()]);
+    rig.airs(0..2);
+    rig.cloud.fail("outbox", Fault::Unreachable);
+    rig.settle().await;
+    assert!(rig.take_said().is_empty());
+    // Every five minutes seven more readings, and the cloud stays away.
+    for minute in 1..=20 {
+        rig.cloud.fail("outbox", Fault::Unreachable);
+        rig.minute(minute).await;
+    }
+    assert_eq!(
+        rig.take_said(),
+        ["reports: the outbox holds as many readings as it keeps; \
+          the oldest go as new ones come, what aired stays"]
+    );
+    // Ten readings and the two clips.
+    assert_eq!(rig.waiting(), 12);
+    rig.cloud.works_again();
+    rig.after(Duration::from_mins(5)).await;
+    let held = rig.lines(FIRST);
+    assert_eq!(&held[..2], ["8 itm_0", "9 itm_1"]);
+    assert_eq!(held.len(), 12);
+    assert_eq!(rig.waiting(), 0);
 }

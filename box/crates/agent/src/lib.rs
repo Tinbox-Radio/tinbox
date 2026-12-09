@@ -1,10 +1,11 @@
 //! The Tinbox box agent: the box's single line to the cloud.
 //!
 //! Outbound only, over HTTPS. What the box should hold comes down as a manifest and is
-//! fetched into the folders the engine plays from ([`sync`]); what aired goes up through
-//! an outbox with sequence numbers ([`reports`]; readings and alarms are to come). The
-//! engine never waits for the agent: it plays what is on the disk and writes down what it
-//! played, and the agent only ever adds whole things to the one and reads the other.
+//! fetched into the folders the engine plays from ([`sync`]); what aired, and how the box
+//! itself is doing ([`vitals`]), goes up through an outbox with sequence numbers
+//! ([`reports`]). The engine never waits for the agent: it plays what is on the disk and
+//! writes down what it played, and the agent only ever adds whole things to the one and
+//! reads the other.
 //!
 //! - [`identity`], [`enrol`]: who this box is, and how it became that.
 //! - [`cloud`], [`http`], [`session`]: the requests of `/box/v1`, over HTTPS, signed in.
@@ -12,6 +13,8 @@
 //!   work of keeping in step.
 //! - [`journal`], [`outbox`], [`reports`]: reading what the engine played, keeping it
 //!   until the cloud has it, and the work of sending it.
+//! - [`vitals`]: the box's own disk, memory, heat, load and uptime, and which of those
+//!   numbers are worth sending.
 //! - [`cli`]: the commands.
 
 pub mod backoff;
@@ -29,6 +32,7 @@ pub mod store;
 pub mod sync;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod vitals;
 
 pub use tinbox_contract::BOX_API_PREFIX;
 
