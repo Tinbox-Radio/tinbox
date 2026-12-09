@@ -1,0 +1,4 @@
+/* Tailwind with only Grid values: the default palette, shadows and scales are removed. */
+@import "tailwindcss";
+@import "@tinbox/ui/styles.css";
+@import "@tinbox/ui/tailwind.css";

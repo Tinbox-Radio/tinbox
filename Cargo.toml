@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = ["box/crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+tinbox-contract = { path = "box/crates/contract" }
+tinbox-control = { path = "box/crates/control" }
+tinbox-testkit = { path = "box/crates/testkit" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }
+regress = "0.10"
+# build-time contract generation
+typify = "0.10.2"
+prettyplease = "0.2"
+syn = "2"
+schemars = "0.8"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Leaks and panics: the box runs for months.
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "deny"
+mem_forget = "deny"
+rc_buffer = "warn"
+# Readability trade-offs we accept
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"

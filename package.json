@@ -1,0 +1,32 @@
+{
+  "name": "tinbox",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "check": "bun run fmt:check && bun run lint && bun run gen:check && bun test",
+    "fmt": "oxfmt .",
+    "fmt:check": "oxfmt --check .",
+    "lint": "oxlint --type-aware --type-check --deny-warnings",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun test",
+    "gen": "bun run --filter @tinbox/ui gen && bun run --filter @tinbox/contract gen",
+    "gen:check": "bun run gen && git diff --exit-code -- packages/ui/generated packages/contract/schema",
+    "dev:web": "bun run --filter @tinbox/web dev",
+    "dev:api": "bun run --filter @tinbox/api dev",
+    "design": "bun run --filter @tinbox/ui preview",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "check:box": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "bun@1.4.4"
+}

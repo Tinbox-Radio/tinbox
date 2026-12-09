@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fast checks before every commit. Full suite runs in CI.
+set -e
+bun run fmt:check
+bun run lint
+cargo fmt --all --check

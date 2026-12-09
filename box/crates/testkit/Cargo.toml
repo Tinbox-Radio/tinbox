@@ -1,0 +1,13 @@
+[package]
+name = "tinbox-testkit"
+description = "Test support for the box: simulated clock now; fake cloud, day renderer and soak harness to come."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

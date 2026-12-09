@@ -1,0 +1,64 @@
+# Tinbox
+
+Radio automation for local stations, sold as a subscription. Stations plan in a cloud web app;
+a playout box at the station plays the schedule around the clock, also when the internet is down.
+Radio Beach is the first customer.
+
+Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box/`.
+
+## Layout
+
+```
+apps/web          React 19 SPA (Vite, TanStack Router, Tailwind on Grid tokens)
+apps/api          Hono API on Bun: people and boxes (/box/v1)
+apps/worker       pg-boss jobs (planned)        apps/site   public sites (v2)
+packages/ui       Grid design system: tokens (source of truth), CSS, React components, preview
+packages/contract Box <-> cloud contract: Zod -> JSON Schema -> Rust (typify)
+packages/scheduler Pure schedule generator (no I/O, seeded, deterministic)
+packages/db       Drizzle schema, migrations, RLS (planned)
+box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, analyze, testkit
+box/image         mkosi + RAUC (planned)    drivers/  device YAML    importers/caliope    infra/ (OpenTofu)
+```
+
+## Commands
+
+| What                         | Command                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| Install                      | `bun install` (also sets the git hooks path to `.githooks`)                              |
+| Everything TypeScript        | `bun run check` (format, lint + types, generated files, tests)                           |
+| Everything Rust              | `bun run check:box`                                                                      |
+| Format                       | `bun run fmt` / `cargo fmt --all`                                                        |
+| Lint + type check            | `bun run lint` (Oxlint type-aware with `--type-check`; this is the type check)           |
+| Tests                        | `bun test` (one file: `bun test path/to/file.test.ts`) / `cargo nextest run --workspace` |
+| Regenerate tokens + contract | `bun run gen` (commit the result; CI fails on drift)                                     |
+| Design system preview        | `bun run design` -> http://localhost:4600                                                |
+| Web app / API                | `bun run dev:web` / `bun run dev:api`                                                    |
+
+Re-run only the failing tests while fixing; run the whole suite before pushing.
+
+## Non-negotiables
+
+1. **Consistency through Grid.** All UI uses `@tinbox/ui`: its components, its CSS variables
+   (`--tb-*`) or Tailwind classes from its theme. No raw colours, no shadows, no other fonts, no
+   Tailwind default palette (it is removed, so `bg-blue-500` does not exist). Need a new value? Add it to
+   `packages/ui/src/tokens.ts`, run `bun run gen`, and add a contrast pair if it is a text colour.
+2. **One contract.** Box and cloud talk only through `packages/contract`. Change the Zod schema, run
+   `bun run gen`, update the golden fixture; both test suites must pass. Never hand-write a Rust copy.
+3. **Testable by design.** Pure logic has no I/O and takes time and randomness as inputs. Every package
+   has tests next to the code (`*.test.ts`, Rust `#[cfg(test)]` or `tests/`). A bug fix starts with a
+   failing test.
+4. **No leaks.** The box runs for months. Every queue, cache and channel is bounded; no `unwrap()` or
+   `panic!` outside tests; no allocation on the audio thread. In TypeScript, every timer, listener and
+   subscription has an owner that disposes it.
+5. **Strict types.** TypeScript strict with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`;
+   no `any`, no non-null `!`, no unchecked `as`. Validate every input at the boundary with Zod.
+
+## Conventions
+
+- Bun 1.4 for runtime, packages, tests and scripts. TypeScript 7. Imports use explicit `.ts`/`.tsx`.
+- Workspace packages are consumed from source (`exports` point at `src/*.ts`); there is no build step.
+- Pin exact versions (`bunfig.toml` sets `exact = true`); commit `bun.lock` and `Cargo.lock`.
+- Names: packages `@tinbox/<name>`, crates `tinbox-<name>`, CSS classes `tb-<component>`.
+- Times on the wire are RFC 3339 UTC; durations are integer milliseconds; files are named by SHA-256.
+- Work on a branch, open a PR; CI (`.github/workflows/ci.yml`) must be green to merge.
+- Do not create cloud resources or deploy without Stijn's explicit go-ahead.

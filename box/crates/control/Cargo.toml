@@ -1,0 +1,15 @@
+[package]
+name = "tinbox-control"
+description = "Engine <-> agent local control socket messages. Shared Rust crate, so it cannot drift."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
