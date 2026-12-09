@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import type { Auth } from "./auth.ts";
 import { forbidden, notFound, unauthenticated } from "./http.ts";
-import { canAtStation, canInOrg, type Permission, type Principal } from "./permissions.ts";
+import { canAtStation, canInOrg, type OrgPermission, type Principal, type StationPermission } from "./permissions.ts";
 
 export interface SessionUser {
   id: string;
@@ -64,7 +64,7 @@ export const requireMember = (db: Db) =>
   });
 
 /** Throws 403 unless the principal holds the permission for the organisation. */
-export function requireInOrg(principal: Principal, permission: Permission): void {
+export function requireInOrg(principal: Principal, permission: OrgPermission): void {
   if (!canInOrg(principal, permission)) throw forbidden();
 }
 
@@ -72,7 +72,7 @@ export function requireInOrg(principal: Principal, permission: Permission): void
  * Throws unless the principal holds the permission at the station. A member with no role at the
  * station is told "not found": to them it is someone else's station.
  */
-export function requireAtStation(principal: Principal, permission: Permission, stationId: string): void {
+export function requireAtStation(principal: Principal, permission: StationPermission, stationId: string): void {
   if (canAtStation(principal, permission, stationId)) return;
   throw canAtStation(principal, "station.view", stationId) ? forbidden() : notFound();
 }

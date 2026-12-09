@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
 import { conflict, invalid, jsonBody, notFound, queryParams } from "../http.ts";
-import { canAtStation, permissionsAtStation } from "../permissions.ts";
+import { canAtStation, permissionsAtStation, permissionsInOrg } from "../permissions.ts";
 import { requireAtStation, requireInOrg, requireMember, requireUser, type OrgEnv } from "../principal.ts";
 import { AuditQuery, MemberUpdate, NewInvitation, NewStation, StationPatch } from "../schemas.ts";
 import { createInvitation, sendInvitationMail } from "../services/invitations.ts";
@@ -51,6 +51,8 @@ export const orgRoutes = (deps: AppDeps) =>
       return c.json({
         org: { id: found.row.id, name: found.row.name, slug: found.row.slug },
         role: principal.orgRole,
+        // What the caller may do with what the organisation shares, such as the library.
+        permissions: permissionsInOrg(principal),
         stations: found.stations
           .filter((row) => canAtStation(principal, "station.view", row.id))
           .map((row) => ({

@@ -13,3 +13,4 @@ export { ID_PREFIXES, isId, newId, systemIdSource, type IdKind, type IdSource } 
 export { MIGRATIONS_FOLDER, runMigrations } from "./migrate.ts";
 export { APP_ROLE, ORG_SETTING, SYSTEM_ROLE } from "./roles.ts";
 export * as schema from "./schema/index.ts";
+export { isWeekMask, nameKey, WEEK_HOURS, weekMaskAllows } from "./text.ts";

@@ -27,13 +27,26 @@ describe("organisations are kept apart", () => {
       body: { email: "pending@victim.test", role: "member", stationRoles: [] },
     });
     const Id = z.object({ id: z.string() });
+    const library = async (path: string, body: unknown): Promise<string> => {
+      const made = await api.call("POST", `/api/orgs/${victim.orgId}/library${path}`, {
+        cookie: victim.owner.cookie,
+        body,
+      });
+      return Id.parse(made.body).id;
+    };
     // One real id of the victim for every kind of path parameter.
     Object.assign(examples, {
       orgId: victim.orgId,
       stationId: Id.parse(station.body).id,
       userId: victim.owner.userId,
       invitationId: Id.parse(invited.body).id,
+      categoryId: await library("/categories", { name: "Hits" }),
+      dayPartId: await library("/day-parts", { name: "Always", hours: "1".repeat(168) }),
+      attributeId: await library("/attributes", { name: "Language", values: ["Dutch"] }),
+      itemId: await library("/items", { kind: "song", title: "Binnen", artists: ["Marco Borsato"] }),
     });
+    const [artist] = await api.t.admin("select id from artist where org_id = $1", [victim.orgId]);
+    examples["artistId"] = String(artist?.["id"]);
   });
 
   afterAll(async () => {
@@ -93,10 +106,24 @@ describe("organisations are kept apart", () => {
     const [counts] = await api.t.admin(
       `select (select count(*)::int from station where org_id = $1) as stations,
               (select count(*)::int from member where org_id = $1) as members,
-              (select count(*)::int from invitation where org_id = $1 and revoked_at is null and accepted_at is null) as open_invitations`,
+              (select count(*)::int from invitation where org_id = $1 and revoked_at is null and accepted_at is null) as open_invitations,
+              (select count(*)::int from item where org_id = $1 and title = 'Binnen' and archived_at is null) as items,
+              (select count(*)::int from category where org_id = $1 and name = 'Hits') as categories,
+              (select count(*)::int from artist where org_id = $1 and name = 'Marco Borsato') as artists,
+              (select count(*)::int from day_part where org_id = $1) as day_parts,
+              (select count(*)::int from attribute_value where org_id = $1) as attribute_values`,
       [victim.orgId],
     );
-    expect(counts).toEqual({ stations: 1, members: 1, open_invitations: 1 });
+    expect(counts).toEqual({
+      stations: 1,
+      members: 1,
+      open_invitations: 1,
+      items: 1,
+      categories: 1,
+      artists: 1,
+      day_parts: 1,
+      attribute_values: 1,
+    });
   });
 
   test("nothing in this file became a 500", () => {

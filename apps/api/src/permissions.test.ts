@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { StationRole } from "@tinbox/db/schema";
-import { ALL_PERMISSIONS, canAtStation, canInOrg, permissionsAtStation, type Principal } from "./permissions.ts";
+import {
+  ALL_ORG_PERMISSIONS,
+  ALL_STATION_PERMISSIONS,
+  canAtStation,
+  canInOrg,
+  permissionsAtStation,
+  permissionsInOrg,
+  type Principal,
+} from "./permissions.ts";
 
 const member = (roles: Record<string, StationRole[]>): Principal => ({
   userId: "usr_x",
@@ -10,12 +18,10 @@ const member = (roles: Record<string, StationRole[]>): Principal => ({
 });
 
 describe("permissions", () => {
-  test("an owner may do everything at every station", () => {
+  test("an owner may do everything, at every station and in the organisation", () => {
     const owner: Principal = { ...member({}), orgRole: "owner" };
-    for (const permission of ALL_PERMISSIONS) {
-      expect(canAtStation(owner, permission, "stn_any")).toBe(true);
-      expect(canInOrg(owner, permission)).toBe(true);
-    }
+    expect(permissionsAtStation(owner, "stn_any")).toEqual([...ALL_STATION_PERMISSIONS]);
+    expect(permissionsInOrg(owner)).toEqual([...ALL_ORG_PERMISSIONS]);
   });
 
   test("a member with no role at a station may do nothing there", () => {
@@ -32,11 +38,17 @@ describe("permissions", () => {
 
   test("only owners manage the organisation, whatever the station role", () => {
     expect(canInOrg(member({ stn_a: ["admin"] }), "org.manage")).toBe(false);
-    expect(canAtStation(member({ stn_a: ["admin"] }), "org.manage", "stn_a")).toBe(false);
   });
 
   test("several roles at one station add up", () => {
     const both = member({ stn_a: ["viewer", "admin"] });
     expect(permissionsAtStation(both, "stn_a")).toEqual(["station.view", "station.manage", "audit.view"]);
+  });
+
+  test("what the stations share needs the role at any one station", () => {
+    const programmerSomewhere = member({ stn_a: ["viewer"], stn_b: ["programmer"] });
+    expect(permissionsInOrg(programmerSomewhere)).toEqual(["library.view", "library.edit"]);
+    expect(permissionsInOrg(member({ stn_a: ["ad_sales"] }))).toEqual(["library.view"]);
+    expect(permissionsInOrg(member({}))).toEqual([]);
   });
 });

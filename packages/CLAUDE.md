@@ -42,6 +42,12 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   `db.systemHandle("sign-in")`. A request sees an `auth_user` only if that user is a member of its
   organisation.
 - The app makes ids (`newId("station")` -> `stn_<ulid>`); add the prefix to `ID_PREFIXES`.
+- Names people match on (artists, categories, titles) are stored twice: as typed, and as
+  `nameKey(name)` (lower case, no accents) in a `*_key` column that carries the unique constraint
+  and that searches use. Write both, always through `nameKey()`.
+- The library (`schema/library.ts`) belongs to the organisation, not to a station. An importer
+  finds what it brought in before through `import_link` (old system's id -> Tinbox id), so domain
+  tables carry no import columns.
 - Tests: `const t = await createTestDatabase()` in `beforeAll`, `await t.dispose()` in `afterAll`
   (from `@tinbox/db/testing`). Each file gets its own database, cloned from a migrated template, and
   queries as the restricted login role. `t.admin()` is the superuser, for arranging and checking only.

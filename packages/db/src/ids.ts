@@ -12,6 +12,13 @@ export const ID_PREFIXES = {
   verification: "ver",
   invitation: "inv",
   box: "box",
+  media: "med",
+  item: "itm",
+  artist: "art",
+  category: "cat",
+  dayPart: "dpt",
+  attribute: "atr",
+  attributeValue: "atv",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
