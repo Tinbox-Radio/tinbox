@@ -68,6 +68,15 @@ fn manifest_round_trips() {
     {
         assert!(m.files.iter().any(|file| &file.sha256 == sha));
     }
+    // A device the box reads: where it is, how to ask, and which numbers.
+    let device = &m.devices[0];
+    assert_eq!(device.host.as_str(), "192.0.2.20");
+    assert_eq!(device.port.get(), 161);
+    assert_eq!(device.every_s, 30);
+    assert_eq!(device.snmp.community.as_str(), "example");
+    assert_eq!(device.readings.len(), 2);
+    assert_eq!(device.readings[0].oid.as_str(), "1.3.6.1.2.1.1.3.0");
+    assert_eq!(device.readings[0].metric.as_str(), "uptime_s");
 }
 
 #[test]

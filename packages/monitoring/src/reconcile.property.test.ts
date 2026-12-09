@@ -26,6 +26,7 @@ function apply(store: Map<string, Stored>, changes: readonly Change[], counter: 
         id,
         code: change.finding.code,
         subjectId: change.finding.subject.id,
+        aspect: change.finding.aspect ?? "",
         subjectName: change.finding.subject.name,
         severity: change.finding.level,
         since: change.finding.since,

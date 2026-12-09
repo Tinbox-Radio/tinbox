@@ -106,6 +106,7 @@ describe("readings that say nothing about now", () => {
         severity: "warning" as const,
         since: null,
         detail: { code: "box_hot", celsius: 88 },
+        aspect: "",
         recoveringSince: null,
       },
     ];

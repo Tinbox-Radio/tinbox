@@ -17,6 +17,7 @@ import { z } from "zod";
 import { createApp, type App } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { createBoxTokens } from "./box-auth.ts";
+import { loadDrivers } from "./drivers.ts";
 import { memoryMailer, type Mail } from "./mailer.ts";
 import { provisionOrg } from "./services/provision.ts";
 import type { WatchDeps } from "./watch.ts";
@@ -140,6 +141,7 @@ export async function createTestApp(): Promise<TestApp> {
   const analyzer = contentAnalyzer();
   const sounds: ScriptedSound[] = [];
   const listenStream = scriptedListener(sounds);
+  const drivers = await loadDrivers();
   const deps = {
     db: t.db,
     auth,
@@ -155,6 +157,7 @@ export async function createTestApp(): Promise<TestApp> {
     },
     listenStream,
     boxTokens: await createBoxTokens(TEST_SECRET_KEY),
+    drivers,
     onError: (error: unknown) => {
       errors.push(error);
     },
@@ -223,6 +226,7 @@ export async function createTestApp(): Promise<TestApp> {
     watch: {
       db: t.db,
       mailer,
+      drivers,
       now: () => now,
       publicUrl: TEST_PUBLIC_URL,
       onError: (error: unknown) => {

@@ -25,7 +25,8 @@ packages/playout  Pure: a station's planned day made into the log its box plays,
 packages/monitoring Pure: what a check found made into alerts, who is told, the words of a notice; listening to a public stream under ./probe
 box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
-box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (OpenTofu)
+drivers/          One YAML file per model of studio device: what the box reads over SNMP and what it means
+box/image         mkosi + RAUC (planned)    infra/ (OpenTofu)
 ```
 
 ## Commands

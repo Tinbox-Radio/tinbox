@@ -9,6 +9,7 @@ import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { createBoxTokens } from "./box-auth.ts";
 import { readConfig } from "./config.ts";
+import { loadDrivers } from "./drivers.ts";
 import { consoleMailer } from "./mailer.ts";
 
 const config = readConfig(process.env);
@@ -43,6 +44,7 @@ const app = createApp({
   },
   listenStream: createListener(),
   boxTokens: await createBoxTokens(config.TINBOX_SECRET_KEY),
+  drivers: await loadDrivers(),
   onError: (error) => console.error(error),
 });
 

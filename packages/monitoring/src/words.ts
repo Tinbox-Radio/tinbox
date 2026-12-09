@@ -1,5 +1,5 @@
 import { wallTime } from "@tinbox/scheduler";
-import { AlertDetail, type Severity, type StreamDownReason } from "./model.ts";
+import { AlertDetail, type DeviceKind, type Severity, type StreamDownReason } from "./model.ts";
 
 /**
  * An alert in words, for the screen and for a notice. Made from the stored facts every time, so
@@ -82,6 +82,23 @@ export function span(ms: number): string {
 
 /** Why a stream cannot be listened to, in words for whoever looks after it. */
 export const downWords = (reason: StreamDownReason | null): string => DOWN[reason ?? "bad_response"];
+
+/** A device's number as people read it, with its unit: "47.5 W", "98 %", "61 °C". */
+export function shown(value: number, unit: string, decimals: number): string {
+  const number = value.toFixed(decimals);
+  return unit === "" ? number : `${number} ${unit}`;
+}
+
+/** A device in a sentence: what it does at the station, then its name. */
+const KIND_WORDS: Record<DeviceKind, string> = {
+  encoder: "Encoder",
+  processor: "Processor",
+  transmitter: "Transmitter",
+  receiver: "Receiver",
+  ups: "UPS",
+  link: "Link",
+  other: "Device",
+};
 
 export function describe(alert: AlertFacts, now: number, timeZone: string): AlertWords {
   const name = oneLine(alert.subjectName);
@@ -169,6 +186,30 @@ export function describe(alert: AlertFacts, now: number, timeZone: string): Aler
         `The machine started at ${clockTime(detail.upSince, now, timeZone)}: the power went, someone restarted ` +
         `it, or it stopped by itself. While it was off, nothing played.`,
       resolved: `Box "${name}" has kept running since it restarted`,
+    };
+  }
+  if (detail.code === "device_silent") {
+    const device = `${KIND_WORDS[detail.kind]} "${name}"`;
+    return {
+      title: `${device} does not answer the box`,
+      text:
+        `The box asks it over the station's network and gets no answer. It may be switched off or unplugged, ` +
+        `or its address or its SNMP setting changed. This does not say the device stopped working: it says ` +
+        `Tinbox cannot see how it is doing.`,
+      resolved: `${device} answers the box again`,
+    };
+  }
+  if (detail.code === "device_reading") {
+    const device = `${KIND_WORDS[detail.kind]} "${name}"`;
+    const label = oneLine(detail.label);
+    const reads =
+      detail.state === null ? shown(detail.value, oneLine(detail.unit), detail.decimals) : oneLine(detail.state);
+    return {
+      title: `${device}: ${label} is ${reads}`,
+      text:
+        `The device reports this about itself; the box reads it every half minute or so. ` +
+        `Tinbox says so because this model's driver calls the value a problem.`,
+      resolved: `${device}: ${label} is right again`,
     };
   }
   if (detail.code === "box_clock_off") {

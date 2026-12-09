@@ -45,8 +45,8 @@ export const alertEvent = pgEnum("alert_event", ALERT_EVENTS);
 
 /**
  * One time something was wrong: open from `opened_at` until `resolved_at`. A subject has at most
- * one open alert per kind of trouble (`code`); when the trouble comes back later, that is a new
- * alert. The subject is named, not pointed at: an alert outlives the box or feed it was about.
+ * one open alert per kind of trouble (`code`, and `aspect` where one kind can be about several
+ * things of a subject); when the trouble comes back later, that is a new alert. The subject is named, not pointed at: an alert outlives the box or feed it was about.
  *
  * `detail` holds the facts (the `AlertDetail` of @tinbox/monitoring), made into words when
  * someone reads the alert. `severity` only goes up while the alert is open.
@@ -61,6 +61,11 @@ export const alert = pgTable(
     code: text("code").notNull(),
     subjectKind: alertSubject("subject_kind").notNull(),
     subjectId: text("subject_id").notNull(),
+    /**
+     * Which of the subject's troubles of this kind: the reading of a device (`forward_power_w`).
+     * Empty for a kind of trouble a subject can have only one of.
+     */
+    aspect: text("aspect").notNull().default(""),
     /** The subject's name when the alert was last looked at, so it reads well after the subject is gone. */
     subjectName: text("subject_name").notNull(),
     severity: alertSeverity("severity").notNull(),
@@ -85,8 +90,8 @@ export const alert = pgTable(
       columns: [t.orgId, t.stationId],
       foreignColumns: [station.orgId, station.id],
     }),
-    uniqueIndex("alert_one_open_key")
-      .on(t.orgId, t.stationId, t.code, t.subjectId)
+    uniqueIndex("alert_one_open_per_aspect_key")
+      .on(t.orgId, t.stationId, t.code, t.subjectId, t.aspect)
       .where(sql`${t.resolvedAt} is null`),
     // Ids sort by when they were made, so this lists a station's alerts newest first.
     index("alert_station_idx").on(t.orgId, t.stationId, t.id.desc()),
@@ -256,6 +261,62 @@ export const stream = pgTable(
     check("stream_check_every_range", sql`${t.checkEveryS} between 15 and 3600`),
     check("stream_bad_in_row_counted", sql`${t.badInRow} >= 0`),
     check("stream_bad_run_has_start", sql`(${t.badInRow} = 0) = (${t.badSince} is null)`),
+    ...tenantPolicies(),
+  ],
+);
+
+/** How the box asks a device. SNMP version 3 (a user and keys) is not there yet. */
+export const SNMP_VERSIONS = ["v1", "v2c"] as const;
+export type SnmpVersion = (typeof SNMP_VERSIONS)[number];
+export const snmpVersion = pgEnum("snmp_version", SNMP_VERSIONS);
+
+/**
+ * A device at the station that its box reads over the station's own network: an encoder, a
+ * processor, a transmitter, a UPS. `driver` names the file that says what this model reports
+ * (`drivers/<id>.yaml`, see `Driver` of @tinbox/monitoring). What the device reported last is in
+ * `reading_now`, under the device's id as `source`; the watch makes alerts of it.
+ *
+ * The community is a password in all but name: it is sealed (`community_sealed`, bound to the
+ * organisation and the device) and leaves the cloud only in the box's manifest.
+ */
+export const device = pgTable(
+  "device",
+  {
+    id: text("id").primaryKey(),
+    orgId: orgIdColumn().references(() => org.id),
+    stationId: text("station_id").notNull(),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    /** The driver's id. A driver that is gone leaves the device watched for answering only. */
+    driver: text("driver").notNull(),
+    /** Its IP address on the box's network; a name would need a name server the box may not have. */
+    host: text("host").notNull(),
+    port: integer("port").notNull().default(161),
+    snmpVersion: snmpVersion("snmp_version").notNull().default("v2c"),
+    communitySealed: text("community_sealed").notNull(),
+    pollEveryS: integer("poll_every_s").notNull().default(30),
+    archivedAt: timestamptz("archived_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("device_org_id_key").on(t.orgId, t.id),
+    // An archived device gives its name back.
+    uniqueIndex("device_station_name_key")
+      .on(t.orgId, t.stationId, t.nameKey)
+      .where(sql`${t.archivedAt} is null`),
+    foreignKey({
+      name: "device_station_fk",
+      columns: [t.orgId, t.stationId],
+      foreignColumns: [station.orgId, station.id],
+    }),
+    index("device_station_idx").on(t.orgId, t.stationId),
+    check("device_name_key_filled", sql`${t.nameKey} <> ''`),
+    check("device_driver_filled", sql`${t.driver} <> ''`),
+    check("device_host_filled", sql`${t.host} <> ''`),
+    check("device_port_range", sql`${t.port} between 1 and 65535`),
+    check("device_poll_every_range", sql`${t.pollEveryS} between 5 and 3600`),
+    check("device_community_sealed", sql`${t.communitySealed} <> ''`),
     ...tenantPolicies(),
   ],
 );

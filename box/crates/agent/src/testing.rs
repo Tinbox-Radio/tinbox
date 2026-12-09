@@ -534,6 +534,7 @@ pub fn manifest(
         "editions": editions,
         "filler": filler.iter().map(|sha256| clip(sha256)).collect::<Vec<_>>(),
         "files": files.iter().map(|(sha256, size)| json!({ "sha256": sha256, "sizeBytes": size })).collect::<Vec<_>>(),
+        "devices": [],
     }))
     .unwrap()
 }

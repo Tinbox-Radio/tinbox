@@ -170,6 +170,7 @@ describe("is the stream on", () => {
         severity: "error" as const,
         since: NOW,
         detail: silent.detail,
+        aspect: "",
         recoveringSince: null,
       },
     ];

@@ -3,8 +3,9 @@ import { isWorse, type AlertCode, type Change, type Finding, type OpenAlert, typ
 /**
  * From what the checks found to what happens to the stored alerts.
  *
- * - One alert per subject and kind of trouble: trouble with an alert already open changes that
- *   alert, it never opens a second.
+ * - One alert per subject and kind of trouble (and `aspect`, where a check has several findings
+ *   about one subject): trouble with an alert already open changes that alert, it never opens
+ *   a second.
  * - An alert only gets worse: a warning that became an error stays an error until it is over, so
  *   nobody is told "error" and then left guessing.
  * - An alert is over when its check finds the subject right again, and has kept finding it right
@@ -26,7 +27,7 @@ export interface ReconcileInput {
   settleMs: (code: AlertCode) => number;
 }
 
-const keyOf = (code: string, subjectId: string): string => `${code}\n${subjectId}`;
+const keyOf = (code: string, subjectId: string, aspect: string): string => `${code}\n${subjectId}\n${aspect}`;
 
 /** Which of two findings about the same thing counts: the worse one; `unknown` before `ok`. */
 const RANK: Record<Finding["level"], number> = { ok: 0, unknown: 1, warning: 2, error: 3 };
@@ -51,7 +52,7 @@ export function reconcile(input: ReconcileInput): Change[] {
   const found = new Map<string, Finding>();
   for (const finding of input.findings) {
     if (!input.codes.has(finding.code)) continue;
-    const key = keyOf(finding.code, finding.subject.id);
+    const key = keyOf(finding.code, finding.subject.id, finding.aspect ?? "");
     const other = found.get(key);
     if (other === undefined || RANK[finding.level] > RANK[other.level]) found.set(key, finding);
   }
@@ -59,7 +60,7 @@ export function reconcile(input: ReconcileInput): Change[] {
   const changes: Change[] = [];
   const answered = new Set<string>();
   for (const alert of input.open) {
-    const key = keyOf(alert.code, alert.subjectId);
+    const key = keyOf(alert.code, alert.subjectId, alert.aspect);
     // Two open alerts for one thing cannot be (the database refuses it); the first one counts.
     if (answered.has(key)) continue;
     answered.add(key);

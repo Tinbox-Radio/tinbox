@@ -10,8 +10,9 @@
 
 ## api
 
-- Hono on Bun. `src/app.ts` builds the app from `AppDeps` (database, auth, mailer, clock, and what
-  bulletins need: media store, analyser, secret box, source fetcher, scratch folder) with no I/O
+- Hono on Bun. `src/app.ts` builds the app from `AppDeps` (database, auth, mailer, clock, the
+  device drivers, and what bulletins need: media store, analyser, secret box, source fetcher,
+  scratch folder) with no I/O
   at import; tests call `app.request()`. `src/server.ts` is the only file that listens. It needs
   `TINBOX_MEDIA_ROOT`, `TINBOX_SECRET_KEY` and the analyser (`.env.example`).
 - Paths: `/api/auth/*` (Better Auth: sign-in, sessions, password reset), `/api/me`,
@@ -126,6 +127,22 @@
   twice within ten seconds), all three with `monitoring.manage`. An address must be http(s),
   without a name or password, and not a number inside a private network; a name is checked
   each time it is listened to. Ten live streams a station at most.
+- Devices, for people: `.../stations/:stationId/devices` (`routes/devices.ts`,
+  `services/devices.ts`): `GET /` (each device with whether it answers the box and its
+  readings as the driver words and judges them; `unknown` when the box has not told lately),
+  `GET /drivers` (the models Tinbox can read), `POST /` and `PATCH /:deviceId`, both with
+  `monitoring.manage`. A device is named by an IP address (`addressProblem`), never a host
+  name: the box must find it when the line is down. Its community is taken in and never given
+  out: sealed in the database (`SecretBox`, context `secretContext(orgId, deviceId)`), absent
+  from every reply, and in the audit trail only as `communityChanged`. Another address, port
+  or driver, the archive and coming back from it forget what was read. Twenty live devices a
+  station at most. The drivers are the files in `drivers/`, read once at start
+  (`src/drivers.ts`, `deps.drivers`); a file that is not a driver stops the start.
+- Devices, for boxes: the manifest of the box on air lists what to read (`devicePlans`), with
+  the communities in the clear; a standby box gets none. This is the one place a community
+  leaves the cloud, so a manifest is never logged. What comes back is a reading with the
+  device's id as `source`: `noteReadings` keeps it in `reading_now` only from the box on air,
+  for a live device of its own station and a metric of that device's driver (or `answers`).
 - The watch (`src/watch.ts`, run by `scripts/watch.ts` next to the API) is not a request:
   `watchOnce` looks at every station (`watchStation`, under an advisory lock per station, so
   several watchers may run), `sendDueNotices` mails what the look wrote, `pruneAlerts` clears
@@ -133,7 +150,7 @@
   reported: readings after 35 days, everything else after 400. A notice is a row written in the alert's own transaction and
   claimed before it is sent (1, 2, 4, 8 minutes between tries, five tries): one may arrive
   twice, none is lost. What breaks is reported by station or notice id, never with an address.
-  Boxes, their own numbers (`healthFindings` over `reading_now`) and streams are asked about in every round (a row or two each), feeds as often as
+  Boxes, their own numbers (`healthFindings` over `reading_now`), devices (`deviceFindings` over the same table) and streams are asked about in every round (a row or two each), feeds as often as
   `--feeds` says (kept per station in `station_watch`). The watch does not listen to streams
   itself: it reads what the worker's stream loop wrote. It lives here and not in the worker because it needs the API's services.
   The timer and the signal listener of a rest belong to `restFor`, which takes both away.

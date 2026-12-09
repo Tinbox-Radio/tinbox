@@ -25,6 +25,7 @@ const alertFor = (problem: Problem, over: Partial<OpenAlert> = {}): OpenAlert =>
   id: `alr_${problem.subject.id}`,
   code: problem.code,
   subjectId: problem.subject.id,
+  aspect: problem.aspect ?? "",
   subjectName: problem.subject.name,
   severity: problem.level,
   since: problem.since,

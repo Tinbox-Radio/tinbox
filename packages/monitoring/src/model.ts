@@ -33,6 +33,10 @@ export interface Subject {
   name: string;
 }
 
+/** What a device does at the station; it picks the word people read ("Transmitter", "UPS"). */
+export const DEVICE_KINDS = ["encoder", "processor", "transmitter", "receiver", "ups", "link", "other"] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+
 const Instant = z.int().min(0);
 
 /**
@@ -66,6 +70,9 @@ export type StreamDownReason = (typeof STREAM_DOWN_REASONS)[number];
  * - `stream_off`: a public stream cannot be listened to (`down`), or plays without sound (`silent`).
  * - `box_disk_low`, `box_memory_low`, `box_hot`, `box_restarted`, `box_clock_off`: what a box
  *   measures about itself says it needs a look (`healthFindings`).
+ * - `device_silent`: a device at the station does not answer the box.
+ * - `device_reading`: a number or a state a device reports is past what its driver calls right
+ *   (`deviceFindings`). One alert per device and reading: the alert's `aspect` is the reading.
  */
 export const AlertDetail = z.discriminatedUnion("code", [
   z.strictObject({
@@ -123,6 +130,22 @@ export const AlertDetail = z.discriminatedUnion("code", [
     /** The box's clock against the cloud's, to the second: ahead when positive. */
     offsetMs: z.number(),
   }),
+  z.strictObject({
+    code: z.literal("device_silent"),
+    kind: z.enum(DEVICE_KINDS),
+  }),
+  z.strictObject({
+    code: z.literal("device_reading"),
+    kind: z.enum(DEVICE_KINDS),
+    /** What was read, as its driver calls it inside a sentence: "reflected power". */
+    label: z.string().min(1).max(60),
+    value: z.number(),
+    unit: z.string().max(12),
+    /** Digits after the point when the value is shown. */
+    decimals: z.int().min(0).max(3),
+    /** What the value means, for a reading that is a state ("on battery"); null for a number. */
+    state: z.string().min(1).max(60).nullable(),
+  }),
 ]);
 export type AlertDetail = z.infer<typeof AlertDetail>;
 export type AlertCode = AlertDetail["code"];
@@ -137,14 +160,20 @@ export const ALERT_CODES = [
   "box_hot",
   "box_restarted",
   "box_clock_off",
+  "device_silent",
+  "device_reading",
 ] as const satisfies readonly AlertCode[];
 
-/** What one check says about one subject, now. */
+/**
+ * What one check says about one subject, now. `aspect` tells apart several findings of one
+ * code about one subject (the readings of a device); most checks have one and leave it out.
+ */
 export type Finding =
-  | { subject: Subject; code: AlertCode; level: "ok" | "unknown" }
+  | { subject: Subject; code: AlertCode; aspect?: string; level: "ok" | "unknown" }
   | {
       subject: Subject;
       code: AlertCode;
+      aspect?: string;
       level: Severity;
       /** When the trouble began, as far as the check knows. */
       since: number | null;
@@ -159,6 +188,8 @@ export interface OpenAlert {
   id: string;
   code: string;
   subjectId: string;
+  /** Which of the subject's findings of this code it is about; empty when there is only one. */
+  aspect: string;
   subjectName: string;
   severity: Severity;
   since: number | null;

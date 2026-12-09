@@ -1,0 +1,61 @@
+# An uninterruptible power supply that follows the standard UPS-MIB (RFC 1628):
+# most makes with a network card do, next to their own MIB.
+id: ups-rfc1628
+name: UPS (standard UPS-MIB)
+kind: ups
+setup: Switch on SNMP (version 1 or 2c) on the UPS's network card and give Tinbox its read community.
+readings:
+  - metric: output_source
+    label: power source
+    oid: 1.3.6.1.2.1.33.1.4.1.0 # upsOutputSource
+    states:
+      "1": { label: something the UPS cannot name, level: warning }
+      "2": { label: none (the output is off), level: error }
+      "3": { label: mains }
+      "4": { label: bypass, level: warning }
+      "5": { label: battery, level: warning }
+      "6": { label: booster }
+      "7": { label: reducer }
+  - metric: battery_status
+    label: battery
+    oid: 1.3.6.1.2.1.33.1.2.1.0 # upsBatteryStatus
+    states:
+      "1": { label: in a state the UPS cannot name, level: warning }
+      "2": { label: normal }
+      "3": { label: low, level: error }
+      "4": { label: empty, level: error }
+  - metric: on_battery_s
+    label: time on battery
+    oid: 1.3.6.1.2.1.33.1.2.2.0 # upsSecondsOnBattery
+    unit: s
+    step: 30
+  - metric: battery_remaining_min
+    label: time the battery still lasts
+    oid: 1.3.6.1.2.1.33.1.2.3.0 # upsEstimatedMinutesRemaining
+    unit: min
+    step: 1
+    warning: { below: 15 }
+    error: { below: 5 }
+  - metric: battery_charge_pct
+    label: battery charge
+    oid: 1.3.6.1.2.1.33.1.2.4.0 # upsEstimatedChargeRemaining
+    unit: "%"
+    step: 2
+  - metric: battery_temperature_c
+    label: battery temperature
+    oid: 1.3.6.1.2.1.33.1.2.7.0 # upsBatteryTemperature
+    unit: "°C"
+    step: 2
+    warning: { above: 40 }
+    error: { above: 50 }
+  - metric: output_load_pct
+    label: load on the output
+    oid: 1.3.6.1.2.1.33.1.4.4.1.5.1 # upsOutputPercentLoad of the first output line
+    unit: "%"
+    step: 5
+    warning: { above: 80 }
+    error: { above: 95 }
+  - metric: alarms
+    label: number of alarms the UPS shows
+    oid: 1.3.6.1.2.1.33.1.6.1.0 # upsAlarmsPresent
+    warning: { above: 0 }

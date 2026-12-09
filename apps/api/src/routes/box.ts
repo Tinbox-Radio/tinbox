@@ -89,7 +89,9 @@ export const boxRoutes = (deps: AppDeps) => {
 
     .get("/manifest", requireBox, async (c) => {
       const caller = c.get("box");
-      const { manifest, etag } = await deps.db.withOrg(caller.orgId, (tx) => manifestOf(tx, caller, deps.now()));
+      const { manifest, etag } = await deps.db.withOrg(caller.orgId, (tx) =>
+        manifestOf(tx, caller, { secrets: deps.bulletins.secrets, drivers: deps.drivers }, deps.now()),
+      );
       const tag = `"${etag}"`;
       if (c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
       return c.json(manifest satisfies Manifest, 200, { etag: tag });
@@ -156,7 +158,9 @@ export const boxRoutes = (deps: AppDeps) => {
         const caller = c.get("box");
         const batch = c.req.valid("json");
         if (batch.boxId !== caller.id) throw refused("other_box", "This batch names another box.");
-        const ack = await deps.db.withOrg(caller.orgId, (tx) => takeOutbox(tx, caller, batch, deps.now()));
+        const ack = await deps.db.withOrg(caller.orgId, (tx) =>
+          takeOutbox(tx, caller, batch, deps.drivers, deps.now()),
+        );
         return c.json(ack satisfies OutboxAck);
       },
     );

@@ -10,6 +10,20 @@ export {
   type WatchLimits,
 } from "./checks.ts";
 export {
+  DEFAULT_DEVICE_LIMITS,
+  DEVICE_CODES,
+  deviceFindings,
+  Driver,
+  DriverReading,
+  isJudged,
+  judge,
+  parseDriver,
+  planOf,
+  type DeviceAccess,
+  type DeviceLimits,
+  type WatchedDevice,
+} from "./devices.ts";
+export {
   DEFAULT_HEALTH_LIMITS,
   HEALTH_CODES,
   healthFindings,
@@ -22,12 +36,14 @@ export {
 export {
   ALERT_CODES,
   AlertDetail,
+  DEVICE_KINDS,
   isWorse,
   SEVERITIES,
   STREAM_DOWN_REASONS,
   SUBJECT_KINDS,
   type AlertCode,
   type Change,
+  type DeviceKind,
   type Finding,
   type Level,
   type OpenAlert,
@@ -61,4 +77,14 @@ export {
   type StreamRun,
   type WatchedStream,
 } from "./stream.ts";
-export { amount, clockTime, describe, downWords, oneLine, span, type AlertFacts, type AlertWords } from "./words.ts";
+export {
+  amount,
+  clockTime,
+  describe,
+  downWords,
+  oneLine,
+  shown,
+  span,
+  type AlertFacts,
+  type AlertWords,
+} from "./words.ts";
