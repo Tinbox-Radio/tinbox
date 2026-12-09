@@ -2,7 +2,8 @@ import { daysBetween } from "@tinbox/ads";
 import type { Db } from "@tinbox/db";
 import { importSpots, type SpotsExport, type SpotsReport } from "@tinbox/importer-caliope";
 import type { StationContext } from "../principal.ts";
-import { replanAds } from "./schedule.ts";
+import { loadProgramme } from "./programme.ts";
+import { replanAds, syncBreaksFrom } from "./schedule.ts";
 
 export interface ImportSpotsOptions {
   now: Date;
@@ -28,6 +29,10 @@ export function importOnAirSpots(
     replan: async (tx, range) => {
       const days = daysBetween(range.from, range.to) + 1;
       const outcome = await replanAds(tx, orgId, station, { from: range.from, days }, options.now);
+      // Other jingles around the breaks: the hours that have a schedule are laid out again.
+      if (range.jingles) {
+        await syncBreaksFrom(tx, orgId, station.id, await loadProgramme(tx, orgId, station.id), options.now);
+      }
       return {
         placed: outcome.placed,
         unplacedPlays: outcome.unplaced.reduce((sum, line) => sum + line.count, 0),

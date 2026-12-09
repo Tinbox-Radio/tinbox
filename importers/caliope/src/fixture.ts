@@ -70,9 +70,9 @@ export const FIXTURE_SQL: readonly string[] = [
         '2021-03-04 10:00:00+00', ''),
      (155, 'WALKING ON SUNSHINE', null, 0, 0, 0, 0, 0, 0, null, 'Standard', null, 5, 0, true, null, null),
      (25700, 'TIJDSEIN', null, 0, 0, 0, 0, 0, 3000, null, 'Jingle', null, 3, 0, false, null, null),
-     (26166, 'Seaglass Jewels 031126', null, 0, 0, 0, 0, 0, 86610, null, 'Commercial', null, 4, 0, false, null,
+     (26166, 'Juwelen zeester 031126', null, 0, 0, 0, 0, 0, 86610, null, 'Commercial', null, 4, 0, false, null,
         'CP00000331'),
-     (25927, 'Dune Bakery - 02042019', null, 0, 0, 0, 0, 0, 20000, null, 'Commercial', null, null, 0, true, null, null)`,
+     (25927, 'De Meeuw - 02042019', null, 0, 0, 0, 0, 0, 20000, null, 'Commercial', null, null, 0, true, null, null)`,
   `insert into ${s}.playitem_artist (playitem_artist_id, artist_id, playitem_id, ordering) values
      (1, 1, 1, 0), (2, 2, 4, 0), (4, 4, 155, 1), (3, 3, 155, 0)`,
   `insert into ${s}.playitem_category (playitem_category_id, category_id, playitem_id) values

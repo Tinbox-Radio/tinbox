@@ -249,6 +249,11 @@ export interface PlayWindow {
   timeZone: string;
   /** How many days back from the newest play to read everything. */
   days: number;
+  /**
+   * Items whose every play is read, however old: the spots, whose plays are the proof of play an
+   * advertiser may ask for years later.
+   */
+  everyPlayOf?: readonly number[];
 }
 
 const toPlay = (row: z.output<typeof PlayRow>): CaliopePlay => ({
@@ -261,7 +266,8 @@ const toPlay = (row: z.output<typeof PlayRow>): CaliopePlay => ({
 
 /**
  * Reads the play log in pages, oldest first: every play of the last `days` days, and before that
- * only each item's most recent play, which is what a rotation needs to carry on.
+ * only each item's most recent play, which is what a rotation needs to carry on. Of the items in
+ * `everyPlayOf` it reads every play.
  */
 export async function* readCaliopePlays(
   query: CaliopeQuery,
@@ -275,11 +281,15 @@ export async function* readCaliopePlays(
             b.start_date at time zone '${window.timeZone}' as started_at,
             b.end_date at time zone '${window.timeZone}' as ended_at`;
   const since = `(select max(start_date) - interval '${window.days} days' from @.buma)`;
+  const every = window.everyPlayOf ?? [];
+  if (!every.every((id) => Number.isSafeInteger(id))) throw new Error("not a list of item ids");
+  // Numbers only, checked above: the list is written into the query.
+  const whole = `b.playitem_id = any(array[${every.join(",")}]::int[])`;
   const older = await rows(
     PlayRow,
     `select distinct on (b.playitem_id) ${columns}
        from @.buma b
-      where b.start_date is not null and b.start_date < ${since}
+      where b.start_date is not null and b.start_date < ${since} and not ${whole}
         and not exists (select 1 from @.buma r where r.playitem_id = b.playitem_id and r.start_date >= ${since})
       order by b.playitem_id, b.start_date desc, b.buma_id desc`,
   );
@@ -292,7 +302,7 @@ export async function* readCaliopePlays(
     const page = await rows(
       PlayRow,
       `select ${columns} from @.buma b
-        where b.start_date >= ${since} and b.buma_id > ${after}
+        where (b.start_date >= ${since} or (b.start_date is not null and ${whole})) and b.buma_id > ${after}
         order by b.buma_id limit ${PLAY_PAGE}`,
     );
     if (page.length === 0) return;

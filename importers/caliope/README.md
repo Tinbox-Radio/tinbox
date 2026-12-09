@@ -31,7 +31,8 @@ CALIOPE_URL=postgres://... DATABASE_URL=postgres://... \
 - Rules, once, for a station that has none: strict rotation and no day parts, as Caliope plays;
   Tinbox's own separations (the unit of Caliope's is not known).
 - Plays: every play of the last `--history-days` days and, before that, each item's last play, so
-  the rotation carries on where Caliope left off. Caliope logs in the station's wall-clock time.
+  the rotation carries on where Caliope left off. Of spots and promos every play comes over,
+  however old: an advertiser's proof of play. Caliope logs in the station's wall-clock time.
 
 One Caliope database programmes one station. Commands Tinbox has nothing for yet (voice tracks,
 RDS, relays) are left out and listed in the report.
@@ -68,7 +69,9 @@ What comes over:
   named hour; "Equal spread" spreads the day's plays evenly over the rule's hours. A commercial
   that replaced another takes over on its day. Cancelled campaigns come in cancelled, so does one
   that was never approved.
-- A break type takes the limits of the widest ad block it stands for (spots and seconds).
+- A break type takes the limits of the widest ad block it stands for (spots and seconds), and,
+  when it has no jingles of its own, the tunes Spots plays before and after every block (its
+  `edition`), found in the library by the name of their file.
 
 Then the days that changed are planned, in the same transaction; the script lives in `apps/api`
 because planning does. Until the station has switched, Spots is the master of what it holds: a

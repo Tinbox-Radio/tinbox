@@ -26,8 +26,12 @@ One package per system a station can move from. `caliope/` is the first and the 
 - OnAir Spots (Caliope's ad planner) follows the same three layers on an export folder of CSV
   files: `spots-source.ts`, `spots-map.ts`, `spots-load.ts` (`importSpots`), links under the source
   `onair-spots`. An importer never depends on `apps/api`: what must happen after it (planning the
-  days whose ads changed) is passed in as a callback (`SpotsOptions.replan`), and
-  `apps/api/src/services/import-spots.ts` wires it to `replanAds`.
+  days whose ads changed, laying stored hours out again when break types got jingles) is passed
+  in as a callback (`SpotsOptions.replan`), and `apps/api/src/services/import-spots.ts` wires it
+  to `replanAds`.
+- The play log comes over for the rotation (a window of days plus each item's last play) and,
+  for spots and promos, in full: `readCaliopePlays(..., { everyPlayOf })`. Proof of play is asked
+  for years later.
 - Fixtures hold invented names only. A customer's export (clients, campaigns) never goes into the
   repository; `spots-fixture.ts` has rows shaped like the real ones, and `spotsFixture(days)` moves
   its two live campaigns for tests that plan against today's date.

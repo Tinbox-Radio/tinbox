@@ -191,6 +191,31 @@ export const spotsFixture = ({ spring, sale }: SpotsFixtureDays = FIXTURE_DAYS):
       [1, "Reclame 42", 2, 4, 42, 0, 300, 0, 10],
     ],
   ),
+  // The tunes the playout plays around every block.
+  edition: csv(
+    [
+      "editionid",
+      "editionname",
+      "licenseid",
+      "asciipath",
+      "tunebeforepath",
+      "tunebeforefile",
+      "tuneafterpath",
+      "tuneafterfile",
+    ],
+    [
+      [
+        1,
+        "Edition 1",
+        1,
+        "U:\\Reclame\\ASCI\\",
+        "U:\\Jingles\\Reclame\\",
+        "tune in.mp3",
+        "U:\\Jingles\\Reclame\\",
+        "tune out.mp3",
+      ],
+    ],
+  ),
 });
 
 export const SPOTS_FIXTURE: Readonly<Record<string, string>> = spotsFixture();

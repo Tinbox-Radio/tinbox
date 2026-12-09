@@ -268,9 +268,9 @@ describe("importing a Caliope station's programming", () => {
     expect(stored.map((row) => [row["title"], row["source_ref"]])).toEqual([
       ["TIJDSEIN", "1"],
       ["BINNEN", "2"],
-      ["Seaglass Jewels 031126", "5"],
+      ["Juwelen zeester 031126", "5"],
       ["BLACK VELVET", "4"],
-      ["Seaglass Jewels 031126", "7"],
+      ["Juwelen zeester 031126", "7"],
     ]);
     expect(stored[3]).toMatchObject({
       started_at: new Date("2026-12-08T07:00:00.500Z"),

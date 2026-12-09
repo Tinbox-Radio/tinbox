@@ -11,6 +11,7 @@ import type {
   SpotsRule,
   SpotsRuleCommercial,
   SpotsRuleDay,
+  SpotsTunes,
 } from "./spots-model.ts";
 
 /**
@@ -216,9 +217,23 @@ const TABLES = {
     maxlength: int,
     maxpositions: int,
   }),
+  /** One per playout the planner writes its daily file for; with the tunes around every block. */
+  edition: z.object({ editionid: int, tunebeforefile: z.string(), tuneafterfile: z.string() }),
 } as const;
 
 export const SPOTS_TABLES: readonly string[] = Object.keys(TABLES);
+
+/** A file's name without its folder and extension: `pingel 01.mp3` is known as `pingel 01`. */
+const tuneOf = (file: string): string | null => {
+  const name = (file.split(/[\\/]/).at(-1) ?? "").replace(/\.[A-Za-z0-9]{1,5}$/, "").trim();
+  return name === "" ? null : name;
+};
+
+/** The tunes of the first edition: one Spots database plans one playout. */
+function tunesOf(editions: readonly z.output<typeof TABLES.edition>[]): SpotsTunes {
+  const [first] = editions.toSorted((a, b) => a.editionid - b.editionid);
+  return { before: first ? tuneOf(first.tunebeforefile) : null, after: first ? tuneOf(first.tuneafterfile) : null };
+}
 
 function rowsOf<Row>(texts: Readonly<Record<string, string>>, name: string, schema: z.ZodType<Row>): Row[] {
   const text = texts[name];
@@ -321,6 +336,7 @@ export function spotsExportOf(texts: Readonly<Record<string, string>>): SpotsExp
       maxSpots: row.maxpositions > 0 ? row.maxpositions : null,
       maxMs: row.maxlength > 0 ? row.maxlength * 1000 : null,
     })),
+    tunes: tunesOf(rowsOf(texts, "edition", TABLES.edition)),
   };
 }
 
@@ -339,7 +355,7 @@ export async function readSpotsExport(folder: string): Promise<SpotsExport> {
   const texts: Record<string, string> = {};
   for (const name of SPOTS_TABLES) {
     try {
-      // One file after the other: there are ten, and a missing one should be named.
+      // One file after the other: there are a dozen, and a missing one should be named.
       // oxlint-disable-next-line no-await-in-loop
       texts[name] = await readFile(join(root, `${name}.csv`), "utf8");
     } catch {

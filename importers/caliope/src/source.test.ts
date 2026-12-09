@@ -101,7 +101,7 @@ describe("reading a Caliope station's programming", () => {
   let programming: CaliopeProgramming;
   const query = (text: string) => t.admin(text);
 
-  const failure = async (window: { timeZone: string; days: number }): Promise<string> => {
+  const failure = async (window: { timeZone: string; days: number; everyPlayOf?: number[] }): Promise<string> => {
     try {
       await readCaliopePlays(query, window, FIXTURE_SCHEMA).next();
     } catch (error) {
@@ -110,9 +110,13 @@ describe("reading a Caliope station's programming", () => {
     return "";
   };
 
-  const playsOf = async (days: number, timeZone = "Europe/Brussels"): Promise<CaliopePlay[][]> => {
+  const playsOf = async (
+    days: number,
+    timeZone = "Europe/Brussels",
+    everyPlayOf: number[] = [],
+  ): Promise<CaliopePlay[][]> => {
     const pages: CaliopePlay[][] = [];
-    for await (const page of readCaliopePlays(query, { timeZone, days }, FIXTURE_SCHEMA)) pages.push(page);
+    for await (const page of readCaliopePlays(query, { timeZone, days, everyPlayOf }, FIXTURE_SCHEMA)) pages.push(page);
     return pages;
   };
 
@@ -202,9 +206,23 @@ describe("reading a Caliope station's programming", () => {
     expect(first?.startedAt).toEqual(new Date("2026-06-01T12:00:00Z"));
   });
 
+  test("of the items named, every play is read, however old", async () => {
+    // A window of 30 days leaves out the plays of June, July and October.
+    expect((await playsOf(30)).map((page) => page.map((play) => play.id))).toEqual([
+      [2, 1],
+      [4, 6, 7],
+    ]);
+    // Every play of the spot and of the time signal: neither needs its last play brought along.
+    const [older, recent] = await playsOf(30, "Europe/Brussels", [26_166, 25_700]);
+    expect(older?.map((play) => play.id)).toEqual([2]);
+    expect(recent?.map((play) => play.id)).toEqual([1, 4, 5, 6, 7]);
+  });
+
   test("a time zone or a number of days that could carry SQL is refused", async () => {
     expect(await failure({ timeZone: "UTC'; drop table buma; --", days: 90 })).toContain("not a time zone");
     expect(await failure({ timeZone: "Europe/Brussels", days: 1.5 })).toContain("not a number of days");
     expect(await failure({ timeZone: "Europe/Brussels", days: -1 })).toContain("not a number of days");
+    expect(await failure({ timeZone: "Europe/Brussels", days: 90, everyPlayOf: [1.5] })).toContain("not a list");
+    expect(await failure({ timeZone: "Europe/Brussels", days: 90, everyPlayOf: [Number.NaN] })).toContain("not a list");
   });
 });

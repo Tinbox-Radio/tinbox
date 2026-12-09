@@ -44,6 +44,8 @@ export type SpotsNote = NoteOf<
   | "item_not_a_spot"
   /** An ad block of Spots that is no break type of the station: the rule plays in its other blocks, or not at all. */
   | "block_without_break_type"
+  /** The tune Spots plays before or after every block has no library item: the breaks get no such jingle. */
+  | "tune_not_in_library"
 >;
 
 /** What planning made of the days the import changed. */
@@ -66,6 +68,8 @@ export interface SpotsReport {
   campaigns: Tally & { cancelled: number };
   /** Break types that took other limits (most spots, longest) from Spots' ad blocks. */
   breakLimits: number;
+  /** Break types without jingles that got the tunes Spots plays before and after every block. */
+  breakJingles: number;
   /** The days whose ads the import changed, and what planning made of them; null when none did. */
   planning: ({ from: string; to: string } & Partial<SpotsPlanning>) | null;
   notes: SpotsNote[];
@@ -84,7 +88,15 @@ export interface SpotsOptions {
    * Plans the station's ads over the days the import changed, inside the import's transaction.
    * Without it the placements are stale until something else plans those days.
    */
-  replan?: (tx: Tx, range: { from: string; to: string }) => Promise<SpotsPlanning>;
+  replan?: (tx: Tx, range: SpotsReplan) => Promise<SpotsPlanning>;
+}
+
+export interface SpotsReplan {
+  /** The first and last day whose ads changed. */
+  from: string;
+  to: string;
+  /** Break types got jingles: every scheduled hour to come has breaks of another length. */
+  jingles: boolean;
 }
 
 type Notebook = Notes<SpotsNote["code"]>;
@@ -101,6 +113,8 @@ interface Context {
   floor: string;
   /** The first and last day whose ads changed. */
   changed: { from: string; to: string } | null;
+  /** A break type got jingles. */
+  jingles: boolean;
 }
 
 const count = (target: Tally, found: unknown, same: boolean): void => {
@@ -315,9 +329,27 @@ async function importSpotRows(
 const widest = (a: number | null, b: number | null): number | null =>
   a === null || b === null ? null : Math.max(a, b);
 
+/** The library item of each of Spots' tunes that has one: of several with the code, one that is live. */
+async function tuneItems(c: Context, tunes: readonly string[]): Promise<Map<string, string>> {
+  const itemOf = new Map<string, string>();
+  const codes = [...new Set(tunes.map(codeKey))];
+  if (codes.length === 0) return itemOf;
+  const found = await c.tx
+    .select({ id: item.id, code: item.code })
+    .from(item)
+    .where(and(eq(item.orgId, c.orgId), inArray(sql`upper(btrim(${item.code}))`, codes)))
+    .orderBy(sql`${item.archivedAt} is not null`, item.id);
+  for (const row of found) {
+    const key = codeKey(row.code ?? "");
+    if (!itemOf.has(key)) itemOf.set(key, row.id);
+  }
+  return itemOf;
+}
+
 /**
  * The station's break type for each of Spots' ad blocks, by the block's minute. A break type takes
- * the limits of its blocks: the most spots and the longest a block may be.
+ * the limits of its blocks: the most spots and the longest a block may be. One without jingles
+ * takes the tunes Spots plays before and after every block; jingles it has are Tinbox's own.
  */
 async function breakTypesOfBlocks(
   c: Context,
@@ -326,7 +358,14 @@ async function breakTypesOfBlocks(
   names: ReadonlyMap<number, string>,
 ): Promise<Map<number, string>> {
   const types = await c.tx
-    .select({ id: breakType.id, nameKey: breakType.nameKey, maxSpots: breakType.maxSpots, maxMs: breakType.maxMs })
+    .select({
+      id: breakType.id,
+      nameKey: breakType.nameKey,
+      maxSpots: breakType.maxSpots,
+      maxMs: breakType.maxMs,
+      openItemId: breakType.openItemId,
+      closeItemId: breakType.closeItemId,
+    })
     .from(breakType)
     .where(and(eq(breakType.orgId, c.orgId), eq(breakType.stationId, c.stationId), isNull(breakType.archivedAt)));
   const live = new Set(types.map((type) => type.id));
@@ -352,26 +391,56 @@ async function breakTypesOfBlocks(
       maxMs: known ? widest(known.maxMs, block.maxMs) : block.maxMs,
     });
   }
+  const { before, after } = source.tunes;
+  const mappedTypes = new Set(typeOf.values());
+  const tuneOf =
+    mappedTypes.size > 0
+      ? await tuneItems(
+          c,
+          [before, after].flatMap((tune) => tune ?? []),
+        )
+      : new Map();
+  const jingleOf = (tune: string | null): string | null => {
+    if (tune === null || mappedTypes.size === 0) return null;
+    const found = tuneOf.get(codeKey(tune));
+    if (found === undefined) c.notes.add("tune_not_in_library", tune);
+    return found ?? null;
+  };
+  const open = jingleOf(before);
+  const close = jingleOf(after);
+
   const writes: (() => Promise<unknown>)[] = [];
+  let limited = false;
   for (const type of types) {
+    if (!mappedTypes.has(type.id)) continue;
     const limit = limits.get(type.id);
-    if (!limit || (limit.maxSpots === type.maxSpots && limit.maxMs === type.maxMs)) continue;
-    c.report.breakLimits++;
+    const newLimit = limit && (limit.maxSpots !== type.maxSpots || limit.maxMs !== type.maxMs) ? limit : null;
+    const jingles = {
+      ...(type.openItemId === null && open !== null ? { openItemId: open } : {}),
+      ...(type.closeItemId === null && close !== null ? { closeItemId: close } : {}),
+    };
+    const newJingles = Object.keys(jingles).length > 0;
+    if (!newLimit && !newJingles) continue;
+    if (newLimit) c.report.breakLimits++;
+    if (newJingles) c.report.breakJingles++;
+    limited ||= newLimit !== null;
+    c.jingles ||= newJingles;
     writes.push(() =>
       c.tx
         .update(breakType)
-        .set({ ...limit, updatedAt: c.now })
+        .set({ ...newLimit, ...jingles, updatedAt: c.now })
         .where(eq(breakType.id, type.id)),
     );
   }
-  if (writes.length > 0) {
-    // What a break may hold decides what fits: every day to come is planned again.
+  if (limited || c.jingles) {
+    // What a break may hold decides what fits, and a jingle makes it longer: every day to come
+    // is planned again.
     const last = mapped.campaigns
       .filter((entry) => !entry.cancelled)
       .map((entry) => entry.endsOn)
       .toSorted()
       .at(-1);
-    if (last !== undefined) touch(c, c.floor, last);
+    touch(c, c.floor, last !== undefined && last > c.floor ? last : c.floor);
   }
   await inOrder(writes);
   return typeOf;
@@ -669,6 +738,7 @@ export async function importSpots(
       spots: { ...tally(), missing: 0 },
       campaigns: { ...tally(), cancelled: 0 },
       breakLimits: 0,
+      breakJingles: 0,
       planning: null,
       notes: [],
     };
@@ -677,7 +747,18 @@ export async function importSpots(
     for (const note of mapped.notes) notes.add(note.code, note.example);
     // Two days back covers every time zone's "today".
     const floor = new Date(options.now.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
-    const c: Context = { tx, orgId, stationId, now: options.now, links, notes, report, floor, changed: null };
+    const c: Context = {
+      tx,
+      orgId,
+      stationId,
+      now: options.now,
+      links,
+      notes,
+      report,
+      floor,
+      changed: null,
+      jingles: false,
+    };
 
     const sectorOf = await importSectors(c, mapped);
     const advertiserOf = await importAdvertisers(c, mapped, sectorOf);
@@ -687,7 +768,8 @@ export async function importSpots(
     await links.save(tx);
 
     if (c.changed) {
-      report.planning = { ...c.changed, ...(options.replan ? await options.replan(tx, c.changed) : {}) };
+      const planned = options.replan ? await options.replan(tx, { ...c.changed, jingles: c.jingles }) : {};
+      report.planning = { ...c.changed, ...planned };
     }
     report.notes = notes.list();
     await tx.insert(auditLog).values({
@@ -722,6 +804,7 @@ const NOTE_TEXT: Record<SpotsNote["code"], string> = {
   code_on_several_items: "codes are on several library items: the one that can still play is the spot",
   item_not_a_spot: "commercials are a song or a jingle in the library: not made a spot",
   block_without_break_type: "ad blocks of Spots are no break type of the station: rules cannot play there",
+  tune_not_in_library: "tunes Spots plays around every block are not in the library: the breaks get no such jingle",
 };
 
 const line = (label: string, t: Tally, more = ""): string =>
@@ -742,6 +825,9 @@ export function describeSpotsReport(report: SpotsReport): string {
   ];
   if (report.breakLimits > 0) {
     lines.push(`Break types that took their limits from Spots' ad blocks: ${report.breakLimits}.`);
+  }
+  if (report.breakJingles > 0) {
+    lines.push(`Break types that took the tunes Spots plays around every block: ${report.breakJingles}.`);
   }
   if (report.planning === null) lines.push("No day's ads changed.");
   else if (report.planning.placed === undefined) {
