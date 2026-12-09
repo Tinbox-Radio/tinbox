@@ -194,8 +194,24 @@ const RULES_SAID: Readonly<Record<Rule, string>> = {
 /** A break nobody booked, a bulletin without length: it keeps its place in the hour and takes no time. */
 const isEmpty = (entry: ScheduleEntry): boolean => entry.kind !== "item" && entry.durationMs <= 0;
 
+/**
+ * The rules a pick of the generator breaks, as far as the hour can still say it. That an item
+ * stands twice in its hour is read from the hour as it lies now: once the other one was
+ * replaced, the pick breaks nothing. How far the same artist or title is depends on what plays
+ * around the hour, so that stays the generator's word.
+ */
+function brokenOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">): Rule[] {
+  if (entry.origin !== "category") return [];
+  const broken = entry.why?.broken ?? [];
+  if (!broken.includes("same_hour")) return broken;
+  const twice = hour.entries.some(
+    (other) => other.id !== entry.id && other.kind === "item" && other.itemId !== null && other.itemId === entry.itemId,
+  );
+  return twice ? broken : broken.filter((rule) => rule !== "same_hour");
+}
+
 /** What to know about an entry at a glance, as badges. */
-function checksOf(entry: ScheduleEntry, names: Names): Check[] {
+function checksOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">, names: Names): Check[] {
   if (isEmpty(entry)) return [{ word: entry.kind === "break" ? "Nothing booked" : "Nothing to play", tone: "neutral" }];
   const problem = problemOf(entry, names);
   const checks: Check[] = problem === null ? [] : [{ word: PROBLEMS[problem].badge, tone: "warning" }];
@@ -205,7 +221,7 @@ function checksOf(entry: ScheduleEntry, names: Names): Check[] {
   if (entry.origin === "manual") {
     checks.push({ word: "Placed by hand", tone: "neutral" });
   } else if (entry.origin === "category") {
-    const broken = entry.why?.broken ?? [];
+    const broken = brokenOf(entry, hour);
     for (const rule of broken) checks.push({ word: RULE_BADGES[rule], tone: "warning" });
     if (broken.length === 0) checks.push({ word: "Rules met", tone: "ok" });
     if (entry.locked) checks.push({ word: "Locked", tone: "neutral" });
@@ -271,7 +287,7 @@ export function planRows(hour: ScheduleHour, names: Names): PlanRow[] {
       airMs: air.get(entry.id) ?? null,
       // A break nobody booked is not waiting for its turn: it has nothing to play.
       reserve: entry.reserve && !isEmpty(entry),
-      checks: [...checksOf(entry, names), ...cutOf(entry.durationMs, air.get(entry.id))],
+      checks: [...checksOf(entry, hour, names), ...cutOf(entry.durationMs, air.get(entry.id))],
     };
   });
 }
@@ -330,7 +346,7 @@ export function hourStats(hour: ScheduleHour, names: Names): HourStats {
     }
     if (entry.origin === "category") {
       stats.picks.count += 1;
-      if ((entry.why?.broken ?? []).length === 0) stats.picks.met += 1;
+      if (brokenOf(entry, hour).length === 0) stats.picks.met += 1;
     }
   }
   stats.filledMs = Math.min(HOUR_MS, stats.filledMs);
@@ -401,7 +417,7 @@ export function hourNotes(hour: ScheduleHour, names: Names, timeZone: string): s
         `${title} starts ${lengthWords(entry.start.offsetMs - offsetMs)} before its time, at ${at(offsetMs)}: everything before it has played by then.`,
       );
     }
-    const broken = entry.origin === "category" ? (entry.why?.broken ?? []) : [];
+    const broken = brokenOf(entry, hour);
     if (broken.length > 0) {
       const said = broken.map((rule) => RULES_SAID[rule]).join(" and ");
       say(`${title} at ${at(offsetMs)} ${said}. Nothing else in its categories did better.`);

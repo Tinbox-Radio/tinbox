@@ -154,6 +154,10 @@ const planned = (): ScheduleHour =>
     ],
   });
 
+/** A long item that takes the hour to its end, so that nothing is open. */
+const filler = (): ScheduleEntry =>
+  entry({ itemId: "item_promo", categoryIds: ["cat_promos"], offsetMs: 12 * MINUTE, durationMs: 48 * MINUTE });
+
 /** The category and the badges of an hour's only entry. */
 const category = (over: Partial<ScheduleEntry>): string | null =>
   planRows(hour({ entries: [entry(over)] }), names)[0]?.category ?? null;
@@ -326,10 +330,10 @@ describe("the rows of an hour", () => {
   test("what a person did to an entry shows", () => {
     expect(checks({ origin: "manual", locked: true, why: null })).toEqual(["Placed by hand"]);
     expect(checks({ locked: true })).toEqual(["Rules met", "Locked"]);
-    expect(checks({ why: { broken: ["title_separation", "day_part", "same_hour"] } })).toEqual([
+    expect(checks({ why: { broken: ["title_separation", "artist_separation", "day_part"] } })).toEqual([
       "Title separation",
+      "Artist separation",
       "Outside its hours",
-      "Twice this hour",
     ]);
     expect(checks({ start: { kind: "soft", offsetMs: 30 * MINUTE }, origin: "fixed", why: null })).toEqual([
       "Soft start",
@@ -472,6 +476,31 @@ describe("what to look at in an hour", () => {
       ],
     });
     expect(hourNotes(warned, names, ZONE)).toEqual([]);
+  });
+
+  test("a pick that stood twice in its hour is said only as long as the other one is still there", () => {
+    const twice = entry({ offsetMs: 8 * MINUTE, why: { broken: ["same_hour"] } });
+    const full = (first: ScheduleEntry): ScheduleHour =>
+      hour({
+        endsWith: "overrun",
+        entries: [first, entry({ itemId: "item_wall", offsetMs: 4 * MINUTE }), twice, filler()],
+      });
+    const badges = (one: ScheduleHour): string[] =>
+      (planRows(one, names).find((row) => row.id === twice.id)?.checks ?? []).map((check) => check.word);
+
+    // As the generator left it: the same song opens the hour.
+    const generated = full(entry({ offsetMs: 0 }));
+    expect(badges(generated)).toEqual(["Twice this hour"]);
+    expect(hourNotes(generated, names, ZONE)).toEqual([
+      "“Low Tide” at 14:08:00 plays a second time in this hour. Nothing else in its categories did better.",
+    ]);
+    expect(hourStats(generated, names).picks).toEqual({ count: 4, met: 3 });
+
+    // A person put another song at the top of the hour: what the generator once said is no longer so.
+    const changed = full(entry({ itemId: "item_kites", origin: "manual", why: null, locked: true, offsetMs: 0 }));
+    expect(badges(changed)).toEqual(["Rules met"]);
+    expect(hourNotes(changed, names, ZONE)).toEqual([]);
+    expect(hourStats(changed, names).picks).toEqual({ count: 3, met: 3 });
   });
 
   test("time that is open before a fixed start, and a soft start that comes early", () => {

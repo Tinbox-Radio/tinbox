@@ -296,6 +296,19 @@ const SONGS: readonly Song[] = [
   song("Tin Roof Rain", "Sander Okoro", "Hits", 3, 40, 7),
 ];
 const SONGS_BEFORE_IDENT = 8;
+/**
+ * The rest of the library. An hour takes seventeen songs, so the generator needs more than that
+ * to fill one without playing a song twice in it.
+ */
+const MORE_SONGS: readonly Song[] = [
+  song("Lighthouse Keeper", "Les Cabines", "Gold", 3, 55, 10),
+  song("Night Bus Home", "Callum Reyes", "Hits", 3, 26, 6),
+  song("Windbreak", "The Breakwaters", "Hits", 4, 11, 12),
+  song("Deck Chairs", "Rosa and the Regulars", "Gold", 3, 38, 9),
+  song("Sea Glass", "Mila Verstraete", "Hits", 3, 49, 7),
+  song("Last Tram to the Coast", "Sander Okoro", "Hits", 4, 3, 11),
+  song("Promenade", "Les Cabines", "Gold", 3, 33, 8),
+];
 /** Where a song starts in its file, and how much of the file is left where the next clip takes over. */
 const LEAD_MS = 300;
 const TAIL_MS = 3 * SECOND;
@@ -371,8 +384,7 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
     Hits: await library("making a category", "/categories", { name: "Hits" }),
     Gold: await library("making a category", "/categories", { name: "Gold" }),
   };
-  const songs: string[] = [];
-  for (const one of SONGS) {
+  const addSong = async (one: Song): Promise<string> => {
     const id = await library(`adding the song ${one.title}`, "/items", {
       kind: "song",
       title: one.title,
@@ -386,8 +398,11 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
       },
     });
     if (one.audio !== false) await giveAudio(app, scene.orgId, id, LEAD_MS + one.onAirMs + TAIL_MS);
-    songs.push(id);
-  }
+    return id;
+  };
+  const songs: string[] = [];
+  for (const one of SONGS) songs.push(await addSong(one));
+  for (const one of MORE_SONGS) await addSong(one);
   const short = async (kind: "jingle" | "spot", title: string, lengthMs: number, code?: string): Promise<string> => {
     const id = await library(`adding ${title}`, "/items", { kind, title, cues: { outMs: lengthMs }, code });
     await giveAudio(app, scene.orgId, id, lengthMs);

@@ -46,7 +46,9 @@
   plays (`hourNotes`). The notes are told from the entries as they lie now, never from the
   generator's stored warnings, which go stale once a person changes the hour: only what left
   no entry behind (no clock, a place that found nothing, an item that got no place) is the
-  generator's word. An item that cannot play says so (`problems` of the reply). What is today
+  generator's word. A pick's broken rules are the generator's too (`why.broken`), except
+  "twice this hour", which holds only while the item still stands twice in the hour
+  (`brokenOf`). An item that cannot play says so (`problems` of the reply). What is today
   and which hour is on air come from the browser's clock (`useNow`); the day is read once and
   again after a change (everything under `stationKey` is asked again).
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
