@@ -62,6 +62,7 @@ impl fmt::Display for IdentityError {
 impl std::error::Error for IdentityError {}
 
 /// The box's Ed25519 key.
+#[derive(Clone)]
 pub struct Keys(SigningKey);
 
 /// Never prints the key.
@@ -110,7 +111,7 @@ fn broken_key(e: &dyn fmt::Display) -> IdentityError {
 }
 
 /// A box that has enrolled.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Identity {
     /// Where the cloud is: the address the box enrolled at.
     pub cloud: String,

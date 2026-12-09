@@ -1,10 +1,12 @@
 /**
  * The real box agent against the real API: the program `tinbox-agent` (box/crates/agent) is run
  * as a box runs it, with the API listening on a port of this machine. It proves that the two
- * sides of the contract meet: the Rust agent enrols, signs in and fetches what this API gives.
+ * sides of the contract meet: the Rust agent enrols, signs in and fetches what this API gives,
+ * and what the real engine (`tinbox-engine`) then plays comes back as plays.
  *
- * Needs the agent built (`cargo build --release -p tinbox-agent`, or `TINBOX_AGENT_BIN`). Without
- * it these tests are skipped, except where `TINBOX_REQUIRE_AGENT=1` says it must be there (CI).
+ * Needs both built (`cargo build --release -p tinbox-agent -p tinbox-engine`, or `TINBOX_AGENT_BIN`
+ * and `TINBOX_ENGINE_BIN`). Without the agent these tests are skipped, and without the engine the
+ * one that needs it, except where `TINBOX_REQUIRE_AGENT=1` says they must be there (CI).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DayLog, FeedEdition, Clip } from "@tinbox/contract";
@@ -20,15 +22,20 @@ import { createTestApp, type Person, type Reply, type TestApp } from "./testing.
 
 const WORKSPACE = join(import.meta.dir, "..", "..", "..");
 
-/** Where the agent is: `TINBOX_AGENT_BIN`, or the workspace's own build (release first). */
-function findAgentBinary(env: Record<string, string | undefined> = process.env): string | null {
-  const named = env["TINBOX_AGENT_BIN"];
+/** Where a program of the box is: the variable that names it, or the workspace's own build (release first). */
+function findBinary(
+  program: string,
+  variable: string,
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const named = env[variable];
   if (named) return existsSync(named) ? named : null;
-  const builds = ["release", "debug"].map((profile) => join(WORKSPACE, "target", profile, "tinbox-agent"));
+  const builds = ["release", "debug"].map((profile) => join(WORKSPACE, "target", profile, program));
   return builds.find((build) => existsSync(build)) ?? null;
 }
 
-const binary = findAgentBinary();
+const binary = findBinary("tinbox-agent", "TINBOX_AGENT_BIN");
+const engineBinary = findBinary("tinbox-engine", "TINBOX_ENGINE_BIN");
 const required = process.env["TINBOX_REQUIRE_AGENT"] === "1";
 
 const ZONE = "Europe/Brussels";
@@ -64,11 +71,11 @@ const made = (reply: Reply): string => {
   return Id.parse(reply.body).id;
 };
 
-/** Runs the agent as a box does and waits for it to end. */
-const agent = async (...words: string[]): Promise<{ code: number; out: string[]; err: string }> => {
-  if (binary === null) throw new Error("no agent");
-  // An empty environment: the agent takes nothing from it.
-  const child = Bun.spawn([binary, ...words], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: {} });
+/** Runs a program of the box as a box does and waits for it to end. */
+const program = async (path: string | null, words: string[]): Promise<{ code: number; out: string[]; err: string }> => {
+  if (path === null) throw new Error("not built");
+  // An empty environment: the box's programs take nothing from it.
+  const child = Bun.spawn([path, ...words], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: {} });
   const [out, err, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -76,9 +83,12 @@ const agent = async (...words: string[]): Promise<{ code: number; out: string[];
   ]);
   return { code, out: out.split("\n").filter((line) => line !== ""), err };
 };
+const agent = (...words: string[]) => program(binary, words);
+const engine = (...words: string[]) => program(engineBinary, words);
 
-test.skipIf(!required)("the agent is built where it must be", () => {
+test.skipIf(!required)("the agent and the engine are built where they must be", () => {
   expect(binary).not.toBeNull();
+  expect(engineBinary).not.toBeNull();
 });
 
 describe.skipIf(binary === null)("the box agent with the API", () => {
@@ -105,6 +115,22 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       folder("state"),
       "--media",
       folder("media"),
+      "--reserve-mb",
+      "0",
+    );
+
+  /** One pass that also reports what the engine wrote down. */
+  const syncAndReport = () =>
+    agent(
+      "sync",
+      "--data",
+      folder("data"),
+      "--state",
+      folder("state"),
+      "--media",
+      folder("media"),
+      "--journal",
+      folder("journal"),
       "--reserve-mb",
       "0",
     );
@@ -311,6 +337,111 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
     expect(editions[0]?.clip.sha256).toBe(news.sha256);
     expect((await held()).get(news.sha256)).toBe(news.bytes);
   });
+
+  test.skipIf(engineBinary === null)(
+    "what the engine plays comes back as plays",
+    async () => {
+      // The agent is there first: its outbox is new and reports what airs from now on.
+      const before = await syncAndReport();
+      expect(before.err).toBe("");
+      expect(before.code).toBe(0);
+      const opened = before.out.find((line) => line.startsWith("reports: "));
+      expect(opened).toMatch(/^reports: a new outbox, [0-9a-f]{16}; what airs from now on is reported$/);
+      const outbox = /outbox, ([0-9a-f]{16});/.exec(opened ?? "")?.[1] ?? "";
+      expect(before.out.at(-1)).toBe("the cloud has everything this box had to report");
+      expect((await stat(join(folder("data"), "outbox.db"))).isFile()).toBe(true);
+
+      // The engine plays what the agent fetched, to nobody, for four seconds, and writes down every
+      // clip that leaves the air.
+      const played = await engine(
+        "run",
+        "--state",
+        folder("state"),
+        "--media",
+        folder("media"),
+        "--output",
+        "null",
+        "--journal",
+        folder("journal"),
+        "--seconds",
+        "4",
+      );
+      expect(played.err).toBe("");
+      expect(played.code).toBe(0);
+      expect(played.out.filter((line) => line.includes("failed") || line.startsWith("journal:"))).toEqual([]);
+      const leftTheAir = played.out.filter((line) => / (ended|was cut|broke) .* after \d+ ms$/.test(line));
+      expect(leftTheAir.length).toBeGreaterThan(0);
+      expect((await readdir(folder("journal"))).toSorted()).toEqual(["0000000001.jsonl"]);
+
+      const after = await syncAndReport();
+      expect(after.err).toBe("");
+      expect(after.code).toBe(0);
+      expect(after.out).toContain(`reports: outbox ${outbox}; entries waiting for the cloud: 0`);
+      expect(after.out.at(-1)).toBe("the cloud has everything this box had to report");
+
+      // The cloud holds every line, numbered from one, as the contract spells an entry.
+      const AsRun = z.object({
+        kind: z.literal("as_run"),
+        seq: z.number(),
+        at: z.string(),
+        entryId: z.string().nullable(),
+        part: z.string(),
+        itemId: z.string(),
+        editionId: z.string().nullable(),
+        playedMs: z.number(),
+        ending: z.string(),
+      });
+      const kept = await api.t.admin(
+        "select seq::int as seq, outbox_id, body::text as body from box_entry where box_id = $1 order by seq",
+        [box.id],
+      );
+      expect(kept.map((row) => row["seq"])).toEqual(leftTheAir.map((_, index) => index + 1));
+      expect(new Set(kept.map((row) => row["outbox_id"]))).toEqual(new Set([outbox]));
+      const entries = kept.map((row) => AsRun.parse(JSON.parse(z.string().parse(row["body"]))));
+      const started = api.now().getTime();
+      for (const entry of entries) {
+        expect(Math.abs(new Date(entry.at).getTime() - started)).toBeLessThan(120_000);
+        expect(entry.playedMs).toBeGreaterThan(0);
+        expect(entry.playedMs).toBeLessThanOrEqual(2000);
+      }
+
+      // And every song among them is a play of that item at this station, from when it went on
+      // air to when the next clip took over. (A bulletin is not a play of a library item.)
+      const songs = entries.filter((entry) => entry.editionId === null);
+      expect(songs.length).toBeGreaterThan(0);
+      const plays = await api.t.admin(
+        `select item_id, source_ref, started_at, ended_at from play
+       where org_id = $1 and station_id = $2 and source = 'box' order by source_ref`,
+        [org.orgId, station],
+      );
+      const library = await api.t.admin("select id from item where org_id = $1", [org.orgId]);
+      const items = new Set(library.map((row) => row["id"]));
+      expect(
+        plays.map((row) => ({
+          itemId: row["item_id"],
+          ref: row["source_ref"],
+          startedAt: z.date().parse(row["started_at"]).getTime(),
+          endedAt: z.date().parse(row["ended_at"]).getTime(),
+        })),
+      ).toEqual(
+        songs.map((entry) => ({
+          itemId: entry.itemId,
+          ref: `${box.id}:${outbox}:${String(entry.seq)}`,
+          startedAt: new Date(entry.at).getTime(),
+          endedAt: new Date(entry.at).getTime() + entry.playedMs,
+        })),
+      );
+      for (const entry of songs) expect(items.has(entry.itemId)).toBe(true);
+
+      // Nothing is said twice: another pass sends nothing.
+      const again = await syncAndReport();
+      expect(again.code).toBe(0);
+      const [count] = await api.t.admin("select count(*)::int as n from box_entry where box_id = $1", [box.id]);
+      expect(count?.["n"]).toBe(entries.length);
+      // The engine plays in real time, so this test takes as long as it plays.
+    },
+    30_000,
+  );
 
   test("a box whose access is taken away is told so and keeps what it has", async () => {
     expect((await atStation("DELETE", `/boxes/${box.id}`)).status).toBe(200);

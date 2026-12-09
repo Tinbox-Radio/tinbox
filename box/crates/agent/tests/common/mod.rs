@@ -18,7 +18,7 @@ use std::{
     thread,
 };
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tinbox_agent::http::HttpCloud;
 
 /// What the server was asked.
@@ -49,6 +49,8 @@ pub struct Answer {
     body: Vec<u8>,
     /// The length the answer claims, when that is not the length of what is sent.
     claims: Option<usize>,
+    /// The body is made from the request: what the cloud says to an outbox batch.
+    acks: bool,
 }
 
 impl Answer {
@@ -58,7 +60,16 @@ impl Answer {
             headers: Vec::new(),
             body: Vec::new(),
             claims: None,
+            acks: false,
         }
+    }
+
+    /// Answers an outbox batch as the cloud does when it keeps every entry: with the
+    /// highest number in it.
+    pub fn ack() -> Self {
+        let mut answer = Self::new(200).header("content-type", "application/json");
+        answer.acks = true;
+        answer
     }
 
     pub fn json(status: u16, body: &Value) -> Self {
@@ -104,6 +115,18 @@ impl Server {
                     return;
                 };
                 if let Some(request) = read_request(&stream) {
+                    let answer = if answer.acks {
+                        let highest = request.json()["entries"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|entry| entry["seq"].as_u64().unwrap())
+                            .max()
+                            .unwrap();
+                        answer.body(json!({ "highestSeq": highest }).to_string().into_bytes())
+                    } else {
+                        answer
+                    };
                     log.lock().unwrap().push(request);
                     // A client that has gone away is its own test's business.
                     let _ = write_answer(stream, &answer);

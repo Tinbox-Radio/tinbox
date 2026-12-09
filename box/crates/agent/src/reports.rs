@@ -1,0 +1,409 @@
+//! Telling the cloud what the box did: the engine's journal goes into the outbox, and the
+//! outbox goes to the cloud.
+//!
+//! [`Reports::step`] does a little and says what the caller should do next, like the step
+//! of keeping in step, and next to it: its own session, its own waits. What it is given to
+//! say is only what a person has to know. The line being down is said by the side that
+//! keeps in step; here the entries wait, and when the cloud has them again that is said
+//! once, with how many.
+//!
+//! Rules:
+//!
+//! - Entries go up in the order of their numbers, 500 at a time, and leave the outbox when
+//!   the cloud's answer says it holds them. An answer that got lost costs a second
+//!   sending, which changes nothing in the cloud.
+//! - When the cloud says no to a batch, the next one is half as long, down to one entry;
+//!   every batch it takes doubles the next again. An entry it refuses alone is set aside,
+//!   and is dropped once the cloud takes an entry after it: then it was that entry.
+//! - When it refuses more than three in a row alone, it is not the entries: nothing is
+//!   dropped, it is said once, and everything is tried again later.
+//! - A new outbox reports what airs from then on, not what the journal held before: that
+//!   was another box's, or was reported under another name already.
+
+use std::{fmt, path::PathBuf, time::Duration};
+
+use chrono::{DateTime, Utc};
+use tinbox_contract::box_v1::OutboxBatch;
+use tokio::time::Instant;
+
+use crate::{
+    backoff::Backoff,
+    cloud::{Cloud, CloudError},
+    journal,
+    outbox::{Outbox, OutboxError},
+    session::Session,
+};
+
+/// Entries in one request. The contract allows a thousand.
+pub const BATCH: usize = 500;
+
+/// Journal lines taken in at one step.
+const TAKE: usize = 500;
+
+/// The journal is looked at this often.
+pub const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// Entries the cloud may refuse one after the other, each alone, before it is taken to
+/// refuse everything.
+const SET_ASIDE: usize = 3;
+
+/// What the caller does after a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// There is more to do at once.
+    Again,
+    /// Nothing to do for this long.
+    Rest(Duration),
+}
+
+/// Something a person has to know, a line each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// The journal's files have lower numbers, or are shorter, than what was read.
+    JournalNew,
+    /// The engine removed files before the agent read them.
+    Missed,
+    /// Lines that are not what the engine writes, or that the contract has no entry for.
+    Unreadable { lines: u64 },
+    /// More entries than the outbox keeps.
+    Overflow { dropped: u64 },
+    /// Entries that could not be read back from the outbox.
+    Lost { entries: u64 },
+    /// Entries had to wait; the cloud has them now.
+    CaughtUp { entries: u64 },
+    /// The cloud refused these alone and took one after them.
+    Dropped {
+        entries: usize,
+        status: u16,
+        code: String,
+    },
+    /// The cloud refuses one entry after the other.
+    Refusing { status: u16, code: String },
+    /// The cloud answered a report with something that is not an answer to it.
+    NotUnderstood(String),
+    /// The cloud holds numbers of this outbox that the outbox never gave.
+    Renewed,
+    /// The journal or the outbox could not be read or written.
+    Trouble(String),
+}
+
+impl fmt::Display for Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::JournalNew => f.write_str(
+                "reports: the engine's journal is not the one read before; it is read from its start",
+            ),
+            Self::Missed => f.write_str(
+                "reports: part of the engine's journal was removed before it was read; \
+                 what aired then is not reported",
+            ),
+            Self::Unreadable { lines } => write!(
+                f,
+                "reports: lines of the engine's journal that could not be read, and are left out: {lines}"
+            ),
+            Self::Overflow { dropped } => write!(
+                f,
+                "reports: the outbox is full; oldest entries dropped: {dropped}"
+            ),
+            Self::Lost { entries } => write!(
+                f,
+                "reports: entries of the outbox that could not be read back, and are gone: {entries}"
+            ),
+            Self::CaughtUp { entries } => write!(
+                f,
+                "reports: the cloud has what was waiting; entries sent: {entries}"
+            ),
+            Self::Dropped {
+                entries,
+                status,
+                code,
+            } => write!(
+                f,
+                "reports: the cloud refuses entries ({status} {code}) and takes what comes \
+                 after them; dropped: {entries}"
+            ),
+            Self::Refusing { status, code } => write!(
+                f,
+                "reports: the cloud refuses what this box reports ({status} {code}); \
+                 it is kept and tried again"
+            ),
+            Self::NotUnderstood(why) => write!(
+                f,
+                "reports: the cloud's answer is not understood ({why}); \
+                 what was sent is kept and tried again"
+            ),
+            Self::Renewed => f.write_str(
+                "reports: the cloud holds entries of this outbox that it never sent; \
+                 the outbox goes on under a new name",
+            ),
+            Self::Trouble(what) => write!(f, "reports: {what}"),
+        }
+    }
+}
+
+/// Says a note unless it is the one said last in this place.
+fn once(said: &mut Option<String>, note: Note, say: &mut dyn FnMut(Note)) {
+    let text = note.to_string();
+    if said.as_deref() != Some(text.as_str()) {
+        *said = Some(text);
+        say(note);
+    }
+}
+
+/// How a try to send ended.
+enum Sent {
+    /// There was nothing to send, or the outbox is empty now.
+    Nothing,
+    /// There is more to send at once.
+    More,
+    /// It did not work; later.
+    Failed,
+}
+
+/// The box's reports on their way to the cloud.
+#[derive(Debug)]
+pub struct Reports<C> {
+    session: Session<C>,
+    outbox: Outbox,
+    journal: PathBuf,
+    /// As many entries go in the next batch.
+    limit: usize,
+    /// Entries the cloud refused when they came alone: the lowest numbers in the outbox.
+    set_aside: Vec<u64>,
+    /// What the cloud said to them.
+    refusal: Option<(u16, String)>,
+    backoff: Backoff,
+    /// Nothing is sent before this.
+    not_before: Option<Instant>,
+    /// Entries sent since they first had to wait; `None` while nothing waits.
+    behind: Option<u64>,
+    said_here: Option<String>,
+    said_cloud: Option<String>,
+}
+
+impl<C: Cloud> Reports<C> {
+    /// `journal` is the folder the engine writes what it played to.
+    pub fn new(session: Session<C>, outbox: Outbox, journal: impl Into<PathBuf>) -> Self {
+        // What an earlier run left in the outbox has been waiting.
+        let behind = outbox.waiting().ok().filter(|left| *left > 0).map(|_| 0);
+        Self {
+            session,
+            outbox,
+            journal: journal.into(),
+            limit: BATCH,
+            set_aside: Vec::new(),
+            refusal: None,
+            backoff: Backoff::default(),
+            not_before: None,
+            behind,
+            said_here: None,
+            said_cloud: None,
+        }
+    }
+
+    pub const fn outbox(&self) -> &Outbox {
+        &self.outbox
+    }
+
+    /// Sending did not work the last time and waits for its next try.
+    #[must_use]
+    pub const fn held_up(&self) -> bool {
+        self.not_before.is_some()
+    }
+
+    /// Takes in what the engine wrote, sends what the outbox holds, and says what to do
+    /// next. `random` spreads the wait after a failure.
+    pub async fn step(
+        &mut self,
+        wall: DateTime<Utc>,
+        random: u32,
+        say: &mut dyn FnMut(Note),
+    ) -> Pace {
+        let more = match self.take_in(say) {
+            Ok(more) => {
+                self.said_here = None;
+                more
+            }
+            Err(what) => {
+                once(&mut self.said_here, Note::Trouble(what), say);
+                false
+            }
+        };
+        let now = Instant::now();
+        if let Some(at) = self.not_before
+            && now < at
+        {
+            return if more {
+                Pace::Again
+            } else {
+                Pace::Rest((at - now).min(LOOK_EVERY))
+            };
+        }
+        let sent = match self.send(wall, say).await {
+            Ok(sent) => sent,
+            Err(e) => {
+                once(&mut self.said_here, Note::Trouble(e.to_string()), say);
+                Sent::Failed
+            }
+        };
+        match sent {
+            Sent::More => Pace::Again,
+            Sent::Nothing if more => Pace::Again,
+            Sent::Nothing => Pace::Rest(LOOK_EVERY),
+            Sent::Failed => {
+                let wait = self.backoff.next(random);
+                self.not_before = Some(Instant::now() + wait);
+                if more {
+                    Pace::Again
+                } else {
+                    Pace::Rest(wait.min(LOOK_EVERY))
+                }
+            }
+        }
+    }
+
+    /// Makes the journal's new lines entries. True when the journal has more.
+    fn take_in(&mut self, say: &mut dyn FnMut(Note)) -> Result<bool, String> {
+        let journal_error = |e: std::io::Error| format!("cannot read the engine's journal: {e}");
+        let Some(from) = self.outbox.cursor().map_err(|e| e.to_string())? else {
+            // A new outbox: what airs from now on.
+            let end = journal::end(&self.journal).map_err(journal_error)?;
+            self.outbox.place(end).map_err(|e| e.to_string())?;
+            return Ok(false);
+        };
+        let found = journal::read(&self.journal, from, TAKE).map_err(journal_error)?;
+        if found.cursor == from {
+            return Ok(false);
+        }
+        let taken = self
+            .outbox
+            .take_in(&found.lines, found.cursor)
+            .map_err(|e| e.to_string())?;
+        if found.made_new {
+            say(Note::JournalNew);
+        }
+        if found.missed {
+            say(Note::Missed);
+        }
+        let unreadable = found.unreadable + taken.unfit;
+        if unreadable > 0 {
+            say(Note::Unreadable { lines: unreadable });
+        }
+        if taken.dropped > 0 {
+            say(Note::Overflow {
+                dropped: taken.dropped,
+            });
+        }
+        Ok(found.more)
+    }
+
+    /// Sends the next batch and takes the answer in.
+    async fn send(
+        &mut self,
+        wall: DateTime<Utc>,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<Sent, OutboxError> {
+        let after = self.set_aside.last().copied().unwrap_or(0);
+        let batch = self.outbox.batch(after, self.limit)?;
+        if batch.unreadable > 0 {
+            say(Note::Lost {
+                entries: batch.unreadable,
+            });
+        }
+        let Some(last) = batch.last else {
+            return Ok(Sent::Nothing);
+        };
+        let count = batch.entries.len();
+        let request = OutboxBatch {
+            box_id: self.session.identity().box_id.clone(),
+            outbox_id: self.outbox.id().clone(),
+            entries: batch.entries,
+        };
+        let answer = self
+            .session
+            .ask(wall, async |cloud, token| {
+                cloud.outbox(token, &request).await
+            })
+            .await;
+        match answer {
+            Ok(ack) if ack.highest_seq > self.outbox.highest_given()? => {
+                // Numbers this outbox never gave: its name was used before (a disk that
+                // was copied). What the cloud holds under it is not what is here.
+                self.outbox.renew()?;
+                self.set_aside.clear();
+                self.refusal = None;
+                self.limit = BATCH;
+                say(Note::Renewed);
+                Ok(Sent::More)
+            }
+            Ok(ack) if ack.highest_seq < last => {
+                self.behind.get_or_insert(0);
+                once(
+                    &mut self.said_cloud,
+                    Note::NotUnderstood("it took entries and does not hold them".into()),
+                    say,
+                );
+                Ok(Sent::Failed)
+            }
+            Ok(ack) => {
+                self.outbox.acked(ack.highest_seq)?;
+                if let Some((status, code)) = self.refusal.take()
+                    && !self.set_aside.is_empty()
+                {
+                    say(Note::Dropped {
+                        entries: self.set_aside.len(),
+                        status,
+                        code,
+                    });
+                }
+                self.set_aside.clear();
+                self.said_cloud = None;
+                self.backoff.reset();
+                self.not_before = None;
+                self.limit = self.limit.saturating_mul(2).min(BATCH);
+                let left = self.outbox.waiting()?;
+                if let Some(sent) = self.behind.as_mut() {
+                    *sent += count as u64;
+                }
+                if left == 0 {
+                    if let Some(entries) = self.behind.take() {
+                        say(Note::CaughtUp { entries });
+                    }
+                    Ok(Sent::Nothing)
+                } else {
+                    Ok(Sent::More)
+                }
+            }
+            Err(CloudError::Refused { .. }) if count > 1 => {
+                self.limit = (count / 2).max(1);
+                Ok(Sent::More)
+            }
+            Err(CloudError::Refused { status, code }) => {
+                if self.set_aside.len() < SET_ASIDE {
+                    self.set_aside.push(last);
+                    self.refusal = Some((status, code));
+                    return Ok(Sent::More);
+                }
+                self.set_aside.clear();
+                self.refusal = None;
+                self.behind.get_or_insert(0);
+                once(&mut self.said_cloud, Note::Refusing { status, code }, say);
+                Ok(Sent::Failed)
+            }
+            Err(CloudError::Broken(why)) => {
+                self.behind.get_or_insert(0);
+                once(&mut self.said_cloud, Note::NotUnderstood(why), say);
+                Ok(Sent::Failed)
+            }
+            // No line, or a box the cloud does not know (any more): said where the box is
+            // kept in step. Here it only waits.
+            Err(CloudError::Unreachable(_) | CloudError::Unauthorised) => {
+                self.behind.get_or_insert(0);
+                Ok(Sent::Failed)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

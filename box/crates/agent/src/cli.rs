@@ -1,12 +1,14 @@
 //! The agent's command line: `enrol` makes this machine a station's box, `run` keeps it in
-//! step with the cloud for as long as it is on, and `sync` does that once and stops, to see
-//! a box come up or to check it by hand.
+//! step with the cloud and reports what it played for as long as it is on, and `sync` does
+//! both once and stops, to see a box come up or to check it by hand.
 
 use std::{
+    cell::RefCell,
+    convert::Infallible,
     fmt,
     future::Future,
     io::{self, BufRead, Write},
-    path::Path,
+    path::{Path, PathBuf},
     pin::pin,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -20,6 +22,8 @@ use crate::{
     enrol::{EnrolError, enrol},
     http::{AddressError, HttpCloud},
     identity::{IDENTITY_FILE, Identity, IdentityError},
+    outbox::{BROKEN_FILE, Opened, Outbox, OutboxError, random_id},
+    reports::{Pace, Reports},
     session::Session,
     store::{Disk, Media, RealDisk, StateFolder},
     sync::{Settings, Step, Sync},
@@ -28,8 +32,10 @@ use crate::{
 pub const USAGE: &str = "\
 tinbox-agent version
 tinbox-agent enrol --url <https://...> --data <folder> [--code <code>] [--replace]
-tinbox-agent run  --data <folder> --state <folder> --media <folder> [--reserve-mb <n>]
-tinbox-agent sync --data <folder> --state <folder> --media <folder> [--reserve-mb <n>]
+tinbox-agent run  --data <folder> --state <folder> --media <folder>
+                  [--journal <folder>] [--reserve-mb <n>]
+tinbox-agent sync --data <folder> --state <folder> --media <folder>
+                  [--journal <folder>] [--reserve-mb <n>]
 
 enrol makes this machine a station's box, with the code the web app shows for it.
   --url      where the cloud is; only https
@@ -41,11 +47,14 @@ run keeps the box in step with the cloud until it is stopped, and prints what ha
   --state       the folder the engine plays from: the days, the newest bulletins and the
                 emergency list, each given to the engine when all its audio is here
   --media       the audio, named by SHA-256, under the first two characters of the name
+  --journal     the folder the engine writes what it played to (its --journal): every
+                clip that left the air is reported to the cloud, and waits in --data
+                while the cloud cannot be reached. Without it nothing is reported
   --reserve-mb  this much of the disk stays free; old audio that nothing plays makes way
                 for new. Without it 2048
 
-sync does the same once: it ends when the box holds everything the cloud wants (0) or
-when something is in the way (1).";
+sync does the same once: it ends when the box holds everything the cloud wants and the
+cloud has everything the box had to report (0), or when something is in the way (1).";
 
 /// Why a command did not run, or how it ended badly.
 #[derive(Debug)]
@@ -61,6 +70,8 @@ pub enum CliError {
     Start(io::Error),
     /// `sync` ended with something in the way. What, was said when it happened.
     NotInStep,
+    /// `sync` ended with reports the cloud does not have.
+    NotReported,
 }
 
 impl fmt::Display for CliError {
@@ -73,6 +84,7 @@ impl fmt::Display for CliError {
             Self::Report(e) => write!(f, "cannot write the report: {e}"),
             Self::Start(e) => write!(f, "cannot start: {e}"),
             Self::NotInStep => f.write_str("the box is not in step with the cloud"),
+            Self::NotReported => f.write_str("the box has reports the cloud does not have"),
         }
     }
 }
@@ -131,61 +143,86 @@ pub fn run(
             )
             .map_err(CliError::Report)
         }
-        Some(command @ ("run" | "sync")) => {
-            let flags = Flags::parse(args, &["data", "state", "media", "reserve-mb"], &[])?;
-            let mut settings = Settings::default();
-            if let Some(megabytes) = flags.number("reserve-mb", "megabytes")? {
-                settings.reserve_bytes = megabytes.saturating_mul(1024 * 1024);
-            }
-            let (state, media) = (flags.need("state")?, flags.need("media")?);
-            let identity = Identity::load(Path::new(flags.need("data")?))?;
-            let cloud = HttpCloud::new(&identity.cloud)?;
-            writeln!(
-                out,
-                "tinbox-agent {AGENT_VERSION}: {name} ({box_id}), a box of station {station}, \
-                 with the cloud at {address}",
-                name = identity.name,
-                box_id = identity.box_id.as_str(),
-                station = identity.station_id,
-                address = identity.cloud,
-            )
-            .map_err(CliError::Report)?;
-            let mut sync = Sync::new(
-                Session::new(cloud, identity),
-                Media::new(media),
-                StateFolder::new(state),
-                RealDisk,
-                settings,
-                Box::new(random),
-            );
-            let runtime = runtime()?;
-            if command == "sync" {
-                let in_step = runtime
-                    .block_on(sync_once(&mut sync, &time_of_day, out))
-                    .map_err(CliError::Report)?;
-                return if in_step {
-                    Ok(())
-                } else {
-                    Err(CliError::NotInStep)
-                };
-            }
-            runtime.block_on(async {
-                // Asked for before the first step, so no signal is missed.
-                let mut ended = signal(SignalKind::terminate()).map_err(CliError::Start)?;
-                let mut interrupted = signal(SignalKind::interrupt()).map_err(CliError::Start)?;
-                let stop = async {
-                    tokio::select! {
-                        _ = ended.recv() => {}
-                        _ = interrupted.recv() => {}
-                    }
-                };
-                keep_in_step(&mut sync, &time_of_day, out, stop)
-                    .await
-                    .map_err(CliError::Report)
-            })
-        }
+        Some(command @ ("run" | "sync")) => keep(command == "sync", args, out),
         Some(other) => Err(CliError::Usage(format!("unknown command: {other}"))),
     }
+}
+
+/// `run` and `sync`: keeps the box in step and reports what it played, until stopped or
+/// (`once`) until there is nothing left to do.
+fn keep(
+    once: bool,
+    args: impl Iterator<Item = String>,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let flags = Flags::parse(
+        args,
+        &["data", "state", "media", "journal", "reserve-mb"],
+        &[],
+    )?;
+    let mut settings = Settings::default();
+    if let Some(megabytes) = flags.number("reserve-mb", "megabytes")? {
+        settings.reserve_bytes = megabytes.saturating_mul(1024 * 1024);
+    }
+    let (state, media) = (flags.need("state")?, flags.need("media")?);
+    let data = Path::new(flags.need("data")?);
+    let identity = Identity::load(data)?;
+    let cloud = HttpCloud::new(&identity.cloud)?;
+    let reporting = flags.get("journal").map(|journal| Reporting {
+        cloud: cloud.clone(),
+        identity: identity.clone(),
+        data: data.to_owned(),
+        journal: PathBuf::from(journal),
+    });
+    writeln!(
+        out,
+        "tinbox-agent {AGENT_VERSION}: {name} ({box_id}), a box of station {station}, \
+         with the cloud at {address}",
+        name = identity.name,
+        box_id = identity.box_id.as_str(),
+        station = identity.station_id,
+        address = identity.cloud,
+    )
+    .map_err(CliError::Report)?;
+    let mut sync = Sync::new(
+        Session::new(cloud, identity),
+        Media::new(media),
+        StateFolder::new(state),
+        RealDisk,
+        settings,
+        Box::new(random),
+    );
+    let runtime = runtime()?;
+    if once {
+        let in_step = runtime
+            .block_on(sync_once(&mut sync, &time_of_day, out))
+            .map_err(CliError::Report)?;
+        let reported = match &reporting {
+            Some(reporting) => runtime
+                .block_on(report_once(reporting, &time_of_day, out))
+                .map_err(CliError::Report)?,
+            None => true,
+        };
+        return match (in_step, reported) {
+            (true, true) => Ok(()),
+            (false, _) => Err(CliError::NotInStep),
+            (true, false) => Err(CliError::NotReported),
+        };
+    }
+    runtime.block_on(async {
+        // Asked for before the first step, so no signal is missed.
+        let mut ended = signal(SignalKind::terminate()).map_err(CliError::Start)?;
+        let mut interrupted = signal(SignalKind::interrupt()).map_err(CliError::Start)?;
+        let stop = async {
+            tokio::select! {
+                _ = ended.recv() => {}
+                _ = interrupted.recv() => {}
+            }
+        };
+        keep_going(&mut sync, reporting.as_ref(), &time_of_day, out, stop)
+            .await
+            .map_err(CliError::Report)
+    })
 }
 
 /// One thread: the agent waits for the network and the disk, and does little else.
@@ -282,6 +319,195 @@ pub async fn keep_in_step<C: Cloud, D: Disk>(
     writeln!(out, "stopped")
 }
 
+/// What reporting needs: whose reports, where they are kept, and where the engine writes
+/// what it played.
+#[derive(Debug, Clone)]
+pub struct Reporting<C> {
+    pub cloud: C,
+    pub identity: Identity,
+    /// The agent's own folder; the outbox is in it.
+    pub data: PathBuf,
+    /// The engine's journal.
+    pub journal: PathBuf,
+}
+
+impl<C: Cloud + Clone> Reporting<C> {
+    /// Opens the outbox and says what it found.
+    fn open(&self, out: &mut dyn Write) -> io::Result<Result<Reports<C>, OutboxError>> {
+        let (outbox, opened) =
+            match Outbox::open(&self.data, &self.identity.box_id, Box::new(random_id)) {
+                Ok(opened) => opened,
+                Err(e) => return Ok(Err(e)),
+            };
+        let name = outbox.id().as_str();
+        match opened {
+            Opened::Kept => writeln!(
+                out,
+                "reports: outbox {name}; entries waiting for the cloud: {}",
+                outbox.waiting().unwrap_or(0)
+            )?,
+            Opened::First => writeln!(
+                out,
+                "reports: a new outbox, {name}; what airs from now on is reported"
+            )?,
+            Opened::OtherBox => writeln!(
+                out,
+                "reports: the outbox was another box's; what it held is dropped, and a new \
+                 one is made, {name}"
+            )?,
+            Opened::Broken => writeln!(
+                out,
+                "reports: the outbox could not be read; it is kept as {BROKEN_FILE}, what \
+                 had not reached the cloud is lost, and a new one is made, {name}"
+            )?,
+        }
+        Ok(Ok(Reports::new(
+            Session::new(self.cloud.clone(), self.identity.clone()),
+            outbox,
+            &self.journal,
+        )))
+    }
+}
+
+/// An outbox that could not be opened is tried again this often.
+const OPEN_EVERY: Duration = Duration::from_mins(1);
+
+/// Does one step of reporting and prints what it says.
+async fn one_report<C: Cloud>(
+    reports: &mut Reports<C>,
+    wall: &dyn Fn() -> DateTime<Utc>,
+    out: &mut dyn Write,
+) -> io::Result<Pace> {
+    let mut failed = None;
+    let pace = reports
+        .step(wall(), random(), &mut |note| {
+            if failed.is_none()
+                && let Err(e) = writeln!(out, "{note}")
+            {
+                failed = Some(e);
+            }
+        })
+        .await;
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(pace),
+    }
+}
+
+/// Reports until there is nothing to do at once. True when the cloud has everything the
+/// box had to report; false when something is in the way.
+pub async fn report_once<C: Cloud + Clone>(
+    reporting: &Reporting<C>,
+    wall: &dyn Fn() -> DateTime<Utc>,
+    out: &mut dyn Write,
+) -> io::Result<bool> {
+    let mut reports = match reporting.open(out)? {
+        Ok(reports) => reports,
+        Err(e) => {
+            writeln!(out, "reports: {e}")?;
+            return Ok(false);
+        }
+    };
+    while one_report(&mut reports, wall, out).await? == Pace::Again {}
+    let waiting = reports.outbox().waiting().ok();
+    if waiting == Some(0) && !reports.held_up() {
+        writeln!(out, "the cloud has everything this box had to report")?;
+        return Ok(true);
+    }
+    match waiting {
+        Some(waiting) => writeln!(out, "reports: entries the cloud does not have: {waiting}")?,
+        None => writeln!(out, "reports: the outbox cannot be read")?,
+    }
+    Ok(false)
+}
+
+/// Reports what the engine played for as long as it is polled. It ends only when what
+/// happens can no longer be printed. An outbox that cannot be opened is said once and
+/// tried again every minute: the box is kept in step all the same.
+pub async fn keep_reporting<C: Cloud + Clone>(
+    reporting: &Reporting<C>,
+    wall: &dyn Fn() -> DateTime<Utc>,
+    out: &mut dyn Write,
+) -> io::Result<Infallible> {
+    let mut said = None;
+    let mut reports = loop {
+        match reporting.open(out)? {
+            Ok(reports) => break reports,
+            Err(e) => {
+                let why = e.to_string();
+                if said.as_ref() != Some(&why) {
+                    writeln!(
+                        out,
+                        "reports: {why}; nothing is reported until it can be, \
+                         tried again every minute"
+                    )?;
+                    said = Some(why);
+                }
+                tokio::time::sleep(OPEN_EVERY).await;
+            }
+        }
+    };
+    loop {
+        match one_report(&mut reports, wall, out).await? {
+            // The other side of the agent gets its turn in between.
+            Pace::Again => tokio::task::yield_now().await,
+            Pace::Rest(wait) => tokio::time::sleep(wait).await,
+        }
+    }
+}
+
+/// One report for two sides of the agent that take turns on one thread. A line is written
+/// in one go, between two waits, so lines never mix.
+struct Shared<'a, 'b>(&'a RefCell<&'b mut dyn Write>);
+
+impl Shared<'_, '_> {
+    fn with<T>(&self, write: impl FnOnce(&mut dyn Write) -> io::Result<T>) -> io::Result<T> {
+        // Nothing holds the report while it waits, so it is always free here.
+        let mut out = self
+            .0
+            .try_borrow_mut()
+            .map_err(|_| io::Error::other("the report is in use"))?;
+        write(&mut **out)
+    }
+}
+
+impl Write for Shared<'_, '_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.with(|out| out.write(bytes))
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.with(|out| out.write_all(bytes))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.with(|out| out.flush())
+    }
+}
+
+/// Keeps the box in step and, given what that needs, reports what it played, side by
+/// side, until `until` is done.
+pub async fn keep_going<C: Cloud + Clone, D: Disk>(
+    sync: &mut Sync<C, D>,
+    reporting: Option<&Reporting<C>>,
+    wall: &dyn Fn() -> DateTime<Utc>,
+    out: &mut dyn Write,
+    until: impl Future<Output = ()>,
+) -> io::Result<()> {
+    let Some(reporting) = reporting else {
+        return keep_in_step(sync, wall, out, until).await;
+    };
+    let shared = RefCell::new(out);
+    let (mut for_sync, mut for_reports) = (Shared(&shared), Shared(&shared));
+    tokio::select! {
+        biased;
+        ended = keep_in_step(sync, wall, &mut for_sync, until) => ended,
+        failed = keep_reporting(reporting, wall, &mut for_reports) => match failed {
+            Err(e) => Err(e),
+        },
+    }
+}
+
 /// `--name value` pairs and `--name` switches.
 struct Flags {
     values: Vec<(String, String)>,
@@ -358,8 +584,13 @@ mod tests {
 
     use tinbox_testkit::Scratch;
 
+    use tinbox_control::{encode, journal::file_name};
+
     use super::*;
-    use crate::testing::{FakeCloud, Fault, bytes_of, date, day_log, manifest, t0};
+    use crate::{
+        outbox::tests::aired,
+        testing::{FakeCloud, Fault, bytes_of, date, day_log, manifest, t0},
+    };
 
     fn run_words(words: &[&str], input: &str) -> (Result<(), CliError>, String) {
         let mut out = Vec::new();
@@ -387,7 +618,7 @@ mod tests {
         }
         let (result, out) = run_words(&["help"], "");
         assert!(result.is_ok());
-        for command in ["enrol --url", "run  --data", "sync --data"] {
+        for command in ["enrol --url", "run  --data", "sync --data", "--journal"] {
             assert!(out.contains(command), "{command}");
         }
     }
@@ -468,6 +699,20 @@ mod tests {
 
     /// A box and a cloud that holds one day with one song.
     fn rig(name: &str) -> (Scratch, FakeCloud, Sync<FakeCloud, RealDisk>) {
+        let (scratch, cloud, sync, _) = rig_that_reports(name);
+        (scratch, cloud, sync)
+    }
+
+    /// The same, with what reporting needs: the agent's folder `data` and the engine's
+    /// journal `journal`, neither of them there yet.
+    fn rig_that_reports(
+        name: &str,
+    ) -> (
+        Scratch,
+        FakeCloud,
+        Sync<FakeCloud, RealDisk>,
+        Reporting<FakeCloud>,
+    ) {
         let scratch = Scratch::new(&format!("agent-cli-{name}")).unwrap();
         let (cloud, identity) = FakeCloud::with_box();
         let song = cloud.store(&bytes_of(1, 3000));
@@ -476,6 +721,12 @@ mod tests {
             .days
             .insert(date("2027-01-11"), day_log("2027-01-11", 1, &[&song], None));
         cloud.publish(manifest(&[("2027-01-11", 1)], &[], &[], &[(&song, 3000)]));
+        let reporting = Reporting {
+            cloud: cloud.clone(),
+            identity: identity.clone(),
+            data: scratch.join("data"),
+            journal: scratch.join("journal"),
+        };
         let sync = Sync::new(
             Session::new(cloud.clone(), identity),
             Media::new(scratch.join("media")),
@@ -487,7 +738,35 @@ mod tests {
             },
             Box::new(|| u32::MAX / 2),
         );
-        (scratch, cloud, sync)
+        (scratch, cloud, sync, reporting)
+    }
+
+    /// The engine writes down clips that left the air.
+    fn airs(reporting: &Reporting<FakeCloud>, range: std::ops::Range<u64>) {
+        std::fs::create_dir_all(&reporting.journal).unwrap();
+        let mut journal = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(reporting.journal.join(file_name(1)))
+            .unwrap();
+        for n in range {
+            journal
+                .write_all(encode(&aired(n)).unwrap().as_bytes())
+                .unwrap();
+        }
+    }
+
+    /// The items the cloud was told about, in the order of their numbers, whatever the
+    /// outbox is called.
+    fn reported(cloud: &FakeCloud) -> Vec<String> {
+        let inner = cloud.inner();
+        assert!(inner.outboxes.len() <= 1, "{:?}", inner.outboxes.keys());
+        inner
+            .outboxes
+            .values()
+            .flat_map(|entries| entries.values())
+            .map(|entry| entry["itemId"].as_str().unwrap().to_owned())
+            .collect()
     }
 
     fn lines(out: &[u8]) -> Vec<&str> {
@@ -591,6 +870,151 @@ mod tests {
         let (_scratch, _cloud, mut sync) = rig("run-shut");
         let never = std::future::pending();
         let ended = keep_in_step(&mut sync, &t0, &mut Shut, never).await;
+        assert_eq!(ended.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn run_reports_what_aired_while_it_keeps_the_box_in_step() {
+        let (_scratch, cloud, mut sync, reporting) = rig_that_reports("run-reports");
+        std::fs::create_dir_all(&reporting.data).unwrap();
+        let mut out = Vec::new();
+        let stop = tokio::time::sleep(Duration::from_secs(50));
+        let (ended, ()) = tokio::join!(
+            keep_going(&mut sync, Some(&reporting), &t0, &mut out, stop),
+            async {
+                // The engine plays a clip to its end now and then.
+                for n in 0..3 {
+                    tokio::time::sleep(Duration::from_secs(12)).await;
+                    airs(&reporting, n..n + 1);
+                }
+            }
+        );
+        ended.unwrap();
+        assert_eq!(reported(&cloud), ["itm_0", "itm_1", "itm_2"]);
+        let lines = lines(&out);
+        // Keeping in step comes first whenever both have something to do.
+        assert_eq!(lines[0], "new manifest: 1 days, 1 files, 1 to fetch");
+        assert_eq!(lines[2], "day 2027-01-11 version 1 is live");
+        assert!(
+            lines[3].starts_with("reports: a new outbox, ")
+                && lines[3].ends_with("; what airs from now on is reported"),
+            "{lines:?}"
+        );
+        assert_eq!(lines.last(), Some(&"stopped"));
+        // Reporting that goes well says nothing.
+        assert_eq!(lines.len(), 5, "{lines:?}");
+        // Each side signed in for itself and asks for what is its own.
+        let calls = cloud.calls();
+        let count = |what: &str| calls.iter().filter(|call| call.starts_with(what)).count();
+        assert_eq!(count("token"), 2);
+        assert_eq!(count("outbox"), 3);
+        assert_eq!(count("manifest"), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn without_a_journal_run_reports_nothing_and_needs_no_outbox() {
+        let (scratch, cloud, mut sync, _) = rig_that_reports("run-no-reports");
+        let mut out = Vec::new();
+        let stop = tokio::time::sleep(Duration::from_secs(30));
+        keep_going(&mut sync, None, &t0, &mut out, stop)
+            .await
+            .unwrap();
+        assert_eq!(lines(&out).last(), Some(&"stopped"));
+        assert!(!scratch.join("data").exists());
+        assert!(reported(&cloud).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_outbox_that_cannot_be_opened_is_tried_again_and_the_box_kept_in_step() {
+        let (_scratch, cloud, mut sync, reporting) = rig_that_reports("run-no-outbox");
+        let mut out = Vec::new();
+        let stop = tokio::time::sleep(Duration::from_mins(4));
+        let (ended, ()) = tokio::join!(
+            keep_going(&mut sync, Some(&reporting), &t0, &mut out, stop),
+            async {
+                // The agent's folder is not there for the first two and a half minutes.
+                tokio::time::sleep(Duration::from_secs(150)).await;
+                std::fs::create_dir_all(&reporting.data).unwrap();
+                tokio::time::sleep(Duration::from_mins(1)).await;
+                airs(&reporting, 0..2);
+            }
+        );
+        ended.unwrap();
+        let lines = lines(&out);
+        let about_reports: Vec<&&str> = lines
+            .iter()
+            .filter(|line| line.starts_with("reports: "))
+            .collect();
+        assert_eq!(about_reports.len(), 2, "{lines:?}");
+        assert!(
+            about_reports[0].starts_with("reports: the outbox cannot be read or written: ")
+                && about_reports[0]
+                    .ends_with("; nothing is reported until it can be, tried again every minute"),
+            "{lines:?}"
+        );
+        assert!(
+            about_reports[1].starts_with("reports: a new outbox, "),
+            "{lines:?}"
+        );
+        assert!(lines.contains(&"day 2027-01-11 version 1 is live"));
+        assert_eq!(reported(&cloud), ["itm_0", "itm_1"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sync_reports_what_waits_and_says_whether_the_cloud_has_it_all() {
+        let (_scratch, cloud, _sync, reporting) = rig_that_reports("sync-reports");
+        std::fs::create_dir_all(&reporting.data).unwrap();
+        let mut out = Vec::new();
+        assert!(report_once(&reporting, &t0, &mut out).await.unwrap());
+        assert!(cloud.calls().is_empty());
+
+        airs(&reporting, 0..2);
+        assert!(report_once(&reporting, &t0, &mut out).await.unwrap());
+        assert_eq!(reported(&cloud), ["itm_0", "itm_1"]);
+
+        airs(&reporting, 2..3);
+        cloud.fail("challenge", Fault::Unreachable);
+        assert!(!report_once(&reporting, &t0, &mut out).await.unwrap());
+        // The agent's folder gone: nothing to report from.
+        std::fs::remove_dir_all(&reporting.data).unwrap();
+        assert!(!report_once(&reporting, &t0, &mut out).await.unwrap());
+
+        let lines = lines(&out);
+        assert!(lines[0].starts_with("reports: a new outbox, "), "{lines:?}");
+        assert_eq!(lines[1], "the cloud has everything this box had to report");
+        assert!(
+            lines[2].starts_with("reports: outbox ")
+                && lines[2].ends_with("; entries waiting for the cloud: 0"),
+            "{lines:?}"
+        );
+        assert_eq!(lines[3], "the cloud has everything this box had to report");
+        assert_eq!(lines[5], "reports: entries the cloud does not have: 1");
+        assert!(
+            lines[6].starts_with("reports: the outbox cannot be read or written: "),
+            "{lines:?}"
+        );
+        assert_eq!(lines.len(), 7, "{lines:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_report_that_cannot_be_written_ends_the_reporting_too() {
+        struct Full(usize);
+        impl Write for Full {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                // Room for the first line, then no more.
+                if self.0 == 0 {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
+                self.0 -= 1;
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (_scratch, _cloud, mut sync, reporting) = rig_that_reports("reports-shut");
+        let never = std::future::pending();
+        let ended = keep_going(&mut sync, Some(&reporting), &t0, &mut Full(1), never).await;
         assert_eq!(ended.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
     }
 

@@ -5,7 +5,8 @@
 //! ([`StateFolder`]) every few seconds; a second thread moves the audio to the output
 //! ([`Pump`]). Between them is the ring: about half a second rendered ahead, which is the
 //! time the rendering side may be held up (a file that opens slowly, a day log being read)
-//! before anyone hears it.
+//! before anyone hears it. A third thread writes what left the air to the journal
+//! ([`Journal`]), when the engine is given a folder for it.
 
 use std::{
     io::{self, Write},
@@ -20,7 +21,8 @@ use std::{
 use crate::{
     ENGINE_VERSION,
     clock::{Clock, SystemClock},
-    feeder::{Feeder, Settings, Stats},
+    feeder::{Feeder, Note, Settings, Stats},
+    journal::{Journal, Limits},
     output::{CommandOutput, NullOutput, Output, Progress, Pump},
     player::{self, Player},
     render::BLOCK,
@@ -47,6 +49,9 @@ pub struct Live {
     /// The folder of audio files, named by their SHA-256.
     pub media: PathBuf,
     pub sink: Sink,
+    /// The folder what left the air is written to, for the agent to report. `None`:
+    /// nothing is written down.
+    pub journal: Option<PathBuf>,
     /// Frames between the output taking a frame and the ear. `None`: what the output says.
     pub latency: Option<u64>,
     /// Frames rendered ahead of the output.
@@ -70,6 +75,7 @@ impl Live {
             state: state.into(),
             media: media.into(),
             sink,
+            journal: None,
             latency: None,
             buffer: Self::BUFFER,
             settle: Settings::default().settle,
@@ -142,6 +148,13 @@ pub fn run(live: &Live, stop: &AtomicBool, out: &mut dyn Write) -> io::Result<St
     let mut feeder = Feeder::new(player, writer, progress, settings);
     let mut folder = StateFolder::new(&live.state);
     let mut next_look = 0;
+    // Without a journal the engine plays all the same: what airs is what matters.
+    let mut journal = live.journal.as_deref().and_then(|folder| {
+        Journal::start(folder, Limits::default())
+            .inspect_err(|e| say(out, format_args!("journal: cannot start: {e}")))
+            .ok()
+    });
+    let mut unwritten = 0;
 
     let mut lost = false;
     loop {
@@ -158,14 +171,27 @@ pub fn run(live: &Live, stop: &AtomicBool, out: &mut dyn Write) -> io::Result<St
             next_look = now.mono_ns.saturating_add(LOOK_EVERY_NS);
             let at = feeder.instant(now);
             take_in(folder.poll(at), feeder.player(), at, out);
+            if let Some(journal) = journal.as_mut() {
+                say_troubles(journal, &mut unwritten, out);
+            }
         }
-        let blocks = feeder.step(now, |note| say(out, format_args!("{note}")));
+        let blocks = feeder.step(now, |note| {
+            if let (Note::Played(event), Some(journal)) = (&note, journal.as_mut()) {
+                journal.note(event);
+            }
+            say(out, format_args!("{note}"));
+        });
         if blocks == 0 {
             clock.sleep_until(now.mono_ns.saturating_add(IDLE_NS));
         }
     }
 
     pump_stop.store(true, Ordering::Relaxed);
+    if let Some(mut journal) = journal.take() {
+        // Ends the journal's thread once it has written what it was given.
+        journal.finish();
+        say_troubles(&mut journal, &mut unwritten, out);
+    }
     let stats = feeder.stats();
     say(out, format_args!("stopped: {stats:?}"));
     // The output side may be in the middle of handing a chunk to an output that takes
@@ -186,6 +212,22 @@ pub fn run(live: &Live, stop: &AtomicBool, out: &mut dyn Write) -> io::Result<St
 
 fn say(out: &mut dyn Write, line: std::fmt::Arguments<'_>) {
     let _ = writeln!(out, "{line}");
+}
+
+/// Says what went wrong in the journal since the last look, and how many lines are lost
+/// when that number has changed.
+fn say_troubles(journal: &mut Journal, unwritten: &mut u64, out: &mut dyn Write) {
+    let (problems, lost) = journal.troubles();
+    for problem in problems {
+        say(out, format_args!("journal: {problem}"));
+    }
+    if lost != *unwritten {
+        *unwritten = lost;
+        say(
+            out,
+            format_args!("journal: {lost} lines not written since the engine started"),
+        );
+    }
 }
 
 /// Gives the player what a look at the state folder found changed.
