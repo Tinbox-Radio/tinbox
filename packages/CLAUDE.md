@@ -23,6 +23,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - `bun run gen` writes `schema/box-v1.json`. Every top-level message has a golden fixture in
   `fixtures/` that both `bun test` and `cargo test -p tinbox-contract` round-trip.
 - Incompatible change? Add `box-v2.ts` and `/box/v2`; keep v1 until every box has moved.
+- `analysis.ts` is what the Rust analyser (`tinbox-analyze`) prints for a file. Its two golden
+  fixtures are that program's real output for `box/crates/audio/tests/fixtures`; the Rust tests
+  fail when the program and the fixture drift apart. A level of "no signal" is `null`, never a
+  missing key.
 
 ## db
 

@@ -1,0 +1,10 @@
+{
+  "analysisVersion": 1,
+  "detail": "not a known audio file (unsupported feature: core (probe): no suitable format reader found)",
+  "file": {
+    "sha256": "aac2beb0730a903d6e90e686fa4b120ddf101c8057cea9691c661c6ddde43b8e",
+    "sizeBytes": 19744
+  },
+  "kind": "unreadable",
+  "reason": "unsupported"
+}
