@@ -46,6 +46,8 @@ let programme: Programme | null = null;
 const SETTLED_AFTER_MS = 7 * 60 * 1000;
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
+/** What every path that may have moved the API's clock answers, so the test can put the browser's clock there. */
+const told = (): Response => json({ now: app.now().toISOString() });
 
 async function control(request: Request, url: URL): Promise<Response> {
   const what = `${request.method} ${url.pathname}`;
@@ -61,12 +63,12 @@ async function control(request: Request, url: URL): Promise<Response> {
   if (what === "POST /__test/silent") {
     await boxFallsSilent(app);
     await mailGoesOut(app);
-    return json({ ok: true });
+    return told();
   }
   if (what === "POST /__test/back") {
     await boxComesBack(app, scene);
     await mailGoesOut(app);
-    return json({ ok: true });
+    return told();
   }
   if (what === "POST /__test/studio") {
     // The first station gets a stream and a UPS; the box reports all is well and the stream is heard.
@@ -74,7 +76,7 @@ async function control(request: Request, url: URL): Promise<Response> {
     await boxTells(app, scene, studio);
     await streamIsHeard(app, scene, studio);
     await look(app);
-    return json({ ok: true });
+    return told();
   }
   if (what === "POST /__test/power") {
     if (studio === null) return json({ error: "ask for the studio first" }, 400);
@@ -87,9 +89,9 @@ async function control(request: Request, url: URL): Promise<Response> {
       await streamIsHeard(app, scene, studio);
     }
     await mailGoesOut(app);
-    return json({ ok: true });
+    return told();
   }
-  if (what === "GET /__test/now") return json({ now: app.now().toISOString() });
+  if (what === "GET /__test/now") return told();
   if (what === "POST /__test/programme") {
     // The first station gets a library and a schedule for today and tomorrow, and the hour that
     // starts next is arranged by hand. Nothing plays yet, and the clock stays where it is.
@@ -104,12 +106,12 @@ async function control(request: Request, url: URL): Promise<Response> {
       return json({ error: "at: seconds before the half hour" }, 400);
     programme ??= await addProgramme(app, scene);
     await boxPlaysTo(app, scene, programme, at * 1000);
-    return json({ now: app.now().toISOString() });
+    return told();
   }
   if (what === "POST /__test/quiet") {
     // A minute and a second pass without a word from the box: it is no longer heard.
     app.advance(61 * 1000);
-    return json({ now: app.now().toISOString() });
+    return told();
   }
   if (what === "POST /__test/invite") {
     // What an owner does on the screen for members, which is still to be built.

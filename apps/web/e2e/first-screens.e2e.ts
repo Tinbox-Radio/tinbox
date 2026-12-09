@@ -36,9 +36,28 @@ test.beforeAll(async ({ request }) => {
   viewerPassword = scene.password;
 });
 
-test.beforeEach(({ page }) => {
+const Told = z.object({ now: z.iso.datetime() });
+
+/**
+ * The browser's clock stands at this moment of the API's. The API's clock is the tests' own: it
+ * starts in the morning at Radio Dune and moves only when a test says so, so the real clock of
+ * the browser would be hours away from it, and on another day around midnight.
+ */
+async function clockStandsAt(page: Page, reply: { ok(): boolean; json(): Promise<unknown> }): Promise<Date> {
+  expect(reply.ok()).toBe(true);
+  const now = new Date(Told.parse(await reply.json()).now);
+  await page.clock.setFixedTime(now);
+  return now;
+}
+
+/** Something a person cannot do happens (`serve.ts`), and the browser's clock goes where the API's went. */
+const happens = async (page: Page, what: string): Promise<Date> =>
+  clockStandsAt(page, await page.request.post(`/__test/${what}`));
+
+test.beforeEach(async ({ page }) => {
   broken = [];
   page.on("pageerror", (error) => broken.push(error.message));
+  await clockStandsAt(page, await page.request.get("/__test/now"));
 });
 
 test.afterEach(() => {
@@ -126,7 +145,7 @@ test("a box falls silent: the overview shows it without being asked, and the sta
   const dune = page.getByRole("row", { name: /Radio Dune/ });
   await expect(dune.getByText("OK", { exact: true })).toBeVisible();
 
-  expect((await page.request.post("/__test/silent")).ok()).toBe(true);
+  await happens(page, "silent");
   // No reload: the screen asks again by itself every ten seconds.
   await expect(dune.getByText("Error", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(dune).toContainText('Tinbox does not hear from the box on air "Studio rack"');
@@ -368,7 +387,7 @@ test("the box is back: the alert is over, and in the history with who saw it and
   await page.getByRole("radio", { name: "Open" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts`);
 
-  expect((await page.request.post("/__test/back")).ok()).toBe(true);
+  await happens(page, "back");
   // No reload here either.
   await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("No open alerts")).toBeVisible();
@@ -411,7 +430,7 @@ test("a station with no box, stream or device says so", async ({ page }) => {
 test("what a station runs on: its box with what it measures, the stream as it was heard, a UPS as the box read it", async ({
   page,
 }) => {
-  expect((await page.request.post("/__test/studio")).ok()).toBe(true);
+  await happens(page, "studio");
   await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
   await signIn(page, scene.owner, scene.password);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Devices" }).click();
@@ -462,7 +481,7 @@ test("the power goes: the UPS says so on the Devices screen, with the way to its
   const ups = things(page, "Studio devices");
   await expect(ups.getByText("mains", { exact: true })).toBeVisible();
 
-  expect((await page.request.post("/__test/power?is=out")).ok()).toBe(true);
+  await happens(page, "power?is=out");
   // Nobody reloads: the screen asks again by itself.
   await expect(ups.getByText("battery", { exact: true })).toBeVisible({ timeout: 20_000 });
   const about = ups.getByRole("link", { name: 'UPS "UPS in the rack": power source is battery' });
@@ -482,7 +501,7 @@ test("the power goes: the UPS says so on the Devices screen, with the way to its
   await expect(page).toHaveURL(/\/s\/dune\/alerts\/alr_[0-9a-z]+$/);
   await expect(heading(page, /power source is battery/)).toBeVisible();
 
-  expect((await page.request.post("/__test/power?is=back")).ok()).toBe(true);
+  await happens(page, "power?is=back");
   await page.goto(`/o/${scene.org.slug}/s/dune/devices`);
   await expect(ups.getByText("mains", { exact: true })).toBeVisible();
   await expect(ups.getByRole("link")).toHaveCount(0);
@@ -490,16 +509,6 @@ test("the power goes: the UPS says so on the Devices screen, with the way to its
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Alerts" }).click();
   await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible();
 });
-
-const Told = z.object({ now: z.iso.datetime() });
-
-/** The browser's clock stands at this moment of the API's, so what counts down can be read. */
-async function clockStandsAt(page: Page, reply: { ok(): boolean; json(): Promise<unknown> }): Promise<Date> {
-  expect(reply.ok()).toBe(true);
-  const now = new Date(Told.parse(await reply.json()).now);
-  await page.clock.setFixedTime(now);
-  return now;
-}
 
 /** A moment on the clock of a station in Brussels, as the Schedule screen names it. */
 function inBrussels(at: Date): { day: string; hour: number; hh: string } {
@@ -527,8 +536,6 @@ const planRow = (page: Page, title: string) =>
     .filter({ has: page.getByRole("cell").getByText(title, { exact: true }) });
 
 test("schedule: a day with nothing planned says so, and who programmes the station generates it", async ({ page }) => {
-  // What is today is asked of the API's clock, which other tests have moved on.
-  await clockStandsAt(page, await page.request.get("/__test/now"));
   await page.goto(`/o/${scene.org.slug}/s/polder/on-air`);
   await signIn(page, scene.owner, scene.password);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Schedule" }).click();
@@ -711,8 +718,8 @@ test("on air at a station with no box and nothing planned says so", async ({ pag
 // From here on the clock is in the hour that Radio Dune's box plays: these tests come last.
 
 /** Radio Dune's box plays its hour up to so far into it, and says so. */
-const hourPlaysTo = async (page: Page, minutes: number, seconds: number): Promise<Date> =>
-  clockStandsAt(page, await page.request.post(`/__test/on-air?at=${minutes * 60 + seconds}`));
+const hourPlaysTo = (page: Page, minutes: number, seconds: number): Promise<Date> =>
+  happens(page, `on-air?at=${minutes * 60 + seconds}`);
 
 /** The hour on Radio Dune's clock, as two digits. */
 const hourOf = (at: Date): string =>
@@ -821,7 +828,7 @@ test("on air: a box that is not heard is not called live", async ({ page }) => {
   const now = playing(page);
   await expect(now.getByText("LIVE", { exact: true })).toBeVisible();
 
-  const hh = hourOf(await clockStandsAt(page, await page.request.post("/__test/quiet")));
+  const hh = hourOf(await happens(page, "quiet"));
   await expect(page.getByText(`Studio rack was last heard ${hh}:24`)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("A box plays on from its own disk when it cannot reach Tinbox.")).toBeVisible();
   // What it said last still shows, without a countdown and without what would come next.
