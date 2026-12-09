@@ -9,7 +9,7 @@ Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box
 ## Layout
 
 ```
-apps/web          React 19 SPA (Vite, TanStack Router, Tailwind on Grid tokens)
+apps/web          React 19 SPA (Vite, TanStack Router and Query, Tailwind on Grid tokens); browser tests under e2e/
 apps/api          Hono API on Bun: people and boxes (/box/v1), and the watch that raises alerts
 apps/worker       Audio ingest (store, analyse, link), the loops that read feed sources and listen to public streams; pg-boss jobs to come
 apps/site         Public sites (v2)
@@ -44,6 +44,7 @@ box/image         mkosi + RAUC (planned)    infra/ (OpenTofu)
 | New migration                | change `packages/db/src/schema`, then `bun run --filter @tinbox/db gen -- --name <what>` |
 | Design system preview        | `bun run design` -> http://localhost:4600                                                |
 | Web app / API                | `bun run dev:web` / `bun run dev:api`                                                    |
+| Web app in a real browser    | `bun run e2e` (builds the app, then Playwright in Chromium against the real API)         |
 | Audio analyser               | `cargo build --release -p tinbox-analyze` (the worker's tests use it when it is built)   |
 | Hear a day log               | `cargo run --release -p tinbox-engine -- render --log ... --media ... --out hour.wav`    |
 | Run the engine in real time  | `cargo run --release -p tinbox-engine -- run --state ... --media ... --output null`      |

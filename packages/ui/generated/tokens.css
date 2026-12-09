@@ -35,6 +35,10 @@
   --tb-size-row: 36px;
   --tb-size-badge: 20px;
   --tb-size-panel-header: 44px;
+  --tb-size-sidebar: 236px;
+  --tb-size-top-bar: 56px;
+  --tb-size-form: 360px;
+  --tb-size-menu: 220px;
   --tb-hairline: 1px;
   --tb-focus-width: 2px;
   --tb-focus-offset: 1px;

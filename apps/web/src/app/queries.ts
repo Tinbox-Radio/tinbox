@@ -1,0 +1,101 @@
+import { QueryCache, QueryClient, queryOptions } from "@tanstack/react-query";
+import { isApiError, isSignedOut, type Api } from "../api/client.ts";
+import { readInvitation } from "../api/invitations.ts";
+import { readMonitoring } from "../api/monitoring.ts";
+import { readOrg } from "../api/orgs.ts";
+import { readMe } from "../api/session.ts";
+
+const SECOND = 1000;
+
+/** How often a screen that shows how a station stands asks again. */
+export const LIVE_EVERY_MS = 10 * SECOND;
+
+/** Asking again helps when no answer came or the API itself broke; a refusal stays a refusal. */
+export function worthAnotherTry(failures: number, error: unknown): boolean {
+  if (failures >= 2) return false;
+  return !isApiError(error) || error.status === 0 || error.status >= 500;
+}
+
+/**
+ * Marks the question "who is signed in?". "Nobody" is one of its answers and whoever asks deals
+ * with it; it is never the news that a session has ended.
+ */
+const ASKS_WHO = "asksWhoIsSignedIn";
+
+export interface Queries {
+  client: QueryClient;
+  /** Tell whom to call when any answer says the session has ended. Returns how to stop that. */
+  onSignedOut(listener: () => void): () => void;
+}
+
+/** The app's one store of what it has read from the API. */
+export function createQueries(): Queries {
+  const listeners = new Set<() => void>();
+  const client = new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (!isSignedOut(error) || query.meta?.[ASKS_WHO] === true) return;
+        for (const listener of listeners) listener();
+      },
+    }),
+    defaultOptions: {
+      queries: { staleTime: 5 * SECOND, retry: worthAnotherTry },
+      mutations: { retry: false },
+    },
+  });
+  return {
+    client,
+    onSignedOut(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+export const meQuery = (api: Api) =>
+  queryOptions({
+    queryKey: ["me"] as const,
+    queryFn: ({ signal }) => readMe(api, { signal }),
+    staleTime: 60 * SECOND,
+    meta: { [ASKS_WHO]: true },
+  });
+
+/** The screen that asks to sign in. */
+export const SIGN_IN_PATH = "/sign-in";
+
+/**
+ * A session ended while a screen was open: where the way back leads once signed in again, or
+ * null when nothing is to be done. That is so on a screen anyone may see, and when the browser is
+ * on its way to the sign-in screen already: the answers that arrive late for the screen being
+ * left must not send it there a second time.
+ */
+export function wayBackAfterSignIn(
+  onScreenForMembers: boolean,
+  goingTo: { pathname: string; href: string },
+): string | null {
+  if (!onScreenForMembers || goingTo.pathname === SIGN_IN_PATH) return null;
+  return goingTo.href;
+}
+
+export const orgQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: ["org", orgId] as const,
+    queryFn: ({ signal }) => readOrg(api, orgId, { signal }),
+    staleTime: 30 * SECOND,
+  });
+
+export const monitoringQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: ["org", orgId, "station", stationId, "monitoring"] as const,
+    queryFn: ({ signal }) => readMonitoring(api, orgId, stationId, { signal }),
+    refetchInterval: LIVE_EVERY_MS,
+  });
+
+export const invitationQuery = (api: Api, token: string) =>
+  queryOptions({
+    queryKey: ["invitation", token] as const,
+    queryFn: ({ signal }) => readInvitation(api, token, { signal }),
+    staleTime: 60 * SECOND,
+  });

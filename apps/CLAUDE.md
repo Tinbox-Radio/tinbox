@@ -2,11 +2,48 @@
 
 ## web
 
-- React 19 SPA on Vite with TanStack Router (code-based routes in `src/router.tsx` for now).
+- React 19 SPA on Vite with TanStack Router (code-based routes: one file per screen in
+  `src/routes/`, put together in `src/router.tsx`) and TanStack Query.
 - Styling: Grid only. Use `@tinbox/ui` components first; lay out with Tailwind classes, which only
   know Grid values (`bg-surface`, `border-line`, `text-text-secondary`, `text-body`, `rounded-panel`,
   `p-4` = 16 px). Light/dark is automatic through CSS variables; never branch on the theme in code.
-- `bun run dev:web`, `bun run --filter @tinbox/web build`.
+- Addresses: `/sign-in`, `/forgot-password`, `/reset-password`, `/invite/$token` (open to
+  anyone), `/` (leads to the organisation looked at last), `/o/$org` (its stations) and
+  `/o/$org/s/$station/<screen>`. `$org` and `$station` are slugs. A station's screens are listed
+  in `src/app/pages.ts`; the sidebar offers a screen only once it is there, and only to who holds
+  the permission it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
+- Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
+  and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
+  decides where it leads: a path of this app, never another site. `orgRoute` finds the
+  organisation among the member's own and answers "does not exist" for any other, as the API does.
+- The API is read through `src/api/`: `createApi(fetcher)` gives `get` and `send`, and every
+  reply goes through a Zod schema of the web app's own (`src/api/<what>.ts`). A reply the schema
+  does not know is an `ApiError` (`unreadable_reply`), like a refusal (the API's `code` and
+  words) and no answer at all (`unreachable`, status 0). A screen shows `errorWords(error)`, never
+  an exception's or the browser's own text.
+- What was read is kept by TanStack Query (`src/app/queries.ts`, one `queryOptions` per
+  question). A station's light is asked again every ten seconds (`LIVE_EVERY_MS`). An answer
+  that says the session has ended (401) reaches `main.tsx`, which forgets everything and asks to
+  sign in again with the way back; "who is signed in?" (`meQuery`) is the one question where
+  "nobody" is an answer. Signing in, signing out and accepting an invitation call
+  `queryClient.clear()`: what was read belongs to somebody else.
+- A timer belongs to a hook that takes it away (`useNow`); the look and the organisation looked
+  at last are the only things kept in the browser (`localStorage`), never anything of a session.
+- Tests. `src/api/api.test.ts` runs the web app's own reading of the API against the real API
+  in process (`createTestApp()` of `@tinbox/api/testing`, a pretend browser with a cookie jar in
+  `src/testing/browser.ts`, one small organisation in `src/testing/scene.ts`): an API reply that
+  changes shape fails there. Pure helpers are tested next to them (`lib.test.ts`, `app.test.ts`).
+- Browser tests: `bun run e2e` builds the app and runs `e2e/*.e2e.ts` with Playwright in
+  Chromium against `e2e/serve.ts`: the built app and the real API behind one address, on a test
+  database. `/__test/...` there lets a test read a mail or let the box fall silent; nothing
+  deployed has those paths. The tests share one organisation and run in order. Each screen is
+  kept as a picture under `e2e/shots/` (CI uploads them as `screens`). The files are named
+  `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.
+  Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for
+  its own trouble and calls none silent.
+- `bun run dev:web` (port 5173; `/api` is passed on to `bun run dev:api` on port 8080, whose
+  `PUBLIC_URL` must be `http://localhost:5173`), `bun run --filter @tinbox/web build`. Locally
+  Chromium comes with `bun run --filter @tinbox/web e2e:browser`.
 
 ## api
 

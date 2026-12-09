@@ -51,6 +51,47 @@ jobs:
           bun run --filter @tinbox/web build
           bun run --filter @tinbox/ui preview:build
 
+  browser:
+    name: Browser (the web app's screens in Chromium, against the real API)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      TINBOX_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Chromium, the version this Playwright asks for
+        run: bun run --filter @tinbox/web e2e:browser
+      - name: Build the web app
+        run: bun run --filter @tinbox/web build
+      - name: Sign in, an invitation, a forgotten password, the stations and a station's alerts
+        run: bun run --filter @tinbox/web e2e
+      - name: Keep a picture of every screen, and what is left of a failure
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: |
+            apps/web/e2e/shots
+            apps/web/e2e/results
+          if-no-files-found: ignore
+          retention-days: 14
+
   box:
     name: Rust (fmt, clippy, tests)
     runs-on: ubuntu-24.04

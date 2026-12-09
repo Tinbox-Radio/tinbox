@@ -1,41 +1,48 @@
-import { Link, Outlet, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
-import { Badge, Nav, NavItem, Panel } from "@tinbox/ui";
+import { createRouter } from "@tanstack/react-router";
+import type { AppContext } from "./app/context.tsx";
+import { authedRoute } from "./routes/authed.tsx";
+import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
+import { inviteRoute } from "./routes/invite.tsx";
+import { homeRoute, orgRoute } from "./routes/org.tsx";
+import { resetPasswordRoute } from "./routes/reset-password.tsx";
+import { NotFound, rootRoute } from "./routes/root.tsx";
+import { signInRoute } from "./routes/sign-in.tsx";
+import { alertsRoute, stationIndexRoute, stationRoute } from "./routes/station.tsx";
+import { stationsRoute } from "./routes/stations.tsx";
 
-function Shell() {
-  return (
-    <div className="grid min-h-screen grid-cols-[220px_1fr]">
-      <aside className="border-r border-line bg-subtle p-3">
-        <div className="px-2 pb-4 text-title">Tinbox</div>
-        <Nav aria-label="Main">
-          <NavItem asChild>
-            <Link to="/" activeProps={{ "aria-current": "page" }}>
-              On air
-            </Link>
-          </NavItem>
-        </Nav>
-      </aside>
-      <main className="p-6">
-        <Outlet />
-      </main>
-    </div>
-  );
+/**
+ * Every address of the app.
+ *
+ *   /sign-in  /forgot-password  /reset-password  /invite/$token     nobody needs to be signed in
+ *   /                                 on to the organisation looked at last
+ *   /o/$org                           an organisation's stations
+ *   /o/$org/s/$station/...            one station's screens (`app/pages.ts` lists them)
+ */
+const routeTree = rootRoute.addChildren([
+  signInRoute,
+  forgotPasswordRoute,
+  resetPasswordRoute,
+  inviteRoute,
+  authedRoute.addChildren([
+    homeRoute,
+    orgRoute.addChildren([stationsRoute, stationRoute.addChildren([stationIndexRoute, alertsRoute])]),
+  ]),
+]);
+
+export function createAppRouter(context: AppContext) {
+  return createRouter({
+    routeTree,
+    context,
+    defaultNotFoundComponent: NotFound,
+    // What a screen shows was read a moment ago at most: the queries decide how old is too old.
+    defaultPreloadStaleTime: 0,
+  });
 }
 
-function OnAir() {
-  return (
-    <Panel title="On air" actions={<Badge tone="ok">Scaffold</Badge>}>
-      <p className="text-text-secondary">The web app shell. Screens arrive in their own pull requests.</p>
-    </Panel>
-  );
-}
-
-const rootRoute = createRootRoute({ component: Shell });
-const onAirRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: OnAir });
-
-export const router = createRouter({ routeTree: rootRoute.addChildren([onAirRoute]) });
+export type AppRouter = ReturnType<typeof createAppRouter>;
 
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router;
+    router: AppRouter;
   }
 }

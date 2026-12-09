@@ -1,4 +1,8 @@
-/* Tailwind with only Grid values: the default palette, shadows and scales are removed. */
+/*
+ * Tailwind with only Grid values: the default palette, shadows and scales are removed.
+ * Grid's own styles sit in the components layer, so a layout class on a screen (a quiet link,
+ * a paragraph without a margin) wins over them, and nothing else does.
+ */
 @import "tailwindcss";
-@import "@tinbox/ui/styles.css";
+@import "@tinbox/ui/styles.css" layer(components);
 @import "@tinbox/ui/tailwind.css";

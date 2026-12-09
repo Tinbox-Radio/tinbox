@@ -15,6 +15,16 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - Grid rules: 13 px body, 12 px labels, 20 px max; 5 px controls, 6 px panels, 4 px badges; 36 px
   rows, 34 px controls; borders, never shadows; one primary button per screen; red only for on air.
 - Apps import `@tinbox/ui/styles.css` once, plus `@tinbox/ui/tailwind.css` after `@import "tailwindcss"`.
+  An app that also uses Tailwind classes imports Grid into a layer
+  (`@import "@tinbox/ui/styles.css" layer(components);`): CSS outside a layer beats every
+  utility, so `text-text` on a link would lose to Grid's `a { color }`.
+- What every screen is made of: `Frame` (sidebar + `TopBar` + `Page`; under 760 px the sidebar
+  lies on top), `Trail` (where the screen is; its last step is the page's one `h1`), `Brand`,
+  `Nav` with `NavGroup`s, `Switcher` as the trigger of a `Menu` (`MenuItem`, `MenuChoice` for
+  one of several, `MenuLabel`, `MenuSeparator`), `Initials` (square for a station, round for a
+  person), `FormField` (label, hint or error, tied together for screen readers), `EmptyState`,
+  and `Stage` for a screen that stands alone (sign in). A screen never has an `h1` of its own
+  besides the one of `Trail` or `Stage`.
 
 ## contract
 

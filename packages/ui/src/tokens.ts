@@ -107,6 +107,11 @@ export const contrastPairs: ReadonlyArray<readonly [fg: ColorName, bg: ColorName
   ["error", "surface"],
   ["error", "errorSoft"],
   ["textSecondary", "neutralSoft"],
+  ["link", "ground"],
+  ["ok", "ground"],
+  ["warning", "ground"],
+  ["error", "ground"],
+  ["textMuted", "hover"],
 ];
 
 export const font = {
@@ -141,6 +146,12 @@ export const size = {
   row: 36,
   badge: 20,
   panelHeader: 44,
+  /** The frame around every screen: the sidebar's width and the top bar's height. */
+  sidebar: 236,
+  topBar: 56,
+  /** The widest a form that stands alone (sign in, an invitation) gets. */
+  form: 360,
+  menu: 220,
 } as const;
 
 /** Hairline border width in px. Grid uses borders, never shadows. */

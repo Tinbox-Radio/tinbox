@@ -71,3 +71,19 @@
   background: var(--tb-link-soft);
   border: var(--tb-hairline) solid var(--tb-link);
 }
+
+/* The frame and a stand-alone screen fill a window; here they fill a box of this page. */
+.pv-frame {
+  height: 440px;
+  overflow: hidden;
+}
+.pv-frame .tb-frame {
+  min-height: 0;
+  height: 100%;
+}
+.pv-frame .tb-sidebar {
+  height: 100%;
+}
+.pv-stage .tb-stage {
+  min-height: 0;
+}
