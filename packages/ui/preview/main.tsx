@@ -26,6 +26,7 @@ import {
   NavItem,
   Page,
   Panel,
+  Progress,
   Row,
   SegmentedControl,
   SidebarFoot,
@@ -237,6 +238,15 @@ function Components() {
             ]}
           />
           <TextField placeholder="Search the library" trailing={<Mono>⌘K</Mono>} />
+        </div>
+      </Panel>
+      <Panel title="Progress">
+        <div className="pv-stack">
+          <Progress value={161 / 254} marks={[12 / 254]} />
+          <div className="pv-row" style={{ justifyContent: "space-between" }}>
+            <Mono>2:41</Mono>
+            <Mono>4:14</Mono>
+          </div>
         </div>
       </Panel>
       <Panel title="Navigation and alert">

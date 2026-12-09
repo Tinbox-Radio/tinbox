@@ -137,16 +137,16 @@ describe("a session that ends while a screen is open", () => {
 });
 
 describe("the screens of a station", () => {
-  test("a station opens at a screen that is offered to everyone who sees the station", () => {
+  test("a station opens at what it plays, a screen that is offered to everyone who sees the station", () => {
     const first = STATION_PAGES.find((page) => page.to === FIRST_PAGE);
-    expect(first).toBeDefined();
+    expect(first?.id).toBe("on-air");
     expect(first?.needs).toBeUndefined();
   });
 
   test("only groups with a screen in them are shown, in the sidebar's order", () => {
     const groups = pagesFor([]);
-    expect(groups.map((entry) => entry.group)).toEqual(["System"]);
-    expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual(["Alerts", "Devices"]);
+    expect(groups.map((entry) => entry.group)).toEqual(["Live", "System"]);
+    expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual(["On air", "Alerts", "Devices"]);
     for (const page of STATION_PAGES) {
       const offered = pagesFor(page.needs === undefined ? [] : [page.needs]).flatMap((entry) => entry.pages);
       expect(offered).toContain(page);
@@ -158,6 +158,7 @@ describe("the screens of a station", () => {
     expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/devices"])?.id).toBe(
       "devices",
     );
+    expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/on-air"])?.id).toBe("on-air");
     expect(currentPage(["__root__", "/o/$org", "/o/$org/"])).toBeNull();
   });
 });

@@ -11,18 +11,19 @@ export interface StationPage {
   label: string;
   group: PageGroup;
   /** The route of the screen. */
-  to: "/o/$org/s/$station/alerts" | "/o/$org/s/$station/devices";
+  to: "/o/$org/s/$station/on-air" | "/o/$org/s/$station/alerts" | "/o/$org/s/$station/devices";
   /** The permission at the station without which the screen is not offered. Seeing the station is always needed. */
   needs?: string;
 }
 
 export const STATION_PAGES: readonly StationPage[] = [
+  { id: "on-air", label: "On air", group: "Live", to: "/o/$org/s/$station/on-air" },
   { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
   { id: "devices", label: "Devices", group: "System", to: "/o/$org/s/$station/devices" },
 ];
 
-/** Where a station opens. */
-export const FIRST_PAGE: StationPage["to"] = "/o/$org/s/$station/alerts";
+/** Where a station opens: on what it plays now. */
+export const FIRST_PAGE: StationPage["to"] = "/o/$org/s/$station/on-air";
 
 /** The screens someone with these permissions at a station is offered, group by group; empty groups are left out. */
 export function pagesFor(permissions: readonly string[]): { group: PageGroup; pages: StationPage[] }[] {

@@ -5,13 +5,14 @@
 import { createSecretBox } from "@tinbox/bulletins/ingest";
 import { scriptedFetcher, TEST_SECRET_KEY, type ScriptedAnswer } from "@tinbox/bulletins/testing";
 import { BOX_API_PREFIX, signInMessage } from "@tinbox/contract";
+import { newId } from "@tinbox/db";
 import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import type { OrgRole, StationRole } from "@tinbox/db/schema";
 import { diskStore, type MediaStore } from "@tinbox/media";
 import { contentAnalyzer, scratchFolder } from "@tinbox/media/testing";
 import type { StreamDeps } from "@tinbox/monitoring/probe";
 import { scriptedListener, type ScriptedSound } from "@tinbox/monitoring/testing";
-import { generateKeyPairSync, sign as signBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import { createApp, type App } from "./app.ts";
@@ -113,6 +114,28 @@ export function newBoxKey(): { publicKey: string; sign(boxId: string, nonce: str
     publicKey: pair.publicKey.export({ format: "jwk" }).x ?? "",
     sign: (boxId, nonce) => signBytes(null, signInMessage(boxId, nonce), pair.privateKey).toString("base64url"),
   };
+}
+
+/**
+ * Audio behind a library item, the way an ingest leaves it: a measured file of this length with
+ * nothing wrong with it. Only the record: no file is stored, so nothing can be played or sent
+ * to a box from it.
+ */
+export async function giveAudio(
+  app: Pick<TestApp, "t">,
+  orgId: string,
+  itemId: string,
+  durationMs: number,
+): Promise<void> {
+  const id = newId("media");
+  // A file is named by what is in it; what stands in for it here is the item it belongs to.
+  const sha256 = createHash("sha256").update(`audio of ${itemId}`).digest("hex");
+  await app.t.admin(
+    `insert into media_file (id, org_id, sha256, bytes, analysis, analysis_version, analysed_at, duration_ms, faults)
+     values ($1, $2, $3, $4, '{}'::jsonb, 1, now(), $5, '{}')`,
+    [id, orgId, sha256, durationMs * 16, durationMs],
+  );
+  await app.t.admin("update item set media_file_id = $1 where id = $2 and org_id = $3", [id, itemId, orgId]);
 }
 
 const Me = z.object({ user: z.object({ id: z.string() }) });

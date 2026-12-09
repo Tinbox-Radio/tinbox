@@ -2,7 +2,7 @@
  * Test support: a small organisation to look at, made the way real ones are, through the API.
  * Used by this app's tests and by the browser tests' server (`e2e/serve.ts`). All names are made up.
  */
-import { newBoxKey, type Person, type TestApp } from "@tinbox/api/testing";
+import { giveAudio, newBoxKey, type Person, type TestApp } from "@tinbox/api/testing";
 import { sendDueNotices, watchOnce } from "@tinbox/api/watch";
 import { z } from "zod";
 
@@ -243,4 +243,306 @@ export async function studioRunsFor(app: TestApp, scene: Scene, studio: Studio, 
     await boxTells(app, scene, studio);
     await look(app);
   }
+}
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+
+/** A song of the scene: all of them made up, like who sings them. */
+interface Song {
+  title: string;
+  artist: string;
+  category: "Hits" | "Gold";
+  /** How long it is on air, from where it starts to where the next clip takes over. */
+  onAirMs: number;
+  /** How long before the singing starts. */
+  introMs: number;
+  /** False for a song whose audio was never copied in: no box can play it. */
+  audio?: false;
+}
+
+const song = (
+  title: string,
+  artist: string,
+  category: Song["category"],
+  minutes: number,
+  seconds: number,
+  introS: number,
+): Song => ({ title, artist, category, onAirMs: minutes * MINUTE + seconds * SECOND, introMs: introS * SECOND });
+
+/**
+ * The songs of the hour in the order someone put them: eight before the ident on the half hour
+ * and nine after it. The sixth has no audio, and the eighth no longer fits before the ident: it
+ * stands in reserve, for when the hour runs short.
+ */
+const SONGS: readonly Song[] = [
+  song("Low Tide", "The Breakwaters", "Hits", 3, 58, 9),
+  song("Dance Hall Sunday", "Rosa and the Regulars", "Gold", 4, 21, 14),
+  song("Northbound", "Callum Reyes", "Hits", 4, 2, 7),
+  song("Salt and Neon", "Mila Verstraete", "Hits", 4, 15, 11),
+  song("Harbour Wall", "The Tidelines", "Gold", 4, 14, 12),
+  { ...song("Paper Boats", "Juno Hale", "Hits", 3, 20, 6), audio: false },
+  song("Glass Kites", "Juno Hale", "Hits", 3, 31, 8),
+  song("Ferris Wheel Summer", "The Tidelines", "Gold", 3, 47, 16),
+  song("Second Wind", "Callum Reyes", "Hits", 3, 36, 10),
+  song("Evening Tram", "Rosa and the Regulars", "Gold", 3, 52, 6),
+  song("Kilometre Zero", "The Breakwaters", "Hits", 3, 18, 5),
+  song("Static on the Dunes", "Sander Okoro", "Hits", 4, 5, 13),
+  song("Postcard from the Pier", "Les Cabines", "Gold", 3, 29, 9),
+  song("Borrowed Bicycle", "Mila Verstraete", "Hits", 3, 44, 8),
+  song("Morning Ferry", "Juno Hale", "Hits", 3, 12, 4),
+  song("Slow Carousel", "The Tidelines", "Gold", 4, 9, 15),
+  song("Tin Roof Rain", "Sander Okoro", "Hits", 3, 40, 7),
+];
+const SONGS_BEFORE_IDENT = 8;
+/** Where a song starts in its file, and how much of the file is left where the next clip takes over. */
+const LEAD_MS = 300;
+const TAIL_MS = 3 * SECOND;
+
+/** How long the news was when it was read, and what the plan keeps for it. */
+const NEWS_READ_MS = 2 * MINUTE + 52 * SECOND;
+const NEWS_SLOT_MS = 3 * MINUTE;
+const JINGLE_MS = 5 * SECOND;
+const ADS_OPEN_MS = 3 * SECOND;
+const SPOTS = [
+  { title: "Bakery spring", code: "CP1", lengthMs: 20 * SECOND },
+  { title: "Bike shop open day", code: "CP2", lengthMs: 25 * SECOND },
+] as const;
+
+/** One clip of the hour as the box plays it. */
+interface Clip {
+  /** Where in the hour it goes on air. */
+  at: number;
+  lengthMs: number;
+  entryId: string;
+  part: "clip" | "intro" | "bulletin";
+  itemId: string;
+  editionId: string | null;
+}
+
+/** An hour at the first station that its box plays: `addProgramme` plans it, `boxPlaysTo` tells of it. */
+export interface Programme {
+  /** The top of the hour, in milliseconds since 1970. */
+  hourStartsAt: number;
+  /** What the box plays up to the ident on the half hour, in the order it goes on air. */
+  clips: readonly Clip[];
+  /** How many of them the box has said went on air, and how many it has said left it. */
+  told: { started: number; ended: number };
+}
+
+const Planned = z.object({
+  hours: z.array(
+    z.object({
+      startsAt: z.string(),
+      entries: z.array(z.object({ id: z.string(), kind: z.enum(["item", "bulletin", "break"]) })),
+    }),
+  ),
+});
+const MadeEdition = z.object({ edition: Made });
+
+/** The day at a station, as the schedule names days. */
+const dayAt = (at: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+
+/**
+ * The first station gets what it needs to play an hour: a library (songs, jingles, two spots), a
+ * news feed with a bulletin that has arrived, a break after the news, a clock for every hour and
+ * a schedule. The hour that starts next is then arranged by hand, song by song, as a programmer
+ * does, with one song whose audio was never copied in.
+ *
+ * The hour: the time signal on the hour, the news, the break, eight songs, the ident on the
+ * half hour and nine songs more.
+ */
+export async function addProgramme(app: TestApp, scene: Scene): Promise<Programme> {
+  const asOwner = { cookie: scene.owner.cookie };
+  const [first] = scene.stations;
+  if (first === undefined) throw new Error("the scene has no station");
+  const made = async (what: string, method: string, path: string, body: unknown, status = 201): Promise<string> => {
+    const reply = await app.call(method, path, { ...asOwner, body });
+    if (reply.status !== status) throw new Error(`${what} answered ${reply.status}`);
+    return status === 201 ? Made.parse(reply.body).id : "";
+  };
+  const library = (what: string, path: string, body: unknown): Promise<string> =>
+    made(what, "POST", `/api/orgs/${scene.orgId}/library${path}`, body);
+  const station = firstStation(scene);
+
+  const categories = {
+    Hits: await library("making a category", "/categories", { name: "Hits" }),
+    Gold: await library("making a category", "/categories", { name: "Gold" }),
+  };
+  const songs: string[] = [];
+  for (const one of SONGS) {
+    const id = await library(`adding the song ${one.title}`, "/items", {
+      kind: "song",
+      title: one.title,
+      artists: [one.artist],
+      categoryIds: [categories[one.category]],
+      cues: {
+        inMs: LEAD_MS,
+        introMs: LEAD_MS + one.introMs,
+        segueMs: LEAD_MS + one.onAirMs,
+        outMs: LEAD_MS + one.onAirMs + TAIL_MS,
+      },
+    });
+    if (one.audio !== false) await giveAudio(app, scene.orgId, id, LEAD_MS + one.onAirMs + TAIL_MS);
+    songs.push(id);
+  }
+  const short = async (kind: "jingle" | "spot", title: string, lengthMs: number, code?: string): Promise<string> => {
+    const id = await library(`adding ${title}`, "/items", { kind, title, cues: { outMs: lengthMs }, code });
+    await giveAudio(app, scene.orgId, id, lengthMs);
+    return id;
+  };
+  const timeSignal = await short("jingle", "Time signal", JINGLE_MS);
+  const ident = await short("jingle", "Station ident", JINGLE_MS);
+  const newsIntro = await short("jingle", "News intro", JINGLE_MS);
+  const adsOpen = await short("jingle", "Ads open", ADS_OPEN_MS);
+  const spots: string[] = [];
+  for (const spot of SPOTS) spots.push(await short("spot", spot.title, spot.lengthMs, spot.code));
+
+  const news = await made("adding the news feed", "POST", `${station}/feeds`, {
+    name: "News",
+    kind: "news",
+    expectedMs: NEWS_SLOT_MS,
+    introItemId: newsIntro,
+  });
+  const adBreak = await made("adding the break", "POST", `${station}/break-types`, {
+    name: "After the news",
+    expectedMs: MINUTE,
+    openItemId: adsOpen,
+  });
+  const slot = { kind: "category", categoryIds: Object.values(categories) };
+  const clock = await made("making the clock", "POST", `${station}/clocks`, {
+    name: "Daytime",
+    elements: [
+      { kind: "item", itemId: timeSignal, start: { kind: "fixed", offsetMs: 0 } },
+      { kind: "bulletin", feedId: news },
+      { kind: "break", breakTypeId: adBreak },
+      ...Array.from({ length: SONGS_BEFORE_IDENT }, () => slot),
+      { kind: "item", itemId: ident, start: { kind: "fixed", offsetMs: 30 * MINUTE } },
+      ...Array.from({ length: SONGS.length - SONGS_BEFORE_IDENT }, () => slot),
+    ],
+  });
+  const template = await made("making the day", "POST", `${station}/day-templates`, {
+    name: "Every day",
+    hours: Array.from({ length: 24 }, () => clock),
+  });
+  await made("setting the week", "PUT", `${station}/week`, { days: Array.from({ length: 7 }, () => template) }, 200);
+  // No rule stands in the way of the hour that is arranged by hand below.
+  const rules = { artistSeparationMin: 0, titleSeparationMin: 0, rotationSpreadPct: 0, enforceDayParts: false };
+  await made("setting the rules", "PUT", `${station}/rules`, rules, 200);
+  const today = dayAt(app.now(), first.timezone);
+  await made("making the schedule", "POST", `${station}/schedule/generate`, { from: today, days: 2 }, 200);
+
+  // The hour that starts next: only an hour that has not started can still be arranged. The
+  // station's clock is a whole number of hours from UTC, so its hours start where UTC's do.
+  const hourStartsAt = Math.floor(app.now().getTime() / HOUR) * HOUR + HOUR;
+  const read = await app.call("GET", `${station}/schedule?from=${today}&days=2`, asOwner);
+  if (read.status !== 200) throw new Error(`reading the schedule answered ${read.status}`);
+  const hour = Planned.parse(read.body).hours.find((one) => Date.parse(one.startsAt) === hourStartsAt);
+  if (hour === undefined) throw new Error("the schedule has no hour to play");
+  const entry = (index: number): string => {
+    const found = hour.entries[index];
+    if (found === undefined) throw new Error(`the hour has no entry ${index}`);
+    return found.id;
+  };
+  /** The entry of the nth song: after the time signal, the news and the break, and around the ident. */
+  const songEntry = (index: number): string => entry(index + (index < SONGS_BEFORE_IDENT ? 3 : 4));
+  for (const [index, itemId] of songs.entries()) {
+    await made(
+      "putting a song in the hour",
+      "PATCH",
+      `${station}/schedule/entries/${songEntry(index)}`,
+      { itemId },
+      200,
+    );
+  }
+  const placements: string[] = [];
+  for (const itemId of spots) {
+    placements.push(
+      await made("booking a spot", "POST", `${station}/ads/placements`, {
+        hourStartsAt: new Date(hourStartsAt).toISOString(),
+        breakTypeId: adBreak,
+        // The hour's first break of this kind, which is its only one.
+        ordinal: 0,
+        itemId,
+      }),
+    );
+  }
+  const sent = await app.call("PUT", `${station}/bulletins/${news}/edition`, {
+    ...asOwner,
+    bytes: new TextEncoder().encode("audio: the news of the hour"),
+  });
+  if (sent.status !== 201) throw new Error(`sending the bulletin answered ${sent.status}`);
+  const edition = MadeEdition.parse(sent.body).edition.id;
+
+  // What the box plays, one clip after the other from the top of the hour.
+  const clips: Clip[] = [];
+  let at = 0;
+  const plays = (entryId: string, itemId: string, lengthMs: number, part: Clip["part"] = "clip"): void => {
+    clips.push({ at, lengthMs, entryId, part, itemId, editionId: part === "bulletin" ? itemId : null });
+    at += lengthMs;
+  };
+  plays(entry(0), timeSignal, JINGLE_MS);
+  plays(entry(1), newsIntro, JINGLE_MS, "intro");
+  plays(entry(1), edition, NEWS_READ_MS, "bulletin");
+  plays(`${entry(2)}:open`, adsOpen, ADS_OPEN_MS);
+  for (const [index, spot] of SPOTS.entries()) {
+    plays(`${entry(2)}:${placements[index] ?? ""}`, spots[index] ?? "", spot.lengthMs);
+  }
+  for (const [index, one] of SONGS.slice(0, SONGS_BEFORE_IDENT).entries()) {
+    // The box was never given the song without audio: it goes on to the next one.
+    if (one.audio !== false) plays(songEntry(index), songs[index] ?? "", one.onAirMs);
+  }
+  return { hourStartsAt, clips, told: { started: 0, ended: 0 } };
+}
+
+/**
+ * Time passes to so far into the programme's hour, and the box says what it played until then:
+ * each clip when it goes on air and again when it has left it. Nothing plays past the songs
+ * before the ident here, so stay short of the half hour.
+ */
+export async function boxPlaysTo(app: TestApp, scene: Scene, programme: Programme, intoHourMs: number): Promise<void> {
+  const ahead = programme.hourStartsAt + intoHourMs - app.now().getTime();
+  if (ahead < 0) throw new Error("the hour is further on than that already");
+  app.advance(ahead);
+  const { clips, told } = programme;
+  const moment = (clip: Clip) => ({
+    at: new Date(programme.hourStartsAt + clip.at).toISOString(),
+    entryId: clip.entryId,
+    part: clip.part,
+    itemId: clip.itemId,
+    editionId: clip.editionId,
+  });
+  const entries: object[] = [];
+  const numbered = (entry: object): void => {
+    scene.outbox.seq += 1;
+    entries.push({ ...entry, seq: scene.outbox.seq });
+  };
+  // In the order a box says it: a clip has left the air, and the next one went on it.
+  for (;;) {
+    const ending = clips[told.ended];
+    const starting = clips[told.started];
+    if (ending !== undefined && told.ended < told.started && ending.at + ending.lengthMs <= intoHourMs) {
+      numbered({ kind: "as_run", ...moment(ending), playedMs: ending.lengthMs, ending: "complete" });
+      told.ended += 1;
+    } else if (starting !== undefined && starting.at <= intoHourMs) {
+      numbered({ kind: "on_air", ...moment(starting) });
+      told.started += 1;
+    } else {
+      break;
+    }
+  }
+  const token = await boxSignsIn(app, scene);
+  if (entries.length === 0) return;
+  const reply = await app.box("POST", "/outbox", {
+    token,
+    body: {
+      boxId: scene.boxId,
+      outboxId: scene.outbox.id,
+      sentAt: new Date(app.now().getTime() + BOX_CLOCK_AHEAD_MS).toISOString(),
+      entries,
+    },
+  });
+  if (reply.status !== 200) throw new Error(`the box telling what it played answered ${reply.status}`);
 }

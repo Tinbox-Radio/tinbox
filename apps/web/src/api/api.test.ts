@@ -7,12 +7,16 @@ import { createTestApp, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing"
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
 import { acknowledgeAlert, readAlert, readAlertHistory, readMonitoring } from "./monitoring.ts";
+import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
+import { kindWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords } from "../lib/system-words.ts";
 import {
+  addProgramme,
   addStudio,
   boxComesBack,
   boxFallsSilent,
+  boxPlaysTo,
   boxTells,
   look,
   mailGoesOut,
@@ -397,6 +401,96 @@ describe("the web app and the API", () => {
     );
     await signIn(tab.api, { email: scene.viewer.email, password: chosen });
     expect((await readMe(tab.api)).user.email).toBe(scene.viewer.email);
+  });
+
+  // The last to look at a station: the clock moves on to the next hour here.
+  test("what a station plays now: nothing without a plan or a box, then an hour as its box tells it", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const second = 1000;
+    const minute = 60 * second;
+
+    // A station with no box and no schedule.
+    const bare = await readOnAir(owner, scene.orgId, polder.id);
+    expect(bare).toMatchObject({ box: null, current: null, next: [] });
+    expect(bare.hour).toMatchObject({ scheduled: false, rows: [] });
+
+    const programme = await addProgramme(app, scene);
+    const at = (intoHourMs: number): string => new Date(programme.hourStartsAt + intoHourMs).toISOString();
+    await boxPlaysTo(app, scene, programme, 23 * minute + 7 * second);
+    const seen = await readOnAir(owner, scene.orgId, dune.id);
+    const now = Date.parse(seen.now);
+    expect(seen.now).toBe(at(23 * minute + 7 * second));
+    expect(seen.box).toEqual({ id: scene.boxId, name: "Studio rack", lastSeenAt: seen.now, heard: true });
+    expect(seen.hour).toMatchObject({ startsAt: at(0), endsAt: at(60 * minute), scheduled: true });
+
+    // The fifth song is on air, two minutes and forty-one seconds in.
+    expect(seen.current).toEqual({
+      kind: "item",
+      part: "clip",
+      content: "song",
+      title: "Harbour Wall",
+      artists: ["The Tidelines"],
+      category: "Gold",
+      of: null,
+      startedAt: at(20 * minute + 26 * second),
+      endsAt: at(24 * minute + 40 * second),
+      cut: false,
+      introMs: 12 * second,
+    });
+    if (seen.current === null) throw new Error("nothing is on air");
+    expect(kindWords(seen.current)).toBe("Music · Gold");
+    const progress = progressOf(seen.current, now);
+    expect(progress).toMatchObject({ elapsedMs: 161 * second, totalMs: 254 * second, leftMs: 93 * second });
+    expect(remainingWords(progress.leftMs ?? 0)).toBe("−1:33");
+
+    // What comes next leaves out the song without audio, and the song that stands in reserve
+    // before the ident: nobody but the box knows whether it will play. The ident keeps its time.
+    expect(seen.next.map((row) => [row.title, row.expectedAt, row.start])).toEqual([
+      ["Glass Kites", at(24 * minute + 40 * second), "follow"],
+      ["Station ident", at(30 * minute), "fixed"],
+      ["Second Wind", at(30 * minute + 5 * second), "follow"],
+    ]);
+
+    const rows = seen.hour.rows;
+    const rowAt = (index: number) => {
+      const row = rows[index];
+      if (row === undefined) throw new Error(`the hour has no row ${index}`);
+      return row;
+    };
+    expect(rows).toHaveLength(21);
+    expect(rows.slice(0, 9).map((row) => [row.title, row.content, stateWords(row, true).word])).toEqual([
+      ["Time signal", "jingle", "Played"],
+      ["News", "news", "Played"],
+      ["After the news", "spot", "Played"],
+      ["Low Tide", "song", "Played"],
+      ["Dance Hall Sunday", "song", "Played"],
+      ["Northbound", "song", "Played"],
+      ["Salt and Neon", "song", "Played"],
+      ["Harbour Wall", "song", "LIVE"],
+      ["Paper Boats", "song", "No audio"],
+    ]);
+    // The news and the break say how long they were on air, all their clips together.
+    expect(rows[1]).toMatchObject({ startedAt: at(5 * second), playedMs: 2 * minute + 57 * second });
+    expect(rows[2]).toMatchObject({ startedAt: at(3 * minute + 2 * second), playedMs: 48 * second });
+    expect(rows[10]).toMatchObject({ title: "Ferris Wheel Summer", reserve: true, expectedAt: null });
+    expect(stateWords(rowAt(10), true).word).toBe("Reserve");
+    expect(rows[11]).toMatchObject({ title: "Station ident", state: "queued", start: "fixed" });
+    expect(stateWords(rowAt(7), false).word).toBe("Last heard");
+
+    // The next song takes over; the one without audio was passed over.
+    await boxPlaysTo(app, scene, programme, 24 * minute + 45 * second);
+    const after = await readOnAir(owner, scene.orgId, dune.id);
+    expect(after.current).toMatchObject({ title: "Glass Kites", startedAt: at(24 * minute + 40 * second) });
+    expect(after.hour.rows[7]).toMatchObject({ title: "Harbour Wall", state: "played", playedMs: 254 * second });
+    expect(after.hour.rows[8]).toMatchObject({ title: "Paper Boats", state: "skipped", problem: "no_audio" });
+
+    // A minute and a second without a word from the box: what it said last still shows.
+    app.advance(61 * second);
+    const quiet = await readOnAir(owner, scene.orgId, dune.id);
+    expect(quiet.box).toMatchObject({ heard: false, lastSeenAt: after.now });
+    expect(quiet.current).toMatchObject({ title: "Glass Kites" });
   });
 
   test("nothing became a 500", () => {

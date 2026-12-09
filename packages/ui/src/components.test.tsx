@@ -18,6 +18,7 @@ import {
   NavItem,
   Page,
   Panel,
+  Progress,
   Row,
   SegmentedControl,
   SidebarFoot,
@@ -76,6 +77,20 @@ describe("components", () => {
 
   test("ContentMark is decorative", () => {
     expect(html(<ContentMark type="news" />)).toContain('aria-hidden="true"');
+  });
+
+  test("Progress is decorative, filled as far as it is and marked where asked", () => {
+    const out = html(<Progress value={0.25} marks={[0.05]} />);
+    expect(out).toContain('aria-hidden="true"');
+    expect(out).toContain('<div class="tb-progress-fill" style="width:25%"></div>');
+    expect(out).toContain('<div class="tb-progress-mark" style="left:5%"></div>');
+  });
+
+  test("Progress never draws past its ends, whatever it is given", () => {
+    expect(html(<Progress value={1.4} />)).toContain("width:100%");
+    expect(html(<Progress value={-1} />)).toContain("width:0%");
+    expect(html(<Progress value={Number.NaN} />)).toContain("width:0%");
+    expect(html(<Progress value={0.5} />)).not.toContain("tb-progress-mark");
   });
 
   test("Alert uses role=alert only for errors", () => {

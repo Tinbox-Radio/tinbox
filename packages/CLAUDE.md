@@ -27,6 +27,8 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   besides the one of `Trail` or `Stage`.
 - An `Alert` is read out by a screen reader the moment it shows (an error at once). One of a
   list the page is about, such as a station's open alerts, is `quiet`: content, not news.
+- `Progress` (a thin track that fills, with `marks` along it) and `ContentMark` are decorative
+  (`aria-hidden`): say what they show in words and numbers beside them.
 
 ## contract
 

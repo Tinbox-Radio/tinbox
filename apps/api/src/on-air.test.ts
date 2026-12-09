@@ -25,9 +25,11 @@ const Schedule = z.object({
 });
 
 const Kind = z.enum(["item", "bulletin", "break", "emergency", "other"]);
+const Content = z.enum(["song", "jingle", "spot", "promo", "news", "weather", "other"]).nullable();
 const Row = z.strictObject({
   entryId: z.string().nullable(),
   kind: Kind,
+  content: Content,
   title: z.string().nullable(),
   artists: z.array(z.string()),
   category: z.string().nullable(),
@@ -51,6 +53,7 @@ const OnAir = z.strictObject({
     .strictObject({
       kind: Kind,
       part: z.string(),
+      content: Content,
       title: z.string().nullable(),
       artists: z.array(z.string()),
       category: z.string().nullable(),
@@ -380,6 +383,7 @@ describe("what a station plays now", () => {
       ...queued,
       entryId: entry(0),
       kind: "item",
+      content: "jingle",
       title: "Time signal",
       artists: [],
       category: null,
@@ -392,6 +396,7 @@ describe("what a station plays now", () => {
       ...queued,
       entryId: entry(1),
       kind: "bulletin",
+      content: "news",
       title: "News",
       artists: [],
       category: null,
@@ -405,6 +410,7 @@ describe("what a station plays now", () => {
       ...queued,
       entryId: entry(2),
       kind: "break",
+      content: "spot",
       title: "After the news",
       artists: [],
       category: null,
@@ -419,6 +425,7 @@ describe("what a station plays now", () => {
       ...song(itemOf(3)),
       entryId: entry(3),
       kind: "item",
+      content: "song",
       category: "Hits",
       start: "follow",
       lengthMs: SONG,
@@ -430,6 +437,7 @@ describe("what a station plays now", () => {
       ...queued,
       entryId: entry(4),
       kind: "item",
+      content: "song",
       title: "Not copied yet",
       artists: ["Artist 90"],
       category: "Hits",
@@ -475,6 +483,7 @@ describe("what a station plays now", () => {
     expect(seen.current).toEqual({
       kind: "item",
       part: "clip",
+      content: "jingle",
       title: "Time signal",
       artists: [],
       category: null,
@@ -501,6 +510,7 @@ describe("what a station plays now", () => {
     expect(opening.current).toEqual({
       kind: "bulletin",
       part: "intro",
+      content: "jingle",
       title: "News intro",
       artists: [],
       category: null,
@@ -525,6 +535,7 @@ describe("what a station plays now", () => {
     expect(reading.current).toEqual({
       kind: "bulletin",
       part: "bulletin",
+      content: "news",
       title: "News",
       artists: [],
       category: null,
@@ -569,6 +580,7 @@ describe("what a station plays now", () => {
     expect((await look()).current).toEqual({
       kind: "break",
       part: "clip",
+      content: "spot",
       title: "Bakery spring",
       artists: [],
       category: null,
@@ -599,6 +611,7 @@ describe("what a station plays now", () => {
       ...song(itemOf(3)),
       kind: "item",
       part: "clip",
+      content: "song",
       category: "Hits",
       of: null,
       startedAt: t(firstSong),
@@ -660,6 +673,7 @@ describe("what a station plays now", () => {
     const spare = {
       entryId: null,
       kind: "emergency",
+      content: "song",
       title: "Oldie",
       artists: ["Artist 40"],
       category: "Oldies",
@@ -686,6 +700,7 @@ describe("what a station plays now", () => {
     expect(seen.current).toEqual({
       kind: "emergency",
       part: "filler",
+      content: "song",
       title: "Oldie",
       artists: ["Artist 40"],
       category: "Oldies",

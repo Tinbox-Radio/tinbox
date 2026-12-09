@@ -209,6 +209,27 @@
   background: var(--tb-weather);
 }
 
+/* ---------- Progress ---------- */
+.tb-progress {
+  position: relative;
+  height: var(--tb-space-1);
+  /* Room for the marks, which stand out above and below the track. */
+  margin: var(--tb-space-1) 0;
+  background: var(--tb-subtle);
+}
+.tb-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--tb-text);
+}
+.tb-progress-mark {
+  position: absolute;
+  top: calc(-1 * var(--tb-space-1));
+  bottom: calc(-1 * var(--tb-space-1));
+  width: 2px;
+  background: var(--tb-text-muted);
+}
+
 /* ---------- Segmented control ---------- */
 .tb-segmented {
   display: inline-flex;
