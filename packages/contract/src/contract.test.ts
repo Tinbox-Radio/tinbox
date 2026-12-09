@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANALYSIS_VERSION, analysisMessages } from "./analysis.ts";
 import { boxV1Messages } from "./box-v1.ts";
+import { dayLogMessages } from "./day-log.ts";
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(join(import.meta.dir, "..", "fixtures", `${name}.json`), "utf8"));
 
 describe("golden fixtures (also parsed by box/crates/contract)", () => {
-  for (const [name, schema] of Object.entries(boxV1Messages)) {
+  for (const [name, schema] of Object.entries({ ...boxV1Messages, ...dayLogMessages })) {
     test(`${name} fixture parses and round-trips unchanged`, () => {
       const input = fixture(name);
       const parsed: unknown = schema.parse(input);
@@ -54,6 +55,49 @@ describe("analysis fixtures (tinbox-analyze's real output for the audio fixtures
   test("an unknown reason is rejected", () => {
     const unreadable = AudioAnalysis.parse(fixture("AudioAnalysis.unreadable"));
     expect(AudioAnalysis.safeParse({ ...unreadable, reason: "too_long" }).success).toBe(false);
+  });
+});
+
+describe("the day log", () => {
+  const { DayLog } = dayLogMessages;
+
+  test("an entry narrows on kind, and a start on its own kind", () => {
+    const log = DayLog.parse(fixture("DayLog"));
+    expect(log.entries.map((entry) => `${entry.kind}:${entry.start.kind}`)).toEqual([
+      "clip:fixed",
+      "bulletin:follow",
+      "clip:follow",
+      "bulletin:soft",
+      "clip:follow",
+      "bulletin:fixed",
+    ]);
+    const [, news] = log.entries;
+    if (news?.kind !== "bulletin") throw new Error("expected a bulletin");
+    expect(news.fallback.kind).toBe("clip");
+    expect(news.intro?.segueMs).toBe(3200);
+    expect(news.outro).toBeNull();
+  });
+
+  test("a start at an instant needs the instant, and an unknown start is rejected", () => {
+    const log = DayLog.parse(fixture("DayLog"));
+    const [first, ...rest] = log.entries;
+    if (!first) throw new Error("no entries");
+    const withStart = (start: unknown) => ({ ...log, entries: [{ ...first, start }, ...rest] });
+    expect(DayLog.safeParse(withStart({ kind: "fixed" })).success).toBe(false);
+    expect(DayLog.safeParse(withStart({ kind: "follow", at: "2027-01-11T06:00:00Z" })).success).toBe(false);
+    expect(DayLog.safeParse(withStart({ kind: "whenever" })).success).toBe(false);
+    expect(DayLog.safeParse(withStart({ kind: "soft", at: "2027-01-11T06:00:00+01:00" })).success).toBe(false);
+  });
+
+  test("a bulletin says what is fresh and what plays otherwise, even when that is nothing", () => {
+    const log = DayLog.parse(fixture("DayLog"));
+    const news = log.entries[1];
+    if (news?.kind !== "bulletin") throw new Error("expected a bulletin");
+    const { freshFrom: _freshFrom, ...withoutFresh } = news;
+    const { fallback: _fallback, ...withoutFallback } = news;
+    for (const entry of [withoutFresh, withoutFallback, { ...news, fallback: { kind: "clip" } }]) {
+      expect(DayLog.safeParse({ ...log, entries: [entry] }).success).toBe(false);
+    }
   });
 });
 

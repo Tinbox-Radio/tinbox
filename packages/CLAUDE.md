@@ -23,6 +23,11 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - `bun run gen` writes `schema/box-v1.json`. Every top-level message has a golden fixture in
   `fixtures/` that both `bun test` and `cargo test -p tinbox-contract` round-trip.
 - Incompatible change? Add `box-v2.ts` and `/box/v2`; keep v1 until every box has moved.
+- `day-log.ts` is what the engine plays: `DayLog` (entries that `follow`, or start `fixed` or `soft`
+  at an instant; a clip, or a bulletin slot with its freshness rule, fallback, intro and outro) and
+  `FeedEdition`. Cue points are milliseconds of the decoded audio. The cloud makes every choice
+  that needs the library; the box only keeps time. The manifest does not carry editions or the
+  emergency list yet, and no cloud code builds a `DayLog` yet (agent and protocol unit).
 - `analysis.ts` is what the Rust analyser (`tinbox-analyze`) prints for a file. Its two golden
   fixtures are that program's real output for `box/crates/audio/tests/fixtures`; the Rust tests
   fail when the program and the fixture drift apart. A level of "no signal" is `null`, never a
