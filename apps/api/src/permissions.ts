@@ -24,6 +24,8 @@ export const STATION_PERMISSIONS = {
   "ads.plan": ["admin", "ad_sales"],
   /** Send in a bulletin, and have a feed's source read now. */
   "bulletins.edit": ["admin", "programmer", "bulletin_editor"],
+  /** The station's playout boxes: make one, give it a code, put it on air or take its access away. */
+  "boxes.manage": ["admin"],
 } as const satisfies Record<string, readonly StationRole[]>;
 
 /**

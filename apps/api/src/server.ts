@@ -6,6 +6,7 @@ import { createDb } from "@tinbox/db";
 import { commandAnalyzer, diskStore, findAnalyzerBinary } from "@tinbox/media";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import { createBoxTokens } from "./box-auth.ts";
 import { readConfig } from "./config.ts";
 import { consoleMailer } from "./mailer.ts";
 
@@ -39,6 +40,7 @@ const app = createApp({
     fetchSource: createFetcher(),
     scratch,
   },
+  boxTokens: await createBoxTokens(config.TINBOX_SECRET_KEY),
   onError: (error) => console.error(error),
 });
 

@@ -51,15 +51,19 @@ describe("api", () => {
     expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
   });
 
-  test("POST /box/v1/outbox acknowledges the highest sequence", async () => {
-    const res = await api.app.request("/box/v1/outbox", { method: "POST", body: fixture });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ highestSeq: 1003 });
-  });
-
-  test("POST /box/v1/outbox rejects a batch that breaks the contract", async () => {
-    const res = await api.app.request("/box/v1/outbox", { method: "POST", body: JSON.stringify({ boxId: "nope" }) });
-    expect(res.status).toBe(400);
+  test("what a box asks for needs a box's token; a stranger learns nothing more", async () => {
+    for (const [method, path] of [
+      ["GET", "/manifest"],
+      ["GET", "/days/2027-01-11"],
+      ["GET", `/files/${"0".repeat(64)}`],
+      ["POST", "/outbox"],
+    ] as const) {
+      const bare = await api.box(method, path, method === "POST" ? { body: JSON.parse(fixture) } : {});
+      expect(bare.status).toBe(401);
+      const wrong = await api.box(method, path, { token: "t1.e30.AAAA" });
+      expect(wrong.status).toBe(401);
+      expect(await wrong.json()).toEqual(await bare.json());
+    }
   });
 
   test("nothing in this file became a 500", () => {

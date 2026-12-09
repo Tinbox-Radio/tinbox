@@ -4,14 +4,17 @@
  */
 import { createSecretBox } from "@tinbox/bulletins/ingest";
 import { scriptedFetcher, TEST_SECRET_KEY, type ScriptedAnswer } from "@tinbox/bulletins/testing";
+import { BOX_API_PREFIX, signInMessage } from "@tinbox/contract";
 import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import type { OrgRole, StationRole } from "@tinbox/db/schema";
-import { diskStore } from "@tinbox/media";
+import { diskStore, type MediaStore } from "@tinbox/media";
 import { contentAnalyzer, scratchFolder } from "@tinbox/media/testing";
+import { generateKeyPairSync, sign as signBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import { createApp, type App } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import { createBoxTokens } from "./box-auth.ts";
 import { memoryMailer, type Mail } from "./mailer.ts";
 import { provisionOrg } from "./services/provision.ts";
 
@@ -45,6 +48,14 @@ export interface TestApp {
   sources: ReturnType<typeof scriptedFetcher>;
   /** The files the pretend analyser was asked to measure. */
   analysed: readonly string[];
+  /** Where the API keeps audio, for a test that needs a real file behind an item. */
+  store: MediaStore;
+  /** A request as a box makes it: no cookie, a bearer token when given; the reply as it comes. */
+  box(
+    method: string,
+    path: string,
+    options?: { token?: string | undefined; body?: unknown; headers?: Record<string, string> | undefined },
+  ): Promise<Response>;
   /** Moves the API's clock forward. */
   advance(ms: number): void;
   /** What the API's clock shows. */
@@ -73,6 +84,16 @@ export interface TestApp {
   ): Promise<Person>;
   signIn(email: string, password?: string): Promise<Reply>;
   dispose(): Promise<void>;
+}
+
+/** A box's own key pair, as a box makes it on its first start. */
+export function newBoxKey(): { publicKey: string; sign(boxId: string, nonce: string): string } {
+  const pair = generateKeyPairSync("ed25519");
+  return {
+    // A JSON Web Key spells the 32 bytes of an Ed25519 public key the way the contract does.
+    publicKey: pair.publicKey.export({ format: "jwk" }).x ?? "",
+    sign: (boxId, nonce) => signBytes(null, signInMessage(boxId, nonce), pair.privateKey).toString("base64url"),
+  };
 }
 
 const Me = z.object({ user: z.object({ id: z.string() }) });
@@ -112,6 +133,7 @@ export async function createTestApp(): Promise<TestApp> {
       fetchSource: sources,
       scratch: folder.path,
     },
+    boxTokens: await createBoxTokens(TEST_SECRET_KEY),
     onError: (error: unknown) => {
       errors.push(error);
     },
@@ -139,6 +161,17 @@ export async function createTestApp(): Promise<TestApp> {
     };
   };
 
+  const box: TestApp["box"] = async (method, path, options = {}) => {
+    const headers = new Headers(options.headers);
+    if (options.token !== undefined) headers.set("authorization", `Bearer ${options.token}`);
+    const init: RequestInit = { method, headers };
+    if (options.body !== undefined) {
+      headers.set("content-type", "application/json");
+      init.body = JSON.stringify(options.body);
+    }
+    return app.request(`${BOX_API_PREFIX}${path}`, init);
+  };
+
   const invitationToken: TestApp["invitationToken"] = (email) => {
     const mail = mailer.sent.findLast((sent) => sent.to === email && sent.text.includes("/invite/"));
     const token = mail?.text.match(/\/invite\/([\w-]+)/)?.[1];
@@ -163,6 +196,8 @@ export async function createTestApp(): Promise<TestApp> {
     errors,
     sources,
     analysed: analyzer.calls,
+    store: deps.bulletins.store,
+    box,
     advance(ms) {
       now = new Date(now.getTime() + ms);
     },

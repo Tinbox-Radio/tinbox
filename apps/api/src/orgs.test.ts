@@ -59,7 +59,7 @@ describe("stations, members and the audit trail", () => {
         },
       });
       expect(JSON.stringify(view.body)).toContain(
-        '"permissions":["station.view","station.manage","audit.view","programming.edit","ads.plan","bulletins.edit"]',
+        '"permissions":["station.view","station.manage","audit.view","programming.edit","ads.plan","bulletins.edit","boxes.manage"]',
       );
     });
 

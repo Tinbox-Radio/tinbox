@@ -82,9 +82,31 @@
   the database says now, every time it is asked, and stores a day under the next version only
   when its content changed (hash of `stableJson`; one asker at a time per station). A day asked
   for by its date is made again from yesterday on; an older or later one answers with what was
-  stored, or 404. `stationStock` is everything a box needs in one call; the box protocol will
-  serve it. Whatever a log depends on must be read in `buildDays`, or a change to it never
-  reaches a box.
+  stored, or 404. `stationStock` is everything a box needs in one call; the manifest of
+  `/box/v1` is made from it. Whatever a log depends on must be read in `buildDays`, or a change
+  to it never reaches a box.
+- Boxes, for people: `.../stations/:stationId/boxes` (`routes/boxes.ts`, `services/boxes.ts`).
+  `GET` lists them (`station.view`); `POST` makes one and answers with its enrolment code, once;
+  `PATCH :boxId` renames it or changes its role; `POST :boxId/code` gives a new code; `DELETE
+  :boxId` takes its access away for good (the row and what it reported stay; changing it after
+  that is 409 `box_revoked`). All changes need `boxes.manage` (admin) and are audited, never
+  with a code or a key. A station's first box is on air, later ones stand by; putting one on
+  air makes the other stand by. A code is 12 symbols a person can read out (no I, L, O, U; typed
+  O, I and L are read as 0 and 1), works once and for 24 hours, and only its hash is kept.
+- Boxes, for boxes: `/box/v1` (`routes/box.ts`, the same service), spoken in the contract's
+  messages. Open: `POST /enrol`, `/challenge`, `/token`. With `Authorization: Bearer <token>`:
+  `GET /manifest` (an `ETag`; `If-None-Match` answers 304), `GET /days/:day` (the log as the
+  manifest last listed it), `GET /files/:sha256` (any file of the box's own organisation;
+  `Range: bytes=N-` answers 206, past the end 416) and `POST /outbox`. `src/box-auth.ts` holds
+  the rules of signing in: a challenge (120 s) and a token (50 minutes) are not stored but
+  sealed with a key derived from `TINBOX_SECRET_KEY`; the box proves itself with an Ed25519
+  signature over the challenge. Every request looks the box up, so a revoked box, or one that
+  enrolled again with another key, is refused whatever token it holds. Every way signing in can
+  fail answers the same 401, and any box id gets a challenge, so nothing says which boxes exist.
+  Only the on-air box's reports become `play` rows (source `box`, library items that sounded);
+  a standby's are kept in `box_entry` and count for nothing. Looking a box up before its
+  organisation is known is `db.withSystem("box-sign-in")`, in two places only: by code and by id.
+  Not there yet: a limit on how often a stranger may try the open paths (comes with deployment).
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.
@@ -107,7 +129,8 @@
 - Tests: `createTestApp()` from `src/testing.ts` gives the real app on a real Postgres, an in-memory
   mailer, a clock the test moves, a pretend analyser (`contentAnalyzer`) and feed sources that
   answer from a script (`api.sources.answers`, no network). Make people with `newOrg()` / `newMember()`, the way real ones
-  are made. `isolation.test.ts` calls every organisation route as a member of another organisation and
+  are made; `api.box()` speaks to `/box/v1` and gives the raw reply, `newBoxKey()` is a box's key
+  pair that signs challenges, `api.store` the media store. `isolation.test.ts` calls every organisation route as a member of another organisation and
   accepts only 404; a new kind of id in a path needs an example there. End each file with the
   "nothing became a 500" check.
 

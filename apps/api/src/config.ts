@@ -11,7 +11,10 @@ const Config = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   /** The media store's folder (a disk, or a mounted bucket): the same one the worker writes to. */
   TINBOX_MEDIA_ROOT: z.string().min(1),
-  /** Seals the passwords of feed sources: 32 random bytes in base64 (`openssl rand -base64 32`). */
+  /**
+   * 32 random bytes in base64 (`openssl rand -base64 32`). Seals the passwords of feed sources,
+   * and the tokens boxes sign in with are made with a key derived from it.
+   */
   TINBOX_SECRET_KEY: z.string().min(1),
   /** Where uploads wait while they are measured; the system's temporary folder when not set. */
   TINBOX_SCRATCH: z.string().min(1).optional(),

@@ -57,6 +57,15 @@ describe("the disk media store", () => {
     expect(Buffer.compare(stored, original)).toBe(0);
   });
 
+  test("it can be read from any byte on, as a download that broke off goes on", async () => {
+    const original = await Bun.file(audioFixture("tone.mp3")).bytes();
+    const rest = await new Response(await store.read(org, MP3_SHA256, 1000)).bytes();
+    expect(Buffer.compare(rest, original.subarray(1000))).toBe(0);
+    const last = await new Response(await store.read(org, MP3_SHA256, MP3_BYTES - 1)).bytes();
+    expect(last.byteLength).toBe(1);
+    expect((await new Response(await store.read(org, MP3_SHA256, MP3_BYTES)).bytes()).byteLength).toBe(0);
+  });
+
   test("it is stored under its hash, in a folder of the organisation", async () => {
     expect(await Bun.file(join(scratch.path, "media", org, "ef", MP3_SHA256)).exists()).toBe(true);
   });

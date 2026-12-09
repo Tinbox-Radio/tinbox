@@ -1,26 +1,52 @@
 {
-  "boxId": "box_01jexample0000000000",
+  "boxId": "box_01jeb7k4tq9v3m2x8c5n0p6r1a",
+  "outboxId": "5f1c0a9e37b24d68",
   "entries": [
     {
       "kind": "as_run",
       "seq": 1001,
-      "at": "2026-12-09T14:20:26Z",
-      "itemId": "item_dreams_1420",
-      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-      "playedMs": 254000
+      "at": "2027-01-11T06:03:12.250Z",
+      "entryId": "sen_01jeb7k4tq9v3m2x8c5n0p6r4d",
+      "part": "clip",
+      "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r2c",
+      "editionId": null,
+      "playedMs": 251180,
+      "ending": "complete"
+    },
+    {
+      "kind": "as_run",
+      "seq": 1002,
+      "at": "2027-01-11T06:00:07Z",
+      "entryId": "sen_01jeb7k4tq9v3m2x8c5n0p6r5e",
+      "part": "bulletin",
+      "itemId": "edn_01jeb7k4tq9v3m2x8c5n0p6r9h",
+      "editionId": "edn_01jeb7k4tq9v3m2x8c5n0p6r9h",
+      "playedMs": 178460,
+      "ending": "complete"
+    },
+    {
+      "kind": "as_run",
+      "seq": 1003,
+      "at": "2027-01-11T06:58:40Z",
+      "entryId": null,
+      "part": "filler",
+      "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r2c",
+      "editionId": null,
+      "playedMs": 80000,
+      "ending": "trimmed"
     },
     {
       "kind": "reading",
-      "seq": 1002,
-      "at": "2026-12-09T14:20:30Z",
+      "seq": 1004,
+      "at": "2027-01-11T06:20:30Z",
       "source": "deva-db91tx",
       "metric": "audio_level_dbfs",
       "value": -12.4
     },
     {
       "kind": "alarm",
-      "seq": 1003,
-      "at": "2026-12-09T14:21:00Z",
+      "seq": 1005,
+      "at": "2027-01-11T06:21:00Z",
       "source": "feed-weather",
       "severity": "warning",
       "message": "Weather bulletin is stale"

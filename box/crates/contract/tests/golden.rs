@@ -10,8 +10,9 @@ use std::{fs, path::PathBuf};
 
 use serde::{Serialize, de::DeserializeOwned};
 use tinbox_contract::box_v1::{
-    AudioAnalysis, AudioUnreadableReason, BulletinFallback, DayLog, FeedEdition, LogEntry,
-    LogStart, Manifest, OutboxAck, OutboxBatch, OutboxEntry,
+    AirEnding, AirPart, AudioAnalysis, AudioUnreadableReason, BulletinFallback, Challenge,
+    ChallengeRequest, DayLog, EnrolReply, EnrolRequest, FeedEdition, LogEntry, LogStart, Manifest,
+    OutboxAck, OutboxBatch, OutboxEntry, TokenReply, TokenRequest,
 };
 
 fn fixture(name: &str) -> serde_json::Value {
@@ -31,9 +32,41 @@ fn round_trip<T: Serialize + DeserializeOwned>(name: &str) -> T {
 }
 
 #[test]
+fn enrolment_round_trips() {
+    let asked: EnrolRequest = round_trip("EnrolRequest");
+    assert_eq!(asked.public_key.len(), 43);
+    let told: EnrolReply = round_trip("EnrolReply");
+    assert!(told.box_id.starts_with("box_"));
+}
+
+#[test]
+fn signing_in_round_trips() {
+    let asked: ChallengeRequest = round_trip("ChallengeRequest");
+    let challenge: Challenge = round_trip("Challenge");
+    let answer: TokenRequest = round_trip("TokenRequest");
+    assert_eq!(answer.box_id, asked.box_id);
+    assert_eq!(answer.nonce, challenge.nonce);
+    assert_eq!(answer.signature.len(), 86);
+    let token: TokenReply = round_trip("TokenReply");
+    assert!(!token.token.is_empty());
+}
+
+#[test]
 fn manifest_round_trips() {
     let m: Manifest = round_trip("Manifest");
     assert_eq!(m.days.len(), 2);
+    assert_eq!(m.player_version, None);
+    assert_eq!(m.editions.len(), 1);
+    assert_eq!(m.filler.len(), 1);
+    // Every file the editions and the emergency list name is in the list of files.
+    for sha in m
+        .editions
+        .iter()
+        .map(|edition| &edition.clip.sha256)
+        .chain(m.filler.iter().map(|clip| &clip.sha256))
+    {
+        assert!(m.files.iter().any(|file| &file.sha256 == sha));
+    }
 }
 
 #[test]
@@ -48,13 +81,49 @@ fn outbox_batch_round_trips_with_every_entry_kind() {
             OutboxEntry::AlarmEntry(_) => "alarm",
         })
         .collect();
-    assert_eq!(kinds, ["as_run", "reading", "alarm"]);
+    assert_eq!(kinds, ["as_run", "as_run", "as_run", "reading", "alarm"]);
+    // The numbers count within this outbox.
+    assert_eq!(b.outbox_id.as_str(), "5f1c0a9e37b24d68");
+}
+
+#[test]
+fn an_outbox_id_that_is_not_one_is_refused() {
+    let mut json = fixture("OutboxBatch");
+    json["outboxId"] = "NOT-AN-OUTBOX".into();
+    assert!(serde_json::from_value::<OutboxBatch>(json).is_err());
+}
+
+#[test]
+fn what_aired_says_which_part_of_which_entry_and_how_it_ended() {
+    let b: OutboxBatch = round_trip("OutboxBatch");
+    let aired: Vec<_> = b
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            OutboxEntry::AsRunEntry(aired) => Some(aired),
+            OutboxEntry::ReadingEntry(_) | OutboxEntry::AlarmEntry(_) => None,
+        })
+        .collect();
+    let [song, news, emergency] = aired.as_slice() else {
+        panic!("expected three plays, found {}", aired.len());
+    };
+    assert_eq!(song.part, AirPart::Clip);
+    assert_eq!(song.ending, AirEnding::Complete);
+    assert!(song.entry_id.is_some());
+    assert_eq!(news.part, AirPart::Bulletin);
+    assert_eq!(
+        news.edition_id.as_ref().map(|id| id.as_str()),
+        Some(news.item_id.as_str())
+    );
+    assert_eq!(emergency.part, AirPart::Filler);
+    assert_eq!(emergency.ending, AirEnding::Trimmed);
+    assert!(emergency.entry_id.is_none());
 }
 
 #[test]
 fn outbox_ack_round_trips() {
     let a: OutboxAck = round_trip("OutboxAck");
-    assert_eq!(a.highest_seq, 1003);
+    assert_eq!(a.highest_seq, 1005);
 }
 
 #[test]

@@ -140,6 +140,7 @@ describe("organisations are kept apart", () => {
       ).id,
       sourceId: Id.parse(await atStation("POST", "/ads/sources", { name: "Other planner", format: "onair_spots" })).id,
     });
+    examples["boxId"] = z.object({ box: Id }).parse(await atStation("POST", "/boxes", { name: "Rack" })).box.id;
   });
 
   afterAll(async () => {
