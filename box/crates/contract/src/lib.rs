@@ -21,3 +21,25 @@ pub mod box_v1 {
 
 /// API path prefix for box endpoints; must match `BOX_API_PREFIX` in packages/contract.
 pub const BOX_API_PREFIX: &str = "/box/v1";
+
+/// The bytes a box signs to sign in: the three lines `tinbox box sign-in v1`, the box id and
+/// the challenge's nonce, joined by a line feed, with none at the end. It must match
+/// `signInMessage` in packages/contract; the golden pair of `EnrolRequest.json` (the public
+/// key) and `TokenRequest.json` (the signature) holds both sides to it.
+#[must_use]
+pub fn sign_in_message(box_id: &str, nonce: &str) -> Vec<u8> {
+    format!("tinbox box sign-in v1\n{box_id}\n{nonce}").into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sign_in_message;
+
+    #[test]
+    fn the_sign_in_message_is_three_lines_without_a_last_line_feed() {
+        assert_eq!(
+            sign_in_message("box_a", "c1.nonce"),
+            b"tinbox box sign-in v1\nbox_a\nc1.nonce"
+        );
+    }
+}

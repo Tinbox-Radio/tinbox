@@ -36,6 +36,11 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   log entry, for how long, how it ended), `reading` or `alarm`. Sequence numbers count within
   the batch's `outboxId`, which a box draws anew when it starts counting again, so a new disk
   never writes over what the old one reported. Keys and signatures are base64url without padding.
+  The fixtures `EnrolRequest.json` and `TokenRequest.json` are a real pair: the public key of the
+  Ed25519 key whose 32 bytes are 1 to 32, and that key's signature over the request's own box id
+  and nonce. The API's tests check that the cloud takes it and the agent's tests that the box
+  makes it (`sign_in_message` in `box/crates/contract` is the Rust side of `signInMessage`), so
+  change both fixtures together or not at all.
 - `analysis.ts` is what the Rust analyser (`tinbox-analyze`) prints for a file. Its two golden
   fixtures are that program's real output for `box/crates/audio/tests/fixtures`; the Rust tests
   fail when the program and the fixture drift apart. A level of "no signal" is `null`, never a
