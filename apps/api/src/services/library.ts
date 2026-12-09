@@ -13,10 +13,12 @@ import {
   type CueSource,
   type ItemKind,
 } from "@tinbox/db/schema";
+import { AudioFormat } from "@tinbox/contract";
 import { isFileFault, noFaultsCounted, type FileFault } from "@tinbox/library";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql, type SQL } from "drizzle-orm";
-import type { z } from "zod";
+import { z } from "zod";
 import { invalid } from "../http.ts";
+import { airTimeMs } from "./item-length.ts";
 import type { AttributePatch, Cues, ItemPatch, ItemQuery, NewItem } from "../schemas-library.ts";
 
 /** The library of one organisation: reading and changing items and what they are sorted by. */
@@ -43,6 +45,11 @@ export interface ItemJson {
     outMs: number | null;
     source: CueSource | null;
   } | null;
+  /**
+   * Its time on air, from where it starts to where the next item takes over: by its cue points,
+   * else the length of its file. Null when neither says.
+   */
+  lengthMs: number | null;
   /** The stored audio; null until a file is stored for the item. */
   audio: AudioJson | null;
   /** Where an import expects the audio to come from. */
@@ -62,6 +69,8 @@ export interface AudioJson {
   durationMs: number | null;
   /** Integrated loudness (EBU R 128); null when it cannot be played or measured. */
   loudnessLufs: number | null;
+  /** How the file is coded; null when it cannot be played, or was measured before this was kept. */
+  format: AudioFormat | null;
   /** What is wrong with the file, by today's limits; empty when all is well. */
   faults: FileFault[];
 }
@@ -82,6 +91,14 @@ const cuesJson = (row: ItemRow): ItemJson["cues"] => {
     outMs: row.cueOutMs,
     source: row.cueSource,
   };
+};
+
+/** Of what the analyser printed for a file, the part that says how it is coded. */
+const Measured = z.object({ format: AudioFormat });
+
+const formatOf = (analysis: unknown): AudioFormat | null => {
+  const read = Measured.safeParse(analysis);
+  return read.success ? read.data.format : null;
 };
 
 const cueColumns = (cues: CuesInput | null) => ({
@@ -141,33 +158,48 @@ export async function itemsJson(tx: Tx, rows: readonly ItemRow[]): Promise<ItemJ
         analysedAt: mediaFile.analysedAt,
         durationMs: mediaFile.durationMs,
         loudnessLufs: mediaFile.loudnessLufs,
+        analysis: mediaFile.analysis,
         faults: mediaFile.faults,
       })
       .from(mediaFile)
       .where(inArray(mediaFile.id, fileIds));
-    for (const { analysedAt, faults, ...row } of fileRows) {
-      files.set(row.id, { ...row, analysed: analysedAt !== null, faults: faults.filter(isFileFault) });
+    for (const { analysedAt, analysis, faults, ...row } of fileRows) {
+      files.set(row.id, {
+        ...row,
+        analysed: analysedAt !== null,
+        format: formatOf(analysis),
+        faults: faults.filter(isFileFault),
+      });
     }
   }
 
-  return rows.map((row) => ({
-    id: row.id,
-    kind: row.kind,
-    title: row.title,
-    artists: artists.get(row.id) ?? [],
-    categoryIds: categories.get(row.id) ?? [],
-    attributes: Object.fromEntries(attributes.get(row.id) ?? []),
-    year: row.year,
-    album: row.album,
-    code: row.code,
-    dayPartId: row.dayPartId,
-    cues: cuesJson(row),
-    audio: (row.mediaFileId === null ? undefined : files.get(row.mediaFileId)) ?? null,
-    sourcePath: row.sourcePath,
-    archived: row.archivedAt !== null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  }));
+  return rows.map((row) => {
+    const audio = (row.mediaFileId === null ? undefined : files.get(row.mediaFileId)) ?? null;
+    return {
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      artists: artists.get(row.id) ?? [],
+      categoryIds: categories.get(row.id) ?? [],
+      attributes: Object.fromEntries(attributes.get(row.id) ?? []),
+      year: row.year,
+      album: row.album,
+      code: row.code,
+      dayPartId: row.dayPartId,
+      cues: cuesJson(row),
+      lengthMs: airTimeMs({
+        cueInMs: row.cueInMs,
+        segueMs: row.segueMs,
+        cueOutMs: row.cueOutMs,
+        mediaMs: audio?.durationMs ?? null,
+      }),
+      audio,
+      sourcePath: row.sourcePath,
+      archived: row.archivedAt !== null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
 }
 
 /** `%` and `_` in what someone typed are ordinary characters, not wildcards. */
@@ -261,6 +293,8 @@ export interface AudioCheckJson {
   notAnalysed: number;
   /** Live items that play the same file as another live item. */
   sharingAudio: number;
+  /** Live items whose file has at least one fault. */
+  withFault: number;
   /** Live items per file fault. An item whose file has two faults counts under both. */
   faults: Record<FileFault, number>;
 }
@@ -274,6 +308,7 @@ export async function audioCheck(tx: Tx, orgId: string): Promise<AudioCheckJson>
       withoutAudio: sql<number>`(count(*) filter (where ${item.mediaFileId} is null))::int`,
       notAnalysed: sql<number>`(count(*) filter (where ${mediaFile.id} is not null and ${mediaFile.analysedAt} is null))::int`,
       sharingAudio: sql<number>`(count(*) filter (where ${sharesAudio}))::int`,
+      withFault: sql<number>`(count(*) filter (where cardinality(${mediaFile.faults}) > 0))::int`,
     })
     .from(item)
     .leftJoin(mediaFile, and(eq(mediaFile.orgId, item.orgId), eq(mediaFile.id, item.mediaFileId)))
@@ -294,6 +329,7 @@ export async function audioCheck(tx: Tx, orgId: string): Promise<AudioCheckJson>
     withoutAudio: counts?.withoutAudio ?? 0,
     notAnalysed: counts?.notAnalysed ?? 0,
     sharingAudio: counts?.sharingAudio ?? 0,
+    withFault: counts?.withFault ?? 0,
     faults,
   };
 }

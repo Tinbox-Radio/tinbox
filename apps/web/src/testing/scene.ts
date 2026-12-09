@@ -287,6 +287,8 @@ interface Song {
   introMs: number;
   /** False for a song whose audio was never copied in: no box can play it. */
   audio?: false;
+  /** What is wrong with its file: it plays, and the library says so. */
+  faults?: readonly string[];
 }
 
 const song = (
@@ -330,12 +332,17 @@ const SONGS_BEFORE_IDENT = 8;
 const MORE_SONGS: readonly Song[] = [
   song("Lighthouse Keeper", "Les Cabines", "Gold", 3, 55, 10),
   song("Night Bus Home", "Callum Reyes", "Hits", 3, 26, 6),
-  song("Windbreak", "The Breakwaters", "Hits", 4, 11, 12),
-  song("Deck Chairs", "Rosa and the Regulars", "Gold", 3, 38, 9),
+  { ...song("Windbreak", "The Breakwaters", "Hits", 4, 11, 12), faults: ["flipped_channel"] },
+  { ...song("Deck Chairs", "Rosa and the Regulars", "Gold", 3, 38, 9), faults: ["low_bitrate", "clipping"] },
   song("Sea Glass", "Mila Verstraete", "Hits", 3, 49, 7),
   song("Last Tram to the Coast", "Sander Okoro", "Hits", 4, 3, 11),
   song("Promenade", "Les Cabines", "Gold", 3, 33, 8),
 ];
+/** How the scene's files are coded: the songs as they come from a shop, the jingles as a studio saves them. */
+const MP3 = { container: "mp3", codec: "mp3", lossy: true, sampleRate: 44_100, channels: 2, bitrateKbps: 192 };
+const THIN_MP3 = { ...MP3, bitrateKbps: 96 };
+const WAV = { container: "wave", codec: "pcm_s16le", lossy: false, sampleRate: 48_000, channels: 2, bitrateKbps: 1536 };
+
 /** Where a song starts in its file, and how much of the file is left where the next clip takes over. */
 const LEAD_MS = 300;
 const TAIL_MS = 3 * SECOND;
@@ -407,16 +414,22 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
     made(what, "POST", `/api/orgs/${scene.orgId}/library${path}`, body);
   const station = firstStation(scene);
 
+  const music = await library("making a category", "/categories", { name: "Music" });
   const categories = {
-    Hits: await library("making a category", "/categories", { name: "Hits" }),
-    Gold: await library("making a category", "/categories", { name: "Gold" }),
+    Hits: await library("making a category", "/categories", { name: "Hits", parentId: music }),
+    Gold: await library("making a category", "/categories", { name: "Gold", parentId: music }),
   };
+  let added = 0;
   const addSong = async (one: Song): Promise<string> => {
+    const nth = added;
+    added += 1;
     const id = await library(`adding the song ${one.title}`, "/items", {
       kind: "song",
       title: one.title,
       artists: [one.artist],
       categoryIds: [categories[one.category]],
+      // Gold is from before the turn of the century, the hits are of the last years.
+      year: one.category === "Gold" ? 1979 + ((nth * 5) % 19) : 2019 + (nth % 8),
       cues: {
         inMs: LEAD_MS,
         introMs: LEAD_MS + one.introMs,
@@ -424,7 +437,14 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
         outMs: LEAD_MS + one.onAirMs + TAIL_MS,
       },
     });
-    if (one.audio !== false) await giveAudio(app, scene.orgId, id, LEAD_MS + one.onAirMs + TAIL_MS);
+    if (one.audio !== false) {
+      const faults = one.faults ?? [];
+      await giveAudio(app, scene.orgId, id, LEAD_MS + one.onAirMs + TAIL_MS, {
+        loudnessLufs: -8.2 - (nth % 6) * 0.7,
+        format: faults.includes("low_bitrate") ? THIN_MP3 : MP3,
+        faults,
+      });
+    }
     return id;
   };
   const songs: string[] = [];
@@ -432,7 +452,7 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
   for (const one of MORE_SONGS) await addSong(one);
   const short = async (kind: "jingle" | "spot", title: string, lengthMs: number, code?: string): Promise<string> => {
     const id = await library(`adding ${title}`, "/items", { kind, title, cues: { outMs: lengthMs }, code });
-    await giveAudio(app, scene.orgId, id, lengthMs);
+    await giveAudio(app, scene.orgId, id, lengthMs, { loudnessLufs: -14.1, format: WAV });
     return id;
   };
   const timeSignal = await short("jingle", "Time signal", JINGLE_MS);
