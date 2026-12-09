@@ -8,8 +8,21 @@ import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
 import { acknowledgeAlert, readAlert, readAlertHistory, readMonitoring } from "./monitoring.ts";
 import { readOrg } from "./orgs.ts";
-import { boxComesBack, boxFallsSilent, look, mailGoesOut, makeScene, type Scene } from "../testing/scene.ts";
+import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords } from "../lib/system-words.ts";
+import {
+  addStudio,
+  boxComesBack,
+  boxFallsSilent,
+  boxTells,
+  look,
+  mailGoesOut,
+  makeScene,
+  streamIsHeard,
+  studioRunsFor,
+  type Scene,
+} from "../testing/scene.ts";
 import { askForPasswordReset, choosePassword, PASSWORD_MIN, readMe, RESET_PATH, signIn, signOut } from "./session.ts";
+import { readBoxes, readDevices, readStreams } from "./system.ts";
 import { browser } from "../testing/browser.ts";
 
 const failure = async (run: Promise<unknown>): Promise<ApiError> => {
@@ -178,6 +191,126 @@ describe("the web app and the API", () => {
     expect((await failure(readAlert(owner, scene.orgId, polder.id, open.id))).status).toBe(404);
     expect((await failure(readAlert(viewer, scene.orgId, dune.id, "alr_00000000000000000000000000"))).status).toBe(404);
     expect((await failure(readAlert(viewer, scene.orgId, dune.id, "../../me"))).status).toBe(404);
+  });
+
+  test("what a station runs on: its boxes, streams and studio devices, before and after they are heard of", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const viewer = browser(app, scene.viewer).api;
+    const owner = browser(app, scene.owner).api;
+
+    // A station that has nothing yet.
+    expect(await readBoxes(owner, scene.orgId, polder.id)).toEqual([]);
+    expect(await readStreams(owner, scene.orgId, polder.id)).toEqual([]);
+    expect(await readDevices(owner, scene.orgId, polder.id)).toEqual([]);
+    expect((await failure(readBoxes(viewer, scene.orgId, polder.id))).status).toBe(404);
+
+    // A box that signed in and has told nothing about itself; a stream and a device nobody has heard of.
+    const studio = await addStudio(app, scene);
+    const quiet = await readBoxes(viewer, scene.orgId, dune.id);
+    expect(quiet).toHaveLength(1);
+    expect(quiet[0]).toMatchObject({
+      id: scene.boxId,
+      name: "Studio rack",
+      role: "on_air",
+      state: "enrolled",
+      agentVersion: "2027.1.0",
+      health: null,
+      clock: null,
+    });
+    expect(await readStreams(viewer, scene.orgId, dune.id)).toEqual([
+      {
+        id: studio.streamId,
+        name: "Radio Dune 128",
+        url: "https://stream.radiodune.test/live.mp3",
+        state: "unknown",
+        checkedAt: null,
+        trouble: null,
+        badSince: null,
+        levelDbfs: null,
+        format: null,
+        hearsSilence: null,
+      },
+    ]);
+    const [unread] = await readDevices(viewer, scene.orgId, dune.id);
+    expect(unread).toMatchObject({
+      id: studio.deviceId,
+      name: "UPS in the rack",
+      model: "UPS (standard UPS-MIB)",
+      host: "192.168.1.104",
+      state: "unknown",
+      toldAt: null,
+    });
+    expect(unread?.readings.map((reading) => reading.metric)).toEqual([
+      "output_source",
+      "battery_status",
+      "on_battery_s",
+      "battery_remaining_min",
+      "battery_charge_pct",
+      "battery_temperature_c",
+      "output_load_pct",
+      "alarms",
+    ]);
+    for (const reading of unread?.readings ?? []) {
+      expect(reading).toMatchObject({ text: null, level: "unknown", at: null });
+    }
+
+    // The box reports, and Tinbox listens to the stream.
+    await boxTells(app, scene, studio);
+    await streamIsHeard(app, scene, studio);
+    await look(app);
+    const now = app.now().toISOString();
+    const [box] = await readBoxes(viewer, scene.orgId, dune.id);
+    expect(box).toMatchObject({ lastSeenAt: now, clock: { offsetMs: 300, checkedAt: now } });
+    expect(box?.health).toMatchObject({ at: now, temperatureC: 47.5, load1m: 0.42 });
+    expect(freeWords(box?.health?.diskFreeBytes ?? null, box?.health?.diskTotalBytes ?? null)).toBe(
+      "182 GB free of 256 GB",
+    );
+    expect(freeWords(box?.health?.memoryAvailableBytes ?? null, box?.health?.memoryTotalBytes ?? null)).toBe(
+      "5.2 GB free of 8.0 GB",
+    );
+    // Since when it runs is told to the minute.
+    expect(box?.health?.upSince).toMatch(/:00\.000Z$/);
+    expect(clockWords(box?.clock?.offsetMs ?? 0)).toBe("0.3 s ahead");
+
+    const [stream] = await readStreams(viewer, scene.orgId, dune.id);
+    expect(stream).toMatchObject({ state: "ok", checkedAt: now, trouble: null, badSince: null, hearsSilence: true });
+    expect(loudnessWords(stream?.levelDbfs ?? 0)).toBe("−12.2 dBFS");
+    expect(formatWords(stream?.format ?? null)).toBe("MP3, 98 kbps, 44.1 kHz, stereo");
+
+    const [ups] = await readDevices(viewer, scene.orgId, dune.id);
+    expect(ups).toMatchObject({ state: "answers", toldAt: now });
+    expect(ups?.readings.map((reading) => [reading.label, reading.text, reading.level])).toEqual([
+      ["power source", "mains", "ok"],
+      ["battery", "normal", "ok"],
+      ["time on battery", "0 s", "ok"],
+      ["time the battery still lasts", "48 min", "ok"],
+      ["battery charge", "100 %", "ok"],
+      ["battery temperature", "27 °C", "ok"],
+      ["load on the output", "34 %", "ok"],
+      ["number of alarms the UPS shows", "0", "ok"],
+    ]);
+    expect((await readMonitoring(viewer, scene.orgId, dune.id)).alerts).toEqual([]);
+
+    // The power goes: the UPS says so, and the alerts are about the UPS.
+    await boxTells(app, scene, studio, "battery");
+    await look(app);
+    const dark = await readMonitoring(viewer, scene.orgId, dune.id);
+    expect(dark.level).toBe("warning");
+    expect(alertsAbout(dark.alerts, "device", studio.deviceId).map((alert) => [alert.code, alert.title])).toEqual([
+      ["device_reading", 'UPS "UPS in the rack": power source is battery'],
+      ["device_reading", 'UPS "UPS in the rack": number of alarms the UPS shows is 1'],
+    ]);
+    expect(alertsAbout(dark.alerts, "box", scene.boxId)).toEqual([]);
+    const [onBattery] = await readDevices(viewer, scene.orgId, dune.id);
+    expect(onBattery?.readings.map((reading) => [reading.metric, reading.text, reading.level]).slice(0, 2)).toEqual([
+      ["output_source", "battery", "warning"],
+      ["battery_status", "normal", "ok"],
+    ]);
+
+    // The power is back and stays so for longer than a reading must stay right: the alerts are over.
+    await studioRunsFor(app, scene, studio, 7 * 60_000);
+    expect(await readMonitoring(viewer, scene.orgId, dune.id)).toMatchObject({ level: "ok", alerts: [] });
   });
 
   test("an invitation: what it is for, accepting it makes an account and signs it in", async () => {

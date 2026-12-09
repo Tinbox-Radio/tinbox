@@ -4,6 +4,7 @@ import { readInvitation } from "../api/invitations.ts";
 import { readAlert, readAlertHistory, readMonitoring } from "../api/monitoring.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readMe } from "../api/session.ts";
+import { readBoxes, readDevices, readStreams } from "../api/system.ts";
 
 const SECOND = 1000;
 
@@ -118,4 +119,26 @@ export const invitationQuery = (api: Api, token: string) =>
     queryKey: ["invitation", token] as const,
     queryFn: ({ signal }) => readInvitation(api, token, { signal }),
     staleTime: 60 * SECOND,
+  });
+
+/** The station's boxes, streams and studio devices: asked again as often as its light. */
+export const boxesQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "boxes"] as const,
+    queryFn: ({ signal }) => readBoxes(api, orgId, stationId, { signal }),
+    refetchInterval: LIVE_EVERY_MS,
+  });
+
+export const streamsQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "streams"] as const,
+    queryFn: ({ signal }) => readStreams(api, orgId, stationId, { signal }),
+    refetchInterval: LIVE_EVERY_MS,
+  });
+
+export const devicesQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "devices"] as const,
+    queryFn: ({ signal }) => readDevices(api, orgId, stationId, { signal }),
+    refetchInterval: LIVE_EVERY_MS,
   });

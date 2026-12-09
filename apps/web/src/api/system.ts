@@ -1,0 +1,118 @@
+import { z } from "zod";
+import type { Api, CallOptions } from "./client.ts";
+import { Level } from "./monitoring.ts";
+
+/**
+ * What a station runs on, as the API tells it: its boxes, the public streams Tinbox listens to
+ * and the studio devices its box reads. Only what the screens show is read here.
+ */
+
+const When = z.iso.datetime();
+
+/** What a box last measured about itself. Each number was true at most a few minutes before `at`. */
+export const BoxHealth = z.object({
+  at: When,
+  diskFreeBytes: z.number().nullable(),
+  diskTotalBytes: z.number().nullable(),
+  memoryAvailableBytes: z.number().nullable(),
+  memoryTotalBytes: z.number().nullable(),
+  temperatureC: z.number().nullable(),
+  load1m: z.number().nullable(),
+  /** Since when the machine runs, to the minute. */
+  upSince: When.nullable(),
+});
+export type BoxHealth = z.infer<typeof BoxHealth>;
+
+export const Box = z.object({
+  id: z.string(),
+  name: z.string(),
+  role: z.enum(["on_air", "standby"]),
+  /** `pending`: made, and waiting for the machine to enrol with its code. `revoked`: its access is taken away. */
+  state: z.enum(["pending", "enrolled", "revoked"]),
+  lastSeenAt: When.nullable(),
+  agentVersion: z.string().nullable(),
+  health: BoxHealth.nullable(),
+  /** How far the box's clock is ahead of Tinbox's (behind when negative). */
+  clock: z.object({ offsetMs: z.number(), checkedAt: When }).nullable(),
+});
+export type Box = z.infer<typeof Box>;
+
+export const StreamFormat = z.object({
+  contentType: z.string().nullable(),
+  codec: z.string().nullable(),
+  bitrateKbps: z.number().nullable(),
+  sampleRate: z.number().nullable(),
+  channels: z.number().nullable(),
+});
+export type StreamFormat = z.infer<typeof StreamFormat>;
+
+export const Stream = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  /** How it stood at the last look. `unknown`: never listened to, or not lately. */
+  state: z.enum(["ok", "silent", "down", "unknown"]),
+  checkedAt: When.nullable(),
+  /** Why it cannot be listened to, in words; null unless it is down. */
+  trouble: z.string().nullable(),
+  /** Since when every look found it down or silent. */
+  badSince: When.nullable(),
+  /** The loudest channel at the last look that measured one, in dBFS. */
+  levelDbfs: z.number().nullable(),
+  format: StreamFormat.nullable(),
+  /** False for a stream Tinbox has no decoder for: then it only knows whether the stream is up. */
+  hearsSilence: z.boolean().nullable(),
+});
+export type Stream = z.infer<typeof Stream>;
+
+export const DeviceReading = z.object({
+  metric: z.string(),
+  /** What it is, in the driver's words. */
+  label: z.string(),
+  /** The value for people: "47.5 W", or what a state means ("battery"). Null when not told lately. */
+  text: z.string().nullable(),
+  /** What the driver makes of it. */
+  level: Level,
+  at: When.nullable(),
+});
+export type DeviceReading = z.infer<typeof DeviceReading>;
+
+export const Device = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** The model in the driver's words; null when Tinbox no longer has this driver. */
+  model: z.string().nullable(),
+  host: z.string(),
+  /** Does it answer the box? `unknown`: the box has not said lately. */
+  state: z.enum(["answers", "silent", "unknown"]),
+  /** When the box last said whether it answers, however long ago. */
+  toldAt: When.nullable(),
+  readings: z.array(DeviceReading),
+});
+export type Device = z.infer<typeof Device>;
+
+const Boxes = z.object({ boxes: z.array(Box) });
+const Streams = z.object({ streams: z.array(Stream) });
+const Devices = z.object({ devices: z.array(Device) });
+
+const stationOf = (orgId: string, stationId: string): string => `/api/orgs/${orgId}/stations/${stationId}`;
+
+/** The station's boxes, in the order they were made. */
+export const readBoxes = async (api: Api, orgId: string, stationId: string, options?: CallOptions): Promise<Box[]> =>
+  (await api.get(`${stationOf(orgId, stationId)}/boxes`, Boxes, options)).boxes;
+
+/** The public streams of the station that Tinbox listens to. */
+export const readStreams = async (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  options?: CallOptions,
+): Promise<Stream[]> => (await api.get(`${stationOf(orgId, stationId)}/streams`, Streams, options)).streams;
+
+/** The studio devices the station's box reads. */
+export const readDevices = async (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  options?: CallOptions,
+): Promise<Device[]> => (await api.get(`${stationOf(orgId, stationId)}/devices`, Devices, options)).devices;
