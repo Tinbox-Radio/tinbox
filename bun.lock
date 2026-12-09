@@ -16,6 +16,7 @@
       "name": "@tinbox/api",
       "version": "0.0.0",
       "dependencies": {
+        "@tinbox/ads": "workspace:*",
         "@tinbox/contract": "workspace:*",
         "@tinbox/db": "workspace:*",
         "@tinbox/library": "workspace:*",

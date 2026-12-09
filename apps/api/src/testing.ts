@@ -37,7 +37,17 @@ export interface TestApp {
   advance(ms: number): void;
   /** What the API's clock shows. */
   now(): Date;
-  call(method: string, path: string, options?: { cookie?: string | undefined; body?: unknown }): Promise<Reply>;
+  call(
+    method: string,
+    path: string,
+    options?: {
+      cookie?: string | undefined;
+      body?: unknown;
+      /** A file sent as it is, instead of a JSON body. */
+      bytes?: Uint8Array | undefined;
+      headers?: Record<string, string> | undefined;
+    },
+  ): Promise<Reply>;
   /** The token in the newest invitation mail to this address. */
   invitationToken(email: string): string;
   /** A new organisation whose owner has accepted their invitation. */
@@ -89,7 +99,11 @@ export async function createTestApp(): Promise<TestApp> {
     const headers = new Headers({ origin: TEST_PUBLIC_URL });
     if (options.cookie) headers.set("cookie", options.cookie);
     const init: RequestInit = { method, headers };
-    if (options.body !== undefined) {
+    for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
+    if (options.bytes !== undefined) {
+      headers.set("content-type", "application/octet-stream");
+      init.body = options.bytes;
+    } else if (options.body !== undefined) {
       headers.set("content-type", "application/json");
       init.body = JSON.stringify(options.body);
     }

@@ -36,6 +36,15 @@ describe("permissions", () => {
     expect(canAtStation(mixed, "station.view", "stn_b")).toBe(true);
   });
 
+  test("ads are planned by the sales team, and who the clients are is not for every viewer", () => {
+    const sales = member({ stn_a: ["ad_sales"] });
+    expect(canAtStation(sales, "ads.plan", "stn_a")).toBe(true);
+    expect(canAtStation(sales, "programming.edit", "stn_a")).toBe(false);
+    expect(canAtStation(member({ stn_a: ["programmer"] }), "ads.plan", "stn_a")).toBe(false);
+    expect(canInOrg(member({ stn_a: ["viewer"] }), "ads.view")).toBe(false);
+    expect(canInOrg(member({ stn_a: ["bulletin_editor"] }), "ads.view")).toBe(false);
+  });
+
   test("only owners manage the organisation, whatever the station role", () => {
     expect(canInOrg(member({ stn_a: ["admin"] }), "org.manage")).toBe(false);
   });
@@ -47,13 +56,14 @@ describe("permissions", () => {
       "station.manage",
       "audit.view",
       "programming.edit",
+      "ads.plan",
     ]);
   });
 
   test("what the stations share needs the role at any one station", () => {
     const programmerSomewhere = member({ stn_a: ["viewer"], stn_b: ["programmer"] });
-    expect(permissionsInOrg(programmerSomewhere)).toEqual(["library.view", "library.edit"]);
-    expect(permissionsInOrg(member({ stn_a: ["ad_sales"] }))).toEqual(["library.view"]);
+    expect(permissionsInOrg(programmerSomewhere)).toEqual(["library.view", "library.edit", "ads.view"]);
+    expect(permissionsInOrg(member({ stn_a: ["ad_sales"] }))).toEqual(["library.view", "ads.view", "ads.edit"]);
     expect(permissionsInOrg(member({}))).toEqual([]);
   });
 });

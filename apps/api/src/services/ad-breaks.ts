@@ -1,0 +1,433 @@
+import { breakKey } from "@tinbox/ads";
+import { newId, type Tx } from "@tinbox/db";
+import { adPlacement, advertiser, campaign, campaignSpot, item, spot, type PlacementOrigin } from "@tinbox/db/schema";
+import { addDays, hoursOfDay, wallTime, type DayHour } from "@tinbox/scheduler";
+import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
+import type { z } from "zod";
+import type { StationContext } from "../principal.ts";
+import type { NewPlacement, PlacementPatch } from "../schemas-ads.ts";
+import { breaksOfHour, planAds, readBreakLengths, storedBreaks, type PlacementRow } from "./ad-plan.ts";
+import { itemLengths } from "./item-length.ts";
+import { loadProgramme, lockSchedule, type BreakTypeInfo, type Programme } from "./programme.ts";
+import { syncBreaks } from "./schedule.ts";
+
+/**
+ * A station's breaks as people see and change them: what stands in each break of a day, and the
+ * spots a person puts in, moves or locks. After every change the day is planned again around it.
+ */
+
+export interface PlacementJson {
+  id: string;
+  hourStartsAt: string;
+  breakTypeId: string;
+  ordinal: number;
+  /** Its place in the break, from 0. */
+  position: number;
+  itemId: string;
+  origin: PlacementOrigin;
+  campaignId: string | null;
+  ruleId: string | null;
+  sourceId: string | null;
+  locked: boolean;
+  /** What the play gave up to get its place: see `AD_RULES` in @tinbox/ads. */
+  dropped: string[];
+  /** For a play a person moved to another hour: the hour it was planned in. */
+  standsFor: string | null;
+  /** Its time on air; null when not known. */
+  durationMs: number | null;
+}
+
+export interface BreakJson {
+  hourStartsAt: string;
+  day: string;
+  hour: number;
+  breakTypeId: string;
+  /** From 0: which break of its type in the hour. */
+  ordinal: number;
+  /** The ad source that fills it; null when Tinbox plans it from campaigns. */
+  sourceId: string | null;
+  /** The source's file for the day has not arrived: the length is what the type usually takes. */
+  waiting: boolean;
+  /** The hour is on air or over: the break stays as it is. */
+  started: boolean;
+  /** The hour has a schedule. Without one, the break is where the hour's clock puts it. */
+  scheduled: boolean;
+  /** Time on air with the break type's jingles; 0 for a break without spots, which does not play. */
+  lengthMs: number;
+  maxSpots: number | null;
+  maxMs: number | null;
+  spots: PlacementJson[];
+}
+
+export interface BreaksJson {
+  breaks: BreakJson[];
+  /** Every item the breaks name. */
+  items: Record<string, { title: string; code: string | null; advertiserId: string | null }>;
+  /** The campaigns and advertisers behind the spots, for those who may see them. */
+  campaigns: Record<string, { name: string; advertiserId: string }>;
+  advertisers: Record<string, { name: string }>;
+}
+
+const placementJson = (row: PlacementRow, lengths: ReadonlyMap<string, number>): PlacementJson => ({
+  id: row.id,
+  hourStartsAt: row.hourStartsAt.toISOString(),
+  breakTypeId: row.breakTypeId,
+  ordinal: row.ordinal,
+  position: row.position,
+  itemId: row.itemId,
+  origin: row.origin,
+  campaignId: row.campaignId,
+  ruleId: row.ruleId,
+  sourceId: row.sourceId,
+  locked: row.locked,
+  dropped: row.dropped,
+  standsFor: row.standsFor?.toISOString() ?? null,
+  durationMs: lengths.get(row.itemId) ?? null,
+});
+
+/** The breaks of the days with what stands in them, in the order they play. */
+export async function readBreaks(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  from: string,
+  days: number,
+  now: Date,
+  withNames: boolean,
+): Promise<BreaksJson> {
+  const programme = await loadProgramme(tx, orgId, station.id);
+  const hours: DayHour[] = [];
+  for (let offset = 0; offset < days; offset++) hours.push(...hoursOfDay(addDays(from, offset), station.timezone));
+  const first = hours[0];
+  const last = hours.at(-1);
+  if (!first || !last) return { breaks: [], items: {}, campaigns: {}, advertisers: {} };
+
+  const stored = await storedBreaks(tx, orgId, station.id, first.startsAt, last.startsAt + 1);
+  const rows = await tx
+    .select()
+    .from(adPlacement)
+    .where(
+      and(
+        eq(adPlacement.orgId, orgId),
+        eq(adPlacement.stationId, station.id),
+        gte(adPlacement.day, from),
+        lt(adPlacement.day, addDays(from, days)),
+      ),
+    )
+    .orderBy(asc(adPlacement.hourStartsAt), asc(adPlacement.position), asc(adPlacement.id));
+  const itemIds = [...new Set(rows.map((row) => row.itemId))];
+  const lengths = await itemLengths(tx, orgId, itemIds);
+  const breakLengths = await readBreakLengths(tx, orgId, station.id, programme, hours);
+  const held = new Map<string, PlacementJson[]>();
+  for (const row of rows) {
+    const key = breakKey({ ...row, hourStartsAt: row.hourStartsAt.getTime() });
+    const list = held.get(key) ?? [];
+    list.push(placementJson(row, lengths));
+    held.set(key, list);
+  }
+
+  const breaks: BreakJson[] = [];
+  for (const hour of hours) {
+    for (const found of breaksOfHour(programme, stored, hour)) {
+      const type = programme.breakTypes.get(found.breakTypeId);
+      if (!type) continue;
+      const spots = held.get(breakKey({ hourStartsAt: hour.startsAt, ...found })) ?? [];
+      breaks.push({
+        hourStartsAt: new Date(hour.startsAt).toISOString(),
+        day: hour.day,
+        hour: hour.hour,
+        breakTypeId: found.breakTypeId,
+        ordinal: found.ordinal,
+        sourceId: type.adSourceId,
+        waiting: breakLengths.waiting(hour, found.breakTypeId),
+        started: hour.startsAt <= now.getTime(),
+        scheduled: stored.has(hour.startsAt),
+        lengthMs: breakLengths.of(hour, found.breakTypeId, found.ordinal),
+        maxSpots: type.maxSpots,
+        maxMs: type.maxMs,
+        spots,
+      });
+    }
+  }
+
+  const items: BreaksJson["items"] = {};
+  const campaigns: BreaksJson["campaigns"] = {};
+  const advertisers: BreaksJson["advertisers"] = {};
+  if (itemIds.length > 0) {
+    const named = await tx
+      .select({ id: item.id, title: item.title, code: item.code, advertiserId: spot.advertiserId })
+      .from(item)
+      .leftJoin(spot, and(eq(spot.orgId, item.orgId), eq(spot.itemId, item.id)))
+      .where(and(eq(item.orgId, orgId), inArray(item.id, itemIds)));
+    for (const row of named) {
+      items[row.id] = { title: row.title, code: row.code, advertiserId: withNames ? row.advertiserId : null };
+    }
+  }
+  const campaignIds = [...new Set(rows.flatMap((row) => (row.campaignId === null ? [] : [row.campaignId])))];
+  if (withNames && campaignIds.length > 0) {
+    const named = await tx
+      .select({ id: campaign.id, name: campaign.name, advertiserId: campaign.advertiserId })
+      .from(campaign)
+      .where(and(eq(campaign.orgId, orgId), inArray(campaign.id, campaignIds)));
+    for (const row of named) campaigns[row.id] = { name: row.name, advertiserId: row.advertiserId };
+  }
+  const advertiserIds = [
+    ...new Set([
+      ...Object.values(campaigns).map((entry) => entry.advertiserId),
+      ...Object.values(items).flatMap((entry) => (entry.advertiserId === null ? [] : [entry.advertiserId])),
+    ]),
+  ];
+  if (withNames && advertiserIds.length > 0) {
+    const named = await tx
+      .select({ id: advertiser.id, name: advertiser.name })
+      .from(advertiser)
+      .where(and(eq(advertiser.orgId, orgId), inArray(advertiser.id, advertiserIds)));
+    for (const row of named) advertisers[row.id] = { name: row.name };
+  }
+  return { breaks, items, campaigns, advertisers };
+}
+
+export type PlacementChange =
+  | { outcome: "done"; before: PlacementJson | null; after: PlacementJson | null }
+  | {
+      outcome:
+        | "not_found"
+        /** The hour is on air or over. */
+        | "hour_started"
+        /** The hour has no such break. */
+        | "no_such_break"
+        /** An ad source fills this break type: its spots come from the source's file. */
+        | "fed_by_source"
+        /** The spot was placed by an ad source: change it there. */
+        | "from_source"
+        /** The break holds as much as its type allows. */
+        | "break_full"
+        /** The item is not a spot or a promo. */
+        | "not_a_spot"
+        /** The campaign does not run that day, or the item is not one of its spots. */
+        | "not_in_campaign"
+        /** A campaign asked for this play: change the campaign, or unlock the spot. */
+        | "planned_by_campaign";
+    };
+
+type Refusal = Exclude<PlacementChange, { outcome: "done" }>["outcome"];
+
+interface Target {
+  hour: DayHour;
+  type: BreakTypeInfo;
+  breakTypeId: string;
+  ordinal: number;
+}
+
+/** The break a person names, if the hour has it, has not started and Tinbox plans it. */
+async function openBreak(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  programme: Programme,
+  at: { hourStartsAt: Date; breakTypeId: string; ordinal: number },
+  now: Date,
+): Promise<Target | Refusal> {
+  const instant = at.hourStartsAt.getTime();
+  const { day } = wallTime(instant, station.timezone);
+  const hour = hoursOfDay(day, station.timezone).find((entry) => entry.startsAt === instant);
+  if (!hour) return "no_such_break";
+  if (instant <= now.getTime()) return "hour_started";
+  const stored = await storedBreaks(tx, orgId, station.id, instant, instant + 1);
+  const found = breaksOfHour(programme, stored, hour).some(
+    (entry) => entry.breakTypeId === at.breakTypeId && entry.ordinal === at.ordinal,
+  );
+  const type = programme.breakTypes.get(at.breakTypeId);
+  if (!found || !type) return "no_such_break";
+  if (type.adSourceId !== null) return "fed_by_source";
+  return { hour, type, breakTypeId: at.breakTypeId, ordinal: at.ordinal };
+}
+
+/** The spots of a break, without one of them. */
+async function spotsIn(tx: Tx, orgId: string, stationId: string, target: Target, without: string | null) {
+  const rows = await tx
+    .select()
+    .from(adPlacement)
+    .where(
+      and(
+        eq(adPlacement.orgId, orgId),
+        eq(adPlacement.stationId, stationId),
+        eq(adPlacement.hourStartsAt, new Date(target.hour.startsAt)),
+        eq(adPlacement.breakTypeId, target.breakTypeId),
+        eq(adPlacement.ordinal, target.ordinal),
+      ),
+    );
+  return rows.filter((row) => row.id !== without);
+}
+
+/** Whether one more spot of this length goes in the break. */
+async function hasRoom(tx: Tx, orgId: string, target: Target, standing: readonly PlacementRow[], itemId: string) {
+  const { maxSpots, maxMs } = target.type;
+  if (maxSpots !== null && standing.length >= maxSpots) return false;
+  if (maxMs === null) return true;
+  const lengths = await itemLengths(tx, orgId, [itemId, ...standing.map((row) => row.itemId)]);
+  const total = [itemId, ...standing.map((row) => row.itemId)].reduce((sum, id) => sum + (lengths.get(id) ?? 0), 0);
+  return total <= maxMs;
+}
+
+/** Plans the days around a change again and lays out the hours it touched. */
+async function settle(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  programme: Programme,
+  touched: readonly { startsAt: number; day: string }[],
+  now: Date,
+): Promise<void> {
+  const hours = new Set(touched.map((hour) => hour.startsAt));
+  for (const day of new Set(touched.map((hour) => hour.day))) {
+    // One day after the other: the transaction's connection takes one query at a time.
+    // oxlint-disable-next-line no-await-in-loop
+    const outcome = await planAds(tx, orgId, station, { from: day, days: 1 }, now, {
+      programme: () => Promise.resolve(programme),
+    });
+    for (const at of outcome.changed) hours.add(at);
+  }
+  await syncBreaks(tx, orgId, station.id, hours, programme, now);
+}
+
+async function readPlacement(tx: Tx, orgId: string, stationId: string, placementId: string) {
+  const [row] = await tx
+    .select()
+    .from(adPlacement)
+    .where(and(eq(adPlacement.orgId, orgId), eq(adPlacement.stationId, stationId), eq(adPlacement.id, placementId)));
+  if (!row) return null;
+  return { row, json: placementJson(row, await itemLengths(tx, orgId, [row.itemId])) };
+}
+
+/** Puts a spot in a break by hand. It is locked there, and the planner works around it. */
+export async function addPlacement(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  body: z.output<typeof NewPlacement>,
+  now: Date,
+): Promise<PlacementChange> {
+  await lockSchedule(tx, station.id);
+  const programme = await loadProgramme(tx, orgId, station.id);
+  const target = await openBreak(tx, orgId, station, programme, body, now);
+  if (typeof target === "string") return { outcome: target };
+
+  const [found] = await tx
+    .select({ kind: item.kind, archivedAt: item.archivedAt })
+    .from(item)
+    .where(and(eq(item.orgId, orgId), eq(item.id, body.itemId)));
+  if (!found || found.archivedAt !== null || (found.kind !== "spot" && found.kind !== "promo")) {
+    return { outcome: "not_a_spot" };
+  }
+  if (body.campaignId !== null) {
+    const [runs] = await tx
+      .select({ startsOn: campaign.startsOn, endsOn: campaign.endsOn, cancelledAt: campaign.cancelledAt })
+      .from(campaign)
+      .innerJoin(campaignSpot, and(eq(campaignSpot.orgId, campaign.orgId), eq(campaignSpot.campaignId, campaign.id)))
+      .where(and(eq(campaign.orgId, orgId), eq(campaign.id, body.campaignId), eq(campaignSpot.itemId, body.itemId)));
+    const { day } = target.hour;
+    if (!runs || runs.cancelledAt !== null || day < runs.startsOn || day > runs.endsOn) {
+      return { outcome: "not_in_campaign" };
+    }
+  }
+  const standing = await spotsIn(tx, orgId, station.id, target, null);
+  if (!(await hasRoom(tx, orgId, target, standing, body.itemId))) return { outcome: "break_full" };
+
+  const id = newId("adPlacement");
+  await tx.insert(adPlacement).values({
+    id,
+    orgId,
+    stationId: station.id,
+    hourStartsAt: body.hourStartsAt,
+    day: target.hour.day,
+    breakTypeId: target.breakTypeId,
+    ordinal: target.ordinal,
+    position: body.position ?? standing.length,
+    itemId: body.itemId,
+    origin: "manual",
+    campaignId: body.campaignId,
+    locked: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await settle(tx, orgId, station, programme, [target.hour], now);
+  const after = await readPlacement(tx, orgId, station.id, id);
+  return { outcome: "done", before: null, after: after?.json ?? null };
+}
+
+/** Moves a spot to another break or place, or locks and unlocks it. A moved spot is locked. */
+export async function changePlacement(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  placementId: string,
+  patch: z.output<typeof PlacementPatch>,
+  now: Date,
+): Promise<PlacementChange> {
+  await lockSchedule(tx, station.id);
+  const before = await readPlacement(tx, orgId, station.id, placementId);
+  if (!before) return { outcome: "not_found" };
+  const { row } = before;
+  if (row.origin === "source") return { outcome: "from_source" };
+  if (row.hourStartsAt.getTime() <= now.getTime()) return { outcome: "hour_started" };
+
+  const programme = await loadProgramme(tx, orgId, station.id);
+  const to = {
+    hourStartsAt: patch.hourStartsAt ?? row.hourStartsAt,
+    breakTypeId: patch.breakTypeId ?? row.breakTypeId,
+    ordinal: patch.ordinal ?? row.ordinal,
+  };
+  const otherBreak =
+    to.hourStartsAt.getTime() !== row.hourStartsAt.getTime() ||
+    to.breakTypeId !== row.breakTypeId ||
+    to.ordinal !== row.ordinal;
+  const moved = otherBreak || (patch.position !== undefined && patch.position !== row.position);
+  const touched = [{ startsAt: row.hourStartsAt.getTime(), day: row.day }];
+  let position = patch.position ?? row.position;
+  let day = row.day;
+  if (otherBreak) {
+    const target = await openBreak(tx, orgId, station, programme, to, now);
+    if (typeof target === "string") return { outcome: target };
+    const standing = await spotsIn(tx, orgId, station.id, target, row.id);
+    if (!(await hasRoom(tx, orgId, target, standing, row.itemId))) return { outcome: "break_full" };
+    position = patch.position ?? standing.length;
+    day = target.hour.day;
+    touched.push(target.hour);
+  }
+  // Where a person put it is where it stays: only a spot left in its place can be unlocked.
+  const locked = moved ? true : (patch.locked ?? row.locked);
+  // A campaign's play that goes to another hour still is the play of the hour it was planned
+  // in, until it is unlocked and the planner takes over again.
+  const plannedFor = row.standsFor ?? row.hourStartsAt;
+  const elsewhere = row.ruleId !== null && to.hourStartsAt.getTime() !== plannedFor.getTime();
+  await tx
+    .update(adPlacement)
+    .set({ ...to, day, position, locked, standsFor: locked && elsewhere ? plannedFor : null, updatedAt: now })
+    .where(eq(adPlacement.id, row.id));
+  await settle(tx, orgId, station, programme, touched, now);
+  // Unlocked, the planner may have taken it away to place the play elsewhere.
+  const after = await readPlacement(tx, orgId, station.id, placementId);
+  return { outcome: "done", before: before.json, after: after?.json ?? null };
+}
+
+/** Takes out a spot a person put in. A campaign's own plays are changed in the campaign. */
+export async function removePlacement(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  placementId: string,
+  now: Date,
+): Promise<PlacementChange> {
+  await lockSchedule(tx, station.id);
+  const before = await readPlacement(tx, orgId, station.id, placementId);
+  if (!before) return { outcome: "not_found" };
+  const { row } = before;
+  if (row.origin === "source") return { outcome: "from_source" };
+  if (row.hourStartsAt.getTime() <= now.getTime()) return { outcome: "hour_started" };
+  if (row.origin !== "manual") return { outcome: "planned_by_campaign" };
+  await tx.delete(adPlacement).where(eq(adPlacement.id, row.id));
+  const programme = await loadProgramme(tx, orgId, station.id);
+  await settle(tx, orgId, station, programme, [{ startsAt: row.hourStartsAt.getTime(), day: row.day }], now);
+  return { outcome: "done", before: before.json, after: null };
+}

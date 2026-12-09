@@ -89,6 +89,57 @@ describe("organisations are kept apart", () => {
       hourId: String(entry?.["hour_id"]),
       entryId: String(entry?.["id"]),
     });
+
+    // And advertisers, a campaign, an ad source and a spot placed by hand.
+    const ads = async (method: string, path: string, body: unknown): Promise<string> => {
+      const reply = await api.call(method, `/api/orgs/${victim.orgId}/ads${path}`, {
+        cookie: victim.owner.cookie,
+        body,
+      });
+      if (reply.status >= 300) throw new Error(`${method} ${path} answered ${reply.status}`);
+      return Id.parse(reply.body).id;
+    };
+    const spotItem = await library("/items", { kind: "spot", title: "Bakery", code: "CP1", cues: { outMs: 20_000 } });
+    const sectorId = await ads("POST", "/sectors", { name: "Bakeries" });
+    const advertiserId = await ads("POST", "/advertisers", { name: "Bakery Jansen", sectorId });
+    await api.call("PUT", `/api/orgs/${victim.orgId}/ads/spots/${spotItem}`, {
+      cookie: victim.owner.cookie,
+      body: { advertiserId },
+    });
+    const withBreak = Id.parse(
+      await atStation("POST", "/clocks", {
+        name: "With a break",
+        elements: [{ kind: "break", breakTypeId: examples["breakTypeId"] }],
+      }),
+    ).id;
+    const breakDay = "2040-05-15";
+    const breakTemplate = Id.parse(
+      await atStation("POST", "/day-templates", {
+        name: "Breaks",
+        hours: Array.from({ length: 24 }, () => withBreak),
+      }),
+    ).id;
+    await atStation("PUT", `/special-days/${breakDay}`, { templateId: breakTemplate });
+    Object.assign(examples, {
+      sectorId,
+      advertiserId,
+      campaignId: await ads("POST", "/campaigns", {
+        advertiserId,
+        name: "Spring",
+        startsOn: breakDay,
+        endsOn: breakDay,
+        spots: [{ itemId: spotItem }],
+      }),
+      placementId: Id.parse(
+        await atStation("POST", "/ads/placements", {
+          hourStartsAt: `${breakDay}T10:00:00Z`,
+          breakTypeId: examples["breakTypeId"],
+          ordinal: 0,
+          itemId: spotItem,
+        }),
+      ).id,
+      sourceId: Id.parse(await atStation("POST", "/ads/sources", { name: "Other planner", format: "onair_spots" })).id,
+    });
   });
 
   afterAll(async () => {

@@ -6,6 +6,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { AUTH_BASE_PATH } from "./auth.ts";
 import type { AppDeps } from "./deps.ts";
 import type { ErrorBody } from "./http.ts";
+import { adsRoutes } from "./routes/ads.ts";
 import { boxRoutes } from "./routes/box.ts";
 import { invitationRoutes } from "./routes/invitations.ts";
 import { libraryRoutes } from "./routes/library.ts";
@@ -13,6 +14,7 @@ import { meRoutes } from "./routes/me.ts";
 import { orgRoutes } from "./routes/orgs.ts";
 import { programmingRoutes } from "./routes/programming.ts";
 import { scheduleRoutes } from "./routes/schedule.ts";
+import { stationAdsRoutes } from "./routes/station-ads.ts";
 
 /**
  * The API as a plain Hono app with no I/O at import time, so tests call app.request() directly.
@@ -22,7 +24,8 @@ import { scheduleRoutes } from "./routes/schedule.ts";
  * - `/api/invitations/:token`: the invitation link
  * - `/api/me`: the caller and their organisations
  * - `/api/orgs/:orgId/...`: everything that belongs to one organisation; `.../library` is its library,
- *   `.../stations/:stationId/...` a station's programming and schedule
+ *   `.../ads` its advertisers and campaigns, `.../stations/:stationId/...` a station's programming,
+ *   schedule and breaks
  * - `/box/v1/...`: playout boxes (packages/contract)
  */
 export function createApp(deps: AppDeps) {
@@ -36,9 +39,11 @@ export function createApp(deps: AppDeps) {
     .route("/api/invitations", invitationRoutes(deps))
     .route("/api/me", meRoutes(deps))
     .route("/api/orgs/:orgId/library", libraryRoutes(deps))
+    .route("/api/orgs/:orgId/ads", adsRoutes(deps))
     // The more specific path first: each sub-app answers every path under its own, and its
     // checks should run once.
     .route("/api/orgs/:orgId/stations/:stationId/schedule", scheduleRoutes(deps))
+    .route("/api/orgs/:orgId/stations/:stationId/ads", stationAdsRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))
     .route("/api/orgs/:orgId", orgRoutes(deps))
     .route(BOX_API_PREFIX, boxRoutes());
