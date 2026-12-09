@@ -4,81 +4,121 @@ import { SYSTEM_POLICY, TENANT_POLICY } from "./tenancy.ts";
 import { createTestDatabase, type TestDatabase } from "./testing.ts";
 
 /**
- * Tables that hold no tenant data and therefore carry no row-level security.
- * Adding a name here is a reviewed decision; a new table is protected by default or this test fails.
+ * Every table is a tenant table unless it is named here. A tenant table carries org_id and the
+ * tenant and system policies, so a new table is protected by default or this file fails.
+ * Adding a name to one of these lists is a reviewed decision.
  */
-const GLOBAL_TABLES: ReadonlySet<string> = new Set<string>();
+
+/** Only tinbox_system may touch these: a request can never read a session or a password hash. */
+const SYSTEM_ONLY: ReadonlySet<string> = new Set(["auth_session", "auth_account", "auth_verification"]);
 
 /** Tenant tables matched on their own id instead of an org_id column. */
 const SELF_KEYED: Readonly<Record<string, string>> = { org: "id" };
 
+/** Tables that are not tenant data and may be pointed at without org_id in the key. */
+const SHARED_TARGETS: ReadonlySet<string> = new Set(["org", "auth_user"]);
+
+interface Policy {
+  policyname: string;
+  permissive: string;
+  roles: string[];
+  cmd: string;
+  qual: string | null;
+  with_check: string | null;
+}
+
+const systemPolicy: Policy = {
+  policyname: SYSTEM_POLICY,
+  permissive: "PERMISSIVE",
+  roles: [SYSTEM_ROLE],
+  cmd: "ALL",
+  qual: "true",
+  with_check: "true",
+};
+
+const tenantPolicy = (key: string): Policy => {
+  const match = `(${key} = current_setting('tinbox.org_id'::text, true))`;
+  return {
+    policyname: TENANT_POLICY,
+    permissive: "PERMISSIVE",
+    roles: [APP_ROLE],
+    cmd: "ALL",
+    qual: match,
+    with_check: match,
+  };
+};
+
+/** Tables with policies of their own. */
+const SPECIAL: Readonly<Record<string, Policy[]>> = {
+  // A request sees a user only if that user is a member of its organisation, and cannot change one.
+  auth_user: [
+    {
+      policyname: "member_of_org",
+      permissive: "PERMISSIVE",
+      roles: [APP_ROLE],
+      cmd: "SELECT",
+      qual: "(id IN ( SELECT m.user_id\n   FROM member m\n  WHERE (m.org_id = current_setting('tinbox.org_id'::text, true))))",
+      with_check: null,
+    },
+    systemPolicy,
+  ],
+};
+
+const expectedPolicies = (table: string): Policy[] => {
+  const special = SPECIAL[table];
+  if (special) return special;
+  if (SYSTEM_ONLY.has(table)) return [systemPolicy];
+  return [systemPolicy, tenantPolicy(SELF_KEYED[table] ?? "org_id")];
+};
+
+const isTenant = (table: string): boolean => !SYSTEM_ONLY.has(table) && !(table in SPECIAL);
+
 describe("every table is protected", () => {
   let t: TestDatabase;
+  let tables: string[] = [];
 
   beforeAll(async () => {
     t = await createTestDatabase();
+    const rows = await t.admin(
+      `select c.relname as name from pg_class c
+        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') order by 1`,
+    );
+    tables = rows.map((row) => String(row["name"]));
   });
 
   afterAll(async () => {
     await t.dispose();
   });
 
-  const tenantTables = async (): Promise<string[]> => {
-    const rows = await t.admin(
-      `select c.relname as name from pg_class c
-        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') order by 1`,
-    );
-    return rows.map((row) => String(row["name"])).filter((name) => !GLOBAL_TABLES.has(name));
-  };
-
-  test("there are tables to check", async () => {
-    expect(await tenantTables()).toContain("station");
+  test("there are tables to check, and every listed exception exists", () => {
+    expect(tables).toContain("station");
+    for (const name of [...SYSTEM_ONLY, ...Object.keys(SPECIAL), ...Object.keys(SELF_KEYED), ...SHARED_TARGETS]) {
+      expect(tables).toContain(name);
+    }
   });
 
-  test("row-level security is on for every tenant table", async () => {
+  test("row-level security is on for every table", async () => {
     const rows = await t.admin(
       `select c.relname as name from pg_class c
         where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relrowsecurity`,
     );
-    const unprotected = rows.map((row) => String(row["name"])).filter((name) => !GLOBAL_TABLES.has(name));
-    expect(unprotected).toEqual([]);
+    expect(rows).toEqual([]);
   });
 
-  test("every tenant table has exactly the tenant and the system policy", async () => {
-    for (const table of await tenantTables()) {
-      const key = SELF_KEYED[table] ?? "org_id";
-      const match = `(${key} = current_setting('tinbox.org_id'::text, true))`;
+  test("every table has exactly the policies its kind calls for", async () => {
+    for (const table of tables) {
       const policies = await t.admin(
         `select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
            from pg_policies where schemaname = 'public' and tablename = $1 order by policyname`,
         [table],
       );
-      expect({ table, policies }).toEqual({
-        table,
-        policies: [
-          {
-            policyname: SYSTEM_POLICY,
-            permissive: "PERMISSIVE",
-            roles: [SYSTEM_ROLE],
-            cmd: "ALL",
-            qual: "true",
-            with_check: "true",
-          },
-          {
-            policyname: TENANT_POLICY,
-            permissive: "PERMISSIVE",
-            roles: [APP_ROLE],
-            cmd: "ALL",
-            qual: match,
-            with_check: match,
-          },
-        ],
-      });
+      const actual: unknown = { table, policies };
+      expect(actual).toEqual({ table, policies: expectedPolicies(table) });
     }
   });
 
   test("org_id is NOT NULL and points at org on every tenant table", async () => {
-    for (const table of await tenantTables()) {
+    for (const table of tables.filter(isTenant)) {
       if (SELF_KEYED[table]) continue;
       const rows = await t.admin(
         `select a.attnotnull as not_null,
@@ -106,10 +146,9 @@ describe("every table is protected", () => {
         where k.contype = 'f' and k.connamespace = 'public'::regnamespace`,
     );
     const offenders = rows.filter((row) => {
-      const target = String(row["target"]);
       const columns = row["columns"];
-      const tenantToTenant = target !== "org" && !GLOBAL_TABLES.has(target);
-      return tenantToTenant && !(Array.isArray(columns) && columns.includes("org_id"));
+      const crossesTenantRows = isTenant(String(row["source"])) && !SHARED_TARGETS.has(String(row["target"]));
+      return crossesTenantRows && !(Array.isArray(columns) && columns.includes("org_id"));
     });
     expect(offenders).toEqual([]);
   });

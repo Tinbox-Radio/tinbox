@@ -27,3 +27,13 @@ export function tenantPolicies(match: SQL = sql`org_id = ${currentOrg}`): PgPoli
     pgPolicy(SYSTEM_POLICY, { as: "permissive", for: "all", to: systemRole, using: sql`true`, withCheck: sql`true` }),
   ];
 }
+
+/**
+ * Row-level security for a table only tinbox_system may touch, such as sessions and password
+ * hashes. tinbox_app has no policy there, so a request can never read it, whatever it asks.
+ */
+export function systemOnlyPolicies(): PgPolicy[] {
+  return [
+    pgPolicy(SYSTEM_POLICY, { as: "permissive", for: "all", to: systemRole, using: sql`true`, withCheck: sql`true` }),
+  ];
+}

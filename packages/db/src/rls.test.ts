@@ -1,7 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { newId } from "./ids.ts";
-import { auditLog, org, station } from "./schema/index.ts";
+import {
+  auditLog,
+  authAccount,
+  authSession,
+  authUser,
+  authVerification,
+  member,
+  org,
+  station,
+  stationRole,
+} from "./schema/index.ts";
 import { createTestDatabase, databaseError, type TestDatabase } from "./testing.ts";
 
 /** Two organisations, each with one station. Every test asks: can one see or touch the other? */
@@ -120,6 +130,90 @@ describe("row-level security", () => {
       const attempt = t.db.withOrg(notAnOrg, (tx) => tx.select().from(station));
       expect(await databaseError(attempt)).toBe("withOrg needs an organisation id");
     }
+  });
+
+  describe("sign-in tables", () => {
+    const users = { inA: newId("user"), inB: newId("user"), nowhere: newId("user") };
+
+    beforeAll(async () => {
+      for (const [id, name] of Object.entries({ [users.inA]: "ann", [users.inB]: "bob", [users.nowhere]: "nora" })) {
+        await t.admin("insert into auth_user (id, name, email) values ($1, $2, $3)", [
+          id,
+          name,
+          `${name}@example.test`,
+        ]);
+        await t.admin("insert into auth_session (id, user_id, token, expires_at) values ($1, $2, $3, now())", [
+          newId("session"),
+          id,
+          `token-${name}`,
+        ]);
+        await t.admin(
+          "insert into auth_account (id, user_id, account_id, provider_id, password) values ($1, $2, $2, 'credential', 'hash')",
+          [newId("account"), id],
+        );
+      }
+      await t.admin("insert into auth_verification (id, identifier, value, expires_at) values ($1, 'x', 'y', now())", [
+        newId("verification"),
+      ]);
+      await t.admin("insert into member (org_id, user_id, role) values ($1, $2, 'owner'), ($3, $4, 'owner')", [
+        a.org,
+        users.inA,
+        b.org,
+        users.inB,
+      ]);
+    });
+
+    test("a request sees the users of its own organisation only", async () => {
+      const seen = await t.db.withOrg(a.org, (tx) => tx.select({ id: authUser.id }).from(authUser));
+      expect(seen).toEqual([{ id: users.inA }]);
+    });
+
+    test("a request cannot read any session, password hash or verification", async () => {
+      const seen = await t.db.withOrg(a.org, async (tx) => ({
+        sessions: await tx.select().from(authSession),
+        accounts: await tx.select().from(authAccount),
+        verifications: await tx.select().from(authVerification),
+      }));
+      expect(seen).toEqual({ sessions: [], accounts: [], verifications: [] });
+    });
+
+    test("a request cannot change or add a user", async () => {
+      const changed = await t.db.withOrg(a.org, (tx) =>
+        tx.update(authUser).set({ email: "evil@example.test" }).returning(),
+      );
+      expect(changed).toEqual([]);
+      const added = t.db.withOrg(a.org, (tx) =>
+        tx.insert(authUser).values({ id: newId("user"), name: "x", email: "x@example.test" }),
+      );
+      expect(await databaseError(added)).toMatch(/row-level security/);
+    });
+
+    test("the system handle reads and writes them, which is how Better Auth works", async () => {
+      const system = t.db.systemHandle("sign-in");
+      expect(await system.select().from(authSession)).toHaveLength(3);
+      expect(await system.select().from(authUser)).toHaveLength(3);
+    });
+
+    test("a station role needs a member of the same organisation and a station of it", async () => {
+      await t.db.withOrg(a.org, (tx) =>
+        tx.insert(stationRole).values({ orgId: a.org, stationId: a.station, userId: users.inA, role: "programmer" }),
+      );
+      const notAMember = t.db.withOrg(a.org, (tx) =>
+        tx.insert(stationRole).values({ orgId: a.org, stationId: a.station, userId: users.inB, role: "viewer" }),
+      );
+      expect(await databaseError(notAMember)).toMatch(/station_role_member_fk/);
+      const otherStation = t.db.withOrg(a.org, (tx) =>
+        tx.insert(stationRole).values({ orgId: a.org, stationId: b.station, userId: users.inA, role: "viewer" }),
+      );
+      expect(await databaseError(otherStation)).toMatch(/station_role_station_fk/);
+    });
+
+    test("removing a member removes their station roles", async () => {
+      await t.db.withOrg(a.org, async (tx) => {
+        await tx.delete(member).where(eq(member.userId, users.inA));
+        expect(await tx.select().from(stationRole)).toEqual([]);
+      });
+    });
   });
 
   test("the audit trail can be written and read, never changed or removed", async () => {

@@ -7,6 +7,10 @@ export const ID_PREFIXES = {
   org: "org",
   station: "stn",
   user: "usr",
+  session: "ses",
+  account: "acc",
+  verification: "ver",
+  invitation: "inv",
   box: "box",
 } as const;
 

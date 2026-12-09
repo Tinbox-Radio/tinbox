@@ -1,26 +1,52 @@
-import { BOX_API_PREFIX, OutboxBatch, type OutboxAck } from "@tinbox/contract";
+import { BOX_API_PREFIX } from "@tinbox/contract";
 import { Hono } from "hono";
+import { csrf } from "hono/csrf";
+import { HTTPException } from "hono/http-exception";
+import { secureHeaders } from "hono/secure-headers";
+import { AUTH_BASE_PATH } from "./auth.ts";
+import type { AppDeps } from "./deps.ts";
+import type { ErrorBody } from "./http.ts";
+import { boxRoutes } from "./routes/box.ts";
+import { invitationRoutes } from "./routes/invitations.ts";
+import { meRoutes } from "./routes/me.ts";
+import { orgRoutes } from "./routes/orgs.ts";
 
 /**
- * The API as a plain Hono app with no I/O at import time, so tests call
- * app.request() directly. server.ts is the only file that listens.
+ * The API as a plain Hono app with no I/O at import time, so tests call app.request() directly.
+ * server.ts is the only file that listens.
+ *
+ * - `/api/auth/*`: sign-in, sign-out, sessions, password reset (Better Auth)
+ * - `/api/invitations/:token`: the invitation link
+ * - `/api/me`: the caller and their organisations
+ * - `/api/orgs/:orgId/...`: everything that belongs to one organisation
+ * - `/box/v1/...`: playout boxes (packages/contract)
  */
-export function createApp() {
-  const app = new Hono();
+export function createApp(deps: AppDeps) {
+  const app = new Hono()
+    .use(secureHeaders())
+    // A form posted from another site is refused. JSON from another site never gets this far:
+    // the browser asks first (CORS), and this API allows no other origin.
+    .use("/api/*", csrf({ origin: new URL(deps.publicUrl).origin }))
+    .get("/health", (c) => c.json({ ok: true }))
+    .on(["GET", "POST"], `${AUTH_BASE_PATH}/*`, (c) => deps.auth.handler(c.req.raw))
+    .route("/api/invitations", invitationRoutes(deps))
+    .route("/api/me", meRoutes(deps))
+    .route("/api/orgs/:orgId", orgRoutes(deps))
+    .route(BOX_API_PREFIX, boxRoutes());
 
-  app.get("/health", (c) => c.json({ ok: true }));
+  app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found." } } satisfies ErrorBody, 404));
 
-  const box = new Hono();
-
-  // Scaffold: validates against the contract and acknowledges. Persistence comes with packages/db.
-  box.post("/outbox", async (c) => {
-    const parsed = OutboxBatch.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: "invalid_batch", issues: parsed.error.issues }, 400);
-    const highestSeq = Math.max(...parsed.data.entries.map((e) => e.seq));
-    const ack: OutboxAck = { highestSeq };
-    return c.json(ack);
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    // Never the error's own text: a failed query's message lists its parameters.
+    deps.onError(error);
+    return c.json(
+      { error: { code: "internal", message: "Something went wrong on our side." } } satisfies ErrorBody,
+      500,
+    );
   });
 
-  app.route(BOX_API_PREFIX, box);
   return app;
 }
+
+export type App = ReturnType<typeof createApp>;

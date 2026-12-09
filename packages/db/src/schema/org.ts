@@ -1,8 +1,7 @@
 import { sql } from "drizzle-orm";
 import { check, pgTable, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { currentOrg, orgIdColumn, tenantPolicies } from "../tenancy.ts";
-
-const createdAt = () => timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow();
+import { createdAt } from "./columns.ts";
 
 /**
  * An organisation is the paying account. It holds one or more stations; the library, ads and

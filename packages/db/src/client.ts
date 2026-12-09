@@ -5,7 +5,8 @@ import { isId } from "./ids.ts";
 import { APP_ROLE, ORG_SETTING, SYSTEM_ROLE } from "./roles.ts";
 import * as schema from "./schema/index.ts";
 
-type Orm = NodePgDatabase<typeof schema>;
+/** A Drizzle handle over the whole schema. Only code in this package and Better Auth hold one. */
+export type Orm = NodePgDatabase<typeof schema>;
 
 /** A transaction handle: the only way to query. It carries the caller's organisation. */
 export type Tx = Parameters<Parameters<Orm["transaction"]>[0]>[0];
@@ -15,8 +16,10 @@ export type Tx = Parameters<Parameters<Orm["transaction"]>[0]>[0];
  * - `sign-in`: finding a user's organisations before one is chosen
  * - `box-sign-in`: a box presents its key before its station is known
  * - `fan-out`: a timed job that visits every station
+ * - `invitation`: opening an invitation by its token, before the invitee belongs anywhere
+ * - `provisioning`: an operator creating an organisation
  */
-export type SystemReason = "sign-in" | "box-sign-in" | "fan-out";
+export type SystemReason = "sign-in" | "box-sign-in" | "fan-out" | "invitation" | "provisioning";
 
 export interface DbOptions {
   /** Connection string of a login role that is a member of tinbox_app (never the owner or a superuser). */
@@ -32,6 +35,11 @@ export interface Db {
   withOrg<T>(orgId: string, fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** Runs `fn` in a transaction that sees every organisation. Say why. */
   withSystem<T>(reason: SystemReason, fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /**
+   * A handle whose every query runs as tinbox_system, for a library that sends its own queries.
+   * Better Auth is the one user: it alone reads and writes the sign-in tables.
+   */
+  systemHandle(reason: "sign-in"): Orm;
   /** Throws unless the login role is one that row-level security applies to. Call at start-up. */
   verifyRole(): Promise<void>;
   /** Closes every connection. The caller that made the Db owns this. */
@@ -47,6 +55,19 @@ export function createDb(options: DbOptions): Db {
   const onError = options.onError ?? ((error: Error) => console.error("tinbox db: idle connection failed", error));
   pool.on("error", onError);
   const orm = drizzle(pool, { schema });
+
+  // Made on first use: a small second pool whose connections start as tinbox_system.
+  let systemPool: Pool | undefined;
+  let systemOrm: Orm | undefined;
+  const openSystemPool = (): Pool => {
+    systemPool ??= new Pool({
+      connectionString: options.connectionString,
+      max: 4,
+      application_name: "tinbox-system",
+      options: `-c role=${SYSTEM_ROLE}`,
+    }).on("error", onError);
+    return systemPool;
+  };
 
   return {
     withOrg(orgId, fn) {
@@ -64,6 +85,11 @@ export function createDb(options: DbOptions): Db {
         await tx.execute(sql`select set_config('tinbox.system_reason', ${reason}, true)`);
         return fn(tx);
       });
+    },
+
+    systemHandle() {
+      systemOrm ??= drizzle(openSystemPool(), { schema });
+      return systemOrm;
     },
 
     async verifyRole() {
@@ -100,7 +126,30 @@ export function createDb(options: DbOptions): Db {
 
     async close() {
       pool.off("error", onError);
-      await pool.end();
+      systemPool?.off("error", onError);
+      await Promise.all([pool.end(), systemPool?.end()]);
+      systemPool = undefined;
+      systemOrm = undefined;
     },
   };
 }
+
+/** The Postgres error behind a failed query, if there is one. Drizzle wraps it as the cause. */
+export function postgresError(error: unknown): { code: string; constraint: string | undefined } | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    const code: unknown = "code" in current ? current.code : undefined;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
+      const constraint: unknown = "constraint" in current ? current.constraint : undefined;
+      return { code, constraint: typeof constraint === "string" ? constraint : undefined };
+    }
+    current = current.cause;
+  }
+  return undefined;
+}
+
+/** A row with the same unique key exists already (SQLSTATE 23505). */
+export const isUniqueViolation = (error: unknown): boolean => postgresError(error)?.code === "23505";
+
+/** A foreign key points at a row that does not exist (SQLSTATE 23503). */
+export const isForeignKeyViolation = (error: unknown): boolean => postgresError(error)?.code === "23503";

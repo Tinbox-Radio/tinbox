@@ -1,0 +1,150 @@
+/**
+ * Test support for the API: the real app on a real test database, an in-memory mailer and a
+ * clock the test moves. People are made the way real ones are: provisioned or invited by mail.
+ */
+import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
+import type { OrgRole, StationRole } from "@tinbox/db/schema";
+import { z } from "zod";
+import { createApp, type App } from "./app.ts";
+import { createAuth } from "./auth.ts";
+import { memoryMailer, type Mail } from "./mailer.ts";
+import { provisionOrg } from "./services/provision.ts";
+
+export const TEST_PUBLIC_URL = "https://app.tinbox.test";
+export const TEST_PASSWORD = "correct horse battery";
+
+export interface Reply {
+  status: number;
+  /** The parsed JSON body, or null when there is none. */
+  body: unknown;
+  /** The session cookie the reply set, if any, ready to send back. */
+  cookie: string | null;
+}
+
+export interface Person {
+  userId: string;
+  email: string;
+  cookie: string;
+}
+
+export interface TestApp {
+  app: App;
+  t: TestDatabase;
+  mails: readonly Mail[];
+  /** Errors that became a 500. A test that expects none checks this is empty. */
+  errors: unknown[];
+  /** Moves the API's clock forward. */
+  advance(ms: number): void;
+  call(method: string, path: string, options?: { cookie?: string | undefined; body?: unknown }): Promise<Reply>;
+  /** The token in the newest invitation mail to this address. */
+  invitationToken(email: string): string;
+  /** A new organisation whose owner has accepted their invitation. */
+  newOrg(slug: string): Promise<{ orgId: string; owner: Person }>;
+  /** Invites someone into an organisation and accepts as them (new account). */
+  newMember(
+    org: { orgId: string; owner: Person },
+    email: string,
+    stationRoles?: { stationId: string; role: StationRole }[],
+    role?: OrgRole,
+  ): Promise<Person>;
+  signIn(email: string, password?: string): Promise<Reply>;
+  dispose(): Promise<void>;
+}
+
+const Me = z.object({ user: z.object({ id: z.string() }) });
+
+const sessionCookie = (response: Response): string | null => {
+  const pairs = response.headers.getSetCookie().map((cookie) => cookie.split(";")[0] ?? "");
+  const live = pairs.filter((pair) => pair !== "" && !pair.endsWith("="));
+  return live.length > 0 ? live.join("; ") : null;
+};
+
+export async function createTestApp(): Promise<TestApp> {
+  const t = await createTestDatabase();
+  const mailer = memoryMailer();
+  const errors: unknown[] = [];
+  let now = new Date();
+  const auth = createAuth({
+    db: t.db,
+    mailer,
+    secret: "test-secret-test-secret-test-secret-0123",
+    publicUrl: TEST_PUBLIC_URL,
+    quiet: true,
+  });
+  const deps = {
+    db: t.db,
+    auth,
+    mailer,
+    publicUrl: TEST_PUBLIC_URL,
+    now: () => now,
+    onError: (error: unknown) => {
+      errors.push(error);
+    },
+  };
+  const app = createApp(deps);
+
+  const call: TestApp["call"] = async (method, path, options = {}) => {
+    const headers = new Headers({ origin: TEST_PUBLIC_URL });
+    if (options.cookie) headers.set("cookie", options.cookie);
+    const init: RequestInit = { method, headers };
+    if (options.body !== undefined) {
+      headers.set("content-type", "application/json");
+      init.body = JSON.stringify(options.body);
+    }
+    const response = await app.request(path, init);
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: text === "" ? null : (JSON.parse(text) as unknown),
+      cookie: sessionCookie(response),
+    };
+  };
+
+  const invitationToken: TestApp["invitationToken"] = (email) => {
+    const mail = mailer.sent.findLast((sent) => sent.to === email && sent.text.includes("/invite/"));
+    const token = mail?.text.match(/\/invite\/([\w-]+)/)?.[1];
+    if (!token) throw new Error(`no invitation mail for ${email}`);
+    return token;
+  };
+
+  const accept = async (email: string): Promise<Person> => {
+    const reply = await call("POST", `/api/invitations/${invitationToken(email)}/accept`, {
+      body: { name: email.split("@")[0], password: TEST_PASSWORD },
+    });
+    if (reply.status !== 200 || !reply.cookie) throw new Error(`accepting as ${email} failed: ${reply.status}`);
+    const me = await call("GET", "/api/me", { cookie: reply.cookie });
+    const { user } = Me.parse(me.body);
+    return { userId: user.id, email, cookie: reply.cookie };
+  };
+
+  return {
+    app,
+    t,
+    mails: mailer.sent,
+    errors,
+    advance(ms) {
+      now = new Date(now.getTime() + ms);
+    },
+    call,
+    invitationToken,
+    async newOrg(slug) {
+      const ownerEmail = `owner@${slug}.test`;
+      const { orgId } = await provisionOrg(deps, { name: `Radio ${slug}`, slug, ownerEmail });
+      return { orgId, owner: await accept(ownerEmail) };
+    },
+    async newMember(org, email, stationRoles = [], role = "member") {
+      const invited = await call("POST", `/api/orgs/${org.orgId}/invitations`, {
+        cookie: org.owner.cookie,
+        body: { email, role, stationRoles },
+      });
+      if (invited.status !== 201) throw new Error(`inviting ${email} failed: ${invited.status}`);
+      return accept(email);
+    },
+    signIn(email, password = TEST_PASSWORD) {
+      return call("POST", "/api/auth/sign-in/email", { body: { email, password } });
+    },
+    async dispose() {
+      await t.dispose();
+    },
+  };
+}

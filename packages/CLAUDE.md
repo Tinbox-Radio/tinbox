@@ -37,6 +37,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   `unique(org_id, id)`). Foreign keys are checked past row-level security; only the key itself stops
   a row from pointing into another organisation.
 - `db.withSystem(reason, ...)` sees every organisation. Reasons are a closed list in `client.ts`.
+- The `auth_*` tables (users, sessions, password hashes) carry only the system policy
+  (`systemOnlyPolicies()`): a request can never read them. Better Auth reaches them through
+  `db.systemHandle("sign-in")`. A request sees an `auth_user` only if that user is a member of its
+  organisation.
 - The app makes ids (`newId("station")` -> `stn_<ulid>`); add the prefix to `ID_PREFIXES`.
 - Tests: `const t = await createTestDatabase()` in `beforeAll`, `await t.dispose()` in `afterAll`
   (from `@tinbox/db/testing`). Each file gets its own database, cloned from a migrated template, and
