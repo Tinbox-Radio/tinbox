@@ -141,6 +141,9 @@ describe("organisations are kept apart", () => {
       sourceId: Id.parse(await atStation("POST", "/ads/sources", { name: "Other planner", format: "onair_spots" })).id,
     });
     examples["boxId"] = z.object({ box: Id }).parse(await atStation("POST", "/boxes", { name: "Rack" })).box.id;
+    examples["streamId"] = Id.parse(
+      await atStation("POST", "/streams", { name: "Main stream", url: "https://streams.example.org/live" }),
+    ).id;
     // An alert as the watch writes one.
     examples["alertId"] = "alr_000000000000000000000000a1";
     await api.t.admin(

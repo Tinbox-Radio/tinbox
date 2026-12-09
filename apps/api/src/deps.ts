@@ -1,5 +1,6 @@
 import type { BulletinDeps } from "@tinbox/bulletins/ingest";
 import type { Db } from "@tinbox/db";
+import type { StreamListener } from "@tinbox/monitoring/probe";
 import type { Auth } from "./auth.ts";
 import type { BoxTokens } from "./box-auth.ts";
 import type { Mailer } from "./mailer.ts";
@@ -20,6 +21,8 @@ export interface AppDeps {
    * is kept, how a source is read, and a folder for files on their way in.
    */
   bulletins: Omit<BulletinDeps, "db" | "now">;
+  /** Listens to a public stream, for "listen now"; the worker does the standing listening. */
+  listenStream: StreamListener;
   /** Makes and reads the challenges and tokens boxes sign in with. */
   boxTokens: BoxTokens;
   /** Told about every error that becomes a 500. */

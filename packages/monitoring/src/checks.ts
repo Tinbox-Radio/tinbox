@@ -1,5 +1,6 @@
 import type { AiringPlays, AiringState } from "@tinbox/bulletins";
 import type { AlertCode, Finding, Subject } from "./model.ts";
+import { DEFAULT_STREAM_LIMITS, type StreamLimits } from "./stream.ts";
 
 /**
  * The checks the cloud makes from what it already knows: is every box still heard from, and
@@ -19,15 +20,24 @@ export interface WatchLimits {
    * the cloud's own trouble, not theirs.
    */
   deafFromBoxes: number;
+  /** When a public stream counts as off (`streamFinding`). */
+  stream: StreamLimits;
 }
 
-export const DEFAULT_WATCH_LIMITS: WatchLimits = { boxSilentAfterMs: 120_000, boxSettleMs: 180_000, deafFromBoxes: 3 };
+export const DEFAULT_WATCH_LIMITS: WatchLimits = {
+  boxSilentAfterMs: 120_000,
+  boxSettleMs: 180_000,
+  deafFromBoxes: 3,
+  stream: DEFAULT_STREAM_LIMITS,
+};
 
 /** How long a subject must stay right before an alert of this kind is over. */
 export const settleFor =
   (limits: WatchLimits) =>
-  (code: AlertCode): number =>
-    code === "box_silent" ? limits.boxSettleMs : 0;
+  (code: AlertCode): number => {
+    if (code === "box_silent") return limits.boxSettleMs;
+    return code === "stream_off" ? limits.stream.settleMs : 0;
+  };
 
 export interface WatchedBox {
   id: string;

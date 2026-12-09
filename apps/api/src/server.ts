@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createFetcher, createSecretBox } from "@tinbox/bulletins/ingest";
 import { createDb } from "@tinbox/db";
 import { commandAnalyzer, diskStore, findAnalyzerBinary } from "@tinbox/media";
+import { createListener } from "@tinbox/monitoring/probe";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { createBoxTokens } from "./box-auth.ts";
@@ -40,6 +41,7 @@ const app = createApp({
     fetchSource: createFetcher(),
     scratch,
   },
+  listenStream: createListener(),
   boxTokens: await createBoxTokens(config.TINBOX_SECRET_KEY),
   onError: (error) => console.error(error),
 });

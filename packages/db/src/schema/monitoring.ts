@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -27,7 +28,7 @@ export const ALERT_SEVERITIES = ["warning", "error"] as const;
 export type AlertSeverity = (typeof ALERT_SEVERITIES)[number];
 export const alertSeverity = pgEnum("alert_severity", ALERT_SEVERITIES);
 
-/** What an alert is about. Streams and devices come with their own checks. */
+/** What an alert is about. Devices come with their own checks. */
 export const ALERT_SUBJECTS = ["box", "feed", "stream", "device"] as const;
 export type AlertSubject = (typeof ALERT_SUBJECTS)[number];
 export const alertSubject = pgEnum("alert_subject", ALERT_SUBJECTS);
@@ -192,6 +193,69 @@ export const stationWatch = pgTable(
       columns: [t.orgId, t.stationId],
       foreignColumns: [station.orgId, station.id],
     }).onDelete("cascade"),
+    ...tenantPolicies(),
+  ],
+);
+
+/** What the last look at a stream found: it plays, it plays without sound, or it cannot be listened to. */
+export const STREAM_OUTCOMES = ["ok", "silent", "down"] as const;
+export type StreamOutcome = (typeof STREAM_OUTCOMES)[number];
+export const streamOutcome = pgEnum("stream_outcome", STREAM_OUTCOMES);
+
+/**
+ * A public stream of a station, listened to from outside every `check_every_s` seconds: the
+ * address a listener would open. What the listener finds is kept here; the watch makes alerts
+ * of it (`streamFinding` of @tinbox/monitoring).
+ *
+ * The address never holds a name or password: a public stream has none.
+ */
+export const stream = pgTable(
+  "stream",
+  {
+    id: text("id").primaryKey(),
+    orgId: orgIdColumn().references(() => org.id),
+    stationId: text("station_id").notNull(),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    url: text("url").notNull(),
+    checkEveryS: integer("check_every_s").notNull().default(30),
+    /** What the last look found. The listener writes these; nobody edits them. */
+    checkedAt: timestamptz("checked_at"),
+    checkOutcome: streamOutcome("check_outcome"),
+    /** Why it could not be listened to (a `StreamDownReason` of @tinbox/monitoring); empty unless down. */
+    checkReason: text("check_reason"),
+    /** The loudest channel at the last look that measured one, in dBFS; empty for no signal at all. */
+    levelDbfs: doublePrecision("level_dbfs"),
+    /** How the stream is coded, as last heard (`StreamFormat`). For people. */
+    heard: jsonb("heard"),
+    /** How many looks in a row found it down or silent, and since when. */
+    badInRow: integer("bad_in_row").notNull().default(0),
+    badSince: timestamptz("bad_since"),
+    /** When to listen next; empty for a stream that was never listened to. */
+    nextCheckAt: timestamptz("next_check_at"),
+    archivedAt: timestamptz("archived_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("stream_org_id_key").on(t.orgId, t.id),
+    // An archived stream gives its name back.
+    uniqueIndex("stream_station_name_key")
+      .on(t.orgId, t.stationId, t.nameKey)
+      .where(sql`${t.archivedAt} is null`),
+    foreignKey({
+      name: "stream_station_fk",
+      columns: [t.orgId, t.stationId],
+      foreignColumns: [station.orgId, station.id],
+    }),
+    index("stream_due_idx")
+      .on(t.nextCheckAt)
+      .where(sql`${t.archivedAt} is null`),
+    check("stream_name_key_filled", sql`${t.nameKey} <> ''`),
+    check("stream_url_is_web", sql`${t.url} ~ '^https?://'`),
+    check("stream_check_every_range", sql`${t.checkEveryS} between 15 and 3600`),
+    check("stream_bad_in_row_counted", sql`${t.badInRow} >= 0`),
+    check("stream_bad_run_has_start", sql`(${t.badInRow} = 0) = (${t.badSince} is null)`),
     ...tenantPolicies(),
   ],
 );

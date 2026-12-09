@@ -15,6 +15,9 @@ ff -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=1.6" \
    -ac 2 -c:a flac -sample_fmt s16 -map_metadata -1 tone.flac
 
 ff -i tone.flac -c:a libmp3lame -b:a 96k -map_metadata -1 tone.mp3
+# Two seconds without any signal, coded like tone.mp3: what a stream sounds like when the
+# playout behind its encoder has stopped.
+ff -f lavfi -i "anullsrc=r=44100:cl=stereo" -t 2 -c:a libmp3lame -b:a 96k -map_metadata -1 silence.mp3
 ff -i tone.flac -c:a mp2 -b:a 128k -map_metadata -1 tone.mp2
 ff -i tone.flac -c:a aac -b:a 96k -map_metadata -1 tone.m4a
 ff -i tone.flac -c:a libvorbis -q:a 3 -map_metadata -1 tone.ogg

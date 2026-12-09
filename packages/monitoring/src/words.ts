@@ -1,5 +1,5 @@
 import { wallTime } from "@tinbox/scheduler";
-import { AlertDetail, type Severity } from "./model.ts";
+import { AlertDetail, type Severity, type StreamDownReason } from "./model.ts";
 
 /**
  * An alert in words, for the screen and for a notice. Made from the stored facts every time, so
@@ -50,6 +50,21 @@ const PLAYS: Record<Extract<AlertDetail, { code: "bulletin_late" }>["plays"], st
   nothing: "Unless one arrives, the slot is skipped.",
 };
 
+const DOWN: Record<StreamDownReason, string> = {
+  not_allowed: "Its address is not on the public internet, so Tinbox does not listen to it.",
+  unreachable: "The stream's server cannot be reached.",
+  timeout: "The stream's server takes too long to answer.",
+  not_found:
+    "The stream's server says there is no stream at this address. That is what a server says while no encoder is sending to it.",
+  refused: "The stream's server refuses to play it.",
+  no_sound: "The stream's server answers, and then sends no sound.",
+  not_a_stream: "The address gives something that is not a stream Tinbox can listen to.",
+  bad_response: "The stream's server gives an answer Tinbox does not understand.",
+};
+
+/** Why a stream cannot be listened to, in words for whoever looks after it. */
+export const downWords = (reason: StreamDownReason | null): string => DOWN[reason ?? "bad_response"];
+
 export function describe(alert: AlertFacts, now: number, timeZone: string): AlertWords {
   const name = oneLine(alert.subjectName);
   const parsed = AlertDetail.safeParse(alert.detail);
@@ -82,6 +97,24 @@ export function describe(alert: AlertFacts, now: number, timeZone: string): Aler
         `The bulletin that airs at ${clockTime(detail.airsAt, now, timeZone)} was due by ` +
         `${clockTime(detail.deadline, now, timeZone)} and is not in. ${PLAYS[detail.plays]}`,
       resolved: `A fresh bulletin for "${name}" is in`,
+    };
+  }
+  if (detail.code === "stream_off") {
+    // Listened to from outside, the way a listener does: this is what they hear.
+    const resolved = `The stream "${name}" can be heard again`;
+    if (detail.state === "silent") {
+      const level =
+        detail.levelDbfs === null ? "there is no signal at all" : `its level is ${Math.round(detail.levelDbfs)} dBFS`;
+      return {
+        title: `The stream "${name}" is silent`,
+        text: `The stream plays, but without sound: ${level}. Whoever listens to it hears nothing.`,
+        resolved,
+      };
+    }
+    return {
+      title: `The stream "${name}" cannot be heard`,
+      text: `${downWords(detail.reason)} Whoever tries to listen to it gets nothing.`,
+      resolved,
     };
   }
   return {
