@@ -227,7 +227,8 @@ seed, same hours.
   nothing over, so a fixed break without spots does not cut a song. The same holds for an element
   whose item or categories hold nothing. `retime()` follows the same rule.
 - `retime()` lays out an hour whose entries are known, after a person changed one. `calendar.ts`
-  turns a station's date into its hours (23 or 25 on the days the clocks change).
+  turns a station's date into its hours (23 or 25 on the days the clocks change), and
+  `hourStartAt(at, zone)` says which hour of the station's wall clock an instant lies in.
 - Example tests in `generate.test.ts` use the builders in `testing.ts`; `generate.property.test.ts`
   checks the invariants with fast-check. A new rule needs both.
 
@@ -289,6 +290,16 @@ type; `testing.ts` has the builders the tests use.
 - `emergencyList()` and `newestEditions()` make the box's other two files; `emergencySeed()`
   names the week, so the list changes every Monday and not in between. A bulletin's segue is its
   cue out: nothing starts over speech.
+- `onAirView(input)` (`on-air.ts`) is what a station plays now, for the On air screen: the
+  hour's plan set against what the box on air said (a clip when it went on air, and again when
+  it had left it). The box is believed and nothing is guessed: on air is the newest start
+  without an end of that clip or a later one; an entry is `played`, `on_air` or `failed` by its
+  clips (`<entry>` or `<entry>:<part>`), `skipped` once a later entry was heard of, `queued`
+  otherwise; what aired without being planned is a row where it aired. Queued entries get an
+  expected time by the engine's own rules (follow, fixed, soft, reserve), with the day log's
+  rules for an entry that is left out and for an hour after a hole. Its rules are listed at
+  the top of the file; example tests in `on-air.test.ts`, invariants in
+  `on-air.property.test.ts`.
 - `stableJson()` writes a value the same way every time (keys in order). A log's version goes up
   only when the hash of that text changes, so never put a time of making or anything random in
   a log.

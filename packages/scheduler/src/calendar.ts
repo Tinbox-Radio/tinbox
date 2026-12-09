@@ -64,6 +64,17 @@ export function wallTime(at: number, timeZone: string): WallTime {
   };
 }
 
+const MINUTE_MS = 60_000;
+
+/**
+ * The instant the hour of the station's wall clock started that `at` lies in. Asked of the wall
+ * clock, like everything here: right for a zone off the hour, where an hour starts at a quarter
+ * or half past by the world's clock.
+ */
+export function hourStartAt(at: number, timeZone: string): number {
+  return Math.floor(at / MINUTE_MS) * MINUTE_MS - wallTime(at, timeZone).minute * MINUTE_MS;
+}
+
 export interface DayHour {
   /** The instant the hour starts. */
   startsAt: number;
