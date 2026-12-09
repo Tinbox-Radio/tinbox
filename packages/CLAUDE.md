@@ -49,6 +49,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - Names people match on (artists, categories, titles) are stored twice: as typed, and as
   `nameKey(name)` (lower case, no accents) in a `*_key` column that carries the unique constraint
   and that searches use. Write both, always through `nameKey()`.
+- Programming (`schema/programming.ts`: feeds, break types, clocks, day templates, the week,
+  special days, rules) and the schedule (`schema/schedule.ts`: hours, entries, the play log) belong
+  to a station. Their foreign keys include `station_id` next to `org_id`, so a clock cannot use
+  another station's feed. An hour is keyed by its instant; its `revision` goes up with every change.
 - The library (`schema/library.ts`) belongs to the organisation, not to a station. An importer
   finds what it brought in before through `import_link` (old system's id -> Tinbox id), so domain
   tables carry no import columns.
@@ -70,5 +74,23 @@ Rules of the library as pure functions, shared by the API, the worker and later 
 
 ## scheduler
 
-Pure functions only: no I/O, no `Date.now()`, no `Math.random()` (lint enforces). Same input and seed,
-same day. Property tests (fast-check) as the rules arrive.
+Pure functions only: no I/O, no `Date.now()`, no `Math.random()` (lint enforces). Same input and
+seed, same hours.
+
+- `generate(input)` plans hours from clocks (`model.ts` has every type). A clock is a list of
+  elements: a pick from categories, a named item, a bulletin of a feed, an ad break. Elements follow
+  each other; one with a `fixed` start cuts in at its time, one with a `soft` start waits for the
+  item on air to end.
+- Rotation: within a slot's categories (each with everything below it) the item that rested longest
+  plays, never-played first. Rules (title and artist separation, day part, same item twice in an
+  hour) pass a candidate over; when none passes, the mildest break wins and the hour gets a
+  `rule_broken` warning. Every pick carries a `Why` record.
+- Entries that start at or after the next fixed element or the end of the hour are `reserve`
+  (no offset): the box plays them only when the hour runs short. Reserve picks are not counted as
+  plays and never take a song's turn.
+- An hour ends with a `cut` (the next hour starts with an element fixed at its top) or `overrun`
+  (what is on air carries into the next hour as `carryInMs`).
+- `retime()` lays out an hour whose entries are known, after a person changed one. `calendar.ts`
+  turns a station's date into its hours (23 or 25 on the days the clocks change).
+- Example tests in `generate.test.ts` use the builders in `testing.ts`; `generate.property.test.ts`
+  checks the invariants with fast-check. A new rule needs both.
