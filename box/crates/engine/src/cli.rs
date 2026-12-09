@@ -38,8 +38,8 @@ run plays what the state folder holds, in real time, and prints what happens.
   --output      null (nobody hears it), or a command that plays 32-bit float stereo at
                 48 kHz from its standard input, such as
                 \"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -\"
-  --journal     what left the air is written here, a line for each clip, for the agent
-                to report; without it nothing is written down
+  --journal     what goes on air and what leaves it is written here, two lines for each
+                clip, for the agent to report; without it nothing is written down
   --latency-ms  from the output taking a frame to the ear; without it 200 for a command
   --buffer-ms   rendered ahead of the output; without it 500
   --seconds     stop after this long; without it, run until stopped

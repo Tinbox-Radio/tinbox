@@ -19,6 +19,10 @@
 //!   dropped, it is said once, and everything is tried again later.
 //! - A new outbox reports what airs from then on, not what the journal held before: that
 //!   was another box's, or was reported under another name already.
+//! - A clip is told twice: when it goes on air, at the next look at the journal, so the
+//!   cloud knows what plays now; and when it has left the air, with how long it played.
+//!   The first is a light entry that shares its room with the readings and goes before
+//!   what aired does.
 //! - The box's own numbers ([`crate::vitals`]) go in as readings, stamped with the time of
 //!   day of the step that measured them. Every batch says when it left by the box's clock,
 //!   which is how the cloud sees that clock being off.
@@ -36,7 +40,7 @@ use crate::{
     backoff::Backoff,
     cloud::{Cloud, CloudError},
     journal,
-    outbox::{Outbox, OutboxError, Put, Reading},
+    outbox::{Outbox, OutboxError, Reading},
     session::Session,
     vitals::Health,
 };
@@ -74,7 +78,8 @@ pub enum Note {
     Unreadable { lines: u64 },
     /// More entries than the outbox keeps.
     Overflow { dropped: u64 },
-    /// More readings than the outbox keeps: the oldest go, for as long as this lasts.
+    /// More readings and clips that went on air than the outbox keeps: the oldest go, for
+    /// as long as this lasts.
     ReadingsOverflow,
     /// Entries that could not be read back from the outbox.
     Lost { entries: u64 },
@@ -115,7 +120,7 @@ impl fmt::Display for Note {
                 "reports: the outbox is full; oldest entries dropped: {dropped}"
             ),
             Self::ReadingsOverflow => f.write_str(
-                "reports: the outbox holds as many readings as it keeps; \
+                "reports: the outbox holds as many readings and starts of clips as it keeps; \
                  the oldest go as new ones come, what aired stays",
             ),
             Self::Lost { entries } => write!(
@@ -320,7 +325,7 @@ impl<C: Cloud> Reports<C> {
         match self.outbox.put(&readings) {
             Ok(put) => {
                 health.sent(&due, now);
-                self.note_overflow(put, say);
+                self.note_overflow(put.dropped, say);
                 Ok(())
             }
             Err(e) => {
@@ -331,9 +336,10 @@ impl<C: Cloud> Reports<C> {
         }
     }
 
-    /// Says that readings are being dropped for want of room, when that begins.
-    fn note_overflow(&mut self, put: Put, say: &mut dyn FnMut(Note)) {
-        let overflow = put.dropped > 0;
+    /// Says that light entries (readings, what went on air) are being dropped for want of
+    /// room, when that begins. `dropped` is how many went when the last ones came.
+    fn note_overflow(&mut self, dropped: u64, say: &mut dyn FnMut(Note)) {
+        let overflow = dropped > 0;
         if overflow && !self.readings_overflow {
             say(Note::ReadingsOverflow);
         }
@@ -358,7 +364,7 @@ impl<C: Cloud> Reports<C> {
         }
         let more = readings.len() == TAKE;
         let put = self.outbox.put(&readings).map_err(|e| e.to_string())?;
-        self.note_overflow(put, say);
+        self.note_overflow(put.dropped, say);
         Ok(more)
     }
 
@@ -396,6 +402,11 @@ impl<C: Cloud> Reports<C> {
             say(Note::Overflow {
                 dropped: taken.dropped,
             });
+        }
+        // What went on air shares its room with the readings. Lines that only ended say
+        // nothing about that room.
+        if taken.dropped_light > 0 {
+            self.note_overflow(taken.dropped_light, say);
         }
         Ok(found.more)
     }

@@ -206,6 +206,22 @@ export const AsRunEntry = z
       "One clip that went on air, reported when it ended. at is its first frame; playedMs runs to where the next one took over. entryId is the day log's entry, null for the emergency list. itemId is the clip's itemId; editionId names the bulletin when it was one.",
   });
 
+export const OnAirEntry = z
+  .strictObject({
+    kind: z.literal("on_air"),
+    seq: Seq,
+    at: Timestamp,
+    entryId: z.string().min(1).max(100).nullable(),
+    part: AirPart,
+    itemId: z.string().min(1),
+    editionId: z.string().min(1).nullable(),
+  })
+  .meta({
+    id: "OnAirEntry",
+    description:
+      "One clip that goes on air, reported when it starts. at is its first frame, which may lie a moment ahead: the box prepares sound a little before it is heard. The newest of these is what the box plays, until an as_run entry with the same at says that it ended. The other fields are those of the as_run entry that follows.",
+  });
+
 export const BoxMetric = z
   .enum([
     "disk_free_bytes",
@@ -249,7 +265,7 @@ export const AlarmEntry = z
   .meta({ id: "AlarmEntry" });
 
 export const OutboxEntry = z
-  .discriminatedUnion("kind", [AsRunEntry, ReadingEntry, AlarmEntry])
+  .discriminatedUnion("kind", [AsRunEntry, OnAirEntry, ReadingEntry, AlarmEntry])
   .meta({ id: "OutboxEntry" });
 
 export const OutboxId = z
@@ -295,6 +311,7 @@ export type Manifest = z.infer<typeof Manifest>;
 export type DeviceReading = z.infer<typeof DeviceReading>;
 export type DevicePlan = z.infer<typeof DevicePlan>;
 export type AsRunEntry = z.infer<typeof AsRunEntry>;
+export type OnAirEntry = z.infer<typeof OnAirEntry>;
 export type BoxMetric = z.infer<typeof BoxMetric>;
 export type ReadingEntry = z.infer<typeof ReadingEntry>;
 export type OutboxEntry = z.infer<typeof OutboxEntry>;

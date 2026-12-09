@@ -87,13 +87,16 @@ fn outbox_batch_round_trips_with_every_entry_kind() {
         .iter()
         .map(|e| match e {
             OutboxEntry::AsRunEntry(_) => "as_run",
+            OutboxEntry::OnAirEntry(_) => "on_air",
             OutboxEntry::ReadingEntry(_) => "reading",
             OutboxEntry::AlarmEntry(_) => "alarm",
         })
         .collect();
     assert_eq!(
         kinds,
-        ["as_run", "as_run", "as_run", "reading", "reading", "alarm"]
+        [
+            "as_run", "as_run", "as_run", "on_air", "reading", "reading", "alarm"
+        ]
     );
     // The numbers count within this outbox.
     assert_eq!(b.outbox_id.as_str(), "5f1c0a9e37b24d68");
@@ -160,7 +163,9 @@ fn what_aired_says_which_part_of_which_entry_and_how_it_ended() {
         .iter()
         .filter_map(|e| match e {
             OutboxEntry::AsRunEntry(aired) => Some(aired),
-            OutboxEntry::ReadingEntry(_) | OutboxEntry::AlarmEntry(_) => None,
+            OutboxEntry::OnAirEntry(_)
+            | OutboxEntry::ReadingEntry(_)
+            | OutboxEntry::AlarmEntry(_) => None,
         })
         .collect();
     let [song, news, emergency] = aired.as_slice() else {
@@ -287,4 +292,25 @@ fn a_bulletin_without_its_freshness_is_a_broken_message() {
 fn a_feed_edition_round_trips() {
     let edition: FeedEdition = round_trip("FeedEdition");
     assert_eq!(edition.clip.segue_ms, 178_500);
+}
+
+#[test]
+fn what_goes_on_air_is_told_when_it_starts_and_may_start_after_the_batch_left() {
+    let b: OutboxBatch = round_trip("OutboxBatch");
+    let started: Vec<_> = b
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            OutboxEntry::OnAirEntry(started) => Some(started),
+            _ => None,
+        })
+        .collect();
+    let [song] = started.as_slice() else {
+        panic!("expected one start, found {}", started.len());
+    };
+    assert_eq!(song.part, AirPart::Clip);
+    assert!(song.entry_id.is_some());
+    assert!(song.edition_id.is_none());
+    // The engine prepares sound before it is heard, so a first frame can lie ahead.
+    assert!(song.at.0 > b.sent_at.0);
 }

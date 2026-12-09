@@ -1066,6 +1066,63 @@
       "pattern": "^[0-2](\\.(0|[1-9][0-9]{0,9})){1,127}$",
       "description": "An SNMP object id in numbers, with its instance: 1.3.6.1.2.1.1.3.0."
     },
+    "OnAirEntry": {
+      "title": "OnAirEntry",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "on_air"
+        },
+        "seq": {
+          "$ref": "#/$defs/Seq"
+        },
+        "at": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "entryId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "part": {
+          "$ref": "#/$defs/AirPart"
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "editionId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "seq",
+        "at",
+        "entryId",
+        "part",
+        "itemId",
+        "editionId"
+      ],
+      "additionalProperties": false,
+      "description": "One clip that goes on air, reported when it starts. at is its first frame, which may lie a moment ahead: the box prepares sound a little before it is heard. The newest of these is what the box plays, until an as_run entry with the same at says that it ended. The other fields are those of the as_run entry that follows."
+    },
     "OutboxAck": {
       "title": "OutboxAck",
       "type": "object",
@@ -1118,6 +1175,9 @@
       "oneOf": [
         {
           "$ref": "#/$defs/AsRunEntry"
+        },
+        {
+          "$ref": "#/$defs/OnAirEntry"
         },
         {
           "$ref": "#/$defs/ReadingEntry"

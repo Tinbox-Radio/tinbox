@@ -666,7 +666,7 @@ export async function pruneBoxEntries(
     const result = await tx.execute(sql`
       with gone as (
         delete from box_entry
-         where (kind = 'reading' and received_at < ${readingsBefore}::timestamptz)
+         where (kind in ('reading', 'on_air') and received_at < ${readingsBefore}::timestamptz)
             or received_at < ${entriesBefore}::timestamptz
         returning 1)
       select count(*)::int as removed from gone`);

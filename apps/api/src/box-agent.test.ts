@@ -505,7 +505,7 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       expect((await stat(join(folder("data"), "outbox.db"))).isFile()).toBe(true);
 
       // The engine plays what the agent fetched, to nobody, for four seconds, and writes down every
-      // clip that leaves the air.
+      // clip that goes on air and every clip that leaves it.
       const played = await engine(
         "run",
         "--state",
@@ -524,6 +524,9 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       expect(played.out.filter((line) => line.includes("failed") || line.startsWith("journal:"))).toEqual([]);
       const leftTheAir = played.out.filter((line) => / (ended|was cut|broke) .* after \d+ ms$/.test(line));
       expect(leftTheAir.length).toBeGreaterThan(0);
+      // The clip on air when the engine stopped went on air and did not leave it.
+      const wentOnAir = played.out.filter((line) => line.includes(" started "));
+      expect(wentOnAir.length).toBe(leftTheAir.length + 1);
       expect((await readdir(folder("journal"))).toSorted()).toEqual(["0000000001.jsonl"]);
 
       const after = await syncAndReport();
@@ -533,30 +536,43 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       expect(after.out.at(-1)).toBe("the cloud has everything this box had to report");
 
       // The cloud holds every line, numbered from one, as the contract spells an entry.
-      const AsRun = z.object({
-        kind: z.literal("as_run"),
+      const clip = {
         seq: z.number(),
         at: z.string(),
         entryId: z.string().nullable(),
         part: z.string(),
         itemId: z.string(),
         editionId: z.string().nullable(),
-        playedMs: z.number(),
-        ending: z.string(),
-      });
+      };
+      const OnAir = z.strictObject({ kind: z.literal("on_air"), ...clip });
+      const AsRun = z.strictObject({ kind: z.literal("as_run"), ...clip, playedMs: z.number(), ending: z.string() });
+      const Told = z.discriminatedUnion("kind", [OnAir, AsRun]);
       const kept = await api.t.admin(
         "select seq::int as seq, outbox_id, body::text as body from box_entry where box_id = $1 order by seq",
         [box.id],
       );
-      expect(kept.map((row) => row["seq"])).toEqual(leftTheAir.map((_, index) => index + 1));
+      expect(kept.map((row) => row["seq"])).toEqual(
+        Array.from({ length: wentOnAir.length + leftTheAir.length }, (_, index) => index + 1),
+      );
       expect(new Set(kept.map((row) => row["outbox_id"]))).toEqual(new Set([outbox]));
-      const entries = kept.map((row) => AsRun.parse(JSON.parse(z.string().parse(row["body"]))));
+      const told = kept.map((row) => Told.parse(JSON.parse(z.string().parse(row["body"]))));
+      const entries = told.filter((entry) => entry.kind === "as_run");
+      const starts = told.filter((entry) => entry.kind === "on_air");
+      expect(entries.length).toBe(leftTheAir.length);
       const started = api.now().getTime();
       for (const entry of entries) {
         expect(Math.abs(new Date(entry.at).getTime() - started)).toBeLessThan(120_000);
         expect(entry.playedMs).toBeGreaterThan(0);
         expect(entry.playedMs).toBeLessThanOrEqual(2000);
+        // It was told when it went on air: the same clip at the same instant, in an entry before.
+        const { kind: _kind, seq, playedMs: _playedMs, ending: _ending, ...same } = entry;
+        const start = starts.find((candidate) => candidate.at === entry.at);
+        expect(start).toMatchObject(same);
+        expect(start?.seq).toBeLessThan(seq);
       }
+      // The newest thing the cloud knows is the clip that was on air when the engine stopped.
+      expect(told.at(-1)?.kind).toBe("on_air");
+      expect(entries.some((entry) => entry.at === told.at(-1)?.at)).toBe(false);
 
       // And every song among them is a play of that item at this station, from when it went on
       // air to when the next clip took over. (A bulletin is not a play of a library item.)
@@ -564,7 +580,7 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       expect(songs.length).toBeGreaterThan(0);
       const plays = await api.t.admin(
         `select item_id, source_ref, started_at, ended_at from play
-       where org_id = $1 and station_id = $2 and source = 'box' order by source_ref`,
+       where org_id = $1 and station_id = $2 and source = 'box' order by started_at`,
         [org.orgId, station],
       );
       const library = await api.t.admin("select id from item where org_id = $1", [org.orgId]);
@@ -590,7 +606,7 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       const again = await syncAndReport();
       expect(again.code).toBe(0);
       const [count] = await api.t.admin("select count(*)::int as n from box_entry where box_id = $1", [box.id]);
-      expect(count?.["n"]).toBe(entries.length);
+      expect(count?.["n"]).toBe(told.length);
       // The engine plays in real time, so this test takes as long as it plays.
     },
     30_000,

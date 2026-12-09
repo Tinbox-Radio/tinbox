@@ -566,24 +566,34 @@ describe("how a box itself is doing", () => {
               severity: "warning",
               message: "Output restarted",
             },
+            {
+              kind: "on_air",
+              seq: mast.seq + 3,
+              at: api.now().toISOString(),
+              entryId: null,
+              part: "filler",
+              itemId: "itm_gone",
+              editionId: null,
+            },
           ],
         },
       });
-      mast.seq += 2;
+      mast.seq += 3;
       expect(reply.status).toBe(200);
       await tells(mast, { load_1m: 0.5 });
       const before = await kinds();
       expect(before["reading"]).toBeGreaterThan(100);
-      expect(before).toMatchObject({ as_run: 1, alarm: 1 });
+      expect(before).toMatchObject({ as_run: 1, alarm: 1, on_air: 1 });
       const standing = await held(mast);
 
       expect(await pruneBoxEntries(api.watch.db, api.now())).toBe(0);
       // Five weeks on, to the millisecond: every reading but the one that came last has had its time.
       api.advance(KEEP_READINGS_DAYS * DAY);
       expect(await pruneBoxEntries(api.watch.db, api.now())).toBe((before["reading"] ?? 0) - 1);
-      expect(await kinds()).toEqual({ alarm: 1, as_run: 1, reading: 1 });
+      expect(await kinds()).toEqual({ alarm: 1, as_run: 1, on_air: 1, reading: 1 });
       api.advance(1);
-      expect(await pruneBoxEntries(api.watch.db, api.now())).toBe(1);
+      // What went on air is kept as long as a reading: once it has ended, what aired says it all.
+      expect(await pruneBoxEntries(api.watch.db, api.now())).toBe(2);
       expect(await kinds()).toEqual({ alarm: 1, as_run: 1 });
       expect(await held(mast)).toEqual(standing);
 

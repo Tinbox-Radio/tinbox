@@ -1,4 +1,5 @@
-//! Reading the engine's as-run journal: the lines that came since the last look.
+//! Reading the engine's journal of what went on air and what left it: the lines that came
+//! since the last look.
 //!
 //! The engine writes numbered files (see `tinbox_control::journal`) and never waits for a
 //! reader. The agent remembers how far it read, a file's number and a place in it, and at
@@ -14,7 +15,7 @@ use std::{
 
 use tinbox_control::{
     decode,
-    journal::{Aired, MAX_LINE, file_name, number_of},
+    journal::{Line, MAX_LINE, file_name, number_of},
 };
 
 /// How far the journal is read: everything before byte `offset` of the file `file`.
@@ -33,7 +34,7 @@ impl Cursor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     /// The lines that came, in the order they were written.
-    pub lines: Vec<Aired>,
+    pub lines: Vec<Line>,
     /// Where the next look goes on.
     pub cursor: Cursor,
     /// Lines that are not what the engine writes, among them one a power cut cut off:
@@ -81,7 +82,7 @@ pub fn end(folder: &Path) -> io::Result<Cursor> {
 }
 
 /// A line of the journal without its end, as what it says.
-fn line_of(bytes: &[u8]) -> Option<Aired> {
+fn line_of(bytes: &[u8]) -> Option<Line> {
     if bytes.len() > MAX_LINE {
         return None;
     }
@@ -155,7 +156,7 @@ pub fn read(folder: &Path, from: Cursor, most: usize) -> io::Result<Found> {
             }
             used += line.len();
             match line_of(text) {
-                Some(aired) => found.lines.push(aired),
+                Some(line) => found.lines.push(line),
                 None => found.unreadable += 1,
             }
         }
@@ -199,13 +200,16 @@ mod tests {
     )]
 
     use tinbox_contract::box_v1::{AirEnding, AirPart};
-    use tinbox_control::encode;
+    use tinbox_control::{
+        encode,
+        journal::{Aired, Started},
+    };
     use tinbox_testkit::Scratch;
 
     use super::*;
 
-    fn aired(n: u64) -> Aired {
-        Aired {
+    fn aired(n: u64) -> Line {
+        Line::Ended(Aired {
             at_ms: 1_799_647_200_000 + n * 180_000,
             entry_id: Some(format!("sen_{n}")),
             part: AirPart::Clip,
@@ -213,7 +217,17 @@ mod tests {
             edition_id: None,
             played_ms: 178_000,
             ending: AirEnding::Complete,
-        }
+        })
+    }
+
+    fn started(n: u64) -> Line {
+        Line::Started(Started {
+            at_ms: 1_799_647_200_000 + n * 180_000,
+            entry_id: Some(format!("sen_{n}")),
+            part: AirPart::Clip,
+            item_id: format!("itm_{n}"),
+            edition_id: None,
+        })
     }
 
     /// Appends to a journal file the way the engine does.
@@ -235,7 +249,10 @@ mod tests {
         found
             .lines
             .iter()
-            .map(|line| line.item_id.as_str())
+            .map(|line| match line {
+                Line::Started(started) => started.item_id.as_str(),
+                Line::Ended(aired) => aired.item_id.as_str(),
+            })
             .collect()
     }
 
@@ -275,6 +292,24 @@ mod tests {
             second.cursor,
             at(1, fs::metadata(scratch.join(file_name(1))).unwrap().len())
         );
+    }
+
+    #[test]
+    fn what_started_and_what_ended_come_in_the_order_the_engine_wrote_them() {
+        let scratch = Scratch::new("agent-journal-both").unwrap();
+        let written = [started(0), aired(0), started(1)];
+        let text: String = written.iter().map(|line| encode(line).unwrap()).collect();
+        append(&scratch, 1, &text);
+        // A line as the engine wrote it before it said what started: not a line any more.
+        append(
+            &scratch,
+            1,
+            "{\"at_ms\":1,\"entry_id\":null,\"part\":\"clip\",\"item_id\":\"itm_9\",\
+             \"edition_id\":null,\"played_ms\":1,\"ending\":\"complete\"}\n",
+        );
+        let found = read(scratch.path(), Cursor::START, 100).unwrap();
+        assert_eq!(found.lines, written);
+        assert_eq!(found.unreadable, 1);
     }
 
     #[test]
@@ -319,7 +354,7 @@ mod tests {
         for expected_more in [true, true, false] {
             let found = read(scratch.path(), from, 2).unwrap();
             assert_eq!(found.more, expected_more, "{seen:?}");
-            seen.extend(found.lines.iter().map(|line| line.item_id.clone()));
+            seen.extend(items(&found).into_iter().map(str::to_owned));
             from = found.cursor;
         }
         assert_eq!(seen, ["itm_0", "itm_1", "itm_2", "itm_3", "itm_4"]);

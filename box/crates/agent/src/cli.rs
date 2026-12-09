@@ -58,9 +58,9 @@ transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they sa
                 emergency list, each given to the engine when all its audio is here
   --media       the audio, named by SHA-256, under the first two characters of the name
   --journal     the folder the engine writes what it played to (its --journal): every
-                clip that left the air is reported to the cloud, and waits in --data
-                while the cloud cannot be reached. Without it nothing that aired is
-                reported
+                clip is reported to the cloud when it goes on air and when it has left
+                it, and waits in --data while the cloud cannot be reached. Without it
+                nothing that aired is reported
   --reserve-mb  this much of the disk stays free; old audio that nothing plays makes way
                 for new. Without it 2048
 
@@ -812,7 +812,7 @@ mod tests {
         (scratch, cloud, sync, reporting)
     }
 
-    /// The engine writes down clips that left the air.
+    /// The engine writes down clips that left the air (each a line of its journal).
     fn airs(reporting: &Reporting<FakeCloud>, range: std::ops::Range<u64>) {
         let folder = reporting.journal.as_deref().unwrap();
         std::fs::create_dir_all(folder).unwrap();

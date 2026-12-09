@@ -18,7 +18,7 @@ use std::{
 use chrono::DateTime;
 use serde_json::{Value, json};
 use tinbox_contract::box_v1::{AirEnding, AirPart};
-use tinbox_control::journal::{Aired, file_name};
+use tinbox_control::journal::{Aired, Line, Started, file_name};
 use tinbox_engine::live::{Live, Sink, run};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../audio/tests/fixtures");
@@ -97,6 +97,94 @@ fn rms(samples: &[f32]) -> f32 {
     (samples.iter().map(|sample| sample * sample).sum::<f32>() / count).sqrt()
 }
 
+/// What went on air and what left it is in the journal when the engine has stopped: a line
+/// for each tone that started and one for each that ended, as many as the engine said
+/// (`lines`, its report), with when it went on air. The engine began at `began`.
+fn in_the_journal(folder: &Path, lines: &[&str], began: u64) {
+    let report = lines.join("\n");
+    let journal = std::fs::read_to_string(folder.join(file_name(1))).unwrap();
+    let written: Vec<Line> = journal
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let started: Vec<&Started> = written
+        .iter()
+        .filter_map(|line| match line {
+            Line::Started(started) => Some(started),
+            Line::Ended(_) => None,
+        })
+        .collect();
+    let aired: Vec<&Aired> = written
+        .iter()
+        .filter_map(|line| match line {
+            Line::Ended(aired) => Some(aired),
+            Line::Started(_) => None,
+        })
+        .collect();
+    assert!(!aired.is_empty(), "{report}");
+    assert_eq!(
+        started.len(),
+        lines
+            .iter()
+            .filter(|line| line.contains(" started "))
+            .count(),
+        "{report}"
+    );
+    // The one on air when the engine stopped started and did not end.
+    assert_eq!(started.len(), aired.len() + 1, "{report}");
+    // A tone ends after it started, and is the one that started then.
+    for (n, line) in aired.iter().enumerate() {
+        let before = written
+            .iter()
+            .position(|other| matches!(other, Line::Ended(ended) if ended == *line))
+            .unwrap();
+        let its_start = written[..before]
+            .iter()
+            .filter_map(|other| match other {
+                Line::Started(started) => Some(started),
+                Line::Ended(_) => None,
+            })
+            .next_back()
+            .unwrap();
+        assert_eq!(its_start, started[n], "{written:?}");
+        assert_eq!(its_start.at_ms, line.at_ms, "{written:?}");
+        assert_eq!(its_start.item_id, line.item_id);
+        assert_eq!(its_start.entry_id, line.entry_id);
+        assert_eq!(its_start.part, line.part);
+    }
+    assert_eq!(
+        aired.len(),
+        lines
+            .iter()
+            .filter(|line| [" ended ", " was cut ", " broke "]
+                .iter()
+                .any(|how| line.contains(how)))
+            .count(),
+        "{report}"
+    );
+    assert!(!report.contains("journal:"), "{report}");
+    for line in &aired {
+        assert_eq!(line.part, AirPart::Clip);
+        assert!(line.item_id == "itm_0" || line.item_id == "itm_1");
+        assert!(line.entry_id.as_deref().unwrap().starts_with("ent_"));
+        assert_eq!(line.edition_id, None);
+        // The first one may be joined under way; the others play their 1.5 s up to
+        // where the next one starts.
+        assert!((1..=1_500).contains(&line.played_ms), "{line:?}");
+        // On air while the engine ran, give or take the 200 ms to the ear.
+        assert!(
+            (began..=began + 4_000).contains(&line.at_ms),
+            "{line:?} from {began}"
+        );
+    }
+    assert!(
+        aired
+            .iter()
+            .any(|line| line.played_ms == 1_500 && line.ending == AirEnding::Complete),
+        "{aired:?}"
+    );
+}
+
 #[test]
 fn a_state_folder_is_played_to_a_command_in_real_time() {
     let root = scratch("command");
@@ -162,45 +250,10 @@ fn a_state_folder_is_played_to_a_command_in_real_time() {
     assert_eq!(stats.refused, 0);
     assert_eq!(stats.lost_events, 0);
 
-    // What left the air is in the journal when the engine has stopped: a line for each
-    // tone that ended, as many as were said to have ended, with when it went on air.
-    let journal = std::fs::read_to_string(root.join("journal").join(file_name(1))).unwrap();
-    let aired: Vec<Aired> = journal
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert!(!aired.is_empty(), "{report}");
-    assert_eq!(
-        aired.len(),
-        lines
-            .iter()
-            .filter(|line| [" ended ", " was cut ", " broke "]
-                .iter()
-                .any(|how| line.contains(how)))
-            .count(),
-        "{report}"
-    );
-    assert!(!report.contains("journal:"), "{report}");
-    let began = u64::try_from(began.as_millis()).unwrap();
-    for line in &aired {
-        assert_eq!(line.part, AirPart::Clip);
-        assert!(line.item_id == "itm_0" || line.item_id == "itm_1");
-        assert!(line.entry_id.as_deref().unwrap().starts_with("ent_"));
-        assert_eq!(line.edition_id, None);
-        // The first one may be joined under way; the others play their 1.5 s up to
-        // where the next one starts.
-        assert!((1..=1_500).contains(&line.played_ms), "{line:?}");
-        // On air while the engine ran, give or take the 200 ms to the ear.
-        assert!(
-            (began..=began + 4_000).contains(&line.at_ms),
-            "{line:?} from {began}"
-        );
-    }
-    assert!(
-        aired
-            .iter()
-            .any(|line| line.played_ms == 1_500 && line.ending == AirEnding::Complete),
-        "{aired:?}"
+    in_the_journal(
+        &root.join("journal"),
+        &lines,
+        u64::try_from(began.as_millis()).unwrap(),
     );
 
     std::fs::remove_dir_all(&root).unwrap();

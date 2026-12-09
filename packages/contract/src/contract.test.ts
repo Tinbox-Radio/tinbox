@@ -11,6 +11,7 @@ import {
   Manifest,
   Metric,
   Oid,
+  OnAirEntry,
   ReadingEntry,
 } from "./box-v1.ts";
 import { dayLogMessages } from "./day-log.ts";
@@ -108,6 +109,39 @@ describe("the day log", () => {
     for (const entry of [withoutFresh, withoutFallback, { ...news, fallback: { kind: "clip" } }]) {
       expect(DayLog.safeParse({ ...log, entries: [entry] }).success).toBe(false);
     }
+  });
+});
+
+describe("what goes on air", () => {
+  const batch = boxV1Messages.OutboxBatch.parse(fixture("OutboxBatch"));
+  const started = batch.entries.find((entry) => entry.kind === "on_air");
+
+  test("a start names the clip as the entry that follows when it has ended will", () => {
+    expect(started).toEqual({
+      kind: "on_air",
+      seq: 1004,
+      at: "2027-01-11T06:59:02.500Z",
+      entryId: "sen_01jeb7k4tq9v3m2x8c5n0p6r6f",
+      part: "clip",
+      itemId: "itm_01jeb7k4tq9v3m2x8c5n0p6r3d",
+      editionId: null,
+    });
+    // The emergency list has no entry of the log behind it.
+    expect(OnAirEntry.safeParse({ ...started, entryId: null, part: "filler" }).success).toBe(true);
+  });
+
+  test("a start does not say how it ended: that is what aired", () => {
+    expect(OnAirEntry.safeParse({ ...started, playedMs: 0 }).success).toBe(false);
+    expect(OnAirEntry.safeParse({ ...started, ending: "complete" }).success).toBe(false);
+  });
+
+  test("a start without its instant, its part or its item is not one", () => {
+    for (const key of ["at", "part", "itemId", "entryId", "editionId"]) {
+      const rest = Object.fromEntries(Object.entries({ ...started }).filter(([name]) => name !== key));
+      expect(OnAirEntry.safeParse(rest).success).toBe(false);
+    }
+    expect(OnAirEntry.safeParse({ ...started, part: "song" }).success).toBe(false);
+    expect(OnAirEntry.safeParse({ ...started, itemId: "" }).success).toBe(false);
   });
 });
 
