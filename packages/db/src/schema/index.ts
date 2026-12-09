@@ -9,4 +9,5 @@ export * from "./ads.ts";
 export * from "./bulletins.ts";
 export * from "./playout.ts";
 export * from "./boxes.ts";
+export * from "./monitoring.ts";
 export { appRole, systemRole } from "../roles.ts";

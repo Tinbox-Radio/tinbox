@@ -56,7 +56,13 @@
       }
     },
     {
-      "files": ["packages/scheduler/**", "packages/ads/**", "packages/bulletins/src/*.ts", "packages/playout/**"],
+      "files": [
+        "packages/scheduler/**",
+        "packages/ads/**",
+        "packages/bulletins/src/*.ts",
+        "packages/playout/**",
+        "packages/monitoring/src/*.ts"
+      ],
       "rules": {
         "no-restricted-properties": [
           "error",

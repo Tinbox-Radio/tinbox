@@ -94,6 +94,12 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   defaults); `day_log` holds the newest log of every station day with its `version`,
   `content_hash`, the files it needs and what was left out. One row per day: older versions are
   not kept, a box only ever wants the newest.
+- What is wrong at a station (`schema/monitoring.ts`): `alert` (one open alert per station, code
+  and subject: a partial unique index; `detail` is the facts its words are made from, never the
+  words), `alert_notice` (one row per person and event, written with the alert and sent
+  afterwards; `user_id` has no foreign key on purpose, what was sent stays on record),
+  `alert_recipient` (who hears about a station; no rows = its defaults) and `station_watch`
+  (when the station was last looked at, so "no alerts" is never mistaken for "nobody looked").
 - The library (`schema/library.ts`) belongs to the organisation, not to a station. An importer
   finds what it brought in before through `import_link` (old system's id -> Tinbox id), so domain
   tables carry no import columns.
@@ -255,3 +261,33 @@ type; `testing.ts` has the builders the tests use.
   that every log is valid for the contract and names only files the day lists, that entries keep
   the schedule's order, that an hour with nothing before it never starts by following, and that
   the same input gives the same log. A new rule needs both.
+
+## monitoring
+
+Pure functions only (the same lint rule as the scheduler): no I/O, no clock. It knows nothing of
+boxes' sockets, mail or the database: `apps/api` reads, writes and sends.
+
+- A check gives a `Finding` about a subject (a box, a feed; later a stream, a device) and a
+  code: `ok`, `unknown`, or a severity (`warning`, `error`: the contract's and Grid's words)
+  with the facts (`AlertDetail`, a Zod union on `code`). A new kind of trouble is a new member
+  of that union, its check in `checks.ts` and its words in `words.ts`; nothing else changes.
+- `reconcile()` turns the findings of one look into changes to the stored alerts. One open
+  alert per code and subject. A worse finding raises its severity; a milder one never lowers
+  it. `unknown` changes nothing: not knowing is neither trouble nor the end of it. A subject
+  that is no longer looked for (a revoked box, an archived feed) ends its alert as `gone`, and
+  nobody is told. `ok` ends it as `recovered`, after the code's settle time without a gap
+  (`settleFor`), so a line that comes and goes is one alert.
+- `checks.ts`: `boxFinding` (not heard from for two minutes; the box on air is an error, a
+  standby a warning), `feedFindings` (`bulletin_late`, which stays open through the hours until
+  a good bulletin is in, and `source_failing`), and `cloudIsDeaf`: with three boxes or more in
+  all and not one heard from, the trouble is taken for the cloud's own and no box is called silent.
+- Silence from a box says the cloud cannot see it, not that the station is off the air: the
+  box plays on from its own disk. The words say so.
+- `describe()` makes an alert's words from its code and facts, in the station's time zone, each
+  time they are shown: nothing rendered is stored. An alert whose code or facts this version
+  does not know still gets general words. Names pass through `oneLine()`: a name becomes part
+  of a mail's subject, and must not be able to add a line to it.
+- `whoToTell()` and `recipientsOf()` decide who hears; `noticeText()` writes the mail.
+- Example tests per rule next to each file; `reconcile.property.test.ts` checks with fast-check
+  against a small model of the store that there is never more than one open alert per subject
+  and code, that severity never goes down, and that the same look twice changes nothing more.

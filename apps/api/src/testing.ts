@@ -17,6 +17,7 @@ import { createAuth } from "./auth.ts";
 import { createBoxTokens } from "./box-auth.ts";
 import { memoryMailer, type Mail } from "./mailer.ts";
 import { provisionOrg } from "./services/provision.ts";
+import type { WatchDeps } from "./watch.ts";
 
 export const TEST_PUBLIC_URL = "https://app.tinbox.test";
 export const TEST_PASSWORD = "correct horse battery";
@@ -50,6 +51,11 @@ export interface TestApp {
   analysed: readonly string[];
   /** Where the API keeps audio, for a test that needs a real file behind an item. */
   store: MediaStore;
+  /**
+   * What the watch runs on (`watchOnce`, `sendDueNotices` of `./watch.ts`): this app's database,
+   * mailer and clock. What breaks there lands in `errors` too.
+   */
+  watch: WatchDeps;
   /** A request as a box makes it: no cookie, a bearer token when given; the reply as it comes. */
   box(
     method: string,
@@ -197,6 +203,15 @@ export async function createTestApp(): Promise<TestApp> {
     sources,
     analysed: analyzer.calls,
     store: deps.bulletins.store,
+    watch: {
+      db: t.db,
+      mailer,
+      now: () => now,
+      publicUrl: TEST_PUBLIC_URL,
+      onError: (error: unknown) => {
+        errors.push(error);
+      },
+    },
     box,
     advance(ms) {
       now = new Date(now.getTime() + ms);

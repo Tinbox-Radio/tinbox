@@ -26,6 +26,10 @@ export const STATION_PERMISSIONS = {
   "bulletins.edit": ["admin", "programmer", "bulletin_editor"],
   /** The station's playout boxes: make one, give it a code, put it on air or take its access away. */
   "boxes.manage": ["admin"],
+  /** Say "I have seen it" to an alert. */
+  "alerts.acknowledge": ["admin", "programmer", "bulletin_editor"],
+  /** Who hears about the station's alerts. */
+  "monitoring.manage": ["admin"],
 } as const satisfies Record<string, readonly StationRole[]>;
 
 /**

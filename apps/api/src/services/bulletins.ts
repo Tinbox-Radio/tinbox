@@ -223,6 +223,77 @@ async function editionsSince(tx: Tx, orgId: string, feedId: string, since: Date)
   return [...recent, ...before];
 }
 
+type FeedRow = typeof feed.$inferSelect;
+
+/** How one feed stands at `now`, before it is made into an answer. */
+export interface FeedStanding {
+  row: FeedRow;
+  /** Does Tinbox read its bulletin from a source itself? */
+  fetched: boolean;
+  rules: FeedRules;
+  /** What arrived, newest first: everything that can matter for the hours asked for. */
+  editions: EditionInfo[];
+  times: Edition[];
+  /** Every airing in the hours asked for, in order of time. */
+  airings: number[];
+  /** Its next airing after `now`, if the hours asked for hold one. */
+  next: AiringStatus | null;
+  alerts: FeedAlert[];
+}
+
+/** Every feed of the station that is not archived, with its airings in these hours. */
+async function feedStandings(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  hours: readonly DayHour[],
+  now: Date,
+): Promise<FeedStanding[]> {
+  const rows = await tx
+    .select()
+    .from(feed)
+    .where(and(eq(feed.orgId, orgId), eq(feed.stationId, station.id), isNull(feed.archivedAt)))
+    .orderBy(asc(feed.nameKey));
+  if (rows.length === 0) return [];
+  const airings = await airingsOf(tx, orgId, station.id, hours);
+  const earliest = hours[0]?.startsAt ?? now.getTime();
+
+  const standings: FeedStanding[] = [];
+  for (const row of rows) {
+    const rules: FeedRules = { fresh: freshRuleOf(row), leadMs: row.leadMin * MINUTE_MS, fallback: row.fallback };
+    const since = new Date(Math.min(earliest, now.getTime() - DAY_MS) - lookBackMs(rules.fresh));
+    // A handful of feeds per station, each with its own rule for how far back to look.
+    // oxlint-disable-next-line no-await-in-loop
+    const editions = await editionsSince(tx, orgId, row.id, since);
+    const times: Edition[] = editions.map((edition) => ({ id: edition.id, receivedAt: edition.receivedAt.getTime() }));
+    const all = (airings.get(row.id) ?? []).toSorted((a, b) => a - b);
+    const nextAt = all.find((at) => at > now.getTime());
+    const next = nextAt === undefined ? null : airingStatus(rules, times, nextAt, now.getTime(), station.timezone);
+    const fetched = isFetched(sourceOf(row));
+    const alerts = feedAlerts(
+      next,
+      fetched
+        ? { failuresInRow: row.failuresInRow, failingSince: row.failingSince?.getTime() ?? null, error: row.checkError }
+        : null,
+    );
+    standings.push({ row, fetched, rules, editions, times, airings: all, next, alerts });
+  }
+  return standings;
+}
+
+/** The hours of today and the week ahead, where a feed's next airing is looked for. */
+const hoursAhead = (station: StationContext, now: Date): DayHour[] => {
+  const today = wallTime(now.getTime(), station.timezone).day;
+  return Array.from({ length: AHEAD_DAYS + 1 }, (_, index) => addDays(today, index)).flatMap((day) =>
+    hoursOfDay(day, station.timezone),
+  );
+};
+
+/** How every feed of the station stands now, for whoever watches over it (monitoring). */
+export function feedsNow(tx: Tx, orgId: string, station: StationContext, now: Date): Promise<FeedStanding[]> {
+  return feedStandings(tx, orgId, station, hoursAhead(station, now), now);
+}
+
 export async function bulletinStatus(
   tx: Tx,
   orgId: string,
@@ -238,26 +309,9 @@ export async function bulletinStatus(
   const hours = [...days].toSorted().flatMap((day) => hoursOfDay(day, station.timezone));
   const inListedDays = (at: number): boolean => listed.has(wallTime(at, station.timezone).day);
 
-  const rows = await tx
-    .select()
-    .from(feed)
-    .where(and(eq(feed.orgId, orgId), eq(feed.stationId, station.id), isNull(feed.archivedAt)))
-    .orderBy(asc(feed.nameKey));
-  const airings = await airingsOf(tx, orgId, station.id, hours);
-  const earliest = hours[0]?.startsAt ?? now.getTime();
-
   const feeds: FeedStatusJson[] = [];
-  for (const row of rows) {
-    const rules: FeedRules = { fresh: freshRuleOf(row), leadMs: row.leadMin * MINUTE_MS, fallback: row.fallback };
-    const since = new Date(Math.min(earliest, now.getTime() - DAY_MS) - lookBackMs(rules.fresh));
-    // A handful of feeds per station, each with its own rule for how far back to look.
-    // oxlint-disable-next-line no-await-in-loop
-    const editions = await editionsSince(tx, orgId, row.id, since);
-    const times: Edition[] = editions.map((edition) => ({ id: edition.id, receivedAt: edition.receivedAt.getTime() }));
-    const all = (airings.get(row.id) ?? []).toSorted((a, b) => a - b);
-    const nextAt = all.find((at) => at > now.getTime());
-    const next = nextAt === undefined ? null : airingStatus(rules, times, nextAt, now.getTime(), station.timezone);
-    const source = sourceOf(row);
+  for (const standing of await feedStandings(tx, orgId, station, hours, now)) {
+    const { row, rules, editions, times, next } = standing;
     const check =
       row.checkedAt === null || row.checkOutcome === null
         ? null
@@ -269,18 +323,12 @@ export async function bulletinStatus(
             failingSince: row.failingSince?.toISOString() ?? null,
             nextAt: row.nextCheckAt?.toISOString() ?? null,
           };
-    const alerts = feedAlerts(
-      next,
-      isFetched(source)
-        ? { failuresInRow: row.failuresInRow, failingSince: row.failingSince?.getTime() ?? null, error: row.checkError }
-        : null,
-    );
     const [newest] = editions;
     feeds.push({
       feedId: row.id,
       name: row.name,
       kind: row.kind,
-      sourceKind: source.kind,
+      sourceKind: sourceOf(row).kind,
       freshRule: row.freshRule,
       maxAgeMin: row.maxAgeMin,
       leadMin: row.leadMin,
@@ -289,8 +337,10 @@ export async function bulletinStatus(
       edition: newest ? editionJson(newest) : null,
       check,
       next: next && airingJson(next),
-      airings: airingStatuses(rules, times, all.filter(inListedDays), now.getTime(), station.timezone).map(airingJson),
-      alerts: alerts.map(alertJson),
+      airings: airingStatuses(rules, times, standing.airings.filter(inListedDays), now.getTime(), station.timezone).map(
+        airingJson,
+      ),
+      alerts: standing.alerts.map(alertJson),
     });
   }
   return { from, days: range.days, now: now.toISOString(), feeds };

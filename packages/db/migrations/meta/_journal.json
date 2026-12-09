@@ -78,6 +78,13 @@
       "when": 1796829596532,
       "tag": "0010_boxes",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796835744696,
+      "tag": "0011_monitoring",
+      "breakpoints": true
     }
   ]
 }
