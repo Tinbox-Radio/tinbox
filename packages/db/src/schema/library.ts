@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -34,6 +35,10 @@ export const cueSource = pgEnum("cue_source", CUE_SOURCES);
 /**
  * One audio file's content, stored once per organisation under its SHA-256. A row exists only for
  * a file that is in storage and whose hash was checked.
+ *
+ * The analysis is what `tinbox-analyze` printed for the file (the contract's `AudioAnalysis`),
+ * kept whole so that fault limits can change without decoding the file again. `faults` is what
+ * `faultsOf()` made of it with the limits of the day; a few numbers are copied out for lists.
  */
 export const mediaFile = pgTable(
   "media_file",
@@ -46,12 +51,37 @@ export const mediaFile = pgTable(
     /** The file's name when it arrived, for people; storage never uses it. */
     originalName: text("original_name"),
     createdAt: createdAt(),
+    /** Null until the file has been analysed. */
+    analysis: jsonb("analysis"),
+    /** The analyser's `analysisVersion`: a lower number than today's means "analyse again". */
+    analysisVersion: integer("analysis_version"),
+    analysedAt: timestamptz("analysed_at"),
+    /** From the analysis; null when the file is unreadable. */
+    durationMs: integer("duration_ms"),
+    /** Integrated loudness in LUFS; null when unreadable, silent or under 0.4 s. */
+    loudnessLufs: doublePrecision("loudness_lufs"),
+    /** File fault codes (`FILE_FAULTS` in @tinbox/library), sorted; empty when all is well. */
+    faults: text("faults")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
   },
   (t) => [
     unique("media_file_org_id_key").on(t.orgId, t.id),
     unique("media_file_org_sha256_key").on(t.orgId, t.sha256),
     check("media_file_sha256_format", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
     check("media_file_bytes_positive", sql`${t.bytes} > 0`),
+    check(
+      "media_file_analysis_whole",
+      sql`(${t.analysis} is null) = (${t.analysisVersion} is null) and (${t.analysis} is null) = (${t.analysedAt} is null)`,
+    ),
+    check("media_file_analysis_is_object", sql`${t.analysis} is null or jsonb_typeof(${t.analysis}) = 'object'`),
+    check(
+      "media_file_not_analysed_has_no_results",
+      sql`${t.analysis} is not null or (${t.durationMs} is null and ${t.loudnessLufs} is null and ${t.faults} = '{}')`,
+    ),
+    check("media_file_duration_not_negative", sql`${t.durationMs} >= 0`),
+    index("media_file_faults_idx").using("gin", t.faults),
     ...tenantPolicies(),
   ],
 );

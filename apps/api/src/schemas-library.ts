@@ -1,5 +1,6 @@
 import { isId, isWeekMask, nameKey, type IdKind } from "@tinbox/db";
 import { ITEM_KINDS } from "@tinbox/db/schema";
+import { FILE_FAULTS } from "@tinbox/library";
 import { z } from "zod";
 
 /** Request bodies and queries of the library API. */
@@ -92,7 +93,10 @@ export const ItemQuery = z.strictObject({
   /** Items in this category or in one below it. */
   categoryId: idOf("category").optional(),
   artistId: idOf("artist").optional(),
-  audio: z.enum(["missing", "present"]).optional(),
+  /** `shared`: another live item plays the very same file, which is how a duplicate looks. */
+  audio: z.enum(["missing", "present", "shared"]).optional(),
+  /** Items whose file has this fault, or `any` fault at all. */
+  fault: z.enum([...FILE_FAULTS, "any"]).optional(),
   archived: z.enum(["exclude", "include", "only"]).default("exclude"),
   sort: z.enum(["title", "newest", "year"]).default("title"),
   limit: z.coerce.number().int().min(1).max(200).default(50),

@@ -36,6 +36,13 @@
       "when": 1796804481773,
       "tag": "0004_library",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796806886574,
+      "tag": "0005_media_analysis",
+      "breakpoints": true
     }
   ]
 }

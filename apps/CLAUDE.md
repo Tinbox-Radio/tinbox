@@ -37,3 +37,19 @@
   are made. `isolation.test.ts` calls every organisation route as a member of another organisation and
   accepts only 404; a new kind of id in a path needs an example there. End each file with the
   "nothing became a 500" check.
+
+## worker
+
+- Work that is not a request. Today: the audio ingest (`src/ingest.ts`), run by hand with
+  `scripts/ingest-folder.ts`. It walks a folder, and for every file that a live item names in
+  `source_path`: hashes it, runs the analyser unless today's analysis is stored, copies it into the
+  media store, saves `media_file` with its faults, links the items and gives cue points to those
+  that have none. Running it again only hashes. Jobs on pg-boss come with uploads.
+- Everything outside the process is an interface passed in `IngestDeps`: `MediaStore` (a folder
+  today, which may be a mounted bucket), `Analyzer` (the Rust program `tinbox-analyze`, one process
+  per file) and the clock. Tests pass `fakeAnalyzer()` from `src/testing.ts`, which answers with the
+  contract's golden measurement instead of decoding.
+- The tests that run the real analyser skip when it is not built; CI's end-to-end job builds it and
+  sets `TINBOX_REQUIRE_ANALYZER=1`, which turns a missing analyser into a failure.
+- A file's name in the store is its SHA-256, below the organisation's id. The store hashes what it
+  writes and refuses anything else, so only an id and a hash ever become a path.

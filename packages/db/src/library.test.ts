@@ -48,6 +48,10 @@ describe("the library keeps organisations apart", () => {
   const a = side();
   const b = side();
 
+  /** A media file of organisation A that is not there yet; the letter makes its hash. */
+  const file = (letter: string) => ({ id: newId("media"), orgId: a.org, sha256: letter.repeat(64), bytes: 1000 });
+  const analysed = { analysis: { kind: "measured" }, analysisVersion: 1, analysedAt: new Date("2026-12-09T09:00:00Z") };
+
   beforeAll(async () => {
     t = await createTestDatabase();
     for (const [s, slug] of [
@@ -248,10 +252,70 @@ describe("the library keeps organisations apart", () => {
             tx.update(category).set({ parentId: a.category }).where(eq(category.id, a.category)),
           ),
       ],
+      // An analysis comes whole: the result, the analyser's version and when it ran.
+      [
+        "media_file_analysis_whole",
+        () =>
+          t.db.withOrg(a.org, (tx) => tx.insert(mediaFile).values({ ...file("b"), analysis: { kind: "measured" } })),
+      ],
+      [
+        "media_file_analysis_whole",
+        () => t.db.withOrg(a.org, (tx) => tx.insert(mediaFile).values({ ...file("b"), analysisVersion: 1 })),
+      ],
+      [
+        "media_file_analysis_is_object",
+        () =>
+          t.db.withOrg(a.org, (tx) => tx.insert(mediaFile).values({ ...file("b"), ...analysed, analysis: "measured" })),
+      ],
+      // A file nobody analysed cannot have a length, a loudness or a fault.
+      [
+        "media_file_not_analysed_has_no_results",
+        () => t.db.withOrg(a.org, (tx) => tx.insert(mediaFile).values({ ...file("b"), faults: ["clipping"] })),
+      ],
+      [
+        "media_file_not_analysed_has_no_results",
+        () => t.db.withOrg(a.org, (tx) => tx.insert(mediaFile).values({ ...file("b"), durationMs: 1000 })),
+      ],
+      [
+        "media_file_duration_not_negative",
+        () => t.db.withOrg(a.org, (tx) => tx.insert(mediaFile).values({ ...file("b"), ...analysed, durationMs: -1 })),
+      ],
     ];
     for (const [constraint, attempt] of attempts) {
       expect(await databaseError(attempt())).toContain(constraint);
     }
+  });
+
+  test("a media file starts without an analysis and takes one whole", async () => {
+    const id = newId("media");
+    const [fresh] = await t.db.withOrg(a.org, (tx) =>
+      tx
+        .insert(mediaFile)
+        .values({ ...file("c"), id })
+        .returning(),
+    );
+    expect(fresh).toMatchObject({
+      analysis: null,
+      analysisVersion: null,
+      analysedAt: null,
+      durationMs: null,
+      faults: [],
+    });
+
+    const [done] = await t.db.withOrg(a.org, (tx) =>
+      tx
+        .update(mediaFile)
+        .set({ ...analysed, durationMs: 204_000, loudnessLufs: -9.4, faults: ["clipping", "low_bitrate"] })
+        .where(eq(mediaFile.id, id))
+        .returning(),
+    );
+    expect(done).toMatchObject({
+      analysis: { kind: "measured" },
+      analysisVersion: 1,
+      durationMs: 204_000,
+      loudnessLufs: -9.4,
+      faults: ["clipping", "low_bitrate"],
+    });
   });
 
   test("removing an item removes its links; an artist or category in use cannot be removed", async () => {

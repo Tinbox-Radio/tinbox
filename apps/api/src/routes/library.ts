@@ -21,6 +21,7 @@ import {
 } from "../schemas-library.ts";
 import {
   asInvalidReference,
+  audioCheck,
   createAttribute,
   createItem,
   getItem,
@@ -51,6 +52,12 @@ export const libraryRoutes = (deps: AppDeps) =>
       requireInOrg(principal, "library.view");
       const query = c.req.valid("query");
       return c.json(await deps.db.withOrg(principal.orgId, (tx) => listItems(tx, principal.orgId, query)));
+    })
+
+    .get("/audio-check", async (c) => {
+      const principal = c.get("principal");
+      requireInOrg(principal, "library.view");
+      return c.json(await deps.db.withOrg(principal.orgId, (tx) => audioCheck(tx, principal.orgId)));
     })
 
     .post("/items", jsonBody(NewItem), async (c) => {

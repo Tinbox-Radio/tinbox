@@ -20,6 +20,8 @@ const Categories = z.object({
 });
 const Artists = z.object({ artists: z.array(z.object({ id: z.string(), name: z.string(), items: z.number() })) });
 
+const sha = (digit: string) => digit.repeat(64);
+
 const ALWAYS = "1".repeat(168);
 const NIGHTS = "111111000000000000000000".repeat(7);
 
@@ -46,6 +48,36 @@ describe("the library", () => {
     const reply = await as(viewer).get(`/items?${query}`);
     if (reply.status !== 200) throw new Error(`GET /items?${query} answered ${reply.status}`);
     return Items.parse(reply.body).items.map((item) => item.title);
+  };
+
+  /** Stores a file for the organisation the way the ingest does, and points items at it. */
+  const storeAudio = async (
+    digit: string,
+    ofItems: string[],
+    analysed: { durationMs: number | null; loudnessLufs: number | null; faults: string[] } | null,
+  ): Promise<void> => {
+    const id = `med_${digit.repeat(26)}`;
+    await api.t.admin(
+      `insert into media_file (id, org_id, sha256, bytes, original_name, analysis, analysis_version, analysed_at,
+                               duration_ms, loudness_lufs, faults)
+       values ($1, $2, $3, 4096, 'file.mp3', $4, $5, $6, $7, $8, $9)`,
+      [
+        id,
+        org.orgId,
+        sha(digit),
+        analysed ? { kind: "measured" } : null,
+        analysed ? 1 : null,
+        analysed ? new Date("2026-12-09T09:00:00Z") : null,
+        analysed?.durationMs ?? null,
+        analysed?.loudnessLufs ?? null,
+        analysed?.faults ?? [],
+      ],
+    );
+    await api.t.admin(`update item set media_file_id = $1 where org_id = $2 and title = any($3)`, [
+      id,
+      org.orgId,
+      ofItems,
+    ]);
   };
 
   // A small library every test can lean on.
@@ -559,6 +591,111 @@ describe("the library", () => {
       ).toBe(404);
       await as(programmer).send("PATCH", `/items/${song}`, { archived: true });
       expect((await as(programmer).send("DELETE", `/attributes/${mood.id}`)).status).toBe(204);
+    });
+  });
+
+  describe("audio", () => {
+    const Audio = z.object({
+      id: z.string(),
+      sha256: z.string(),
+      bytes: z.number(),
+      analysed: z.boolean(),
+      durationMs: z.number().nullable(),
+      loudnessLufs: z.number().nullable(),
+      faults: z.array(z.string()),
+    });
+    beforeAll(async () => {
+      await storeAudio("1", ["Binnen"], { durationMs: 276_000, loudnessLufs: -9.4, faults: [] });
+      // One recording planned as two items: the duplicate a library collects over the years.
+      await storeAudio("2", ["Eye in the Sky", "Café del Mar 100%"], {
+        durationMs: 251_000,
+        loudnessLufs: -14.2,
+        faults: ["flipped_channel", "low_bitrate"],
+      });
+      await storeAudio("3", ["Seaglass Jewels"], { durationMs: null, loudnessLufs: null, faults: ["unreadable"] });
+      await storeAudio("4", ["Top of the hour"], null);
+    });
+
+    afterAll(async () => {
+      await api.t.admin(`update item set media_file_id = null where org_id = $1`, [org.orgId]);
+      await api.t.admin(`delete from media_file where org_id = $1`, [org.orgId]);
+    });
+
+    test("an item shows its file: length, loudness and what is wrong with it", async () => {
+      const reply = await as(viewer).get(`/items/${binnen}`);
+      expect(z.object({ audio: Audio }).parse(reply.body).audio).toEqual({
+        id: `med_${"1".repeat(26)}`,
+        sha256: sha("1"),
+        bytes: 4096,
+        analysed: true,
+        durationMs: 276_000,
+        loudnessLufs: -9.4,
+        faults: [],
+      });
+    });
+
+    test("a file that is stored but not analysed yet says so", async () => {
+      const [jingle] = Items.parse((await as(viewer).get("/items?kind=jingle")).body).items;
+      const reply = await as(viewer).get(`/items/${jingle?.id}`);
+      expect(z.object({ audio: Audio }).parse(reply.body).audio).toMatchObject({
+        analysed: false,
+        durationMs: null,
+        loudnessLufs: null,
+        faults: [],
+      });
+    });
+
+    test("items are found by one fault, or by having any", async () => {
+      expect(await titles("fault=flipped_channel")).toEqual(["Café del Mar 100%", "Eye in the Sky"]);
+      expect(await titles("fault=unreadable")).toEqual(["Seaglass Jewels"]);
+      expect(await titles("fault=clipping")).toEqual([]);
+      expect(await titles("fault=any")).toEqual(["Café del Mar 100%", "Eye in the Sky", "Seaglass Jewels"]);
+      expect(await titles("fault=any&kind=song&q=sky")).toEqual(["Eye in the Sky"]);
+    });
+
+    test("items with, without and sharing a file", async () => {
+      expect((await titles("audio=present")).length).toBe(5);
+      expect(Items.parse((await as(viewer).get("/items?audio=missing")).body).total).toBe(1);
+      expect(await titles("audio=shared")).toEqual(["Café del Mar 100%", "Eye in the Sky"]);
+    });
+
+    test("an archived twin no longer makes a duplicate", async () => {
+      const [twin] = Items.parse((await as(viewer).get("/items?q=eye+sky")).body).items;
+      await as(programmer).send("PATCH", `/items/${twin?.id}`, { archived: true });
+      expect(await titles("audio=shared")).toEqual([]);
+      await as(programmer).send("PATCH", `/items/${twin?.id}`, { archived: false });
+      expect(await titles("audio=shared")).toEqual(["Café del Mar 100%", "Eye in the Sky"]);
+    });
+
+    test("the audio check counts live items per problem", async () => {
+      const reply = await as(viewer).get("/audio-check");
+      expect(reply.status).toBe(200);
+      expect(reply.body).toEqual({
+        items: 6,
+        withoutAudio: 1,
+        notAnalysed: 1,
+        sharingAudio: 2,
+        faults: {
+          unreadable: 1,
+          silent: 0,
+          flipped_channel: 2,
+          one_side_silent: 0,
+          low_bitrate: 2,
+          low_sample_rate: 0,
+          clipping: 0,
+          dropouts: 0,
+          dead_air: 0,
+        },
+      });
+    });
+
+    test("a fault nobody defined is a query that makes no sense", async () => {
+      expect((await as(viewer).get("/items?fault=too_loud")).status).toBe(400);
+      expect((await as(viewer).get("/items?audio=broken")).status).toBe(400);
+    });
+
+    test("a member without a role does not see the audio check", async () => {
+      expect((await as(bare).get("/audio-check")).status).toBe(403);
     });
   });
 

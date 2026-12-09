@@ -57,6 +57,17 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   queries as the restricted login role. `t.admin()` is the superuser, for arranging and checking only.
   Read a failed query's real message with `databaseError()`: Drizzle wraps it.
 
+## library
+
+Rules of the library as pure functions, shared by the API, the worker and later the web app.
+
+- `faultsOf(analysis, limits)` turns the analyser's numbers into fault codes (`FILE_FAULTS`). The
+  analyser measures, this judges, and the limits are data: changing one never decodes a file again.
+  A new fault needs a line in `FILE_FAULTS`, in `noFaultsCounted()` and a test at its limit.
+- `playbackGainDb(loudness, target)`: the gain to the station's loudness target, never past the
+  true-peak ceiling. `cuesAfterAnalysis(item, cues)`: analysed cue points fill an item that has
+  none and never replace imported or hand-set ones. `pathKey(path)`: one spelling for a Windows path.
+
 ## scheduler
 
 Pure functions only: no I/O, no `Date.now()`, no `Math.random()` (lint enforces). Same input and seed,

@@ -13,6 +13,7 @@ import {
   type CueSource,
   type ItemKind,
 } from "@tinbox/db/schema";
+import { isFileFault, noFaultsCounted, type FileFault } from "@tinbox/library";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import { invalid } from "../http.ts";
@@ -43,12 +44,26 @@ export interface ItemJson {
     source: CueSource | null;
   } | null;
   /** The stored audio; null until a file is stored for the item. */
-  audio: { id: string; sha256: string; bytes: number } | null;
+  audio: AudioJson | null;
   /** Where an import expects the audio to come from. */
   sourcePath: string | null;
   archived: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AudioJson {
+  id: string;
+  sha256: string;
+  bytes: number;
+  /** False until the file has been analysed; the fields below are then empty. */
+  analysed: boolean;
+  /** Null when the file cannot be played. */
+  durationMs: number | null;
+  /** Integrated loudness (EBU R 128); null when it cannot be played or measured. */
+  loudnessLufs: number | null;
+  /** What is wrong with the file, by today's limits; empty when all is well. */
+  faults: FileFault[];
 }
 
 type ItemRow = typeof item.$inferSelect;
@@ -116,13 +131,23 @@ export async function itemsJson(tx: Tx, rows: readonly ItemRow[]): Promise<ItemJ
     .orderBy(asc(itemAttribute.attributeId));
   for (const row of attributeRows) push(attributes, row.itemId, [row.attributeId, row.valueId]);
 
-  const files = new Map<string, { id: string; sha256: string; bytes: number }>();
+  const files = new Map<string, AudioJson>();
   if (fileIds.length > 0) {
     const fileRows = await tx
-      .select({ id: mediaFile.id, sha256: mediaFile.sha256, bytes: mediaFile.bytes })
+      .select({
+        id: mediaFile.id,
+        sha256: mediaFile.sha256,
+        bytes: mediaFile.bytes,
+        analysedAt: mediaFile.analysedAt,
+        durationMs: mediaFile.durationMs,
+        loudnessLufs: mediaFile.loudnessLufs,
+        faults: mediaFile.faults,
+      })
       .from(mediaFile)
       .where(inArray(mediaFile.id, fileIds));
-    for (const row of fileRows) files.set(row.id, row);
+    for (const { analysedAt, faults, ...row } of fileRows) {
+      files.set(row.id, { ...row, analysed: analysedAt !== null, faults: faults.filter(isFileFault) });
+    }
   }
 
   return rows.map((row) => ({
@@ -151,6 +176,11 @@ const containing = (text: string): string => `%${text.replaceAll(/[\\%_]/g, (cha
 /** Words someone typed, as keys to match on: at most six, so a pasted paragraph stays cheap. */
 const searchWords = (q: string): string[] => nameKey(q).split(" ").filter(Boolean).slice(0, 6);
 
+/** Another live item plays the very same file. Two items for one recording is how a duplicate looks. */
+const sharesAudio = sql`exists (select 1 from ${item} twin
+  where twin.org_id = ${item.orgId} and twin.media_file_id = ${item.mediaFileId}
+    and twin.id <> ${item.id} and twin.archived_at is null)`;
+
 function itemFilters(orgId: string, query: z.output<typeof ItemQuery>): SQL[] {
   const filters: SQL[] = [eq(item.orgId, orgId)];
   if (query.kind) filters.push(eq(item.kind, query.kind));
@@ -158,6 +188,14 @@ function itemFilters(orgId: string, query: z.output<typeof ItemQuery>): SQL[] {
   if (query.archived === "only") filters.push(isNotNull(item.archivedAt));
   if (query.audio === "missing") filters.push(isNull(item.mediaFileId));
   if (query.audio === "present") filters.push(isNotNull(item.mediaFileId));
+  if (query.audio === "shared") filters.push(sharesAudio);
+  if (query.fault) {
+    const has = query.fault === "any" ? sql`cardinality(m.faults) > 0` : sql`m.faults @> array[${query.fault}]::text[]`;
+    filters.push(
+      sql`exists (select 1 from ${mediaFile} m
+           where m.org_id = ${item.orgId} and m.id = ${item.mediaFileId} and ${has})`,
+    );
+  }
   if (query.artistId) {
     filters.push(
       sql`exists (select 1 from ${itemArtist}
@@ -214,6 +252,50 @@ export async function listItems(
     .limit(query.limit)
     .offset(query.offset);
   return { items: await itemsJson(tx, rows), total: count?.total ?? 0 };
+}
+
+export interface AudioCheckJson {
+  /** Live items, and how many of them still wait for a file or for its analysis. */
+  items: number;
+  withoutAudio: number;
+  notAnalysed: number;
+  /** Live items that play the same file as another live item. */
+  sharingAudio: number;
+  /** Live items per file fault. An item whose file has two faults counts under both. */
+  faults: Record<FileFault, number>;
+}
+
+/** The state of the library's audio at a glance: what is missing, doubled or faulty. */
+export async function audioCheck(tx: Tx, orgId: string): Promise<AudioCheckJson> {
+  const live = and(eq(item.orgId, orgId), isNull(item.archivedAt));
+  const [counts] = await tx
+    .select({
+      items: sql<number>`count(*)::int`,
+      withoutAudio: sql<number>`(count(*) filter (where ${item.mediaFileId} is null))::int`,
+      notAnalysed: sql<number>`(count(*) filter (where ${mediaFile.id} is not null and ${mediaFile.analysedAt} is null))::int`,
+      sharingAudio: sql<number>`(count(*) filter (where ${sharesAudio}))::int`,
+    })
+    .from(item)
+    .leftJoin(mediaFile, and(eq(mediaFile.orgId, item.orgId), eq(mediaFile.id, item.mediaFileId)))
+    .where(live);
+  const perFault = await tx
+    .select({ fault: sql<string>`fault`, items: sql<number>`count(*)::int` })
+    .from(item)
+    .innerJoin(mediaFile, and(eq(mediaFile.orgId, item.orgId), eq(mediaFile.id, item.mediaFileId)))
+    .innerJoin(sql`unnest(${mediaFile.faults}) as fault`, sql`true`)
+    .where(live)
+    .groupBy(sql`fault`);
+  const faults = noFaultsCounted();
+  for (const row of perFault) {
+    if (isFileFault(row.fault)) faults[row.fault] = row.items;
+  }
+  return {
+    items: counts?.items ?? 0,
+    withoutAudio: counts?.withoutAudio ?? 0,
+    notAnalysed: counts?.notAnalysed ?? 0,
+    sharingAudio: counts?.sharingAudio ?? 0,
+    faults,
+  };
 }
 
 export async function getItem(tx: Tx, orgId: string, itemId: string): Promise<ItemJson | null> {

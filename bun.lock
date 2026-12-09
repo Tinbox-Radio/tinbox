@@ -18,6 +18,7 @@
       "dependencies": {
         "@tinbox/contract": "workspace:*",
         "@tinbox/db": "workspace:*",
+        "@tinbox/library": "workspace:*",
         "better-auth": "1.7.30",
         "drizzle-orm": "0.45.4",
         "hono": "5.0.0",
@@ -40,6 +41,16 @@
         "@vitejs/plugin-react": "6.3.1",
         "tailwindcss": "4.3.5",
         "vite": "8.4.2",
+      },
+    },
+    "apps/worker": {
+      "name": "@tinbox/worker",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tinbox/contract": "workspace:*",
+        "@tinbox/db": "workspace:*",
+        "@tinbox/library": "workspace:*",
+        "drizzle-orm": "0.45.4",
       },
     },
     "importers/caliope": {
@@ -72,6 +83,13 @@
       "devDependencies": {
         "@types/pg": "8.23.1",
         "drizzle-kit": "0.31.11",
+      },
+    },
+    "packages/library": {
+      "name": "@tinbox/library",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tinbox/contract": "workspace:*",
       },
     },
     "packages/scheduler": {
@@ -400,11 +418,15 @@
 
     "@tinbox/importer-caliope": ["@tinbox/importer-caliope@workspace:importers/caliope"],
 
+    "@tinbox/library": ["@tinbox/library@workspace:packages/library"],
+
     "@tinbox/scheduler": ["@tinbox/scheduler@workspace:packages/scheduler"],
 
     "@tinbox/ui": ["@tinbox/ui@workspace:packages/ui"],
 
     "@tinbox/web": ["@tinbox/web@workspace:apps/web"],
+
+    "@tinbox/worker": ["@tinbox/worker@workspace:apps/worker"],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 
