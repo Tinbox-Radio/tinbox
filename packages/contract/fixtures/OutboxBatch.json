@@ -37,8 +37,17 @@
       "ending": "trimmed"
     },
     {
-      "kind": "reading",
+      "kind": "on_air",
       "seq": 1004,
+      "at": "2027-01-11T06:59:02.500Z",
+      "entryId": "sen_01jeb7k4tq9v3m2x8c5n0p6r6f",
+      "part": "clip",
+      "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r3d",
+      "editionId": null
+    },
+    {
+      "kind": "reading",
+      "seq": 1005,
       "at": "2027-01-11T06:20:30Z",
       "source": "deva-db91tx",
       "metric": "audio_level_dbfs",
@@ -46,7 +55,7 @@
     },
     {
       "kind": "reading",
-      "seq": 1005,
+      "seq": 1006,
       "at": "2027-01-11T06:21:00Z",
       "source": "box",
       "metric": "temperature_c",
@@ -54,7 +63,7 @@
     },
     {
       "kind": "alarm",
-      "seq": 1006,
+      "seq": 1007,
       "at": "2027-01-11T06:21:00Z",
       "source": "feed-weather",
       "severity": "warning",

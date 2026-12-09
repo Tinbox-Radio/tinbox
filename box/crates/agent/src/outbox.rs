@@ -16,8 +16,10 @@
 //!
 //! Two kinds of entries share the numbers. What aired is what a station is paid for and
 //! reports on: it is kept for months without the cloud. A reading says how something stood
-//! at one moment and is worth little a week later: readings are counted on their own and
-//! the oldest of them go first, so no number of readings ever pushes out what aired.
+//! at one moment and is worth little a week later, and so is the word that a clip went on
+//! air, which what aired says again when the clip has ended. These light entries are
+//! counted on their own and the oldest of them go first, so no number of them ever pushes
+//! out what aired.
 
 use std::{
     fmt, fs, io,
@@ -29,10 +31,10 @@ use std::{
 use chrono::{DateTime, Datelike, Utc};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use tinbox_contract::box_v1::{
-    AsRunEntry, AsRunEntryKind, BoxId, Metric, OutboxEntry, OutboxId, ReadingEntry,
-    ReadingEntryKind, ReadingSource, Seq, Timestamp,
+    AsRunEntry, AsRunEntryKind, BoxId, Metric, OnAirEntry, OnAirEntryKind, OutboxEntry, OutboxId,
+    ReadingEntry, ReadingEntryKind, ReadingSource, Seq, Timestamp,
 };
-use tinbox_control::journal::Aired;
+use tinbox_control::journal::{Aired, Line, Started};
 
 use crate::{journal::Cursor, store::hex_of};
 
@@ -46,8 +48,9 @@ pub const BROKEN_FILE: &str = "outbox.db.broken";
 /// three months without the cloud, in some 30 MB.
 pub const MOST: u64 = 100_000;
 
-/// As many readings are kept, next to what aired: a week and more of the box's own
-/// numbers, in some 3 MB.
+/// As many light entries are kept, next to what aired: readings and what went on air.
+/// Some days of the box's own numbers, of a station's devices and of a clip every three
+/// minutes, in some 3 MB.
 pub const MOST_READINGS: u64 = 20_000;
 
 /// The layout of the file. Another number is another agent's file.
@@ -107,8 +110,10 @@ pub struct TakenIn {
     pub added: u64,
     /// Lines the contract has no entry for (an id that is empty or too long): left out.
     pub unfit: u64,
-    /// The oldest entries, removed because the outbox is full.
+    /// The oldest entries of what aired, removed because the outbox is full.
     pub dropped: u64,
+    /// The oldest light entries, removed because the outbox holds as many as it keeps.
+    pub dropped_light: u64,
 }
 
 /// One measurement on its way to the cloud.
@@ -186,7 +191,8 @@ fn connect(path: &Path) -> Result<Connection, Fail> {
     if check != "ok" {
         return Err(Fail::NotOurs(check));
     }
-    // `light` is 1 for a reading and 0 for what aired: the two are counted apart.
+    // `light` is 1 for a reading and for what went on air, and 0 for what aired: the two
+    // are counted apart.
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
          CREATE TABLE IF NOT EXISTS entry (
@@ -245,15 +251,38 @@ fn set_aside(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// A journal line as the contract's entry with this number, when it is one.
-fn entry_of(aired: &Aired, seq: u64) -> Option<OutboxEntry> {
-    let at = DateTime::from_timestamp_millis(i64::try_from(aired.at_ms).ok()?)?;
+/// The instant a clip went on air as the contract writes it, when it can.
+fn instant_of(at_ms: u64) -> Option<Timestamp> {
+    let at = DateTime::from_timestamp_millis(i64::try_from(at_ms).ok()?)?;
     // An instant is written with a year of four digits.
-    if at.year() > 9999 {
-        return None;
-    }
+    (at.year() <= 9999).then_some(Timestamp(at))
+}
+
+/// The journal's line of a clip that went on air as the contract's entry with this
+/// number, when it is one.
+fn on_air_of(started: &Started, seq: u64) -> Option<OutboxEntry> {
+    Some(OutboxEntry::OnAirEntry(OnAirEntry {
+        at: instant_of(started.at_ms)?,
+        edition_id: match &started.edition_id {
+            Some(id) => Some(id.parse().ok()?),
+            None => None,
+        },
+        entry_id: match &started.entry_id {
+            Some(id) => Some(id.parse().ok()?),
+            None => None,
+        },
+        item_id: started.item_id.parse().ok()?,
+        kind: OnAirEntryKind::OnAir,
+        part: started.part,
+        seq: Seq(NonZeroU64::new(seq)?),
+    }))
+}
+
+/// The journal's line of a clip that left the air as the contract's entry with this
+/// number, when it is one.
+fn entry_of(aired: &Aired, seq: u64) -> Option<OutboxEntry> {
     Some(OutboxEntry::AsRunEntry(AsRunEntry {
-        at: Timestamp(at),
+        at: instant_of(aired.at_ms)?,
         edition_id: match &aired.edition_id {
             Some(id) => Some(id.parse().ok()?),
             None => None,
@@ -413,21 +442,27 @@ impl Outbox {
     }
 
     /// Makes journal lines entries, each with the next number, and notes how far the
-    /// journal is read now: both or neither.
-    pub fn take_in(&mut self, lines: &[Aired], cursor: Cursor) -> Result<TakenIn, OutboxError> {
-        let most = self.most;
+    /// journal is read now: both or neither. A clip that went on air is a light entry, one
+    /// that left the air is what aired.
+    pub fn take_in(&mut self, lines: &[Line], cursor: Cursor) -> Result<TakenIn, OutboxError> {
+        let (most, most_light) = (self.most, self.most_readings);
         let tx = self.db.transaction()?;
         let mut next = number(&tx, "next_seq")?.unwrap_or(1).max(1);
         let mut taken = TakenIn::default();
         {
-            let mut insert = tx.prepare_cached("INSERT INTO entry (seq, body) VALUES (?1, ?2)")?;
-            for aired in lines {
-                let Some(entry) = entry_of(aired, next) else {
+            let mut insert =
+                tx.prepare_cached("INSERT INTO entry (seq, body, light) VALUES (?1, ?2, ?3)")?;
+            for line in lines {
+                let (entry, light) = match line {
+                    Line::Started(started) => (on_air_of(started, next), true),
+                    Line::Ended(aired) => (entry_of(aired, next), false),
+                };
+                let Some(entry) = entry else {
                     taken.unfit += 1;
                     continue;
                 };
                 let body = serde_json::to_string(&entry).map_err(|e| OutboxError(e.to_string()))?;
-                insert.execute(params![int(next), body])?;
+                insert.execute(params![int(next), body, i64::from(light)])?;
                 next += 1;
                 taken.added += 1;
             }
@@ -436,6 +471,7 @@ impl Outbox {
         set(&tx, "journal_file", &cursor.file.to_string())?;
         set(&tx, "journal_offset", &cursor.offset.to_string())?;
         taken.dropped = trim(&tx, false, most)?;
+        taken.dropped_light = trim(&tx, true, most_light)?;
         tx.commit()?;
         Ok(taken)
     }
@@ -537,7 +573,8 @@ pub(crate) mod tests {
         })
     }
 
-    pub fn aired(n: u64) -> Aired {
+    /// What the engine writes when clip `n` has left the air.
+    pub fn left(n: u64) -> Aired {
         Aired {
             // Monday 11 January 2027, 06:00 UTC, and every three minutes after.
             at_ms: 1_799_647_200_000 + n * 180_000,
@@ -548,6 +585,30 @@ pub(crate) mod tests {
             played_ms: 178_000,
             ending: AirEnding::Complete,
         }
+    }
+
+    /// The journal's line of clip `n` when it has left the air.
+    pub fn aired(n: u64) -> Line {
+        Line::Ended(left(n))
+    }
+
+    /// The journal's line of clip `n` when it goes on air.
+    pub fn started(n: u64) -> Line {
+        let Aired {
+            at_ms,
+            entry_id,
+            part,
+            item_id,
+            edition_id,
+            ..
+        } = left(n);
+        Line::Started(Started {
+            at_ms,
+            entry_id,
+            part,
+            item_id,
+            edition_id,
+        })
     }
 
     fn this_box() -> BoxId {
@@ -597,7 +658,7 @@ pub(crate) mod tests {
     fn a_line_becomes_the_contracts_entry_with_the_next_number() {
         let scratch = Scratch::new("agent-outbox-entry").unwrap();
         let (mut outbox, _) = open(&scratch);
-        let news = Aired {
+        let news = Line::Ended(Aired {
             at_ms: 1_799_647_200_250,
             entry_id: None,
             part: AirPart::StaleBulletin,
@@ -605,14 +666,15 @@ pub(crate) mod tests {
             edition_id: Some("edn_9".into()),
             played_ms: 61_000,
             ending: AirEnding::Trimmed,
-        };
+        });
         let taken = outbox.take_in(&[aired(0), news], at(1, 400)).unwrap();
         assert_eq!(
             taken,
             TakenIn {
                 added: 2,
                 unfit: 0,
-                dropped: 0
+                dropped: 0,
+                dropped_light: 0,
             }
         );
         let batch = outbox.batch(0, 10).unwrap();
@@ -682,36 +744,52 @@ pub(crate) mod tests {
         let odd = [
             Aired {
                 item_id: String::new(),
-                ..aired(1)
+                ..left(1)
             },
             Aired {
                 entry_id: Some("x".repeat(101)),
-                ..aired(2)
+                ..left(2)
             },
             Aired {
                 edition_id: Some(String::new()),
-                ..aired(3)
+                ..left(3)
             },
             Aired {
                 at_ms: u64::MAX,
-                ..aired(4)
+                ..left(4)
             },
             Aired {
                 // The year 10000.
                 at_ms: 253_402_300_800_000,
-                ..aired(5)
+                ..left(5)
             },
         ];
         let mut lines = vec![aired(0)];
-        lines.extend(odd);
+        lines.extend(odd.into_iter().map(Line::Ended));
+        // The same goes for a clip that goes on air.
+        lines.push(Line::Started(Started {
+            at_ms: 1_799_647_200_000,
+            entry_id: None,
+            part: AirPart::Clip,
+            item_id: String::new(),
+            edition_id: None,
+        }));
+        lines.push(Line::Started(Started {
+            at_ms: u64::MAX,
+            entry_id: Some("sen_7".into()),
+            part: AirPart::Clip,
+            item_id: "itm_7".into(),
+            edition_id: None,
+        }));
         lines.push(aired(6));
         let taken = outbox.take_in(&lines, at(1, 2_000)).unwrap();
         assert_eq!(
             taken,
             TakenIn {
                 added: 2,
-                unfit: 5,
-                dropped: 0
+                unfit: 7,
+                dropped: 0,
+                dropped_light: 0,
             }
         );
         assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [1, 2]);
@@ -723,7 +801,7 @@ pub(crate) mod tests {
         let scratch = Scratch::new("agent-outbox-full").unwrap();
         let (mut outbox, _) = open(&scratch);
         outbox.keep_at_most(5, MOST_READINGS);
-        let lines: Vec<Aired> = (0..4).map(aired).collect();
+        let lines: Vec<Line> = (0..4).map(aired).collect();
         assert_eq!(outbox.take_in(&lines, at(1, 1)).unwrap().dropped, 0);
         assert_eq!(outbox.take_in(&lines, at(1, 2)).unwrap().dropped, 3);
         assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [4, 5, 6, 7, 8]);
@@ -821,6 +899,94 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_clip_that_goes_on_air_is_an_entry_at_once_and_what_aired_follows_when_it_ended() {
+        let scratch = Scratch::new("agent-outbox-on-air").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        let taken = outbox.take_in(&[started(0)], at(1, 100)).unwrap();
+        assert_eq!(
+            taken,
+            TakenIn {
+                added: 1,
+                unfit: 0,
+                dropped: 0,
+                dropped_light: 0,
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&outbox.batch(0, 10).unwrap().entries).unwrap(),
+            json!([{
+                "kind": "on_air", "seq": 1, "at": "2027-01-11T06:00:00Z",
+                "entryId": "sen_0", "part": "clip", "itemId": "itm_0", "editionId": null,
+            }])
+        );
+        // Three minutes on: it handed over to the next one.
+        let news = Line::Started(Started {
+            at_ms: 1_799_647_380_000,
+            entry_id: Some("sen_1:news".into()),
+            part: AirPart::Bulletin,
+            item_id: "edn_4".into(),
+            edition_id: Some("edn_4".into()),
+        });
+        outbox.take_in(&[aired(0), news], at(1, 300)).unwrap();
+        let batch = outbox.batch(0, 10).unwrap();
+        assert_eq!(kinds(&batch), ["1 on_air", "2 as_run", "3 on_air"]);
+        assert_eq!(
+            serde_json::to_value(&batch.entries[2]).unwrap(),
+            json!({
+                "kind": "on_air", "seq": 3, "at": "2027-01-11T06:03:00Z",
+                "entryId": "sen_1:news", "part": "bulletin", "itemId": "edn_4",
+                "editionId": "edn_4",
+            })
+        );
+        assert_eq!(outbox.cursor().unwrap(), Some(at(1, 300)));
+    }
+
+    #[test]
+    fn what_went_on_air_is_counted_with_the_readings_and_never_pushes_out_what_aired() {
+        let scratch = Scratch::new("agent-outbox-on-air-apart").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        outbox.keep_at_most(3, 2);
+        // A while without the cloud: every clip started and ended.
+        let taken = outbox
+            .take_in(
+                &[started(0), aired(0), started(1), aired(1), started(2)],
+                at(1, 1),
+            )
+            .unwrap();
+        assert_eq!(
+            taken,
+            TakenIn {
+                added: 5,
+                unfit: 0,
+                dropped: 0,
+                dropped_light: 1,
+            }
+        );
+        assert_eq!(
+            kinds(&outbox.batch(0, 10).unwrap()),
+            ["2 as_run", "3 on_air", "4 as_run", "5 on_air"]
+        );
+        // A reading takes the place of the oldest of them, not of what aired.
+        assert_eq!(
+            outbox.put(&[reading(0, "load_1m", 0.5)]).unwrap().dropped,
+            1
+        );
+        assert_eq!(
+            kinds(&outbox.batch(0, 10).unwrap()),
+            ["2 as_run", "4 as_run", "5 on_air", "6 reading"]
+        );
+        // And what aired goes when there is too much of that, whatever started since.
+        let taken = outbox
+            .take_in(&[aired(2), started(3), aired(3)], at(1, 2))
+            .unwrap();
+        assert_eq!((taken.dropped, taken.dropped_light), (1, 1));
+        assert_eq!(
+            kinds(&outbox.batch(0, 10).unwrap()),
+            ["4 as_run", "6 reading", "7 as_run", "8 on_air", "9 as_run"]
+        );
+    }
+
+    #[test]
     fn what_is_not_a_number_or_not_a_date_is_left_out() {
         let scratch = Scratch::new("agent-outbox-unfit").unwrap();
         let (mut outbox, _) = open(&scratch);
@@ -906,7 +1072,7 @@ pub(crate) mod tests {
         ] {
             set(&db, key, value).unwrap();
         }
-        let body = serde_json::to_string(&entry_of(&aired(0), 41).unwrap()).unwrap();
+        let body = serde_json::to_string(&entry_of(&left(0), 41).unwrap()).unwrap();
         db.execute("INSERT INTO entry (seq, body) VALUES (41, ?1)", [body])
             .unwrap();
         drop(db);

@@ -9,8 +9,8 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
   read the station's studio devices over SNMP. To come: alarms, handover, updates. See "The
   agent" below.
 - `crates/control`: what the engine and the agent say to each other, and nothing either of them
-  does: the local socket's messages (newline-delimited JSON) and the as-run journal's line and
-  file names (`journal.rs`).
+  does: the local socket's messages (newline-delimited JSON) and the journal's lines (a clip
+  that went on air, a clip that left it) and file names (`journal.rs`).
 - `crates/contract`: box <-> cloud types, generated at build time from
   `packages/contract/schema/box-v1.json` by typify. Never hand-edit; change the Zod schema instead.
 - `crates/audio`: the one decoder (Symphonia: MP3, MP2, WAV, AIFF, FLAC, Ogg Vorbis). The
@@ -47,7 +47,8 @@ Run the engine as the box does: `tinbox-engine run --state <folder> --media <fol
 command> [--journal <folder>] [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for
 everything that happens. `--output null` plays to nobody at the clock's pace; on a machine with
 PipeWire the command is `"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -"`.
-With `--journal` every clip that leaves the air is written down for the agent to report.
+With `--journal` every clip that goes on air and every clip that leaves it is written down for the
+agent to report.
 
 ## The engine
 
@@ -107,11 +108,15 @@ In real time (`run`), two threads with a ring between them, and a third for the 
   days from yesterday to the day after tomorrow (UTC) are read; those not ended play as one log,
   three at most. A file that cannot be read changes nothing and is said once; a file taken away
   takes its day with it.
-- `journal.rs`: the as-run journal. Every `Event::Ended` becomes a line (`tinbox_control::journal::
-  Aired`: first frame in ms since 1970, entry, part, item, edition, played ms up to where the next
-  clip took over, ending) in `<journal>/<ten digits>.jsonl`. A thread of its own writes; the
-  rendering side hands a line to a queue of 1,024 and never waits. A file is closed at 256 KiB and
-  the newest 64 are kept, so the journal is 16 MiB at most (about three months of radio). A line is
+- `journal.rs`: the journal of what went on air and what left it. A clip is two lines
+  (`tinbox_control::journal::Line`, tagged on `kind`): `started` when its first frame is rendered
+  (`Started`: first frame in ms since 1970, entry, part, item, edition) and `ended` when it handed
+  over (`Aired`: the same, with played ms up to where the next clip took over and the ending). The
+  two carry the same instant, which is how a reader pairs them; the newest `started` without its
+  `ended` is what is on air. Nothing else is a line. They go to `<journal>/<ten digits>.jsonl`. A
+  thread of its own writes; the rendering side hands a line to a queue of 1,024 and never waits. A
+  file is closed at 256 KiB and the newest 64 are kept, so the journal is 16 MiB at most (some two
+  months of radio, far more than the agent is ever behind). A line is
   on the disk (`sync_data`) before the next is taken. After a start the engine goes on in the
   newest file when that ends with a whole line, else in the next number: a line a power cut cut
   off is never added to. A disk that takes nothing costs lines, which are counted and said, never
@@ -121,7 +126,8 @@ In real time (`run`), two threads with a ring between them, and a third for the 
 - Not there yet: PipeWire without `pw-cat` in between (the latency through the pipe, about 200 ms,
   must be measured on the box and given as `--latency-ms`), the control socket beyond its
   messages, stopping on a signal at a hard cut (today the process is ended, and the clip on air at
-  that moment is never written to the journal), a second output for the stream encoder, and
+  that moment is in the journal as started and never as ended), a second output for the stream
+  encoder, and
   preloading the next file.
 
 ## The agent
@@ -163,7 +169,8 @@ real folder and tokio's paused clock.
   - Day files older than the day before the first one listed are removed.
   - Everything kept is bounded by the manifest: one manifest, its logs, a count per broken file.
 - `journal.rs`: reads the engine's journal from where the last look ended (`Cursor`: a file's
-  number and a place in it), whole lines only, 500 at a look. What is not a line is counted and
+  number and a place in it), whole lines only (`Line`: started or ended), 500 at a look. What is
+  not a line is counted and
   passed over; a file gone before it was read (`missed`) and a journal that is not the one read
   before (`made_new`: lower numbers, or a file shorter than what was read of it) are told apart.
 - `outbox.rs`: `outbox.db` in `--data`, SQLite (rusqlite with SQLite built in; WAL, a transaction
@@ -172,10 +179,12 @@ real folder and tokio's paused clock.
   entries read from it, so a line becomes an entry once. The outbox is made new, with a new random
   name (`OutboxId`), on a first start, when it was another box's (`enrol --replace`: what that box
   had to say is dropped), and when the file is no database any more (kept as `outbox.db.broken`).
-  What aired and readings are counted apart (`light` marks a reading), so numbers that pile up
-  through a long outage never push out what aired: at most 100,000 entries of what aired and
-  20,000 readings; the oldest of each go first, counted and said. The file's format is 2; a
-  format 1 file (before readings) is brought up in place.
+  A journal line that ended is an `as_run` entry, one that started an `on_air` entry. What aired
+  is counted apart from the light entries (`light` marks a reading and an `on_air`: both say how
+  things stood at one moment), so what piles up through a long outage never pushes out what
+  aired: at most 100,000 entries of what aired and 20,000 light ones; the oldest of each go
+  first, counted and said. The file's format is 2; a format 1 file (before readings) is brought
+  up in place.
 - `vitals.rs`: how the machine is doing. `LinuxMachine` reads `/proc/meminfo`, `/proc/loadavg`,
   `/proc/uptime`, the hottest of `/sys/class/thermal/thermal_zone*/temp` and the room on the
   disk the audio is on (`statvfs` of `--media`); what a machine does not say is left out, never
@@ -222,6 +231,8 @@ real folder and tokio's paused clock.
     by it.
   - A new outbox reports what airs from then on, never what the journal held before: that was
     another box's, or went up under another name already.
+  - A clip is told twice: when it goes on air (at the next look at the journal, every 5 s, so
+    the cloud knows what plays now) and when it has left the air, with how long it played.
   - No line, or a box the cloud no longer knows: the entries wait (2 s, 4 s ... 5 minutes between
     tries) and nothing is said here, because `sync.rs` says it. Said once when the cloud has them:
     how many.

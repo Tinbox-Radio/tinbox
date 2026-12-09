@@ -1,5 +1,6 @@
-//! The as-run journal: every clip that leaves the air becomes a line in a file, for the
-//! agent to report. See `tinbox_control::journal` for the files and the line.
+//! The as-run journal: every clip becomes a line in a file when it goes on air and another
+//! when it leaves, for the agent to report. See `tinbox_control::journal` for the files and
+//! the lines.
 //!
 //! The rendering side hands a line over and never waits: lines go through a queue of a
 //! fixed length to a thread of their own, which is the only one that touches the disk. A
@@ -20,7 +21,7 @@ use std::{
 use tinbox_contract::box_v1::{AirEnding, AirPart};
 use tinbox_control::{
     encode,
-    journal::{Aired, MAX_LINE, file_name, number_of},
+    journal::{Aired, Line, MAX_LINE, Started, file_name, number_of},
 };
 
 use crate::{
@@ -38,7 +39,7 @@ pub struct Limits {
 }
 
 impl Default for Limits {
-    /// About 1,300 lines to a file, a day or two of radio; with 64 files some three
+    /// About 800 clips to a file (two lines each), a day of radio; with 64 files some two
     /// months, in 16 MiB at most.
     fn default() -> Self {
         Self {
@@ -48,43 +49,55 @@ impl Default for Limits {
     }
 }
 
-/// Lines waiting for the disk. A day has about a thousand.
+/// Lines waiting for the disk. A day has about two thousand.
 const QUEUE: usize = 1024;
 
-/// What an event is in the journal: a clip that left the air is a line, nothing else is.
+/// The contract's word for a part.
+const fn part_of(part: Part) -> AirPart {
+    match part {
+        Part::Clip => AirPart::Clip,
+        Part::Intro => AirPart::Intro,
+        Part::Bulletin => AirPart::Bulletin,
+        Part::StaleBulletin => AirPart::StaleBulletin,
+        Part::Outro => AirPart::Outro,
+        Part::Fallback => AirPart::Fallback,
+        Part::Filler => AirPart::Filler,
+    }
+}
+
+/// What an event is in the journal: a clip that goes on air is a line, a clip that left
+/// the air is one, and nothing else is.
 #[must_use]
-pub fn line_of(event: &Event) -> Option<Aired> {
-    let Event::Ended {
-        what,
-        started,
-        played,
-        how,
-        ..
-    } = event
-    else {
-        return None;
-    };
-    Some(Aired {
-        at_ms: started.unix_ms(),
-        entry_id: what.entry.as_deref().map(str::to_owned),
-        part: match what.part {
-            Part::Clip => AirPart::Clip,
-            Part::Intro => AirPart::Intro,
-            Part::Bulletin => AirPart::Bulletin,
-            Part::StaleBulletin => AirPart::StaleBulletin,
-            Part::Outro => AirPart::Outro,
-            Part::Fallback => AirPart::Fallback,
-            Part::Filler => AirPart::Filler,
-        },
-        item_id: what.item_id.to_string(),
-        edition_id: what.edition_id.as_deref().map(str::to_owned),
-        played_ms: played / FRAMES_PER_MS,
-        ending: match how {
-            Ending::Complete => AirEnding::Complete,
-            Ending::Trimmed => AirEnding::Trimmed,
-            Ending::Failed => AirEnding::Failed,
-        },
-    })
+pub fn line_of(event: &Event) -> Option<Line> {
+    match event {
+        Event::Started { at, what } => Some(Line::Started(Started {
+            at_ms: at.unix_ms(),
+            entry_id: what.entry.as_deref().map(str::to_owned),
+            part: part_of(what.part),
+            item_id: what.item_id.to_string(),
+            edition_id: what.edition_id.as_deref().map(str::to_owned),
+        })),
+        Event::Ended {
+            what,
+            started,
+            played,
+            how,
+            ..
+        } => Some(Line::Ended(Aired {
+            at_ms: started.unix_ms(),
+            entry_id: what.entry.as_deref().map(str::to_owned),
+            part: part_of(what.part),
+            item_id: what.item_id.to_string(),
+            edition_id: what.edition_id.as_deref().map(str::to_owned),
+            played_ms: played / FRAMES_PER_MS,
+            ending: match how {
+                Ending::Complete => AirEnding::Complete,
+                Ending::Trimmed => AirEnding::Trimmed,
+                Ending::Failed => AirEnding::Failed,
+            },
+        })),
+        Event::Failed { .. } | Event::Skipped { .. } | Event::Silence { .. } => None,
+    }
 }
 
 /// The file being written.
@@ -172,8 +185,8 @@ impl Writer {
 
     /// Appends a line, and has it on the disk before it returns. After an error the next
     /// line starts afresh: the folder is made again, the newest file found again.
-    pub fn write(&mut self, aired: &Aired) -> io::Result<()> {
-        let line = encode(aired).map_err(io::Error::other)?;
+    pub fn write(&mut self, line: &Line) -> io::Result<()> {
+        let line = encode(line).map_err(io::Error::other)?;
         if line.len() > MAX_LINE {
             return Err(io::Error::other("a line too long for the journal"));
         }
@@ -209,7 +222,7 @@ impl Writer {
 /// The journal as the rendering side sees it: somewhere to put a line without waiting.
 #[derive(Debug)]
 pub struct Journal {
-    lines: Option<SyncSender<Aired>>,
+    lines: Option<SyncSender<Line>>,
     problems: Receiver<String>,
     writing: Option<JoinHandle<()>>,
     /// Lines the queue had no room for.
@@ -222,7 +235,7 @@ impl Journal {
     /// Starts the thread that writes to `folder`. The folder is made when the first line
     /// comes; a folder that cannot be written is a problem said then, not now.
     pub fn start(folder: &Path, limits: Limits) -> io::Result<Self> {
-        let (lines, queue) = sync_channel::<Aired>(QUEUE);
+        let (lines, queue) = sync_channel::<Line>(QUEUE);
         // A problem is said once until a line is written again, so a few places are plenty.
         let (say, problems) = sync_channel::<String>(8);
         let unwritten = Arc::new(AtomicU64::new(0));
@@ -234,8 +247,8 @@ impl Journal {
                 let unwritten = Arc::clone(&unwritten);
                 move || {
                     let mut failing = false;
-                    for aired in queue {
-                        match writer.write(&aired) {
+                    for line in queue {
+                        match writer.write(&line) {
                             Ok(()) => failing = false,
                             Err(e) => {
                                 unwritten.fetch_add(1, Ordering::Relaxed);
@@ -260,13 +273,13 @@ impl Journal {
     /// Takes an event in, when it is one for the journal. Never waits: with the queue
     /// full, or the writing thread gone, the line is lost and counted.
     pub fn note(&mut self, event: &Event) {
-        let Some(aired) = line_of(event) else {
+        let Some(line) = line_of(event) else {
             return;
         };
         let taken = self
             .lines
             .as_ref()
-            .is_some_and(|lines| lines.try_send(aired).is_ok());
+            .is_some_and(|lines| lines.try_send(line).is_ok());
         if !taken {
             self.lost += 1;
         }
@@ -334,15 +347,30 @@ mod tests {
         }
     }
 
-    fn line(n: u64) -> Aired {
-        Aired {
-            at_ms: 1_796_817_600_000 + n,
-            ..line_of(&ended("itm_song", Part::Clip, Ending::Complete)).unwrap()
+    fn started(item: &str, part: Part) -> Event {
+        let Event::Ended { what, started, .. } = ended(item, part, Ending::Complete) else {
+            panic!("ended() makes an end");
+        };
+        Event::Started { at: started, what }
+    }
+
+    /// What a clip's end is in the journal.
+    fn aired(event: &Event) -> Aired {
+        match line_of(event) {
+            Some(Line::Ended(aired)) => aired,
+            other => panic!("expected the line of an end, got {other:?}"),
         }
     }
 
+    fn line(n: u64) -> Line {
+        Line::Ended(Aired {
+            at_ms: 1_796_817_600_000 + n,
+            ..aired(&ended("itm_song", Part::Clip, Ending::Complete))
+        })
+    }
+
     /// Every line in the folder, in the order of the files, and the files' numbers.
-    fn read(folder: &Path) -> (Vec<Aired>, Vec<u64>) {
+    fn read(folder: &Path) -> (Vec<Line>, Vec<u64>) {
         let mut numbers: Vec<u64> = fs::read_dir(folder)
             .unwrap()
             .map(|entry| number_of(entry.unwrap().file_name().to_str().unwrap()).unwrap())
@@ -353,7 +381,7 @@ mod tests {
             .flat_map(|number| {
                 let text = fs::read_to_string(folder.join(file_name(*number))).unwrap();
                 text.lines()
-                    .map(|line| decode::<Aired>(line).unwrap())
+                    .map(|line| decode::<Line>(line).unwrap())
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -361,8 +389,8 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_that_left_the_air_is_a_line_and_nothing_else_is() {
-        let song = line_of(&ended("itm_song", Part::Clip, Ending::Complete)).unwrap();
+    fn a_clip_is_a_line_when_it_starts_and_one_when_it_left_the_air_and_nothing_else_is() {
+        let song = aired(&ended("itm_song", Part::Clip, Ending::Complete));
         assert_eq!(
             song,
             Aired {
@@ -377,12 +405,23 @@ mod tests {
                 ending: AirEnding::Complete,
             }
         );
-        let news = line_of(&ended("fe_9", Part::StaleBulletin, Ending::Trimmed)).unwrap();
+        // Its start names the same clip by the same first frame.
+        assert_eq!(
+            line_of(&started("itm_song", Part::Clip)),
+            Some(Line::Started(Started {
+                at_ms: song.at_ms,
+                entry_id: song.entry_id.clone(),
+                part: song.part,
+                item_id: song.item_id.clone(),
+                edition_id: None,
+            }))
+        );
+        let news = aired(&ended("fe_9", Part::StaleBulletin, Ending::Trimmed));
         assert_eq!(
             (news.part, news.edition_id.as_deref(), news.ending),
             (AirPart::StaleBulletin, Some("fe_9"), AirEnding::Trimmed)
         );
-        let emergency = line_of(&ended("itm_x", Part::Filler, Ending::Failed)).unwrap();
+        let emergency = aired(&ended("itm_x", Part::Filler, Ending::Failed));
         assert_eq!(
             (emergency.part, emergency.entry_id, emergency.ending),
             (AirPart::Filler, None, AirEnding::Failed)
@@ -393,11 +432,19 @@ mod tests {
             (Part::Outro, AirPart::Outro),
             (Part::Fallback, AirPart::Fallback),
         ] {
-            assert_eq!(
-                line_of(&ended("a", part, Ending::Complete)).unwrap().part,
-                word
-            );
+            assert_eq!(aired(&ended("a", part, Ending::Complete)).part, word);
+            let Some(Line::Started(start)) = line_of(&started("a", part)) else {
+                panic!("a start is a line");
+            };
+            assert_eq!(start.part, word);
         }
+        let Some(Line::Started(emergency)) = line_of(&started("itm_x", Part::Filler)) else {
+            panic!("a start is a line");
+        };
+        assert_eq!(
+            (emergency.part, emergency.entry_id),
+            (AirPart::Filler, None)
+        );
 
         let what = OnAir {
             entry: None,
@@ -406,10 +453,6 @@ mod tests {
             edition_id: None,
         };
         for other in [
-            Event::Started {
-                at: NOON,
-                what: what.clone(),
-            },
             Event::Failed {
                 at: NOON,
                 what,
@@ -595,8 +638,15 @@ mod tests {
         drop(journal);
         let (lines, _) = read(&folder);
         assert_eq!(lines.len(), 200);
-        assert_eq!(lines[0].item_id, "itm_0");
-        assert_eq!(lines[199].item_id, "itm_199");
+        let items: Vec<&str> = lines
+            .iter()
+            .map(|line| match line {
+                Line::Ended(aired) => aired.item_id.as_str(),
+                Line::Started(started) => started.item_id.as_str(),
+            })
+            .collect();
+        assert_eq!(items[0], "itm_0");
+        assert_eq!(items[199], "itm_199");
     }
 
     #[test]

@@ -47,8 +47,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   to read from the station's studio devices, a `DevicePlan` each with the address, the SNMP
   version and community, how often, and per reading a metric, an `Oid`, `scale`, `offset` and
   `step`; it carries communities, so neither side ever logs a manifest); `OutboxBatch`
-  and `OutboxAck`. An outbox entry is `as_run` (one clip that went on air: which part of which
-  log entry, for how long, how it ended), `reading` or `alarm`. Sequence numbers count within
+  and `OutboxAck`. An outbox entry is `as_run` (one clip that went on air, reported when it has
+  ended: which part of which log entry, for how long, how it ended), `on_air` (the same clip
+  reported when it starts, without what is only known at its end; its `at` is the `at` of the
+  `as_run` that follows, and may lie a moment ahead), `reading` or `alarm`. Sequence numbers count within
   the batch's `outboxId`, which a box draws anew when it starts counting again, so a new disk
   never writes over what the old one reported. A batch says when it left by the box's own clock
   (`sentAt`): the cloud reads that against its own clock, which is how a box's clock being off
@@ -97,7 +99,7 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   nor a private key is ever stored. `box` also holds how far the box's clock was off at its last
   report (`clock_offset_ms`, ahead is positive, with `clock_checked_at`). `reading_now` is the
   newest reading per box, source and metric (the box itself, or a device's id): what the watch,
-  the box's page and the device list read, so none searches `box_entry`. `box_entry` is trimmed by the API's watch (readings after 35 days, the
+  the box's page and the device list read, so none searches `box_entry`. `box_entry` is trimmed by the API's watch (readings and `on_air` entries after 35 days, the
   rest after 400); `reading_now` and `play` are not.
 - A feed (`schema/programming.ts`) also says how its bulletin arrives (`source`, the sealed
   `source_secret`, `check_every_min`), when one is good to air (`fresh_rule`, `max_age_min`,

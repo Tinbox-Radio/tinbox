@@ -1,4 +1,5 @@
-//! The engine's as-run journal: what went on air, a line for every clip when it ends.
+//! The engine's as-run journal: what went on air, a line for every clip when it starts and
+//! one when it ends ([`Line`]).
 //!
 //! The engine appends to numbered files in a folder (`0000000001.jsonl`, then the next
 //! number when a file is full) and keeps the newest files only, so the journal has a
@@ -15,6 +16,30 @@ pub const SUFFIX: &str = ".jsonl";
 
 /// A line is never longer than this; a longer one is not a line of the journal.
 pub const MAX_LINE: usize = 4096;
+
+/// One clip that goes on air, written when its first frame is given to the output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Started {
+    /// Its first frame, in milliseconds since 1970. The engine prepares sound a little
+    /// before it is heard, so this can lie a moment ahead of the line being written.
+    pub at_ms: u64,
+    /// The day log's entry; `None` for the emergency list.
+    pub entry_id: Option<String>,
+    pub part: AirPart,
+    pub item_id: String,
+    /// Which bulletin, when it is one.
+    pub edition_id: Option<String>,
+}
+
+/// A line of the journal. A clip gets two: one when it starts, and one when it has left
+/// the air, with the same first frame.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Line {
+    Started(Started),
+    Ended(Aired),
+}
 
 /// One clip that went on air, written when it left the air.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +91,16 @@ mod tests {
         }
     }
 
+    fn start_of(aired: &Aired) -> Started {
+        Started {
+            at_ms: aired.at_ms,
+            entry_id: aired.entry_id.clone(),
+            part: aired.part,
+            item_id: aired.item_id.clone(),
+            edition_id: aired.edition_id.clone(),
+        }
+    }
+
     #[test]
     fn a_line_is_one_line_and_reads_back_as_it_was_written() -> Result<(), serde_json::Error> {
         let news = Aired {
@@ -83,10 +118,12 @@ mod tests {
             ..song()
         };
         for aired in [song(), news, emergency] {
-            let line = encode(&aired)?;
-            assert_eq!(line.matches('\n').count(), 1);
-            assert!(line.len() < MAX_LINE);
-            assert_eq!(decode::<Aired>(&line)?, aired);
+            for written in [Line::Started(start_of(&aired)), Line::Ended(aired)] {
+                let line = encode(&written)?;
+                assert_eq!(line.matches('\n').count(), 1);
+                assert!(line.len() < MAX_LINE);
+                assert_eq!(decode::<Line>(&line)?, written);
+            }
         }
         Ok(())
     }
@@ -95,20 +132,37 @@ mod tests {
     fn the_line_is_spelled_in_snake_case_with_the_contract_s_words() -> Result<(), serde_json::Error>
     {
         assert_eq!(
-            encode(&song())?,
-            "{\"at_ms\":1799647200000,\"entry_id\":\"sen_01\",\"part\":\"clip\",\
-             \"item_id\":\"itm_01\",\"edition_id\":null,\"played_ms\":178000,\
-             \"ending\":\"complete\"}\n"
+            encode(&Line::Ended(song()))?,
+            "{\"kind\":\"ended\",\"at_ms\":1799647200000,\"entry_id\":\"sen_01\",\
+             \"part\":\"clip\",\"item_id\":\"itm_01\",\"edition_id\":null,\
+             \"played_ms\":178000,\"ending\":\"complete\"}\n"
+        );
+        assert_eq!(
+            encode(&Line::Started(start_of(&song())))?,
+            "{\"kind\":\"started\",\"at_ms\":1799647200000,\"entry_id\":\"sen_01\",\
+             \"part\":\"clip\",\"item_id\":\"itm_01\",\"edition_id\":null}\n"
         );
         Ok(())
     }
 
     #[test]
     fn a_line_with_something_unknown_in_it_is_not_taken() {
-        let line = "{\"at_ms\":1,\"entry_id\":null,\"part\":\"clip\",\"item_id\":\"a\",\
-                    \"edition_id\":null,\"played_ms\":1,\"ending\":\"complete\",\"more\":1}";
-        assert!(decode::<Aired>(line).is_err());
-        assert!(decode::<Aired>("{\"at_ms\":1}").is_err());
+        let ended = "{\"kind\":\"ended\",\"at_ms\":1,\"entry_id\":null,\"part\":\"clip\",\
+                     \"item_id\":\"a\",\"edition_id\":null,\"played_ms\":1,\"ending\":\"complete\"}";
+        assert!(decode::<Line>(ended).is_ok());
+        let more = ended.replace('}', ",\"more\":1}");
+        assert!(decode::<Line>(&more).is_err());
+        let started = "{\"kind\":\"started\",\"at_ms\":1,\"entry_id\":null,\"part\":\"clip\",\
+                       \"item_id\":\"a\",\"edition_id\":null}";
+        assert!(decode::<Line>(started).is_ok());
+        // A start does not say how the clip ended, and an end does not go without it.
+        let with_ending = started.replace('}', ",\"played_ms\":1,\"ending\":\"complete\"}");
+        assert!(decode::<Line>(&with_ending).is_err());
+        assert!(decode::<Line>(&ended.replace(",\"played_ms\":1", "")).is_err());
+        // A line that does not say what it is, or says something else, is not one.
+        assert!(decode::<Line>(&ended.replace("\"kind\":\"ended\",", "")).is_err());
+        assert!(decode::<Line>(&ended.replace("ended", "skipped")).is_err());
+        assert!(decode::<Line>("{\"kind\":\"ended\",\"at_ms\":1}").is_err());
     }
 
     #[test]

@@ -266,7 +266,7 @@ fn a_day_of_tones(state_folder: &Path, media_folder: &Path, started: DateTime<Ut
 }
 
 /// Has the engine play for three and a half seconds in real time, to nobody, and write
-/// down what left the air. Gives its report.
+/// down what went on air and what left it. Gives its report.
 fn play(state_folder: &Path, media_folder: &Path, journal: &Path) -> String {
     let mut live = Live::new(state_folder, media_folder, Sink::Null);
     live.journal = Some(journal.to_owned());
@@ -332,6 +332,12 @@ async fn what_the_engine_played_reaches_the_cloud() {
         .filter(|line| line.contains(" ended clip ") || line.contains(" was cut clip "))
         .count();
     assert!(ended >= 1, "{report}");
+    let begun = report
+        .lines()
+        .filter(|line| line.contains(" started clip "))
+        .count();
+    // The one on air when the engine stopped began and did not end.
+    assert_eq!(begun, ended + 1, "{report}");
     assert!(!report.contains("journal:"), "{report}");
 
     // The agent reports it, and has nothing left to say.
@@ -358,11 +364,12 @@ async fn what_the_engine_played_reaches_the_cloud() {
         name.len() == 16 && name.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "{name}"
     );
+    // Every clip is told when it goes on air, and again when it has left it.
     let entries = batch["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), ended, "{report}");
+    assert_eq!(entries.len(), begun + ended, "{report}");
+    let mut on_air: Option<&Value> = None;
     for (index, entry) in entries.iter().enumerate() {
         assert_eq!(entry["seq"], index as u64 + 1);
-        assert_eq!(entry["kind"], "as_run");
         assert_eq!(entry["part"], "clip");
         assert_eq!(entry["itemId"], "itm_song");
         assert_eq!(entry["editionId"], Value::Null);
@@ -373,9 +380,25 @@ async fn what_the_engine_played_reaches_the_cloud() {
                 && at <= started + chrono::TimeDelta::seconds(10),
             "{at} from {started}"
         );
-        let played = entry["playedMs"].as_u64().unwrap();
-        assert!((1..=1_500).contains(&played), "{entry}");
+        match entry["kind"].as_str().unwrap() {
+            "on_air" => {
+                assert!(on_air.is_none(), "{entries:?}");
+                assert!(entry.get("playedMs").is_none() && entry.get("ending").is_none());
+                on_air = Some(entry);
+            }
+            "as_run" => {
+                // The one that went on air before it, at the same instant.
+                let its_start = on_air.take().unwrap();
+                assert_eq!(its_start["at"], entry["at"]);
+                assert_eq!(its_start["entryId"], entry["entryId"]);
+                let played = entry["playedMs"].as_u64().unwrap();
+                assert!((1..=1_500).contains(&played), "{entry}");
+            }
+            other => panic!("an entry of kind {other}: {entry}"),
+        }
     }
+    // The newest thing the cloud knows is the clip that was on air when the engine stopped.
+    assert!(on_air.is_some(), "{entries:?}");
     assert!(
         entries
             .iter()

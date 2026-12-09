@@ -5,8 +5,8 @@
 //! ([`StateFolder`]) every few seconds; a second thread moves the audio to the output
 //! ([`Pump`]). Between them is the ring: about half a second rendered ahead, which is the
 //! time the rendering side may be held up (a file that opens slowly, a day log being read)
-//! before anyone hears it. A third thread writes what left the air to the journal
-//! ([`Journal`]), when the engine is given a folder for it.
+//! before anyone hears it. A third thread writes what goes on air and what left it to the
+//! journal ([`Journal`]), when the engine is given a folder for it.
 
 use std::{
     io::{self, Write},
@@ -49,8 +49,8 @@ pub struct Live {
     /// The folder of audio files, named by their SHA-256.
     pub media: PathBuf,
     pub sink: Sink,
-    /// The folder what left the air is written to, for the agent to report. `None`:
-    /// nothing is written down.
+    /// The folder what goes on air and what left it is written to, for the agent to
+    /// report. `None`: nothing is written down.
     pub journal: Option<PathBuf>,
     /// Frames between the output taking a frame and the ear. `None`: what the output says.
     pub latency: Option<u64>,

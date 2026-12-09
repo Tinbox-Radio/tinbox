@@ -156,7 +156,10 @@
   enrolled again with another key, is refused whatever token it holds. Every way signing in can
   fail answers the same 401, and any box id gets a challenge, so nothing says which boxes exist.
   Only the on-air box's reports become `play` rows (source `box`, library items that sounded);
-  a standby's are kept in `box_entry` and count for nothing. A reading of the box itself (source
+  a standby's are kept in `box_entry` and count for nothing. A play is made from an `as_run`
+  entry, which comes when a clip has ended. An `on_air` entry comes when a clip starts and is
+  only kept: the newest one of the on-air box, as long as no `as_run` entry with the same `at`
+  followed it, is what the station plays now. A reading of the box itself (source
   `box`, a metric of `BoxMetric`) also becomes the newest of its kind in `reading_now`
   (`noteReadings`: a backlog that arrives late never replaces a newer number), and every batch
   measures the box's clock against ours (`sentAt` minus now). A box in the list for people
@@ -201,7 +204,7 @@
   `watchOnce` looks at every station (`watchStation`, under an advisory lock per station, so
   several watchers may run), `sendDueNotices` mails what the look wrote, `pruneAlerts` clears
   what has been over for 400 days and `pruneBoxEntries` (`services/boxes.ts`) what boxes
-  reported: readings after 35 days, everything else after 400. A notice is a row written in the alert's own transaction and
+  reported: readings and `on_air` entries after 35 days, everything else after 400. A notice is a row written in the alert's own transaction and
   claimed before it is sent (1, 2, 4, 8 minutes between tries, five tries): one may arrive
   twice, none is lost. What breaks is reported by station or notice id, never with an address.
   Boxes, their own numbers (`healthFindings` over `reading_now`), devices (`deviceFindings` over the same table) and streams are asked about in every round (a row or two each), feeds as often as
@@ -237,8 +240,8 @@
 - `box-agent.test.ts` runs the built Rust agent (`tinbox-agent`) against the API listening on a
   local port: enrol, sign in, fetch a station's days and audio, a new bulletin, a revoked box. For
   what aired it also runs the built engine (`tinbox-engine`) for four seconds in real time on what
-  the agent fetched, and checks that every clip that left the air is a `box_entry` and every song
-  among them a `play`. It also lets the agent `run` until its own numbers show as the box's
+  the agent fetched, and checks that every clip that went on air and every clip that left it is a
+  `box_entry`, and every song that left it a `play`. It also lets the agent `run` until its own numbers show as the box's
   health, and stops it as a service manager would. It is skipped where the agent is not built (that one test where the engine
   is not); CI's end-to-end job builds both and sets `TINBOX_REQUIRE_AGENT=1`. A change to
   `/box/v1` that the agent does not follow fails there.

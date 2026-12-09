@@ -8,7 +8,7 @@ use std::{fs, io::Write, time::Duration};
 
 use tinbox_control::{
     encode,
-    journal::{Aired, file_name},
+    journal::{Aired, Line, file_name},
 };
 use tinbox_testkit::Scratch;
 
@@ -16,7 +16,7 @@ use super::*;
 use crate::{
     outbox::{
         MOST, Opened,
-        tests::{aired, mend, names, spoil},
+        tests::{aired, left, mend, names, spoil, started},
     },
     testing::{FakeCloud, Fault, t0},
     vitals::{
@@ -76,7 +76,7 @@ impl Rig {
     }
 
     /// The engine writes lines to a file of its journal.
-    fn write_to(&self, file: u64, lines: &[Aired]) {
+    fn write_to(&self, file: u64, lines: &[Line]) {
         fs::create_dir_all(self.scratch.join("journal")).unwrap();
         let mut journal = fs::OpenOptions::new()
             .append(true)
@@ -125,7 +125,8 @@ impl Rig {
     }
 
     /// What the cloud holds of an outbox, a line an entry: `<number> <metric> <value>` for
-    /// a reading, `<number> <item>` for what aired.
+    /// a reading, `<number> on air <item>` for a clip that went on air, `<number> <item>`
+    /// for what aired.
     fn lines(&self, outbox: &str) -> Vec<String> {
         self.cloud
             .inner()
@@ -143,6 +144,7 @@ impl Rig {
                                 entry["value"]
                             )
                         }
+                        "on_air" => format!("{seq} on air {}", entry["itemId"].as_str().unwrap()),
                         _ => format!("{seq} {}", entry["itemId"].as_str().unwrap()),
                     })
                     .collect()
@@ -551,10 +553,10 @@ async fn what_is_wrong_with_the_journal_is_said_and_the_rest_is_reported() {
     );
     // The engine started again after a power cut, and goes on in the next file. An entry
     // without an item is no entry of the contract.
-    let nameless = Aired {
+    let nameless = Line::Ended(Aired {
         item_id: String::new(),
-        ..aired(1)
-    };
+        ..left(1)
+    });
     rig.write_to(2, &[nameless, aired(2)]);
     rig.after(LOOK_EVERY).await;
     assert_eq!(
@@ -814,8 +816,10 @@ async fn readings_that_go_for_want_of_room_are_said_when_that_begins_and_what_ai
     }
     assert_eq!(
         rig.take_said(),
-        ["reports: the outbox holds as many readings as it keeps; \
-          the oldest go as new ones come, what aired stays"]
+        [
+            "reports: the outbox holds as many readings and starts of clips as it keeps; \
+          the oldest go as new ones come, what aired stays"
+        ]
     );
     // Ten readings and the two clips.
     assert_eq!(rig.waiting(), 12);
@@ -824,6 +828,63 @@ async fn readings_that_go_for_want_of_room_are_said_when_that_begins_and_what_ai
     let held = rig.lines(FIRST);
     assert_eq!(&held[..2], ["8 itm_0", "9 itm_1"]);
     assert_eq!(held.len(), 12);
+    assert_eq!(rig.waiting(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clip_is_told_when_it_goes_on_air_and_again_when_it_has_left_it() {
+    let mut rig = Rig::new("on-air").await;
+    rig.write_to(1, &[started(0)]);
+    assert_eq!(rig.settle().await, LOOK_EVERY);
+    assert_eq!(rig.sent(), ["outbox 1..1"]);
+    assert_eq!(rig.lines(FIRST), ["1 on air itm_0"]);
+    // Three minutes on it hands over to the next one.
+    rig.write_to(1, &[aired(0), started(1)]);
+    rig.after(LOOK_EVERY).await;
+    assert_eq!(rig.sent(), ["outbox 2..3"]);
+    assert_eq!(
+        rig.lines(FIRST),
+        ["1 on air itm_0", "2 itm_0", "3 on air itm_1"]
+    );
+    assert!(rig.take_said().is_empty());
+    assert_eq!(rig.waiting(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_went_on_air_goes_for_want_of_room_like_readings_and_what_aired_stays() {
+    let mut rig = Rig::new("on-air-full").await;
+    rig.reports.outbox.keep_at_most(MOST, 3);
+    // A night without the cloud: clip after clip starts and ends.
+    for n in 0..6 {
+        rig.cloud.fail("outbox", Fault::Unreachable);
+        rig.write_to(1, &[started(n), aired(n)]);
+        rig.after(LOOK_EVERY).await;
+    }
+    // Said when it began, and not for every clip after that.
+    assert_eq!(
+        rig.take_said(),
+        [
+            "reports: the outbox holds as many readings and starts of clips as it keeps; \
+          the oldest go as new ones come, what aired stays"
+        ]
+    );
+    assert_eq!(rig.waiting(), 9);
+    rig.cloud.works_again();
+    rig.after(Duration::from_mins(5)).await;
+    assert_eq!(
+        rig.lines(FIRST),
+        [
+            "2 itm_0",
+            "4 itm_1",
+            "6 itm_2",
+            "7 on air itm_3",
+            "8 itm_3",
+            "9 on air itm_4",
+            "10 itm_4",
+            "11 on air itm_5",
+            "12 itm_5"
+        ]
+    );
     assert_eq!(rig.waiting(), 0);
 }
 

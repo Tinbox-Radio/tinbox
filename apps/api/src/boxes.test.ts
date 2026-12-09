@@ -720,6 +720,34 @@ describe("a station's boxes", () => {
       expect((await plays()).length).toBe(6);
     });
 
+    test("a clip that goes on air is kept as told, and is a play only once it has ended", async () => {
+      const before = (await plays()).length;
+      const started = {
+        kind: "on_air",
+        seq: 21,
+        at: after(63 * MINUTE),
+        entryId: "sen_21",
+        part: "clip",
+        itemId: songs[21 % SONGS],
+        editionId: null,
+      };
+      const reply = await send(token, rack.id, [started]);
+      expect(OutboxAck.parse(await reply.json())).toEqual({ highestSeq: 21 });
+      expect((await kept(rack.id)).at(-1)).toBe("21 on_air");
+      expect((await plays()).length).toBe(before);
+      // What is only known when a clip has ended is no part of its start.
+      for (const over of [{ playedMs: 1000 }, { ending: "complete" }, { itemId: "" }, { part: "song" }]) {
+        expect((await send(token, rack.id, [{ ...started, seq: 23, ...over }])).status).toBe(400);
+      }
+      // Three minutes on it has left the air: the same instant, and now how long it played.
+      const ended = aired(22, { at: started.at, entryId: started.entryId, itemId: started.itemId });
+      expect(OutboxAck.parse(await (await send(token, rack.id, [ended])).json())).toEqual({ highestSeq: 22 });
+      const rows = await plays();
+      expect(rows.length).toBe(before + 1);
+      expect(rows.at(-1)).toMatchObject({ item_id: started.itemId, source_ref: `${rack.id}:${OUTBOX}:22` });
+      expect(rows.at(-1)?.started_at.toISOString()).toBe(started.at);
+    });
+
     test("a box standing by is heard, but its plays are not the station's", async () => {
       const before = (await plays()).length;
       const reply = await send(spareToken, spare.id, [aired(1), aired(2)]);
@@ -745,7 +773,7 @@ describe("a station's boxes", () => {
       for (const outboxId of ["", "short", "NOT-HEX-NOT-HEX-0", "0".repeat(33)]) {
         expect((await send(token, rack.id, [aired(31)], outboxId)).status).toBe(400);
       }
-      expect((await kept(rack.id)).length).toBe(11);
+      expect((await kept(rack.id)).length).toBe(13);
     });
 
     test("a box that starts counting again, on a new disk, loses nothing", async () => {
@@ -753,18 +781,18 @@ describe("a station's boxes", () => {
       const reply = await send(token, rack.id, [aired(1), aired(2, { ending: "trimmed" })], NEW_DISK);
       // The answer is about the new outbox: the old one's numbers are not its numbers.
       expect(OutboxAck.parse(await reply.json())).toEqual({ highestSeq: 2 });
-      expect((await kept(rack.id)).length).toBe(13);
+      expect((await kept(rack.id)).length).toBe(15);
       expect((await plays()).length).toBe(before + 2);
       // And the old outbox is still answered for itself.
       const old = await send(token, rack.id, [aired(20)]);
-      expect(OutboxAck.parse(await old.json())).toEqual({ highestSeq: 20 });
+      expect(OutboxAck.parse(await old.json())).toEqual({ highestSeq: 22 });
     });
 
     test("a full batch of a thousand entries is taken in one go", async () => {
       const entries = Array.from({ length: 1000 }, (_, index) => aired(100 + index));
       const reply = await send(token, rack.id, entries);
       expect(OutboxAck.parse(await reply.json())).toEqual({ highestSeq: 1099 });
-      expect((await kept(rack.id)).length).toBe(13 + 1000);
+      expect((await kept(rack.id)).length).toBe(15 + 1000);
       expect((await send(token, rack.id, [...entries, aired(1100)])).status).toBe(400);
     });
   });
