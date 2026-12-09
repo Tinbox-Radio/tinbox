@@ -83,7 +83,11 @@ describe("invitations", () => {
       body: {
         role: "member",
         stations: [
-          { id: stationId, roles: ["programmer"], permissions: ["station.view", "programming.edit", "bulletins.edit"] },
+          {
+            id: stationId,
+            roles: ["programmer"],
+            permissions: ["station.view", "programming.edit", "bulletins.edit", "alerts.acknowledge"],
+          },
         ],
       },
     });

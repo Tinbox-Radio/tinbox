@@ -1,0 +1,120 @@
+import { z } from "zod";
+
+/**
+ * Monitoring in words: a *check* looks at one thing a station depends on (a box, a feed) and
+ * says how it stands: a *finding*. Findings become *alerts*: one alert per thing and kind of
+ * trouble, open from the moment it goes wrong until it is right again. People are told when an
+ * alert opens, gets worse and is over.
+ *
+ * Everything here is pure: instants are milliseconds since 1970 and "now" is an input.
+ */
+
+/**
+ * How bad it is. A `warning` wants a look today (a bulletin is late, a source cannot be read);
+ * an `error` is what listeners hear, or will hear soon.
+ */
+export const SEVERITIES = ["warning", "error"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+/**
+ * How a check found its subject. `unknown`: the check cannot tell right now, so whatever was
+ * said before stands: nothing opens and nothing is called over.
+ */
+export type Level = "ok" | Severity | "unknown";
+
+/** What an alert is about. Streams and devices come with their own checks. */
+export const SUBJECT_KINDS = ["box", "feed", "stream", "device"] as const;
+export type SubjectKind = (typeof SUBJECT_KINDS)[number];
+
+export interface Subject {
+  kind: SubjectKind;
+  id: string;
+  /** Its name for people, as it is now. */
+  name: string;
+}
+
+const Instant = z.int().min(0);
+
+/**
+ * The facts behind an alert, by kind of trouble. They are kept with the alert and made into
+ * words when someone reads it (`describe`), so the wording can change without touching what is
+ * stored.
+ *
+ * - `box_silent`: the cloud has not heard from a box for too long.
+ * - `bulletin_late`: a feed's next airing has no bulletin that is good to air, and its deadline
+ *   has passed.
+ * - `source_failing`: Tinbox cannot read where a feed's bulletin comes from.
+ */
+export const AlertDetail = z.discriminatedUnion("code", [
+  z.strictObject({
+    code: z.literal("box_silent"),
+    role: z.enum(["on_air", "standby"]),
+    /** When the box last asked for anything; null when it never has since it enrolled. */
+    lastSeenAt: Instant.nullable(),
+  }),
+  z.strictObject({
+    code: z.literal("bulletin_late"),
+    airsAt: Instant,
+    deadline: Instant,
+    /** What the slot plays if nothing arrives. */
+    plays: z.enum(["bulletin", "stale_bulletin", "item", "nothing"]),
+  }),
+  z.strictObject({
+    code: z.literal("source_failing"),
+    /** How many looks at the source failed in a row. */
+    failures: z.int().min(1),
+    /** Why, in words written for people; never a raw error. */
+    error: z.string().max(500).nullable(),
+  }),
+]);
+export type AlertDetail = z.infer<typeof AlertDetail>;
+export type AlertCode = AlertDetail["code"];
+
+export const ALERT_CODES = ["box_silent", "bulletin_late", "source_failing"] as const satisfies readonly AlertCode[];
+
+/** What one check says about one subject, now. */
+export type Finding =
+  | { subject: Subject; code: AlertCode; level: "ok" | "unknown" }
+  | {
+      subject: Subject;
+      code: AlertCode;
+      level: Severity;
+      /** When the trouble began, as far as the check knows. */
+      since: number | null;
+      detail: AlertDetail;
+    };
+
+/** A finding that says something is wrong. */
+export type Problem = Extract<Finding, { level: Severity }>;
+
+/** An alert that is open, as `reconcile` needs to know it. */
+export interface OpenAlert {
+  id: string;
+  code: string;
+  subjectId: string;
+  subjectName: string;
+  severity: Severity;
+  since: number | null;
+  /** The stored facts, as they were read: compared, never trusted. */
+  detail: unknown;
+  /** Since when every look found it right again; null while it is wrong. */
+  recoveringSince: number | null;
+}
+
+/** Why an alert is over. `gone`: what it was about is no longer watched (a box taken away, a feed archived). */
+export type Resolution = "recovered" | "gone";
+
+/**
+ * What to do to the stored alerts. `open`, `worse` and a `resolve` that is `recovered` are worth
+ * telling people; the others only keep the record right.
+ */
+export type Change =
+  | { kind: "open"; finding: Problem }
+  | { kind: "worse"; alertId: string; finding: Problem }
+  /** The same trouble with other facts, or trouble again while it was settling. */
+  | { kind: "refresh"; alertId: string; finding: Problem }
+  /** Found right for the first time: the wait starts before it is called over. */
+  | { kind: "recovering"; alertId: string; since: number }
+  | { kind: "resolve"; alertId: string; resolution: Resolution };
+
+export const isWorse = (a: Severity, b: Severity): boolean => SEVERITIES.indexOf(a) > SEVERITIES.indexOf(b);

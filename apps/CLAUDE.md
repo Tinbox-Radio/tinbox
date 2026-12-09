@@ -107,6 +107,22 @@
   a standby's are kept in `box_entry` and count for nothing. Looking a box up before its
   organisation is known is `db.withSystem("box-sign-in")`, in two places only: by code and by id.
   Not there yet: a limit on how often a stranger may try the open paths (comes with deployment).
+- Monitoring, for people: `.../stations/:stationId/monitoring` (`routes/monitoring.ts`,
+  `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
+  `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest
+  first, `state`, `limit`, `before`), `GET /alerts/:alertId` (with who was told what),
+  `POST /alerts/:alertId/acknowledge` (`alerts.acknowledge`; the first one is kept), and
+  `GET|PUT /recipients` (`monitoring.manage`). An alert's words are made on reading
+  (`describe` of `@tinbox/monitoring`); they never say where a feed is read from.
+- The watch (`src/watch.ts`, run by `scripts/watch.ts` next to the API) is not a request:
+  `watchOnce` looks at every station (`watchStation`, under an advisory lock per station, so
+  several watchers may run), `sendDueNotices` mails what the look wrote, `pruneAlerts` clears
+  what has been over for 400 days. A notice is a row written in the alert's own transaction and
+  claimed before it is sent (1, 2, 4, 8 minutes between tries, five tries): one may arrive
+  twice, none is lost. What breaks is reported by station or notice id, never with an address.
+  Boxes are asked about in every round, feeds as often as `--feeds` says (kept per station in
+  `station_watch`). It lives here and not in the worker because it needs the API's services.
+  The timer and the signal listener of a rest belong to `restFor`, which takes both away.
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.

@@ -141,6 +141,13 @@ describe("organisations are kept apart", () => {
       sourceId: Id.parse(await atStation("POST", "/ads/sources", { name: "Other planner", format: "onair_spots" })).id,
     });
     examples["boxId"] = z.object({ box: Id }).parse(await atStation("POST", "/boxes", { name: "Rack" })).box.id;
+    // An alert as the watch writes one.
+    examples["alertId"] = "alr_000000000000000000000000a1";
+    await api.t.admin(
+      `insert into alert (id, org_id, station_id, code, subject_kind, subject_id, subject_name, severity, detail, opened_at)
+       values ($1, $2, $3, 'box_silent', 'box', $4, 'Rack', 'error', '{"code":"box_silent","role":"on_air","lastSeenAt":null}', now())`,
+      [examples["alertId"], victim.orgId, examples["stationId"], examples["boxId"]],
+    );
   });
 
   afterAll(async () => {
@@ -205,7 +212,9 @@ describe("organisations are kept apart", () => {
               (select count(*)::int from category where org_id = $1 and name = 'Hits') as categories,
               (select count(*)::int from artist where org_id = $1 and name = 'Marco Borsato') as artists,
               (select count(*)::int from day_part where org_id = $1) as day_parts,
-              (select count(*)::int from attribute_value where org_id = $1) as attribute_values`,
+              (select count(*)::int from attribute_value where org_id = $1) as attribute_values,
+              (select count(*)::int from alert where org_id = $1 and acknowledged_at is null) as unseen_alerts,
+              (select count(*)::int from alert_recipient where org_id = $1) as alert_recipients`,
       [victim.orgId],
     );
     expect(counts).toEqual({
@@ -217,6 +226,8 @@ describe("organisations are kept apart", () => {
       artists: 1,
       day_parts: 1,
       attribute_values: 1,
+      unseen_alerts: 1,
+      alert_recipients: 0,
     });
   });
 

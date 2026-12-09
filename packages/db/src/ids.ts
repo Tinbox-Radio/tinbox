@@ -34,6 +34,8 @@ export const ID_PREFIXES = {
   campaignRule: "crl",
   adSource: "ads",
   adPlacement: "apl",
+  alert: "alr",
+  alertNotice: "ntc",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

@@ -10,7 +10,7 @@ Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box
 
 ```
 apps/web          React 19 SPA (Vite, TanStack Router, Tailwind on Grid tokens)
-apps/api          Hono API on Bun: people and boxes (/box/v1)
+apps/api          Hono API on Bun: people and boxes (/box/v1), and the watch that raises alerts
 apps/worker       Audio ingest (store, analyse, link) and the loop that reads feed sources; pg-boss jobs to come
 apps/site         Public sites (v2)
 packages/ui       Grid design system: tokens (source of truth), CSS, React components, preview
@@ -22,6 +22,7 @@ packages/media    Where audio lives (by SHA-256, per organisation) and the analy
 packages/bulletins News and weather feeds: freshness and deadlines (pure); reading a source under ./ingest
 packages/ads      Pure ads planner: campaign plays into breaks, daily files of other planners, proof of play
 packages/playout  Pure: a station's planned day made into the log its box plays, the emergency list, the newest bulletins
+packages/monitoring Pure: what a check found made into alerts, who is told, and the words of a notice
 box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (OpenTofu)
@@ -47,6 +48,7 @@ box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (Ope
 | Run the engine in real time  | `cargo run --release -p tinbox-engine -- run --state ... --media ... --output null`      |
 | Box agent and engine         | `cargo build --release -p tinbox-agent -p tinbox-engine` (`box-agent.test.ts` runs both) |
 | Make a machine a box         | `tinbox-agent enrol --url https://... --data <folder>`, then `tinbox-agent run ...`      |
+| Watch stations, raise alerts | `bun run --filter @tinbox/api watch` (needs `DATABASE_URL` and `PUBLIC_URL`)             |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.
 

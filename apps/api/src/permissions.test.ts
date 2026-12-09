@@ -45,9 +45,9 @@ describe("permissions", () => {
     expect(canInOrg(member({ stn_a: ["bulletin_editor"] }), "ads.view")).toBe(false);
   });
 
-  test("a bulletin editor sends in bulletins and changes nothing else", () => {
+  test("a bulletin editor sends in bulletins, says a late one is seen, and changes nothing else", () => {
     const editor = member({ stn_a: ["bulletin_editor"] });
-    expect(permissionsAtStation(editor, "stn_a")).toEqual(["station.view", "bulletins.edit"]);
+    expect(permissionsAtStation(editor, "stn_a")).toEqual(["station.view", "bulletins.edit", "alerts.acknowledge"]);
     expect(canAtStation(editor, "bulletins.edit", "stn_b")).toBe(false);
     expect(canAtStation(member({ stn_a: ["viewer"] }), "bulletins.edit", "stn_a")).toBe(false);
     expect(canAtStation(member({ stn_a: ["ad_sales"] }), "bulletins.edit", "stn_a")).toBe(false);
@@ -67,7 +67,23 @@ describe("permissions", () => {
       "ads.plan",
       "bulletins.edit",
       "boxes.manage",
+      "alerts.acknowledge",
+      "monitoring.manage",
     ]);
+  });
+
+  test("who works on the programme may say an alert is seen; only an admin sets who hears of them", () => {
+    for (const role of ["admin", "programmer", "bulletin_editor"] as const) {
+      expect(canAtStation(member({ stn_a: [role] }), "alerts.acknowledge", "stn_a")).toBe(true);
+    }
+    for (const role of ["ad_sales", "viewer"] as const) {
+      expect(canAtStation(member({ stn_a: [role] }), "alerts.acknowledge", "stn_a")).toBe(false);
+    }
+    for (const role of ["programmer", "ad_sales", "bulletin_editor", "viewer"] as const) {
+      expect(canAtStation(member({ stn_a: [role] }), "monitoring.manage", "stn_a")).toBe(false);
+    }
+    expect(canAtStation(member({ stn_a: ["admin"] }), "monitoring.manage", "stn_a")).toBe(true);
+    expect(canAtStation(member({ stn_a: ["admin"] }), "monitoring.manage", "stn_b")).toBe(false);
   });
 
   test("only a station's admin handles its boxes", () => {

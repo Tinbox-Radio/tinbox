@@ -59,7 +59,7 @@ describe("stations, members and the audit trail", () => {
         },
       });
       expect(JSON.stringify(view.body)).toContain(
-        '"permissions":["station.view","station.manage","audit.view","programming.edit","ads.plan","bulletins.edit","boxes.manage"]',
+        '"permissions":["station.view","station.manage","audit.view","programming.edit","ads.plan","bulletins.edit","boxes.manage","alerts.acknowledge","monitoring.manage"]',
       );
     });
 
@@ -156,7 +156,7 @@ describe("stations, members and the audit trail", () => {
       expect(await as(bare).get("")).toMatchObject({
         body: {
           stations: [
-            { id: north, permissions: ["station.view", "ads.plan", "bulletins.edit"] },
+            { id: north, permissions: ["station.view", "ads.plan", "bulletins.edit", "alerts.acknowledge"] },
             { id: south, roles: ["viewer"] },
           ],
         },
