@@ -9,6 +9,12 @@ const Config = z.object({
   /** Where people reach the web app. */
   PUBLIC_URL: z.url(),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  /** The media store's folder (a disk, or a mounted bucket): the same one the worker writes to. */
+  TINBOX_MEDIA_ROOT: z.string().min(1),
+  /** Seals the passwords of feed sources: 32 random bytes in base64 (`openssl rand -base64 32`). */
+  TINBOX_SECRET_KEY: z.string().min(1),
+  /** Where uploads wait while they are measured; the system's temporary folder when not set. */
+  TINBOX_SCRATCH: z.string().min(1).optional(),
 });
 
 export type Config = z.infer<typeof Config>;

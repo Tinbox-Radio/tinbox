@@ -8,6 +8,7 @@ import type { AppDeps } from "./deps.ts";
 import type { ErrorBody } from "./http.ts";
 import { adsRoutes } from "./routes/ads.ts";
 import { boxRoutes } from "./routes/box.ts";
+import { bulletinRoutes } from "./routes/bulletins.ts";
 import { invitationRoutes } from "./routes/invitations.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { meRoutes } from "./routes/me.ts";
@@ -25,7 +26,7 @@ import { stationAdsRoutes } from "./routes/station-ads.ts";
  * - `/api/me`: the caller and their organisations
  * - `/api/orgs/:orgId/...`: everything that belongs to one organisation; `.../library` is its library,
  *   `.../ads` its advertisers and campaigns, `.../stations/:stationId/...` a station's programming,
- *   schedule and breaks
+ *   schedule, breaks and bulletins
  * - `/box/v1/...`: playout boxes (packages/contract)
  */
 export function createApp(deps: AppDeps) {
@@ -44,6 +45,7 @@ export function createApp(deps: AppDeps) {
     // checks should run once.
     .route("/api/orgs/:orgId/stations/:stationId/schedule", scheduleRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/ads", stationAdsRoutes(deps))
+    .route("/api/orgs/:orgId/stations/:stationId/bulletins", bulletinRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))
     .route("/api/orgs/:orgId", orgRoutes(deps))
     .route(BOX_API_PREFIX, boxRoutes());

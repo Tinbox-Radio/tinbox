@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -29,9 +30,38 @@ export const FEED_KINDS = ["news", "weather", "other"] as const;
 export type FeedKind = (typeof FEED_KINDS)[number];
 export const feedKind = pgEnum("feed_kind", FEED_KINDS);
 
+/** Where a bulletin comes from: people send it, or Tinbox reads an address itself. */
+export const FEED_SOURCE_KINDS = ["upload", "http", "ftp"] as const;
+export type FeedSourceKind = (typeof FEED_SOURCE_KINDS)[number];
+
+/**
+ * When a bulletin is still good to air. `any`: whatever arrived last. `max_age`: it arrived at
+ * most `max_age_min` minutes before it airs. `same_day`: it arrived on the day it airs.
+ */
+export const FEED_FRESH_RULES = ["any", "max_age", "same_day"] as const;
+export type FeedFreshRule = (typeof FEED_FRESH_RULES)[number];
+export const feedFreshRule = pgEnum("feed_fresh_rule", FEED_FRESH_RULES);
+
+/**
+ * What its slot plays when no bulletin is good to air. `skip`: nothing, the music goes on.
+ * `item`: one item of the library. `stale`: the newest bulletin there is, however old.
+ */
+export const FEED_FALLBACKS = ["skip", "item", "stale"] as const;
+export type FeedFallback = (typeof FEED_FALLBACKS)[number];
+export const feedFallback = pgEnum("feed_fallback", FEED_FALLBACKS);
+
+/**
+ * What the last look at a feed's source found. `new`: another bulletin than before. `unchanged`:
+ * the one Tinbox has. `failed`: the source could not be read. `refused`: it gave something that
+ * is no bulletin (no audio, or silence).
+ */
+export const FEED_CHECK_OUTCOMES = ["new", "unchanged", "failed", "refused"] as const;
+export type FeedCheckOutcome = (typeof FEED_CHECK_OUTCOMES)[number];
+export const feedCheckOutcome = pgEnum("feed_check_outcome", FEED_CHECK_OUTCOMES);
+
 /**
  * Audio that arrives from outside and is replaced again and again: the news, the weather. A clock
- * plays "the newest of this feed". How a feed gets its audio belongs to bulletin ingest.
+ * plays "the newest of this feed"; each arrival is a `feed_edition`.
  */
 export const feed = pgTable(
   "feed",
@@ -49,6 +79,33 @@ export const feed = pgTable(
     outroItemId: text("outro_item_id"),
     /** Where an old system read the bulletin from, kept for setting up ingest. */
     sourcePath: text("source_path"),
+    /**
+     * How the bulletin arrives (`FeedSource` of @tinbox/bulletins): `{ kind: "upload" }`, or an
+     * address Tinbox reads every `check_every_min` minutes. Never holds a password.
+     */
+    source: jsonb("source")
+      .notNull()
+      .default(sql`'{"kind":"upload"}'::jsonb`),
+    /** The source's password, sealed with the service's key; only the feed checker opens it. */
+    sourceSecret: text("source_secret"),
+    checkEveryMin: integer("check_every_min").notNull().default(5),
+    freshRule: feedFreshRule("fresh_rule").notNull().default("any"),
+    maxAgeMin: integer("max_age_min"),
+    /** The deadline: this long before it airs, a good bulletin must be in, or someone is told. */
+    leadMin: integer("lead_min").notNull().default(15),
+    fallback: feedFallback("fallback").notNull().default("skip"),
+    fallbackItemId: text("fallback_item_id"),
+    /** What the last look at the source found. The checker writes these; nobody edits them. */
+    checkedAt: timestamptz("checked_at"),
+    checkOutcome: feedCheckOutcome("check_outcome"),
+    /** For people: why the last look failed or what was refused. */
+    checkError: text("check_error"),
+    failuresInRow: integer("failures_in_row").notNull().default(0),
+    failingSince: timestamptz("failing_since"),
+    /** When to look next; empty for a feed that has never been looked at. */
+    nextCheckAt: timestamptz("next_check_at"),
+    /** What the source said about its file last time (size, date, tag), to ask only for changes. */
+    sourceState: jsonb("source_state"),
     archivedAt: timestamptz("archived_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -72,8 +129,25 @@ export const feed = pgTable(
       columns: [t.orgId, t.outroItemId],
       foreignColumns: [item.orgId, item.id],
     }),
+    foreignKey({
+      name: "feed_fallback_item_fk",
+      columns: [t.orgId, t.fallbackItemId],
+      foreignColumns: [item.orgId, item.id],
+    }),
     check("feed_name_key_filled", sql`${t.nameKey} <> ''`),
     check("feed_expected_range", sql`${t.expectedMs} between 0 and 3600000`),
+    check(
+      "feed_source_kind_known",
+      sql`jsonb_typeof(${t.source}) = 'object' and ${t.source}->>'kind' in ('upload', 'http', 'ftp')`,
+    ),
+    check("feed_secret_needs_source", sql`${t.sourceSecret} is null or ${t.source}->>'kind' <> 'upload'`),
+    check("feed_check_every_range", sql`${t.checkEveryMin} between 1 and 1440`),
+    check("feed_max_age_matches", sql`(${t.freshRule} = 'max_age') = (${t.maxAgeMin} is not null)`),
+    check("feed_max_age_range", sql`${t.maxAgeMin} between 1 and 10080`),
+    check("feed_lead_range", sql`${t.leadMin} between 0 and 1440`),
+    check("feed_fallback_matches", sql`(${t.fallback} = 'item') = (${t.fallbackItemId} is not null)`),
+    check("feed_failures_not_negative", sql`${t.failuresInRow} >= 0`),
+    check("feed_source_state_is_object", sql`${t.sourceState} is null or jsonb_typeof(${t.sourceState}) = 'object'`),
     ...tenantPolicies(),
   ],
 );

@@ -1,5 +1,13 @@
+import { FeedSource, isFetched, SourcePassword } from "@tinbox/bulletins";
 import { isId, nameKey, type IdKind } from "@tinbox/db";
-import { BREAK_POSITIONS, FEED_KINDS } from "@tinbox/db/schema";
+import {
+  BREAK_POSITIONS,
+  FEED_FALLBACKS,
+  FEED_FRESH_RULES,
+  FEED_KINDS,
+  type FeedFallback,
+  type FeedFreshRule,
+} from "@tinbox/db/schema";
 import { isDay } from "@tinbox/scheduler";
 import { z } from "zod";
 
@@ -73,20 +81,92 @@ export const ClockBody = z
 
 export const FeedKind = z.enum(FEED_KINDS);
 
-export const NewFeed = z.strictObject({
-  name: ProgrammingName,
-  kind: FeedKind,
-  expectedMs: ExpectedMs,
-  introItemId: idOf("item").nullable().default(null),
-  outroItemId: idOf("item").nullable().default(null),
-});
+/** How often a source is read: from every minute to once a day. */
+const CheckEveryMin = z.number().int().min(1).max(1440);
+/** At most a week old. */
+const MaxAgeMin = z.number().int().min(1).max(10_080);
+/** The deadline, counted back from the airing: at most a day. */
+const LeadMin = z.number().int().min(0).max(1440);
 
+/** What a feed's rules must agree on, whether they come in one body or as a change to stored ones. */
+export interface FeedRuleValues {
+  source: FeedSource;
+  /** A password being set now; left out when the request sets none. */
+  password?: string | null | undefined;
+  freshRule: FeedFreshRule;
+  maxAgeMin: number | null;
+  fallback: FeedFallback;
+  fallbackItemId: string | null;
+}
+
+/** Does this source sign in with a password? FTP always does; a web address only with a name. */
+export const takesPassword = (source: FeedSource): boolean =>
+  source.kind === "ftp" || (source.kind === "http" && source.username !== null);
+
+/** The ways a feed's rules can contradict each other, as issues for the reply. */
+export function feedRuleIssues(feed: FeedRuleValues): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  if (feed.freshRule === "max_age" && feed.maxAgeMin === null) {
+    issues.push({ path: "maxAgeMin", message: "Say how old a bulletin may be, in minutes." });
+  }
+  if (feed.freshRule !== "max_age" && feed.maxAgeMin !== null) {
+    issues.push({ path: "maxAgeMin", message: "Only the rule max_age has a maximum age." });
+  }
+  if (feed.fallback === "item" && feed.fallbackItemId === null) {
+    issues.push({ path: "fallbackItemId", message: "Choose the item that plays instead." });
+  }
+  if (feed.fallback !== "item" && feed.fallbackItemId !== null) {
+    issues.push({ path: "fallbackItemId", message: "Only the fallback item names an item." });
+  }
+  if (typeof feed.password === "string" && !takesPassword(feed.source)) {
+    issues.push({
+      path: "password",
+      message: isFetched(feed.source)
+        ? "A web address takes a password only together with a name."
+        : "A feed that people upload to has no password.",
+    });
+  }
+  return issues;
+}
+
+export const NewFeed = z
+  .strictObject({
+    name: ProgrammingName,
+    kind: FeedKind,
+    expectedMs: ExpectedMs,
+    introItemId: idOf("item").nullable().default(null),
+    outroItemId: idOf("item").nullable().default(null),
+    source: FeedSource.default({ kind: "upload" }),
+    /** Never sent back: the reply only says whether there is one. */
+    password: SourcePassword.nullable().optional(),
+    checkEveryMin: CheckEveryMin.default(5),
+    freshRule: z.enum(FEED_FRESH_RULES).default("any"),
+    maxAgeMin: MaxAgeMin.nullable().default(null),
+    leadMin: LeadMin.default(15),
+    fallback: z.enum(FEED_FALLBACKS).default("skip"),
+    fallbackItemId: idOf("item").nullable().default(null),
+  })
+  .superRefine((body, ctx) => {
+    for (const issue of feedRuleIssues(body))
+      ctx.addIssue({ code: "custom", path: [issue.path], message: issue.message });
+  });
+
+/** A change to a feed. What it leaves out stays; what must agree is checked against what stays. */
 export const FeedPatch = z.strictObject({
   name: ProgrammingName.optional(),
   kind: FeedKind.optional(),
   expectedMs: ExpectedMs.optional(),
   introItemId: idOf("item").nullable().optional(),
   outroItemId: idOf("item").nullable().optional(),
+  source: FeedSource.optional(),
+  /** A new password, or null to forget the one there is. */
+  password: SourcePassword.nullable().optional(),
+  checkEveryMin: CheckEveryMin.optional(),
+  freshRule: z.enum(FEED_FRESH_RULES).optional(),
+  maxAgeMin: MaxAgeMin.nullable().optional(),
+  leadMin: LeadMin.optional(),
+  fallback: z.enum(FEED_FALLBACKS).optional(),
+  fallbackItemId: idOf("item").nullable().optional(),
   archived: z.boolean().optional(),
 });
 

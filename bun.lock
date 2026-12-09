@@ -17,10 +17,12 @@
       "version": "0.0.0",
       "dependencies": {
         "@tinbox/ads": "workspace:*",
+        "@tinbox/bulletins": "workspace:*",
         "@tinbox/contract": "workspace:*",
         "@tinbox/db": "workspace:*",
         "@tinbox/importer-caliope": "workspace:*",
         "@tinbox/library": "workspace:*",
+        "@tinbox/media": "workspace:*",
         "@tinbox/scheduler": "workspace:*",
         "better-auth": "1.7.30",
         "drizzle-orm": "0.45.4",
@@ -50,9 +52,11 @@
       "name": "@tinbox/worker",
       "version": "0.0.0",
       "dependencies": {
+        "@tinbox/bulletins": "workspace:*",
         "@tinbox/contract": "workspace:*",
         "@tinbox/db": "workspace:*",
         "@tinbox/library": "workspace:*",
+        "@tinbox/media": "workspace:*",
         "drizzle-orm": "0.45.4",
       },
     },
@@ -74,6 +78,21 @@
       "version": "0.0.0",
       "dependencies": {
         "@tinbox/scheduler": "workspace:*",
+      },
+      "devDependencies": {
+        "fast-check": "4.11.0",
+      },
+    },
+    "packages/bulletins": {
+      "name": "@tinbox/bulletins",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tinbox/db": "workspace:*",
+        "@tinbox/media": "workspace:*",
+        "@tinbox/scheduler": "workspace:*",
+        "basic-ftp": "6.2.6",
+        "drizzle-orm": "0.45.4",
+        "zod": "4.6.7",
       },
       "devDependencies": {
         "fast-check": "4.11.0",
@@ -103,6 +122,16 @@
       "version": "0.0.0",
       "dependencies": {
         "@tinbox/contract": "workspace:*",
+      },
+    },
+    "packages/media": {
+      "name": "@tinbox/media",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tinbox/contract": "workspace:*",
+        "@tinbox/db": "workspace:*",
+        "@tinbox/library": "workspace:*",
+        "drizzle-orm": "0.45.4",
       },
     },
     "packages/scheduler": {
@@ -430,6 +459,8 @@
 
     "@tinbox/api": ["@tinbox/api@workspace:apps/api"],
 
+    "@tinbox/bulletins": ["@tinbox/bulletins@workspace:packages/bulletins"],
+
     "@tinbox/contract": ["@tinbox/contract@workspace:packages/contract"],
 
     "@tinbox/db": ["@tinbox/db@workspace:packages/db"],
@@ -437,6 +468,8 @@
     "@tinbox/importer-caliope": ["@tinbox/importer-caliope@workspace:importers/caliope"],
 
     "@tinbox/library": ["@tinbox/library@workspace:packages/library"],
+
+    "@tinbox/media": ["@tinbox/media@workspace:packages/media"],
 
     "@tinbox/scheduler": ["@tinbox/scheduler@workspace:packages/scheduler"],
 
@@ -497,6 +530,8 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
     "@vitejs/plugin-react": ["@vitejs/plugin-react@6.3.1", "", { "dependencies": { "@rolldown/pluginutils": "^1.1.1" }, "peerDependencies": { "@rolldown/plugin-babel": "^0.1.7 || ^0.2.0 || ^0.3.0", "babel-plugin-react-compiler": "^1.0.0", "oxc-transform-react": ">=0.152.0 <0.157.0", "vite": "^8.0.0" }, "optionalPeers": ["@rolldown/plugin-babel", "babel-plugin-react-compiler", "oxc-transform-react"] }, "sha512-kYc/mQZ8hnpFXNJXdrbm6kUbLya+V+Q5o3V2j06tR+4lVSyY9Pgx0eBw+eYTVseNUiMY2hr/3PM/EHVOYNKuHw=="],
+
+    "basic-ftp": ["basic-ftp@6.2.6", "", {}, "sha512-0EjZCaodOz6yiokv2JA1VyKGNdGxULZ+GGlPgG9tm4d+T/bHtX1hUch8CumDneBfpIbiSdn7TaCGwpM+gwsOlw=="],
 
     "better-auth": ["better-auth@1.7.30", "", { "dependencies": { "@better-auth/core": "1.7.30", "@better-auth/drizzle-adapter": "1.7.30", "@better-auth/kysely-adapter": "1.7.30", "@better-auth/memory-adapter": "1.7.30", "@better-auth/mongo-adapter": "1.7.30", "@better-auth/prisma-adapter": "1.7.30", "@better-auth/telemetry": "1.7.30", "@better-auth/utils": "0.5.2", "@better-fetch/fetch": "1.3.3", "@noble/ciphers": "^2.2.0", "@noble/hashes": "^2.2.0", "better-call": "1.4.6", "defu": "^6.1.4", "jose": "^6.2.3", "kysely": "^0.28.17 || ^0.29.0", "nanostores": "^1.3.0", "zod": "^4.6.6" }, "peerDependencies": { "@lynx-js/react": "*", "@prisma/client": "^5.0.0 || ^6.0.0 || ^7.0.0", "@sveltejs/kit": "^2.0.0 || ^3.0.0", "@tanstack/react-start": "^1.0.0", "@tanstack/solid-start": "^1.0.0", "drizzle-kit": ">=0.31.4 || >=1.0.0-beta.1", "drizzle-orm": "^0.45.2 || >=1.0.0-rc.1 <2.0.0", "mongodb": "^6.0.0 || ^7.0.0", "mysql2": "^3.0.0", "next": "^14.0.0 || ^15.0.0 || ^16.0.0", "pg": "^8.0.0", "prisma": "^5.0.0 || ^6.0.0 || ^7.0.0", "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "solid-js": "^1.0.0", "svelte": "^4.0.0 || ^5.0.0", "vitest": "^2.0.0 || ^3.0.0 || ^4.0.0 || ^5.0.0", "vue": "^3.0.0" }, "optionalPeers": ["@lynx-js/react", "@prisma/client", "@sveltejs/kit", "@tanstack/react-start", "@tanstack/solid-start", "drizzle-kit", "drizzle-orm", "mongodb", "mysql2", "next", "pg", "prisma", "react", "react-dom", "solid-js", "svelte", "vitest", "vue"] }, "sha512-bUt7ZTJzSMkfWRclG1BQavhI4JQnPyucsnL35e27se8n6hUcr7j08oZ7bO4jiT7A58D/4iQLF0d4+u2i/0ifeA=="],
 

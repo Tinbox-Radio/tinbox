@@ -10,10 +10,12 @@
   },
   "dependencies": {
     "@tinbox/ads": "workspace:*",
+    "@tinbox/bulletins": "workspace:*",
     "@tinbox/contract": "workspace:*",
     "@tinbox/db": "workspace:*",
     "@tinbox/importer-caliope": "workspace:*",
     "@tinbox/library": "workspace:*",
+    "@tinbox/media": "workspace:*",
     "@tinbox/scheduler": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",

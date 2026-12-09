@@ -2,8 +2,13 @@
  * Test support for the API: the real app on a real test database, an in-memory mailer and a
  * clock the test moves. People are made the way real ones are: provisioned or invited by mail.
  */
+import { createSecretBox } from "@tinbox/bulletins/ingest";
+import { scriptedFetcher, TEST_SECRET_KEY, type ScriptedAnswer } from "@tinbox/bulletins/testing";
 import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import type { OrgRole, StationRole } from "@tinbox/db/schema";
+import { diskStore } from "@tinbox/media";
+import { contentAnalyzer, scratchFolder } from "@tinbox/media/testing";
+import { join } from "node:path";
 import { z } from "zod";
 import { createApp, type App } from "./app.ts";
 import { createAuth } from "./auth.ts";
@@ -33,6 +38,13 @@ export interface TestApp {
   mails: readonly Mail[];
   /** Errors that became a 500. A test that expects none checks this is empty. */
   errors: unknown[];
+  /**
+   * What feed sources say: no network is read. Each look takes the next answer (the last one
+   * repeats); `requests` lists what was asked, with the password given.
+   */
+  sources: ReturnType<typeof scriptedFetcher>;
+  /** The files the pretend analyser was asked to measure. */
+  analysed: readonly string[];
   /** Moves the API's clock forward. */
   advance(ms: number): void;
   /** What the API's clock shows. */
@@ -83,12 +95,23 @@ export async function createTestApp(): Promise<TestApp> {
     publicUrl: TEST_PUBLIC_URL,
     quiet: true,
   });
+  const folder = await scratchFolder();
+  const answers: ScriptedAnswer[] = [];
+  const sources = scriptedFetcher(answers);
+  const analyzer = contentAnalyzer();
   const deps = {
     db: t.db,
     auth,
     mailer,
     publicUrl: TEST_PUBLIC_URL,
     now: () => now,
+    bulletins: {
+      store: diskStore(join(folder.path, "media")),
+      analyzer,
+      secrets: await createSecretBox(TEST_SECRET_KEY),
+      fetchSource: sources,
+      scratch: folder.path,
+    },
     onError: (error: unknown) => {
       errors.push(error);
     },
@@ -138,6 +161,8 @@ export async function createTestApp(): Promise<TestApp> {
     t,
     mails: mailer.sent,
     errors,
+    sources,
+    analysed: analyzer.calls,
     advance(ms) {
       now = new Date(now.getTime() + ms);
     },
@@ -162,6 +187,7 @@ export async function createTestApp(): Promise<TestApp> {
     },
     async dispose() {
       await t.dispose();
+      await folder.dispose();
     },
   };
 }

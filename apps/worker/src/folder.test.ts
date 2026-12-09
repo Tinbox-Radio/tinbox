@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { scratchFolder } from "@tinbox/media/testing";
 import { listAudioFiles } from "./folder.ts";
-import { scratchFolder } from "./testing.ts";
 
 describe("listing the audio files of a folder", () => {
   let scratch: Awaited<ReturnType<typeof scratchFolder>>;

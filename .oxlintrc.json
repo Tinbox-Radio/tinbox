@@ -56,7 +56,7 @@
       }
     },
     {
-      "files": ["packages/scheduler/**", "packages/ads/**"],
+      "files": ["packages/scheduler/**", "packages/ads/**", "packages/bulletins/src/*.ts"],
       "rules": {
         "no-restricted-properties": [
           "error",

@@ -45,6 +45,14 @@ describe("permissions", () => {
     expect(canInOrg(member({ stn_a: ["bulletin_editor"] }), "ads.view")).toBe(false);
   });
 
+  test("a bulletin editor sends in bulletins and changes nothing else", () => {
+    const editor = member({ stn_a: ["bulletin_editor"] });
+    expect(permissionsAtStation(editor, "stn_a")).toEqual(["station.view", "bulletins.edit"]);
+    expect(canAtStation(editor, "bulletins.edit", "stn_b")).toBe(false);
+    expect(canAtStation(member({ stn_a: ["viewer"] }), "bulletins.edit", "stn_a")).toBe(false);
+    expect(canAtStation(member({ stn_a: ["ad_sales"] }), "bulletins.edit", "stn_a")).toBe(false);
+  });
+
   test("only owners manage the organisation, whatever the station role", () => {
     expect(canInOrg(member({ stn_a: ["admin"] }), "org.manage")).toBe(false);
   });
@@ -57,6 +65,7 @@ describe("permissions", () => {
       "audit.view",
       "programming.edit",
       "ads.plan",
+      "bulletins.edit",
     ]);
   });
 

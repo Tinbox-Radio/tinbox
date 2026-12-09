@@ -12,10 +12,9 @@
  * TINBOX_ANALYZE_BIN. Safe to stop and to run again: what is done is only hashed the next time.
  */
 import { createDb, isId } from "@tinbox/db";
-import { commandAnalyzer, findAnalyzerBinary } from "../src/analyzer.ts";
+import { commandAnalyzer, diskStore, findAnalyzerBinary } from "@tinbox/media";
 import { listAudioFiles } from "../src/folder.ts";
 import { describeIngest, ingestFolder } from "../src/ingest.ts";
-import { diskStore } from "../src/store.ts";
 
 function fail(message: string): never {
   console.error(message);

@@ -20,6 +20,7 @@ export const ID_PREFIXES = {
   attribute: "atr",
   attributeValue: "atv",
   feed: "fed",
+  feedEdition: "edn",
   breakType: "brk",
   clock: "clk",
   clockElement: "cel",
