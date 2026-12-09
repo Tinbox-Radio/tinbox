@@ -1,0 +1,6 @@
+[install]
+exact = true
+
+[test]
+# Every test file runs with a clean global state; leaked timers or handles fail loudly.
+coverage = false

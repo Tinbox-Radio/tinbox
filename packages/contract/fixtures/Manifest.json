@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 42,
+  "generatedAt": "2026-12-09T05:00:00Z",
+  "playerVersion": "2026.12.1",
+  "days": [
+    { "date": "2026-12-09", "version": 3 },
+    { "date": "2026-12-10", "version": 1 }
+  ],
+  "files": [{ "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "sizeBytes": 7340032 }]
+}

@@ -1,0 +1,13 @@
+[package]
+name = "tinbox-analyze"
+description = "Loudness (EBU R128), cue points and file checks on the engine's own decoder. Also runs as a Cloud Run job."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

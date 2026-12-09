@@ -1,0 +1,17 @@
+{
+  "name": "@tinbox/contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The box <-> cloud contract: Zod schemas, exported as JSON Schema for the Rust box (typify).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "gen": "bun scripts/export-json-schema.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

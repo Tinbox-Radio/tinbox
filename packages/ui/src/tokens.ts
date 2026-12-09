@@ -1,0 +1,154 @@
+/**
+ * Grid design tokens: the single source of truth.
+ *
+ * Every colour, size and shape in Tinbox comes from this file. CSS variables,
+ * the Tailwind theme and tokens.json are generated from it by `bun run gen`
+ * (see scripts/generate.ts); never edit the generated files by hand.
+ *
+ * Source: "Tinbox: product spec and roadmap", section "Design system: Grid",
+ * and the Grid / Grid dark sheets on the design canvas (9 Dec 2026).
+ *
+ * Rules (from the spec):
+ * - Colour only for meaning: red only for on air, amber for warnings, five content colours.
+ * - Borders, never shadows. 5 px corners on controls, 6 px on panels, 4 px on badges.
+ * - 13 px body, 12 px labels, 20 px for the item on air; nothing larger than 20 px in the app.
+ * - Every text colour meets 4.5:1 on its background in both modes (enforced by tokens.test.ts).
+ */
+
+export type Mode = "light" | "dark";
+
+export type Hex = `#${string}`;
+
+export interface ColorToken {
+  readonly light: Hex;
+  readonly dark: Hex;
+  /** What the colour is for. Shown in the design preview. */
+  readonly use: string;
+}
+
+export const colors = {
+  // Surfaces
+  ground: { light: "#FFFFFF", dark: "#0A0A0B", use: "Page background" },
+  surface: { light: "#FFFFFF", dark: "#111113", use: "Panels and tables" },
+  subtle: { light: "#FAFAFA", dark: "#18181B", use: "Table headers, sidebar, tracks" },
+  hover: { light: "#F0F0F1", dark: "#1F1F23", use: "Hovered and current nav items" },
+  line: { light: "#E4E4E7", dark: "#26262B", use: "Hairline borders and row rules" },
+  lineStrong: { light: "#D4D4D8", dark: "#3A3A41", use: "Control outlines (buttons, fields)" },
+
+  // Text
+  text: { light: "#09090B", dark: "#FAFAFA", use: "Body text and titles" },
+  textSecondary: { light: "#52525B", dark: "#A1A1AA", use: "Artists, readings, help text" },
+  textMuted: { light: "#63636B", dark: "#8B8B94", use: "Labels, past items" },
+
+  // Action and selection
+  primary: { light: "#09090B", dark: "#FAFAFA", use: "One main action per screen" },
+  onPrimary: { light: "#FFFFFF", dark: "#09090B", use: "Text on the primary button" },
+  link: { light: "#1D4ED8", dark: "#8FB0FF", use: "Links, selected rows and tabs" },
+  linkSoft: { light: "#EEF3FE", dark: "#162037", use: "Selected badge and focus fill" },
+  selectedRow: { light: "#F5F8FF", dark: "#141B2D", use: "Background of a selected table row" },
+
+  // State
+  onAir: { light: "#C92A2F", dark: "#C92A2F", use: "The live item and the LIVE badge only" },
+  onOnAir: { light: "#FFFFFF", dark: "#FFFFFF", use: "Text on the LIVE badge" },
+  ok: { light: "#18794E", dark: "#3DD68C", use: "Healthy devices and feeds" },
+  okSoft: { light: "#E9F6EE", dark: "#0E2419", use: "OK badge background" },
+  warning: { light: "#8A5500", dark: "#F5B544", use: "Stale bulletins, file faults" },
+  warningSoft: { light: "#FFF4D6", dark: "#2A1F08", use: "Warning badge and alert background" },
+  error: { light: "#CD2B31", dark: "#FF6369", use: "Offline devices, dead air" },
+  errorSoft: { light: "#FFEBEC", dark: "#2C1214", use: "Error badge and alert background" },
+  neutralSoft: { light: "#F4F4F5", dark: "#1F1F23", use: "Neutral badge background" },
+
+  // Content types: marks in logs and the hour bar
+  music: { light: "#3B5BDB", dark: "#6E8BFF", use: "Content: music" },
+  news: { light: "#0C8599", dark: "#22B8CF", use: "Content: news" },
+  jingles: { light: "#868E96", dark: "#909296", use: "Content: jingles" },
+  ads: { light: "#F59F00", dark: "#FAB005", use: "Content: ads" },
+  weather: { light: "#74C0FC", dark: "#74C0FC", use: "Content: weather" },
+} as const satisfies Record<string, ColorToken>;
+
+export type ColorName = keyof typeof colors;
+
+export function isColorName(name: string): name is ColorName {
+  return Object.hasOwn(colors, name);
+}
+
+/** Every colour token name, in declaration order. */
+export const colorNames: readonly ColorName[] = Object.keys(colors).filter(isColorName);
+
+export const contentTypes = ["music", "news", "jingles", "ads", "weather"] as const satisfies readonly ColorName[];
+export type ContentType = (typeof contentTypes)[number];
+
+/**
+ * Text/background pairs that must meet WCAG AA (4.5:1) in both modes.
+ * Add a pair here whenever a component puts a new text colour on a new background.
+ */
+export const contrastPairs: ReadonlyArray<readonly [fg: ColorName, bg: ColorName]> = [
+  ["text", "ground"],
+  ["text", "surface"],
+  ["text", "subtle"],
+  ["text", "hover"],
+  ["text", "selectedRow"],
+  ["textSecondary", "ground"],
+  ["textSecondary", "surface"],
+  ["textSecondary", "subtle"],
+  ["textSecondary", "hover"],
+  ["textMuted", "ground"],
+  ["textMuted", "surface"],
+  ["textMuted", "subtle"],
+  ["onPrimary", "primary"],
+  ["link", "surface"],
+  ["link", "selectedRow"],
+  ["link", "linkSoft"],
+  ["onOnAir", "onAir"],
+  ["ok", "surface"],
+  ["ok", "okSoft"],
+  ["warning", "surface"],
+  ["warning", "warningSoft"],
+  ["error", "surface"],
+  ["error", "errorSoft"],
+  ["textSecondary", "neutralSoft"],
+];
+
+export const font = {
+  sans: '"Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif',
+  mono: '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace',
+} as const;
+
+/** Type scale. [size px, line-height px, weight]. Nothing in the app is larger than `display`. */
+export const type = {
+  display: { size: 20, lineHeight: 28, weight: 600, use: "The item on air" },
+  title: { size: 13, lineHeight: 20, weight: 600, use: "Panel titles" },
+  body: { size: 13, lineHeight: 20, weight: 400, use: "Body text" },
+  label: { size: 12, lineHeight: 16, weight: 500, use: "Labels, table headers, badges" },
+  mono: { size: 12, lineHeight: 16, weight: 400, use: "Times, lengths, levels (JetBrains Mono)" },
+} as const;
+
+/** Corner radii in px. Square-ish: never pills. */
+export const radius = {
+  badge: 4,
+  control: 5,
+  panel: 6,
+} as const;
+
+/** Spacing scale in px. Use these steps only. */
+export const space = [0, 4, 8, 12, 16, 24, 32] as const;
+
+/** Density in px. */
+export const size = {
+  control: 34,
+  controlSm: 26,
+  navItem: 32,
+  row: 36,
+  badge: 20,
+  panelHeader: 44,
+} as const;
+
+/** Hairline border width in px. Grid uses borders, never shadows. */
+export const hairline = 1;
+
+/** Focus ring: a 2 px link-coloured outline, offset 1 px. */
+export const focusRing = { width: 2, offset: 1, color: "link" } as const satisfies {
+  width: number;
+  offset: number;
+  color: ColorName;
+};

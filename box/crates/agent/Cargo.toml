@@ -1,0 +1,18 @@
+[package]
+name = "tinbox-agent"
+description = "Tinbox box agent: sync, outbox, handover, updates, device monitoring. The box's only line to the cloud."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tinbox-contract.workspace = true
+tinbox-control.workspace = true
+
+[dev-dependencies]
+tinbox-testkit.workspace = true
+
+[lints]
+workspace = true

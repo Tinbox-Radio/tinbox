@@ -1,0 +1,63 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { contrastRatio } from "./contrast.ts";
+import { colors, contrastPairs, type, type ColorName, type Mode } from "./tokens.ts";
+
+const modes: Mode[] = ["light", "dark"];
+const stylesDir = join(import.meta.dir, "styles");
+const handWrittenCss = readdirSync(stylesDir)
+  .filter((f) => f.endsWith(".css"))
+  .map((f) => ({ file: f, css: readFileSync(join(stylesDir, f), "utf8") }));
+const generatedCss = readFileSync(join(import.meta.dir, "..", "generated", "tokens.css"), "utf8");
+
+describe("Grid tokens", () => {
+  test("every colour is #RRGGBB in both modes", () => {
+    for (const [name, c] of Object.entries(colors)) {
+      for (const mode of modes) expect(c[mode], `${name}.${mode}`).toMatch(/^#[0-9A-F]{6}$/);
+    }
+  });
+
+  for (const mode of modes) {
+    test.each(contrastPairs.map(([fg, bg]) => [fg, bg] as [ColorName, ColorName]))(
+      `${mode}: %s on %s meets 4.5:1`,
+      (fg, bg) => {
+        const ratio = contrastRatio(colors[fg][mode], colors[bg][mode]);
+        expect(ratio).toBeGreaterThanOrEqual(4.5);
+      },
+    );
+  }
+
+  test("red is reserved for on air: no other token uses the on-air colour", () => {
+    const onAir = new Set<string>([colors.onAir.light, colors.onAir.dark]);
+    for (const [name, c] of Object.entries(colors)) {
+      if (name === "onAir") continue;
+      expect(onAir.has(c.light) || onAir.has(c.dark), name).toBe(false);
+    }
+  });
+
+  test("nothing in the type scale is larger than 20 px", () => {
+    for (const t of Object.values(type)) expect(t.size).toBeLessThanOrEqual(20);
+  });
+});
+
+describe("hand-written CSS only uses tokens", () => {
+  const definedVars = new Set([...generatedCss.matchAll(/(--tb-[a-z0-9-]+):/g)].map((m) => m[1]));
+
+  for (const { file, css } of handWrittenCss) {
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    test(`${file}: no raw colours`, () => {
+      expect(code.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/g) ?? []).toEqual([]);
+    });
+
+    test(`${file}: no shadows (Grid uses borders)`, () => {
+      expect(code.match(/(box|text)-shadow/g) ?? []).toEqual([]);
+    });
+
+    test(`${file}: every var(--tb-*) exists`, () => {
+      const used = [...code.matchAll(/var\((--tb-[a-z0-9-]+)\)/g)].map((m) => m[1]);
+      expect(used.filter((v) => !definedVars.has(v))).toEqual([]);
+    });
+  }
+});

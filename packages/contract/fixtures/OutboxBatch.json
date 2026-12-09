@@ -1,0 +1,29 @@
+{
+  "boxId": "box_01jexample0000000000",
+  "entries": [
+    {
+      "kind": "as_run",
+      "seq": 1001,
+      "at": "2026-12-09T14:20:26Z",
+      "itemId": "item_dreams_1420",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "playedMs": 254000
+    },
+    {
+      "kind": "reading",
+      "seq": 1002,
+      "at": "2026-12-09T14:20:30Z",
+      "source": "deva-db91tx",
+      "metric": "audio_level_dbfs",
+      "value": -12.4
+    },
+    {
+      "kind": "alarm",
+      "seq": 1003,
+      "at": "2026-12-09T14:21:00Z",
+      "source": "feed-weather",
+      "severity": "warning",
+      "message": "Weather bulletin is stale"
+    }
+  ]
+}

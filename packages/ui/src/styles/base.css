@@ -1,0 +1,53 @@
+/* Base element styles. Only var(--tb-*) values: tokens.test.ts rejects raw colours here. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--tb-ground);
+  color: var(--tb-text);
+  font-family: var(--tb-font-sans);
+  font-size: var(--tb-type-body-size);
+  line-height: var(--tb-type-body-line);
+  font-weight: var(--tb-type-body-weight);
+  font-feature-settings: "cv11", "ss01", "tnum";
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--tb-link);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: var(--tb-focus-width) solid var(--tb-link);
+  outline-offset: var(--tb-focus-offset);
+}
+
+::selection {
+  background: var(--tb-link-soft);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-size: var(--tb-type-title-size);
+  line-height: var(--tb-type-title-line);
+  font-weight: var(--tb-type-title-weight);
+  letter-spacing: -0.01em;
+}
+
+code,
+kbd,
+samp {
+  font-family: var(--tb-font-mono);
+}
