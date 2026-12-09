@@ -1,9 +1,17 @@
-//! Engine binary. Scaffold: the playout loop, decoder and output arrive in their own PRs.
+//! The engine's program. See `tinbox_engine::cli` for what it can do today.
 
-fn main() {
-    eprintln!(
-        "tinbox-engine {} (control protocol {})",
-        tinbox_engine::ENGINE_VERSION,
-        tinbox_engine::CONTROL_PROTOCOL_VERSION
-    );
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    match tinbox_engine::cli::run(std::env::args().skip(1), &mut out) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("tinbox-engine: {e}");
+            ExitCode::from(match e {
+                tinbox_engine::cli::CliError::Usage(_) => 2,
+                _ => 1,
+            })
+        }
+    }
 }
