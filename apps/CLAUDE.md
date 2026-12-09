@@ -73,6 +73,18 @@
   :feedId/check` (read the source now). The last two need `bulletins.edit` (admin, programmer,
   bulletin editor). Airings come from the stored hours where there are any, else from the clock.
   An upload is streamed to the scratch folder, never held in memory.
+- Playout: what a station's boxes are given, under `.../stations/:stationId/playout`
+  (`routes/playout.ts`, `services/playout.ts`). `GET` is the overview (settings, the days with
+  their version and problems, the emergency list, the newest bulletins, how many files and
+  bytes a box must hold), `GET days/:day` one day's log with its files, `GET`/`PUT settings` the
+  loudness target, peak ceiling and emergency category (`programming.edit`, audited). There is no
+  publish step: `publishDays` builds today and the six days after it (`PLAYOUT_DAYS`) from what
+  the database says now, every time it is asked, and stores a day under the next version only
+  when its content changed (hash of `stableJson`; one asker at a time per station). A day asked
+  for by its date is made again from yesterday on; an older or later one answers with what was
+  stored, or 404. `stationStock` is everything a box needs in one call; the box protocol will
+  serve it. Whatever a log depends on must be read in `buildDays`, or a change to it never
+  reaches a box.
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.

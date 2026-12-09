@@ -13,6 +13,7 @@ import { invitationRoutes } from "./routes/invitations.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { meRoutes } from "./routes/me.ts";
 import { orgRoutes } from "./routes/orgs.ts";
+import { playoutRoutes } from "./routes/playout.ts";
 import { programmingRoutes } from "./routes/programming.ts";
 import { scheduleRoutes } from "./routes/schedule.ts";
 import { stationAdsRoutes } from "./routes/station-ads.ts";
@@ -46,6 +47,7 @@ export function createApp(deps: AppDeps) {
     .route("/api/orgs/:orgId/stations/:stationId/schedule", scheduleRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/ads", stationAdsRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/bulletins", bulletinRoutes(deps))
+    .route("/api/orgs/:orgId/stations/:stationId/playout", playoutRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))
     .route("/api/orgs/:orgId", orgRoutes(deps))
     .route(BOX_API_PREFIX, boxRoutes());

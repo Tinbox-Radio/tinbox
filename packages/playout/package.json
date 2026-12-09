@@ -1,0 +1,23 @@
+{
+  "name": "@tinbox/playout",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What a box is given to play, as pure rules: a day's schedule, breaks and bulletins into the contract's day log; the emergency list; a feed's newest bulletin. No I/O.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@tinbox/ads": "workspace:*",
+    "@tinbox/bulletins": "workspace:*",
+    "@tinbox/contract": "workspace:*",
+    "@tinbox/library": "workspace:*",
+    "@tinbox/scheduler": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
+  }
+}

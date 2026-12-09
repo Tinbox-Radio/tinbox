@@ -16,6 +16,7 @@
     "@tinbox/importer-caliope": "workspace:*",
     "@tinbox/library": "workspace:*",
     "@tinbox/media": "workspace:*",
+    "@tinbox/playout": "workspace:*",
     "@tinbox/scheduler": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",

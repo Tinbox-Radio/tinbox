@@ -26,8 +26,8 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - `day-log.ts` is what the engine plays: `DayLog` (entries that `follow`, or start `fixed` or `soft`
   at an instant; a clip, or a bulletin slot with its freshness rule, fallback, intro and outro) and
   `FeedEdition`. Cue points are milliseconds of the decoded audio. The cloud makes every choice
-  that needs the library; the box only keeps time. The manifest does not carry editions or the
-  emergency list yet, and no cloud code builds a `DayLog` yet (agent and protocol unit).
+  that needs the library; the box only keeps time. `@tinbox/playout` builds it. The manifest does
+  not carry editions or the emergency list yet (box protocol unit).
 - `analysis.ts` is what the Rust analyser (`tinbox-analyze`) prints for a file. Its two golden
   fixtures are that program's real output for `box/crates/audio/tests/fixtures`; the Rust tests
   fail when the program and the fixture drift apart. A level of "no signal" is `null`, never a
@@ -69,6 +69,11 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   Tinbox or fed by one `ad_source` (`break_type.ad_source_id`); `ad_source_break` maps the
   source's own break names onto the station's breaks. `ad_placement.rule_id` has no foreign key on
   purpose: rules are rewritten, what aired stays.
+- What a station's boxes play (`schema/playout.ts`): `station_playout` holds the station's
+  loudness target, peak ceiling and the category its emergency list is drawn from (no row = the
+  defaults); `day_log` holds the newest log of every station day with its `version`,
+  `content_hash`, the files it needs and what was left out. One row per day: older versions are
+  not kept, a box only ever wants the newest.
 - The library (`schema/library.ts`) belongs to the organisation, not to a station. An importer
   finds what it brought in before through `import_link` (old system's id -> Tinbox id), so domain
   tables carry no import columns.
@@ -195,3 +200,38 @@ choice. `model.ts` has every type.
   knows a spot's hour, not its minute: a play in that hour counts first, and only a spot still
   without one takes a play up to `slack` outside it, so a spot that did not air never takes the
   next hour's play.
+
+## playout
+
+Pure functions only (the same lint rule as the scheduler): no I/O, no clock. `model.ts` has every
+type; `testing.ts` has the builders the tests use.
+
+- `buildDayLog(input)` makes one station day (its 23, 24 or 25 scheduled hours, the spots of its
+  breaks, its feeds) into the contract's `DayLog` without a version, plus the files a box needs
+  for it and the `problems`: what was planned and cannot play, each with its entry and reason.
+- The box never mends a log, so nothing doubtful goes in. An item without a file, with a file
+  that is unreadable or silent, without a length, or that is gone, is left out and named. When
+  the entry left out had a fixed or soft start, the next entry that is not in reserve takes it
+  over (the first one wins; it is dropped at the end of the hour).
+- A day's first scheduled hour, and any hour after one that is not scheduled, has nothing before
+  it to follow: its first entry that is not in reserve is fixed at the top of the hour (a soft
+  start becomes fixed at its own time). An hour after a scheduled hour goes on from it.
+- A break is opened up: the break type's opening tune, every spot that can play, its closing
+  tune (`<entry>:open`, `<entry>:<placement>`, `<entry>:close`). The first clip takes the
+  break's start. No spot that can play means no break and no tunes.
+- A bulletin slot carries `freshFrom` (from `@tinbox/bulletins`, counted from the airing the
+  schedule planned), what plays without a good edition (`skip`, `stale`, or a clip: an item
+  fallback without a usable file becomes `skip` and a problem) and the feed's intro and outro.
+- `clipOf(item, target)` is the one place a library item becomes a `Clip`: cue points clamped to
+  the file's length, gain from the measured loudness towards the station's target (0 dB when not
+  measured, never past -60 or +30), `flipRight` from the `flipped_channel` fault.
+- `emergencyList()` and `newestEditions()` make the box's other two files; `emergencySeed()`
+  names the week, so the list changes every Monday and not in between. A bulletin's segue is its
+  cue out: nothing starts over speech.
+- `stableJson()` writes a value the same way every time (keys in order). A log's version goes up
+  only when the hash of that text changes, so never put a time of making or anything random in
+  a log.
+- Example tests per rule in `day-log.test.ts`; `day-log.property.test.ts` checks with fast-check
+  that every log is valid for the contract and names only files the day lists, that entries keep
+  the schedule's order, that an hour with nothing before it never starts by following, and that
+  the same input gives the same log. A new rule needs both.
