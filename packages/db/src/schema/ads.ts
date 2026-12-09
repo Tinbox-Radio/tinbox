@@ -386,6 +386,11 @@ export const adPlacement = pgTable(
     sourceId: text("source_id"),
     /** Planning again leaves a locked spot where it is. */
     locked: boolean("locked").notNull().default(false),
+    /**
+     * For a campaign's play that a person moved to another hour: the hour the planner had it in.
+     * The moved play is that hour's play, so the planner does not place another one there.
+     */
+    standsFor: timestamptz("stands_for"),
     /** What the play gave up to get its place (`AdRule[]` of @tinbox/ads); empty normally. */
     dropped: text("dropped")
       .array()

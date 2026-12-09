@@ -1,5 +1,5 @@
 {
-  "id": "de8d149d-0a42-4041-bfda-4fe61bd5a484",
+  "id": "9c67eb56-c53c-4f50-888f-9c39894a027d",
   "prevId": "3e32244a-7366-44b1-8ed4-71d401ea0bfd",
   "version": "7",
   "dialect": "postgresql",
@@ -4593,6 +4593,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "stands_for": {
+          "name": "stands_for",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "dropped": {
           "name": "dropped",

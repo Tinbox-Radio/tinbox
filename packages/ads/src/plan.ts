@@ -58,8 +58,9 @@ export function planDay(input: DayInput): DayPlan {
     requests.push(...mine.filter((request) => request.spot !== null));
   }
 
-  // A play that names its hour goes first, then the one with the fewest breaks to choose from.
-  // Plays that tie take turns by the seed, so no campaign is always the one that has to give way.
+  // A play that names its hour goes first, then the one with the fewest breaks to choose from. Of
+  // plays that tie, the campaign booked first goes first: a later booking never takes the place of
+  // an equal one that was there before it. Campaigns booked together take turns by the seed.
   const turn = (request: Request): number =>
     hash32(`${input.seed}:${input.day}:${request.campaign.id}:${request.rule.id}:${request.hourStartsAt}`);
   const ordered = requests.toSorted(
@@ -67,6 +68,7 @@ export function planDay(input: DayInput): DayPlan {
       Number(b.rule.spread === "every_hour") - Number(a.rule.spread === "every_hour") ||
       a.choices - b.choices ||
       Number(b.rule.position !== "any") - Number(a.rule.position !== "any") ||
+      a.campaign.bookingOrder - b.campaign.bookingOrder ||
       turn(a) - turn(b),
   );
   const fillings = [...breaks.values()];
@@ -89,7 +91,7 @@ interface Working {
   separation: Separation;
   /** The position it holds a claim to. */
   wants: Position | "any";
-  kept: { ref: string; position: number } | null;
+  kept: { ref: string; position: number; standsFor: number | null } | null;
   dropped: AdRule[];
 }
 
@@ -121,7 +123,7 @@ function keptPlay(kept: KeptSpot, campaign: Campaign | undefined): Working {
     voice: kept.voice,
     separation: campaign?.separation ?? NO_SEPARATION,
     wants: "any",
-    kept: { ref: kept.ref, position: kept.position },
+    kept: { ref: kept.ref, position: kept.position, standsFor: kept.standsFor },
     dropped: [],
   };
 }
@@ -182,13 +184,27 @@ function requestsOf(
     known.add(slot.hourStartsAt);
     if (!slot.closed) choices.set(slot.hourStartsAt, (choices.get(slot.hourStartsAt) ?? 0) + 1);
   }
-  // What stands already counts towards the rule: a locked play is one play less to place.
+  // What stands already counts towards the rule: a locked play is one play less to place. A
+  // play a person moved counts for the hour it was planned in, not the hour it stands in now.
   const standing: number[] = [];
   for (const filling of fillings) {
     for (const spot of filling.spots) {
-      if (spot.campaignId === campaign.id && spot.ruleId === rule.id) standing.push(filling.slot.hourStartsAt);
+      if (spot.campaignId !== campaign.id || spot.ruleId !== rule.id) continue;
+      standing.push(spot.kept?.standsFor ?? filling.slot.hourStartsAt);
     }
   }
+  /** Takes away the play each standing play stands in for: the one nearest to it in time. */
+  const withoutStanding = (targets: number[]): number[] => {
+    const left = [...targets];
+    for (const at of standing) {
+      let nearest = -1;
+      for (const [index, target] of left.entries()) {
+        if (nearest === -1 || Math.abs(target - at) < Math.abs((left[nearest] ?? 0) - at)) nearest = index;
+      }
+      if (nearest !== -1) left.splice(nearest, 1);
+    }
+    return left;
+  };
   const request = (hourStartsAt: number): Request => ({
     campaign,
     rule,
@@ -201,14 +217,12 @@ function requestsOf(
   };
 
   if (rule.spread === "every_hour") {
+    const named = input.hours.filter((hour) => rule.hours.charAt(hour.weekHour) === "1").map((hour) => hour.startsAt);
     const out: Request[] = [];
-    for (const hour of input.hours) {
-      if (rule.hours.charAt(hour.weekHour) !== "1" || standing.includes(hour.startsAt)) continue;
-      if (choices.has(hour.startsAt)) out.push(request(hour.startsAt));
+    for (const hour of withoutStanding(named)) {
+      if (choices.has(hour)) out.push(request(hour));
       // An hour that has started is over for the planner; an hour without such a break is a gap.
-      else if (!fillings.some(({ slot }) => slot.hourStartsAt === hour.startsAt && slot.closed)) {
-        report("no_break", hour.startsAt, 1);
-      }
+      else if (!fillings.some(({ slot }) => slot.hourStartsAt === hour && slot.closed)) report("no_break", hour, 1);
     }
     return out;
   }
@@ -236,16 +250,10 @@ function requestsOf(
   const targets = [...hours.flatMap((hour) => Array.from({ length: each }, () => hour)), ...extra].toSorted(
     (a, b) => a - b,
   );
-  // Each standing play stands in for the play nearest to it in time.
-  for (const at of standing) {
-    let nearest = -1;
-    for (const [index, target] of targets.entries()) {
-      if (nearest === -1 || Math.abs(target - at) < Math.abs((targets[nearest] ?? 0) - at)) nearest = index;
-    }
-    if (nearest !== -1) targets.splice(nearest, 1);
-  }
   // A play meant for an hour that has started is over; it is not made up for later in the day.
-  return targets.filter((hour) => choices.has(hour)).map(request);
+  return withoutStanding(targets)
+    .filter((hour) => choices.has(hour))
+    .map(request);
 }
 
 /** The order a campaign's spots take turns in, by share: 2 and 1 give A B A. */

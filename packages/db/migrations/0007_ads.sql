@@ -33,6 +33,7 @@ CREATE TABLE "ad_placement" (
 	"rule_id" text,
 	"source_id" text,
 	"locked" boolean DEFAULT false NOT NULL,
+	"stands_for" timestamp with time zone,
 	"dropped" text[] DEFAULT '{}'::text[] NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

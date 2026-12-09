@@ -91,6 +91,11 @@ export interface Campaign {
   id: string;
   advertiserId: string;
   sectorId: string | null;
+  /**
+   * Its turn among the campaigns, lower for one booked earlier: of two plays that are otherwise
+   * equal, the campaign booked first is placed first. Any numbers do, only their order counts.
+   */
+  bookingOrder: number;
   /** First and last day on air. */
   startsOn: string;
   endsOn: string;
@@ -108,6 +113,11 @@ export interface KeptSpot {
   ordinal: number;
   /** Its place in the break, from 0. */
   position: number;
+  /**
+   * For a play a person moved: the hour the planner had it in. It stands in for that hour's play,
+   * so none is planned there again. Null for a spot that stands where it was planned or placed.
+   */
+  standsFor: number | null;
   itemId: string;
   durationMs: number;
   /** The campaign and rule it plays for; null for a spot placed without one. */

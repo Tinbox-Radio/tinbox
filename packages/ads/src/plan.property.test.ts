@@ -13,7 +13,7 @@ import {
   type Position,
 } from "./model.ts";
 import { planDay } from "./plan.ts";
-import { breakAt, hoursOf, MONDAY, SECOND } from "./testing.ts";
+import { breakAt, hourAt, hoursOf, MONDAY, SECOND } from "./testing.ts";
 
 /** Whatever the breaks, the campaigns and what a person locked: these hold for every planned day. */
 
@@ -83,6 +83,7 @@ const adCampaign = (index: number): fc.Arbitrary<Campaign> =>
     id: fc.constant(`c${index}`),
     advertiserId: fc.constantFrom("adv1", "adv2", "adv3"),
     sectorId: fc.constantFrom(null, "bikes", "bars"),
+    bookingOrder: fc.integer({ min: 0, max: 2 }),
     startsOn: fc.constantFrom("2025-12-01", "2026-01-05", "2026-01-06"),
     endsOn: fc.constantFrom("2026-01-04", "2026-01-05", "2026-06-30"),
     separation: fc.record({ advertiser: fc.boolean(), sector: fc.boolean(), voice: fc.boolean() }),
@@ -108,6 +109,8 @@ const day: fc.Arbitrary<DayInput> = fc
         durationMs: fc.integer({ min: 5, max: 40 }).map((seconds) => seconds * SECOND),
         campaign: fc.option(fc.nat(4), { nil: null }),
         gone: fc.boolean(),
+        /** The hour a moved play came from, for some of them. */
+        from: fc.option(fc.constantFrom(...HOURS), { nil: null }),
       }),
       { maxLength: 4 },
     ),
@@ -124,6 +127,7 @@ const day: fc.Arbitrary<DayInput> = fc
         breakTypeId: at.breakTypeId,
         ordinal: at.ordinal,
         position: keep.position,
+        standsFor: keep.from === null ? null : hourAt(MONDAY, keep.from),
         itemId: `kept item ${index}`,
         durationMs: keep.durationMs,
         campaignId: campaign?.id ?? null,

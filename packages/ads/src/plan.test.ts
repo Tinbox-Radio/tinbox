@@ -270,6 +270,31 @@ describe("limits of a break", () => {
     expect(plan.unplaced.every((entry) => entry.hourStartsAt === hourAt(MONDAY, 8))).toBe(true);
   });
 
+  test("in a full break the campaigns booked first have the places, whatever the seed", () => {
+    const booked = each(["a", "b", "c", "d"], 8).map((entry, index) => ({
+      ...entry,
+      bookingOrder: 1000 * (4 - index),
+    }));
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const plan = planDay(dayOf(MONDAY, { breaks: [breakAt(MONDAY, 8, { maxSpots: 2 })], campaigns: booked, seed }));
+      // "d" and "c" were booked before "b" and "a".
+      expect(plan.spots.map((placed) => placed.campaignId ?? "").toSorted()).toEqual(["c", "d"]);
+      expect(plan.unplaced.map((entry) => entry.campaignId).toSorted()).toEqual(["a", "b"]);
+    }
+  });
+
+  test("campaigns booked at the same moment take turns for the last place", () => {
+    const winners = new Set<string>();
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const plan = planDay(
+        dayOf(MONDAY, { breaks: [breakAt(MONDAY, 8, { maxSpots: 1 })], campaigns: each(["a", "b"], 8), seed }),
+      );
+      expect(plan.spots).toHaveLength(1);
+      winners.add(plan.spots[0]?.campaignId ?? "");
+    }
+    expect([...winners].toSorted()).toEqual(["a", "b"]);
+  });
+
   test("a break never runs longer than its type allows", () => {
     // 30 seconds each: four fit in two minutes, the fifth does not.
     const plan = planDay(
@@ -338,6 +363,21 @@ describe("separation", () => {
     );
     expect(plan.spots).toHaveLength(2);
     expect(gaveUp(plan)).toEqual(["", "sector_separation"]);
+  });
+
+  test("the campaign booked last is the one that gives way", () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const plan = planDay(
+        dayOf(MONDAY, {
+          breaks: [breakAt(MONDAY, 8)],
+          campaigns: [optician("late", 8, { bookingOrder: 2000 }), optician("early", 8, { bookingOrder: 1000 })],
+          seed,
+        }),
+      );
+      const gave = new Map(plan.spots.map((placed) => [placed.campaignId, placed.dropped]));
+      expect(gave.get("early")).toEqual([]);
+      expect(gave.get("late")).toEqual(["sector_separation"]);
+    }
   });
 
   test("one campaign asking for it is enough", () => {
@@ -493,6 +533,36 @@ describe("spots a person placed", () => {
     const locked = kept("locked", breakAt(MONDAY, 8), { campaignId: "hourly", ruleId: "r" });
     const plan = planDay(dayOf(MONDAY, { breaks: daytime(MONDAY), campaigns: [hourly], kept: [locked] }));
     expect(hoursPlayed(plan.spots, "hourly", MONDAY)).toEqual([8, 9]);
+  });
+
+  test("a play a person moved to another hour is not planned again in the hour it came from", () => {
+    const hourly = campaign("hourly", { rules: [rule("r", { spread: "every_hour", hours: hoursMask([8, 9, 10]) })] });
+    const moved = kept("moved", breakAt(MONDAY, 11), {
+      campaignId: "hourly",
+      ruleId: "r",
+      standsFor: hourAt(MONDAY, 8),
+    });
+    const plan = planDay(dayOf(MONDAY, { breaks: daytime(MONDAY), campaigns: [hourly], kept: [moved] }));
+    expect(hoursPlayed(plan.spots, "hourly", MONDAY)).toEqual([9, 10, 11]);
+    expect(plan.unplaced).toEqual([]);
+  });
+
+  test("a moved play of a spread rule stands in for the play it was, not for the one nearest to it now", () => {
+    const three = campaign("three", { rules: [rule("r", { playsPerDay: [3, 3, 3, 3, 3, 3, 3] })] });
+    const planned = hoursPlayed(
+      planDay(dayOf(MONDAY, { breaks: daytime(MONDAY), campaigns: [three] })).spots,
+      "three",
+      MONDAY,
+    );
+    const [first = 0, second = 0, third = 0] = planned;
+    // The first play goes to the hour just before the second: the second and third stay.
+    const moved = kept("moved", breakAt(MONDAY, second - 1), {
+      campaignId: "three",
+      ruleId: "r",
+      standsFor: hourAt(MONDAY, first),
+    });
+    const plan = planDay(dayOf(MONDAY, { breaks: daytime(MONDAY), campaigns: [three], kept: [moved] }));
+    expect(hoursPlayed(plan.spots, "three", MONDAY)).toEqual([second - 1, second, third]);
   });
 
   test("a kept spot whose break left the clock is named, not lost in silence", () => {

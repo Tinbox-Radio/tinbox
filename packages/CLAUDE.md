@@ -117,8 +117,14 @@ choice. `model.ts` has every type.
   play without such a place is `unplaced` with a reason. Given up mildest first when a break is
   full, and recorded on the spot as `dropped`: position, spread (another hour), voice, sector,
   advertiser separation. A new wish needs a cost in `COST`, an example test and the property tests.
+- A rule's plays are spread over every hour of the day that has a break for it, also the hours
+  that have started, so planning at noon leaves the afternoon as it was and a campaign booked at
+  noon gets the afternoon's share. Plays that name their hour go first, then those with the fewest
+  breaks to choose from; of equal plays the campaign booked first (`bookingOrder`) is placed
+  first, so a later booking never takes an equal earlier one's place.
 - Kept spots (locked, placed by hand, or in an hour that has started) stay in their break and
-  place and count for their rule. A kept spot whose break left the clock is an orphan.
+  place and count for their rule: for the play nearest to them, or for the hour they were moved
+  from (`standsFor`). A kept spot whose break left the clock is an orphan.
 - `numberedBreaks()` numbers an hour's breaks within their type; `breakLengthMs()` is a break on
   air (nothing when it has no spots: no jingles around silence).
 - `parseOnAirSpots(bytes)` reads Caliope OnAir Spots' daily `.asc` file (Windows-1252, fixed
