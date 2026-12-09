@@ -53,6 +53,13 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   special days, rules) and the schedule (`schema/schedule.ts`: hours, entries, the play log) belong
   to a station. Their foreign keys include `station_id` next to `org_id`, so a clock cannot use
   another station's feed. An hour is keyed by its instant; its `revision` goes up with every change.
+- Ads (`schema/ads.ts`): sectors, advertisers, spots (a library item made an advertiser's spot)
+  and campaigns belong to the organisation; a campaign's rules and the placements (a spot in a
+  break) belong to a station and name its break types. A break is named by its hour, its type and
+  which break of that type in the hour (`ordinal`), never by a minute. A break type is planned by
+  Tinbox or fed by one `ad_source` (`break_type.ad_source_id`); `ad_source_break` maps the
+  source's own break names onto the station's breaks. `ad_placement.rule_id` has no foreign key on
+  purpose: rules are rewritten, what aired stays.
 - The library (`schema/library.ts`) belongs to the organisation, not to a station. An importer
   finds what it brought in before through `import_link` (old system's id -> Tinbox id), so domain
   tables carry no import columns.
@@ -90,7 +97,38 @@ seed, same hours.
   plays and never take a song's turn.
 - An hour ends with a `cut` (the next hour starts with an element fixed at its top) or `overrun`
   (what is on air carries into the next hour as `carryInMs`).
+- A break or bulletin without length is empty: it keeps its entry, stands in reserve and takes
+  nothing over, so a fixed break without spots does not cut a song. The same holds for an element
+  whose item or categories hold nothing. `retime()` follows the same rule.
 - `retime()` lays out an hour whose entries are known, after a person changed one. `calendar.ts`
   turns a station's date into its hours (23 or 25 on the days the clocks change).
 - Example tests in `generate.test.ts` use the builders in `testing.ts`; `generate.property.test.ts`
   checks the invariants with fast-check. A new rule needs both.
+
+## ads
+
+Pure functions only, like the scheduler (the same lint rule): no I/O, no clock, a seed for every
+choice. `model.ts` has every type.
+
+- `planDay(input)` places one day's campaign plays in its breaks; each day is planned on its own,
+  so a change replans only the days it touches. A rule gives break types, hours of the week, plays
+  per weekday, a spread (`even`, `random`, `every_hour`), weeks and a position in the break.
+- Never given up: break type, the rule's hours, the break's limits (most spots, most seconds). A
+  play without such a place is `unplaced` with a reason. Given up mildest first when a break is
+  full, and recorded on the spot as `dropped`: position, spread (another hour), voice, sector,
+  advertiser separation. A new wish needs a cost in `COST`, an example test and the property tests.
+- A rule's plays are spread over every hour of the day that has a break for it, also the hours
+  that have started, so planning at noon leaves the afternoon as it was and a campaign booked at
+  noon gets the afternoon's share. Plays that name their hour go first, then those with the fewest
+  breaks to choose from; of equal plays the campaign booked first (`bookingOrder`) is placed
+  first, so a later booking never takes an equal earlier one's place.
+- Kept spots (locked, placed by hand, or in an hour that has started) stay in their break and
+  place and count for their rule: for the play nearest to them, or for the hour they were moved
+  from (`standsFor`). A kept spot whose break left the clock is an orphan.
+- `numberedBreaks()` numbers an hour's breaks within their type; `breakLengthMs()` is a break on
+  air (nothing when it has no spots: no jingles around silence).
+- `parseOnAirSpots(bytes)` reads Caliope OnAir Spots' daily `.asc` file (Windows-1252, fixed
+  columns); `fillFromSource()` lays any planner's day onto the station's breaks through the
+  station's mapping and reports what cannot play. A new format needs only a parser that returns
+  `SourceBreak[]`.
+- `proofOfPlay(planned, aired, tolerance)` pairs planned spots with plays of the same item.

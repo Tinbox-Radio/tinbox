@@ -20,6 +20,8 @@ export const STATION_PERMISSIONS = {
   "audit.view": ["admin"],
   /** Clocks, day templates, the week, rules, feeds and break types; and the schedule itself. */
   "programming.edit": ["admin", "programmer"],
+  /** Plan the station's breaks: move, add and lock spots, and take in an ad source's daily file. */
+  "ads.plan": ["admin", "ad_sales"],
 } as const satisfies Record<string, readonly StationRole[]>;
 
 /**
@@ -32,6 +34,9 @@ export const ORG_PERMISSIONS = {
   /** The library: items, categories, artists, day parts and attributes. */
   "library.view": ["admin", "programmer", "ad_sales", "bulletin_editor", "viewer"],
   "library.edit": ["admin", "programmer"],
+  /** Advertisers, their spots and campaigns: who they are is the sales team's own business. */
+  "ads.view": ["admin", "programmer", "ad_sales"],
+  "ads.edit": ["admin", "ad_sales"],
 } as const satisfies Record<string, readonly StationRole[]>;
 
 export type StationPermission = keyof typeof STATION_PERMISSIONS;

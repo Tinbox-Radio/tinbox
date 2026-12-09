@@ -50,6 +50,13 @@
       "when": 1796808829507,
       "tag": "0006_programming_and_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796814392196,
+      "tag": "0007_ads",
+      "breakpoints": true
     }
   ]
 }

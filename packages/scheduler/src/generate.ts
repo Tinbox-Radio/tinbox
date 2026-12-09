@@ -124,6 +124,13 @@ function notePlay(state: State, item: LibraryItem, at: number): void {
   push(state.titlePlays, item.titleKey, at);
 }
 
+/** Whether the categories, with everything below them, hold any item at all. */
+function anyIn(state: State, categoryIds: readonly string[]): boolean {
+  return categoryIds.some((categoryId) =>
+    (state.tree.get(categoryId) ?? [categoryId]).some((member) => (state.inCategory.get(member)?.length ?? 0) > 0),
+  );
+}
+
 function poolFor(state: State, categoryIds: readonly string[]): Pool {
   const key = categoryIds.toSorted().join(" ");
   const known = state.pools.get(key);
@@ -284,14 +291,17 @@ function choose(
   };
 }
 
-/** For each element, where the next fixed or soft element after it takes over. */
-function takeovers(elements: readonly { start: Start }[]): number[] {
+/**
+ * For each element, where the next fixed or soft element after it takes over. An element that is
+ * empty takes nothing over: a break without spots does not cut a song short.
+ */
+function takeovers(elements: readonly { start: Start }[], empty: (index: number) => boolean): number[] {
   const out: number[] = [];
   let next = HOUR_MS;
   for (let index = elements.length - 1; index >= 0; index--) {
     out[index] = next;
     const start = elements[index]?.start;
-    if (start && start.kind !== "follow") next = Math.min(next, start.offsetMs);
+    if (start && start.kind !== "follow" && !empty(index)) next = Math.min(next, start.offsetMs);
   }
   return out;
 }
@@ -312,7 +322,22 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
     return plan;
   }
   const elements = hour.clock.elements;
-  const takeover = takeovers(elements);
+  /** A break or bulletin with no length: nothing of it plays, so it holds no place in the hour. */
+  const empty = (index: number): boolean => {
+    const element = elements[index];
+    return (
+      element !== undefined && (element.kind === "bulletin" || element.kind === "break") && element.durationMs <= 0
+    );
+  };
+  /** An element with nothing to put in the hour: its item cannot be scheduled, or its categories hold nothing. */
+  const absent = elements.map((element, index): boolean => {
+    if (element.kind === "bulletin" || element.kind === "break") return false;
+    const named = hour.pins?.get(index) ?? (element.kind === "item" ? element.itemId : undefined);
+    if (named !== undefined && state.items.has(named)) return false;
+    return element.kind !== "category" || !anyIn(state, element.categoryIds);
+  });
+  // Neither takes anything over: a fixed element that is not there does not cut the song on air.
+  const takeover = takeovers(elements, (index) => empty(index) || absent[index] === true);
   const inHour = new Set<string>();
   /** Where the next entry that plays starts. */
   let clock = carryInMs;
@@ -322,6 +347,30 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
 
   for (const [index, element] of elements.entries()) {
     const start = element.start;
+    if ((element.kind === "bulletin" || element.kind === "break") && empty(index)) {
+      // It keeps its entry, so that it can be filled later, and stands aside until then.
+      entries.push({
+        element: index,
+        kind: element.kind,
+        origin: "fixed",
+        itemId: null,
+        feedId: element.kind === "bulletin" ? element.feedId : null,
+        breakTypeId: element.kind === "break" ? element.breakTypeId : null,
+        categoryIds: null,
+        start,
+        offsetMs: null,
+        durationMs: 0,
+        reserve: true,
+        why: null,
+      });
+      continue;
+    }
+    if (absent[index] === true) {
+      const named = hour.pins?.get(index) ?? (element.kind === "item" ? element.itemId : undefined);
+      if (named !== undefined) warnings.push({ kind: "item_unavailable", element: index, itemId: named });
+      if (element.kind === "category") warnings.push({ kind: "empty_pool", element: index });
+      continue;
+    }
     let reserve: boolean;
     if (start.kind === "follow") {
       reserve = clock >= (takeover[index] ?? HOUR_MS);
@@ -416,19 +465,25 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
 
 /**
  * Lays out an hour whose entries are known, by the same rules as generating it: after a person
- * swaps an item, the times after it and what stands in reserve follow. Returns each entry's
- * planned start (null for a reserve entry) and how far the hour runs over.
+ * swaps an item or a break gets its spots, the times after it and what stands in reserve follow.
+ * Returns each entry's planned start (null for a reserve entry) and how far the hour runs over.
  */
 export function retime(
   entries: readonly { start: Start; durationMs: number }[],
   carryInMs: number,
   endsWith: HourRequest["endsWith"],
 ): { offsets: (number | null)[]; carryOutMs: number } {
-  const takeover = takeovers(entries);
+  const empty = (index: number): boolean => (entries[index]?.durationMs ?? 0) <= 0;
+  const takeover = takeovers(entries, empty);
   const offsets: (number | null)[] = [];
   let clock = Math.max(0, carryInMs);
   let anchored = 0;
   for (const [index, entry] of entries.entries()) {
+    // Nothing to play: it stands aside and moves nothing, as when the hour was generated.
+    if (empty(index)) {
+      offsets.push(null);
+      continue;
+    }
     if (entry.start.kind !== "follow") {
       const offset = Math.min(Math.max(entry.start.offsetMs, anchored), HOUR_MS - 1);
       anchored = offset;

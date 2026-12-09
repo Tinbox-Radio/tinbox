@@ -1,5 +1,6 @@
 import { nameKey, newId, type Tx } from "@tinbox/db";
 import {
+  BREAK_POSITIONS,
   breakType,
   clock,
   clockElement,
@@ -11,6 +12,7 @@ import {
   schedulingRules,
   specialDay,
   weekDay,
+  type BreakPosition,
   type FeedKind,
 } from "@tinbox/db/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -330,6 +332,10 @@ export interface BreakTypeJson {
   maxMs: number | null;
   openItemId: string | null;
   closeItemId: string | null;
+  /** The places in the break a campaign may ask for by name. */
+  positions: BreakPosition[];
+  /** The ad source that fills its breaks; null when Tinbox plans them from campaigns. */
+  adSourceId: string | null;
   archived: boolean;
 }
 
@@ -343,6 +349,8 @@ const breakTypeJson = (row: BreakTypeRow): BreakTypeJson => ({
   maxMs: row.maxMs,
   openItemId: row.openItemId,
   closeItemId: row.closeItemId,
+  positions: BREAK_POSITIONS.filter((position) => row.positions.includes(position)),
+  adSourceId: row.adSourceId,
   archived: row.archivedAt !== null,
 });
 
@@ -375,6 +383,7 @@ export async function createBreakType(
       maxMs: body.maxMs,
       openItemId: body.openItemId,
       closeItemId: body.closeItemId,
+      positions: body.positions,
       createdAt: now,
       updatedAt: now,
     })
@@ -405,6 +414,7 @@ export async function updateBreakType(
       maxMs: body.maxMs === undefined ? before.maxMs : body.maxMs,
       openItemId: body.openItemId === undefined ? before.openItemId : body.openItemId,
       closeItemId: body.closeItemId === undefined ? before.closeItemId : body.closeItemId,
+      positions: body.positions ?? before.positions,
       archivedAt: body.archived === undefined ? before.archivedAt : body.archived ? (before.archivedAt ?? now) : null,
       updatedAt: now,
     })

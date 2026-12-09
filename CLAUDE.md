@@ -18,6 +18,7 @@ packages/contract Box <-> cloud contract: Zod -> JSON Schema -> Rust (typify)
 packages/scheduler Pure schedule generator (no I/O, seeded, deterministic)
 packages/db       Drizzle schema, migrations, row-level security, test databases
 packages/library  Library rules without I/O: file faults, playback gain, cue points, path matching
+packages/ads      Pure ads planner: campaign plays into breaks, daily files of other planners, proof of play
 box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (OpenTofu)

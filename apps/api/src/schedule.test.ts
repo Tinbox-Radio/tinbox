@@ -60,6 +60,7 @@ const MINUTE = 60 * SECOND;
 const SONG_MS = 3 * MINUTE;
 const SIGNAL_MS = 10 * SECOND;
 const NEWS_MS = 3 * MINUTE;
+/** What a break of the station's type usually takes; only an ad source's missing file plans with it. */
 const BREAK_MS = MINUTE;
 /** More songs than an hour takes, so no hour has to play one twice. */
 const SONGS = 24;
@@ -226,16 +227,17 @@ describe("a station's schedule", () => {
       expect(first).toMatchObject({ day: day(2), clockId: dayClock, revision: 1, endsWith: "cut", carryOutMs: 0 });
       expect(new Date(first.startsAt).getTime()).toBe(hoursOfDay(day(2), ZONE)[0]?.startsAt ?? Number.NaN);
 
-      // The time signal on the hour, the news, the break, then nineteen songs to the end of the
-      // hour and three more in reserve.
+      // The time signal on the hour, the news, then nineteen songs to the end of the hour and
+      // three more in reserve. Nothing is booked in the break, so it does not play: it keeps its
+      // place in the hour and takes no time.
       expect(first.entries.slice(0, 3)).toMatchObject([
         { kind: "item", origin: "fixed", itemId: timeSignal, offsetMs: 0, start: { kind: "fixed", offsetMs: 0 } },
         { kind: "bulletin", feedId: news, offsetMs: SIGNAL_MS, durationMs: NEWS_MS },
-        { kind: "break", breakTypeId: adBreak, offsetMs: SIGNAL_MS + NEWS_MS, durationMs: BREAK_MS },
+        { kind: "break", breakTypeId: adBreak, offsetMs: null, durationMs: 0, reserve: true },
       ]);
       const picks = first.entries.slice(3);
       expect(picks.map((entry) => entry.offsetMs)).toEqual([
-        ...Array.from({ length: 19 }, (_, index) => SIGNAL_MS + NEWS_MS + BREAK_MS + index * SONG_MS),
+        ...Array.from({ length: 19 }, (_, index) => SIGNAL_MS + NEWS_MS + index * SONG_MS),
         null,
         null,
         null,
@@ -406,11 +408,11 @@ describe("a station's schedule", () => {
         offsetMs: first.offsetMs,
       });
       expect(items[longMix]).toMatchObject({ title: "Long mix" });
-      // Twenty minutes instead of three: twelve songs still start before the hour ends.
+      // Twenty minutes instead of three: thirteen songs still start before the hour ends.
       const start = (first.offsetMs ?? 0) + 20 * MINUTE;
       expect(after.entries.slice(4).map((entry) => entry.offsetMs)).toEqual([
-        ...Array.from({ length: 12 }, (_, index) => start + index * SONG_MS),
-        ...Array.from({ length: 9 }, () => null),
+        ...Array.from({ length: 13 }, (_, index) => start + index * SONG_MS),
+        ...Array.from({ length: 8 }, () => null),
       ]);
       expect(after.entries.slice(4).map((entry) => entry.itemId)).toEqual(
         before.entries.slice(4).map((entry) => entry.itemId),

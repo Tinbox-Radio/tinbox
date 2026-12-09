@@ -9,6 +9,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@tinbox/ads": "workspace:*",
     "@tinbox/contract": "workspace:*",
     "@tinbox/db": "workspace:*",
     "@tinbox/library": "workspace:*",

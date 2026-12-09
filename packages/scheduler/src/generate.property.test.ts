@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
-import { generate } from "./generate.ts";
+import { generate, retime } from "./generate.ts";
 import {
   HOUR_MS,
   type Clock,
@@ -46,6 +46,12 @@ const start: fc.Arbitrary<Start> = fc.oneof(
   { weight: 1, arbitrary: fc.integer({ min: 0, max: 59 }).map((m): Start => ({ kind: "soft", offsetMs: m * MINUTE })) },
 );
 
+/** How long a bulletin or a break is. One in five is empty: a break without spots. */
+const length = fc.oneof(
+  { weight: 4, arbitrary: fc.integer({ min: 1000, max: 5 * MINUTE }) },
+  { weight: 1, arbitrary: fc.constant(0) },
+);
+
 const element = (items: number): fc.Arbitrary<ClockElement> =>
   fc.oneof(
     {
@@ -69,7 +75,7 @@ const element = (items: number): fc.Arbitrary<ClockElement> =>
       arbitrary: fc.record({
         kind: fc.constant("bulletin" as const),
         feedId: fc.constant("news"),
-        durationMs: fc.integer({ min: 0, max: 5 * MINUTE }),
+        durationMs: length,
         start,
       }),
     },
@@ -78,7 +84,7 @@ const element = (items: number): fc.Arbitrary<ClockElement> =>
       arbitrary: fc.record({
         kind: fc.constant("break" as const),
         breakTypeId: fc.constant("ads"),
-        durationMs: fc.integer({ min: 0, max: 5 * MINUTE }),
+        durationMs: length,
         start,
       }),
     },
@@ -279,6 +285,27 @@ test("songs of one artist that air keep their distance unless the pick says it c
           }
           plays.push({ at, artists: picked.artistIds });
         }
+      }
+    }),
+    { numRuns: 300 },
+  );
+});
+
+test("an empty break or bulletin has no time, and the hour is laid out as if it were not there", () => {
+  fc.assert(
+    fc.property(input, (given) => {
+      for (const [index, hour] of generate(given).entries()) {
+        const empty = hour.entries.filter((entry) => entry.kind !== "item" && entry.durationMs === 0);
+        for (const entry of empty) expect([entry.offsetMs, entry.reserve]).toEqual([null, true]);
+        const rest = hour.entries.filter((entry) => !empty.includes(entry));
+        const endsWith = given.hours[index]?.endsWith ?? "cut";
+        const without = retime(rest, hour.carryInMs, endsWith);
+        expect(without.offsets).toEqual(rest.map((entry) => entry.offsetMs));
+        expect(without.carryOutMs).toBe(hour.carryOutMs);
+        // And laying the whole hour out again gives what generating it gave.
+        expect(retime(hour.entries, hour.carryInMs, endsWith).offsets).toEqual(
+          hour.entries.map((entry) => entry.offsetMs),
+        );
       }
     }),
     { numRuns: 300 },

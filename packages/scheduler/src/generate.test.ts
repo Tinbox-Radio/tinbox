@@ -186,6 +186,35 @@ describe("time in the hour", () => {
     expect(offsets(hour)).toEqual([0, 20, null, 30, 33, 53]);
   });
 
+  test("a break without spots does not play: it cuts nothing and holds no place", () => {
+    const withSpots = clockOf(slot(), slot(), adBreak(2, fixedAt(30)), slot(), slot());
+    const [cut] = generate(inputOf(twentyMinutes, [hourAt(0, withSpots)]));
+    expect(offsets(cut)).toEqual([0, 20, 30, 32, 52]);
+
+    const empty = clockOf(slot(), slot(), adBreak(0, fixedAt(30)), slot(), slot());
+    const [hour] = generate(inputOf(twentyMinutes, [hourAt(0, empty)]));
+    // The second song plays out to 40, where a break with spots would have cut it at 30.
+    expect(offsets(hour)).toEqual([0, 20, null, 40, null]);
+    expect(hour?.entries[2]).toMatchObject({ kind: "break", breakTypeId: "ads", reserve: true, durationMs: 0 });
+    expect(hour?.warnings).toEqual([]);
+  });
+
+  test("a fixed item that cannot be scheduled takes nothing over either", () => {
+    const clock = clockOf(slot(), slot(), fixedItem("gone", fixedAt(30)), slot(), slot());
+    const [hour] = generate(inputOf(twentyMinutes, [hourAt(0, clock)]));
+    expect(offsets(hour)).toEqual([0, 20, 40, null]);
+    expect(hour?.warnings).toEqual([{ kind: "item_unavailable", element: 2, itemId: "gone" }]);
+    // Laying the hour out again from its entries gives the same times.
+    expect(retime(hour?.entries ?? [], 0, "cut").offsets).toEqual((hour?.entries ?? []).map((entry) => entry.offsetMs));
+  });
+
+  test("an empty soft break skips nothing either", () => {
+    const clock = clockOf(slot(), slot(), slot(), adBreak(0, softAt(30)), slot());
+    const [hour] = generate(inputOf(twentyMinutes, [hourAt(0, clock)]));
+    // With spots, the third song would stand in reserve behind the break.
+    expect(offsets(hour)).toEqual([0, 20, 40, null, null]);
+  });
+
   test("an hour that ends with a cut hands nothing on; one that overruns hands on the rest", () => {
     const clock = clockOf(slot(), slot(), slot(), slot());
     const fifty = twentyMinutes.map((item) => ({ ...item, durationMs: 25 * MINUTE }));
@@ -396,6 +425,17 @@ describe("what a person fixed and what is missing", () => {
 
 const twenty = (start = follow) => ({ start, durationMs: 20 * MINUTE });
 
+/** Four items of twenty minutes with a break fixed at half past. */
+const aroundBreak = (breakMs: number) => [
+  twenty(),
+  twenty(),
+  { start: fixedAt(30), durationMs: breakMs },
+  twenty(),
+  twenty(),
+];
+
+const inMinutes = (at: (number | null)[]) => at.map((offset) => (offset === null ? null : offset / MINUTE));
+
 describe("laying out an hour again", () => {
   test("entries follow each other and the surplus stands in reserve", () => {
     const { offsets: at, carryOutMs } = retime([twenty(), twenty(), twenty(), twenty()], 0, "cut");
@@ -416,6 +456,11 @@ describe("laying out an hour again", () => {
     expect(at.map((offset) => (offset === null ? null : offset / MINUTE))).toEqual([5, 25, null, 30, 50, null]);
   });
 
+  test("a break takes its place when it gets its spots, and stands aside when it has none", () => {
+    expect(inMinutes(retime(aroundBreak(2 * MINUTE), 0, "cut").offsets)).toEqual([0, 20, 30, 32, 52]);
+    expect(inMinutes(retime(aroundBreak(0), 0, "cut").offsets)).toEqual([0, 20, null, 40, null]);
+  });
+
   test("it gives a generated hour the times it was generated with", () => {
     const items = Array.from({ length: 30 }, (_, index) =>
       song(`s${index}`, { durationMs: (2 + (index % 5)) * MINUTE }),
@@ -427,7 +472,9 @@ describe("laying out an hour again", () => {
       adBreak(2, softAt(20)),
       ...Array.from({ length: 5 }, () => slot()),
       bulletin(2, fixedAt(40)),
-      ...Array.from({ length: 12 }, () => slot()),
+      ...Array.from({ length: 3 }, () => slot()),
+      adBreak(0, fixedAt(50)),
+      ...Array.from({ length: 9 }, () => slot()),
     );
     for (const endsWith of ["cut", "overrun"] as const) {
       const [hour] = generate(inputOf(items, [hourAt(0, clock, { endsWith })], { carryInMs: 90_000 }));

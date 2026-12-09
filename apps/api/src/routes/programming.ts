@@ -1,4 +1,5 @@
 import { isForeignKeyViolation, isUniqueViolation, type Tx } from "@tinbox/db";
+import { wallTime } from "@tinbox/scheduler";
 import { Hono, type Context } from "hono";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
@@ -9,8 +10,10 @@ import {
   requireMember,
   requireStation,
   requireUser,
+  type StationContext,
   type StationEnv,
 } from "../principal.ts";
+import { PLAN_AHEAD_DAYS } from "../schemas-ads.ts";
 import {
   BreakTypePatch,
   ClockBody,
@@ -49,6 +52,8 @@ import {
   writeRules,
   writeWeek,
 } from "../services/programming.ts";
+import { loadProgramme } from "../services/programme.ts";
+import { replanAds, syncBreaksFrom } from "../services/schedule.ts";
 
 /** What a change did, for the audit trail and the reply. */
 interface Done<T> {
@@ -56,6 +61,28 @@ interface Done<T> {
   before?: unknown;
   after?: unknown;
   value: T;
+}
+
+/** What decides which breaks an hour has, or what a break may hold. */
+const MOVES_BREAKS = new Set(["clock", "break_type", "day_template", "week", "special_day"]);
+
+/**
+ * The ads follow the programme: hours without a schedule get their breaks from the clocks, so
+ * the campaigns are planned again from today on. A break type also says which jingles play
+ * around a break, so the hours that have a schedule are laid out again as well.
+ */
+async function afterBreaksMoved(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  entityType: string,
+  now: Date,
+): Promise<void> {
+  const today = wallTime(now.getTime(), station.timezone).day;
+  await replanAds(tx, orgId, station, { from: today, days: PLAN_AHEAD_DAYS + 1 }, now);
+  if (entityType === "break_type") {
+    await syncBreaksFrom(tx, orgId, station.id, await loadProgramme(tx, orgId, station.id), now);
+  }
 }
 
 /**
@@ -70,13 +97,15 @@ async function change<T>(
   work: (tx: Tx, orgId: string, stationId: string) => Promise<Done<T> | null>,
 ): Promise<T> {
   const principal = c.get("principal");
-  const { id: stationId } = c.get("station");
+  const station = c.get("station");
+  const stationId = station.id;
   requireAtStation(principal, "programming.edit", stationId);
   const [entityType = action] = action.split(".");
   try {
     const done = await deps.db.withOrg(principal.orgId, async (tx) => {
       const result = await work(tx, principal.orgId, stationId);
       if (!result) return null;
+      if (MOVES_BREAKS.has(entityType)) await afterBreaksMoved(tx, principal.orgId, station, entityType, deps.now());
       await writeAudit(tx, {
         orgId: principal.orgId,
         stationId,

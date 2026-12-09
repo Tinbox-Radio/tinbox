@@ -171,8 +171,14 @@ describe("the library", () => {
         const view = await api.call("GET", `/api/orgs/${org.orgId}`, { cookie: person.cookie });
         return z.object({ permissions: z.array(z.string()) }).parse(view.body).permissions;
       };
-      expect(await permissions(org.owner)).toEqual(["org.manage", "library.view", "library.edit"]);
-      expect(await permissions(programmer)).toEqual(["library.view", "library.edit"]);
+      expect(await permissions(org.owner)).toEqual([
+        "org.manage",
+        "library.view",
+        "library.edit",
+        "ads.view",
+        "ads.edit",
+      ]);
+      expect(await permissions(programmer)).toEqual(["library.view", "library.edit", "ads.view"]);
       expect(await permissions(viewer)).toEqual(["library.view"]);
       expect(await permissions(bare)).toEqual([]);
     });

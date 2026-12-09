@@ -25,6 +25,26 @@
   started, takes one change at a time per station (advisory lock), keeps locked entries when an
   hour is generated again, and after any change lays out the hours that follow (`flowOn`).
   Planned entries count as plays for the rotation until the box reports what really aired.
+- Ads. The organisation's sectors, advertisers, spots and campaigns are under
+  `/api/orgs/:orgId/ads` (`routes/ads.ts`, `services/ads.ts`); a station's breaks, placements and
+  ad sources under `.../stations/:stationId/ads` (`routes/station-ads.ts`): `breaks`, `plan`,
+  `placements`, `sources`, and `sources/:id/days/:day` for a planner's daily file (the raw bytes).
+  Seeing clients needs `ads.view`, saving them `ads.edit` plus `ads.plan` at every station a
+  campaign plays on; ad sources need `programming.edit`. Anyone who sees the station sees its
+  breaks, without the clients' names.
+- `services/ad-plan.ts` plans (`planAds`): one `planDay()` per day from today to 400 days ahead,
+  seeded by station and day, so planning again with nothing changed changes nothing. Kept are spots
+  in hours that started and spots a person locked or placed. A stored hour's breaks are its own
+  break entries; an hour without a schedule takes them from its clock (`breaksOfHour`).
+  `services/programme.ts` loads the clocks, templates and break types for both services.
+- A break is as long as its spots plus the break type's jingles; without spots it does not play
+  (a `reserve` entry of 0 ms). Only a break fed by an ad source whose file for the day has not
+  arrived keeps its expected length. Ads are planned before an hour is generated, so the music
+  fills what is left; when ads change later, the stored hours are laid out again, not generated
+  again (`syncBreaks`, revision + 1).
+- Whatever moves breaks or spots replans (`replanAds`): a campaign, an advertiser's sector, a
+  spot's voice, a clock, break type, day template, the week, a special day, an ad source's mapping,
+  a placement. A new such change must call it too, or the breaks go stale.
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.

@@ -1,3 +1,4 @@
+import { numberedBreaks } from "@tinbox/ads";
 import { inOrder, newId, type Tx } from "@tinbox/db";
 import {
   artist,
@@ -6,7 +7,6 @@ import {
   itemArtist,
   scheduleEntry,
   scheduleHour,
-  specialDay,
   type EntryOrigin,
   type ItemKind,
 } from "@tinbox/db/schema";
@@ -17,8 +17,6 @@ import {
   HOUR_MS,
   hoursOfDay,
   retime,
-  weekdayOf,
-  type Clock,
   type DayHour,
   type HourRequest,
   type Library,
@@ -27,26 +25,28 @@ import {
   type Play,
   type Start,
 } from "@tinbox/scheduler";
-import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { StationContext } from "../principal.ts";
 import {
-  listBreakTypes,
-  listFeeds,
-  readClocks,
-  readDayTemplates,
-  readRules,
-  readWeek,
-  type ClockJson,
-} from "./programming.ts";
+  planAds,
+  readBreakLengths,
+  withBreakLengths,
+  type BreakLengths,
+  type PlanOutcome,
+  type PlanRange,
+} from "./ad-plan.ts";
+import { airTimeMs, playable } from "./item-length.ts";
+import { clockFor, endOf, loadProgramme, lockSchedule, type Programme } from "./programme.ts";
+import { readRules } from "./programming.ts";
 
 /**
  * A station's schedule: generating hours from its clocks (packages/scheduler does the picking),
  * reading them back, and the changes a person makes to an hour.
+ *
+ * A break is as long as the spots planned in it, so the ads of a day are planned before its
+ * hours are generated, and an hour is laid out again when its breaks change (`replanAds`).
  */
-
-/** Faults that mean a file cannot go on air, whatever else is allowed. */
-const UNPLAYABLE = ["unreadable", "silent"];
 
 const ItemRow = z.object({
   id: z.string(),
@@ -62,13 +62,6 @@ const ItemRow = z.object({
   artist_ids: z.array(z.string()),
   category_ids: z.array(z.string()),
 });
-
-/** An item's time on air: from where playback starts to where the next item starts. */
-function airTime(row: z.output<typeof ItemRow>): number | null {
-  const start = row.cue_in_ms ?? 0;
-  const end = row.segue_ms ?? row.cue_out_ms ?? row.media_ms;
-  return end !== null && end > start ? end - start : null;
-}
 
 /**
  * What the generator may pick from: live items with a known length and, unless the caller allows
@@ -96,7 +89,7 @@ async function loadItems(
     sql`select i.id, i.kind::text as kind, i.title_key, i.cue_in_ms, i.segue_ms, i.cue_out_ms,
                m.duration_ms as media_ms,
                (i.media_file_id is not null) as has_audio,
-               not (coalesce(m.faults, '{}') && ${sql.raw(`'{${UNPLAYABLE.join(",")}}'::text[]`)}) as playable,
+               ${playable} as playable,
                d.hours,
                coalesce((select array_agg(ia.artist_id order by ia.position) from item_artist ia
                           where ia.org_id = i.org_id and ia.item_id = i.id), '{}') as artist_ids,
@@ -110,7 +103,12 @@ async function loadItems(
   );
   const items: LibraryItem[] = [];
   for (const row of ItemRow.array().parse(found.rows)) {
-    const durationMs = airTime(row);
+    const durationMs = airTimeMs({
+      cueInMs: row.cue_in_ms,
+      segueMs: row.segue_ms,
+      cueOutMs: row.cue_out_ms,
+      mediaMs: row.media_ms,
+    });
     if (durationMs === null || !row.playable || (!row.has_audio && !allowMissingAudio)) continue;
     items.push({
       id: row.id,
@@ -123,71 +121,6 @@ async function loadItems(
     });
   }
   return items;
-}
-
-/**
- * One schedule change at a time per station: two people generating the same day would otherwise
- * both write its hours. Held until the transaction ends.
- */
-async function lockSchedule(tx: Tx, stationId: string): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`schedule:${stationId}`}, 0))`);
-}
-
-/** Everything that says which clock plays when, loaded once per request. */
-interface Programme {
-  clocks: Map<string, Clock>;
-  templates: Map<string, (string | null)[]>;
-  week: (string | null)[];
-  special: Map<string, string>;
-}
-
-async function loadProgramme(tx: Tx, orgId: string, stationId: string, library: Library): Promise<Programme> {
-  const durations = new Map(library.items.map((entry) => [entry.id, entry.durationMs]));
-  const lengthOf = (itemId: string | null): number => (itemId === null ? 0 : (durations.get(itemId) ?? 0));
-  const feeds = new Map(
-    (await listFeeds(tx, orgId, stationId)).map((feed) => [
-      feed.id,
-      lengthOf(feed.introItemId) + feed.expectedMs + lengthOf(feed.outroItemId),
-    ]),
-  );
-  const breaks = new Map(
-    (await listBreakTypes(tx, orgId, stationId)).map((type) => [
-      type.id,
-      lengthOf(type.openItemId) + type.expectedMs + lengthOf(type.closeItemId),
-    ]),
-  );
-  const toClock = (clock: ClockJson): Clock => ({
-    id: clock.id,
-    elements: clock.elements.map((element) => {
-      if (element.kind === "bulletin") return { ...element, durationMs: feeds.get(element.feedId) ?? 0 };
-      if (element.kind === "break") return { ...element, durationMs: breaks.get(element.breakTypeId) ?? 0 };
-      return element;
-    }),
-  });
-  const clocks = new Map((await readClocks(tx, orgId, stationId)).map((clock) => [clock.id, toClock(clock)]));
-  const templates = new Map((await readDayTemplates(tx, orgId, stationId)).map((entry) => [entry.id, entry.hours]));
-  const { days: week } = await readWeek(tx, orgId, stationId);
-  const special = new Map(
-    (
-      await tx
-        .select({ day: specialDay.day, templateId: specialDay.templateId })
-        .from(specialDay)
-        .where(and(eq(specialDay.orgId, orgId), eq(specialDay.stationId, stationId)))
-    ).map((row) => [row.day, row.templateId]),
-  );
-  return { clocks, templates, week, special };
-}
-
-function clockFor(programme: Programme, hour: DayHour): Clock | null {
-  const templateId = programme.special.get(hour.day) ?? programme.week[weekdayOf(hour.day) - 1] ?? null;
-  const clockId = templateId === null ? null : (programme.templates.get(templateId)?.[hour.hour] ?? null);
-  return clockId === null ? null : (programme.clocks.get(clockId) ?? null);
-}
-
-/** An hour ends with a cut when the next hour's clock starts with an element fixed at its top. */
-function endOf(programme: Programme, next: DayHour | undefined): HourRequest["endsWith"] {
-  const first = next ? clockFor(programme, next)?.elements[0] : undefined;
-  return first?.start.kind === "fixed" && first.start.offsetMs === 0 ? "cut" : "overrun";
 }
 
 const Count = z.object({ item_id: z.string(), at: z.coerce.number() });
@@ -280,6 +213,7 @@ async function generateRun(
   run: readonly Target[],
   programme: Programme,
   library: Library,
+  lengths: BreakLengths,
   now: Date,
 ): Promise<{ entries: number; hoursWithWarnings: number }> {
   const first = run[0];
@@ -323,10 +257,11 @@ async function generateRun(
     for (const [element, row] of target.existing ? (locked.get(target.existing.id) ?? []) : []) {
       if (row.itemId !== null) pins.set(element, row.itemId);
     }
+    const clock = clockFor(programme, target.hour);
     return {
       startsAt: target.hour.startsAt,
       weekHour: target.hour.weekHour,
-      clock: clockFor(programme, target.hour),
+      clock: clock ? withBreakLengths(clock, target.hour, lengths) : null,
       endsWith: endOf(programme, target.next),
       pins: pins.size > 0 ? pins : null,
     };
@@ -507,6 +442,128 @@ async function flowOn(tx: Tx, orgId: string, stationId: string, afterStartsAt: n
   }
 }
 
+/**
+ * Gives the breaks of scheduled hours the length of their spots and lays those hours out again.
+ * Every hour named gets a new revision, also when no break changed length: its spots did, and a
+ * box must fetch it again. Hours that have started, or have no schedule, are left alone.
+ */
+export async function syncBreaks(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  hours: Iterable<number>,
+  programme: Programme,
+  now: Date,
+): Promise<void> {
+  const wanted = new Set([...hours].filter((at) => at > now.getTime()));
+  if (wanted.size === 0) return;
+  let first = Number.POSITIVE_INFINITY;
+  let last = 0;
+  for (const at of wanted) {
+    first = Math.min(first, at);
+    last = Math.max(last, at);
+  }
+  const inRange = await tx
+    .select()
+    .from(scheduleHour)
+    .where(
+      and(
+        eq(scheduleHour.orgId, orgId),
+        eq(scheduleHour.stationId, stationId),
+        gte(scheduleHour.startsAt, new Date(first)),
+        lt(scheduleHour.startsAt, new Date(last + 1)),
+      ),
+    )
+    .orderBy(asc(scheduleHour.startsAt));
+  const rows = inRange.filter((row) => wanted.has(row.startsAt.getTime()));
+  if (rows.length === 0) return;
+  const lengths = await readBreakLengths(
+    tx,
+    orgId,
+    stationId,
+    programme,
+    rows.map((row) => ({ startsAt: row.startsAt.getTime(), day: row.day })),
+  );
+  for (const row of rows) {
+    // One hour after the other: each may move the start of the next.
+    // oxlint-disable-next-line no-await-in-loop
+    const breaks = await tx
+      .select({ id: scheduleEntry.id, breakTypeId: scheduleEntry.breakTypeId, durationMs: scheduleEntry.durationMs })
+      .from(scheduleEntry)
+      .where(and(eq(scheduleEntry.orgId, orgId), eq(scheduleEntry.hourId, row.id), eq(scheduleEntry.kind, "break")))
+      .orderBy(asc(scheduleEntry.position));
+    const numbered = numberedBreaks(breaks.map((entry) => ({ kind: "break", breakTypeId: entry.breakTypeId })));
+    for (const found of numbered) {
+      const entry = breaks[found.index];
+      const durationMs = lengths.of(
+        { startsAt: row.startsAt.getTime(), day: row.day },
+        found.breakTypeId,
+        found.ordinal,
+      );
+      if (!entry || entry.durationMs === durationMs) continue;
+      // oxlint-disable-next-line no-await-in-loop
+      await tx.update(scheduleEntry).set({ durationMs }).where(eq(scheduleEntry.id, entry.id));
+    }
+    // Read again: laying out an earlier hour may have moved where this one starts.
+    // oxlint-disable-next-line no-await-in-loop
+    const [current] = await tx.select().from(scheduleHour).where(eq(scheduleHour.id, row.id));
+    if (!current) continue;
+    // oxlint-disable-next-line no-await-in-loop
+    const carryOutMs = await layOut(tx, orgId, current, current.carryInMs);
+    if (carryOutMs !== current.carryOutMs) {
+      // oxlint-disable-next-line no-await-in-loop
+      await flowOn(tx, orgId, stationId, current.startsAt.getTime(), carryOutMs);
+    }
+  }
+}
+
+/** The same for every scheduled hour still to come: after a change to what feeds the breaks. */
+export async function syncBreaksFrom(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  programme: Programme,
+  now: Date,
+): Promise<void> {
+  const rows = await tx
+    .select({ startsAt: scheduleHour.startsAt })
+    .from(scheduleHour)
+    .where(and(eq(scheduleHour.orgId, orgId), eq(scheduleHour.stationId, stationId), gt(scheduleHour.startsAt, now)));
+  await syncBreaks(
+    tx,
+    orgId,
+    stationId,
+    rows.map((row) => row.startsAt.getTime()),
+    programme,
+    now,
+  );
+}
+
+/**
+ * Plans the station's ads for the days again and brings the scheduled hours in line with the
+ * result. Called after anything that decides where spots go: a campaign, a spot, a break type,
+ * a clock, a spot a person moved.
+ */
+export async function replanAds(
+  tx: Tx,
+  orgId: string,
+  station: StationContext,
+  range: PlanRange,
+  now: Date,
+  dryRun = false,
+): Promise<PlanOutcome> {
+  let loaded: Promise<Programme> | null = null;
+  const programme = (): Promise<Programme> => {
+    loaded ??= loadProgramme(tx, orgId, station.id);
+    return loaded;
+  };
+  const outcome = await planAds(tx, orgId, station, range, now, { programme, dryRun });
+  if (!dryRun && outcome.changed.size > 0) {
+    await syncBreaks(tx, orgId, station.id, outcome.changed, await programme(), now);
+  }
+  return outcome;
+}
+
 /** The hours of a range of days, each with the hour that follows it. */
 function hoursOf(station: StationContext, from: string, days: number): Target[] {
   const hours: DayHour[] = [];
@@ -570,7 +627,25 @@ export async function generateSchedule(
   if (todo.length === 0) return result;
 
   const library = await loadLibrary(tx, orgId, options.allowMissingAudio);
-  const programme = await loadProgramme(tx, orgId, station.id, library);
+  const programme = await loadProgramme(tx, orgId, station.id);
+  // The ads come first: a break is as long as its spots, and the music fills what is left.
+  const fresh = new Set(todo.map((target) => target.hour.startsAt));
+  const ads = await planAds(tx, orgId, station, options, now, { programme: () => Promise.resolve(programme), fresh });
+  await syncBreaks(
+    tx,
+    orgId,
+    station.id,
+    [...ads.changed].filter((at) => !fresh.has(at)),
+    programme,
+    now,
+  );
+  const lengths = await readBreakLengths(
+    tx,
+    orgId,
+    station.id,
+    programme,
+    todo.map((target) => target.hour),
+  );
   // Hours that follow each other are generated together; a gap starts a new run, which reads the
   // history again so that what stands in the gap counts.
   let run: Target[] = [];
@@ -587,7 +662,7 @@ export async function generateSchedule(
   for (const next of runs) {
     // One run after the other: each reads what the one before it wrote.
     // oxlint-disable-next-line no-await-in-loop
-    const done = await generateRun(tx, orgId, station.id, next, programme, library, now);
+    const done = await generateRun(tx, orgId, station.id, next, programme, library, lengths, now);
     result.entries += done.entries;
     result.hoursWithWarnings += done.hoursWithWarnings;
   }
@@ -617,8 +692,23 @@ export async function regenerateHour(
   const target = hoursOf(station, row.day, 1).find((entry) => entry.hour.startsAt === row.startsAt.getTime());
   if (!target) return "not_found";
   const library = await loadLibrary(tx, orgId, allowMissingAudio);
-  const programme = await loadProgramme(tx, orgId, station.id, library);
-  await generateRun(tx, orgId, station.id, [{ ...target, existing: row }], programme, library, now);
+  const programme = await loadProgramme(tx, orgId, station.id);
+  // The hour's breaks are those of its clock from now on, so its day's ads are planned again.
+  const fresh = new Set([target.hour.startsAt]);
+  const ads = await planAds(tx, orgId, station, { from: row.day, days: 1 }, now, {
+    programme: () => Promise.resolve(programme),
+    fresh,
+  });
+  await syncBreaks(
+    tx,
+    orgId,
+    station.id,
+    [...ads.changed].filter((at) => !fresh.has(at)),
+    programme,
+    now,
+  );
+  const lengths = await readBreakLengths(tx, orgId, station.id, programme, [target.hour]);
+  await generateRun(tx, orgId, station.id, [{ ...target, existing: row }], programme, library, lengths, now);
   return "done";
 }
 
