@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
-import { generate, retime } from "./generate.ts";
+import { fitCost, generate, retime } from "./generate.ts";
 import {
   HOUR_MS,
   type Clock,
@@ -223,7 +223,7 @@ test("a pick breaks a rule only when it says so, and the hour repeats it as a wa
   );
 });
 
-test("with no rules and no spread, every pick that airs had rested longest in its slot", () => {
+test("with no rules and no spread, every pick that airs had rested longest in its slot, or fits and stood in the first tenth", () => {
   const onlySlots = input.map((given): GenerateInput => ({
     ...given,
     rules: { artistSeparationMs: 0, titleSeparationMs: 0, rotationSpreadPct: 0, enforceDayParts: false },
@@ -245,10 +245,15 @@ test("with no rules and no spread, every pick that airs had rested longest in it
           if (entry.origin === "category" && !entry.reserve && entry.why?.broken.length === 0) {
             const slotIds = entry.categoryIds ?? [];
             const rested = lastPlayed.get(entry.itemId) ?? Number.NEGATIVE_INFINITY;
+            let restedLonger = 0;
             for (const other of given.library.items) {
               if (inHour.has(other.id) || !other.categoryIds.some((id) => under(id, slotIds))) continue;
-              expect(lastPlayed.get(other.id) ?? Number.NEGATIVE_INFINITY).toBeGreaterThanOrEqual(rested);
+              if ((lastPlayed.get(other.id) ?? Number.NEGATIVE_INFINITY) < rested) restedLonger++;
             }
+            // A pick taken for its length comes from the first tenth of the rotation.
+            expect(restedLonger).toBeLessThanOrEqual(
+              entry.why.fitted === true ? Math.ceil(entry.why.pool / 10) - 1 : 0,
+            );
           }
           inHour.add(entry.itemId);
           if (!entry.reserve && entry.offsetMs !== null) lastPlayed.set(entry.itemId, hour.startsAt + entry.offsetMs);
@@ -256,6 +261,39 @@ test("with no rules and no spread, every pick that airs had rested longest in it
       }
     }),
     { numRuns: 300 },
+  );
+});
+
+test("where every item is as long as the next, no pick is taken for its length", () => {
+  const oneLength = fc
+    .tuple(input, fc.integer({ min: 5_000, max: 9 * MINUTE }))
+    .map(([given, durationMs]): GenerateInput => ({
+      ...given,
+      library: { ...given.library, items: given.library.items.map((one) => ({ ...one, durationMs })) },
+    }));
+  fc.assert(
+    fc.property(oneLength, (given) => {
+      for (const hour of generate(given)) {
+        for (const entry of hour.entries) expect(entry.why?.fitted).toBeUndefined();
+      }
+    }),
+    { numRuns: 200 },
+  );
+});
+
+test("a length never costs less than nothing, and one that ends on the start costs nothing", () => {
+  const time = fc.integer({ min: 0, max: 20 * MINUTE });
+  fc.assert(
+    fc.property(time, time, time, time, fc.boolean(), (durationMs, targetMs, a, b, last) => {
+      const [shortMs, longMs] = a < b ? [a, b] : [b, a];
+      expect(fitCost(durationMs, { targetMs, last }, shortMs, longMs)).toBeGreaterThanOrEqual(0);
+      expect(fitCost(durationMs, { targetMs: durationMs, last }, shortMs, longMs)).toBe(0);
+      // What goes past the start is what is lost, whatever else is in the pool.
+      if (durationMs >= targetMs) {
+        expect(fitCost(durationMs, { targetMs, last }, shortMs, longMs)).toBe(durationMs - targetMs);
+      }
+    }),
+    { numRuns: 500 },
   );
 });
 

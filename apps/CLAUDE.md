@@ -48,7 +48,8 @@
   no entry behind (no clock, a place that found nothing, an item that got no place) is the
   generator's word. A pick's broken rules are the generator's too (`why.broken`), except
   "twice this hour", which holds only while the item still stands twice in the hour
-  (`brokenOf`). An item that cannot play says so (`problems` of the reply). What is today
+  (`brokenOf`); so is "Picked to fit" (`why.fitted`: taken for its length, to end where the
+  next start takes over). An item that cannot play says so (`problems` of the reply). What is today
   and which hour is on air come from the browser's clock (`useNow`); the day is read once and
   again after a change (everything under `stationKey` is asked again).
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
@@ -79,10 +80,13 @@
   play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
   without the box; `programme` makes the library and the schedule alone and answers the hour
-  that starts next, `now` the API's time); nothing deployed has those paths. The API's clock stands still while the
-  browser's runs, so a test that reads a countdown sets the page's clock to the API's
-  (`page.clock.setFixedTime`). The on-air tests move the clock into the next hour and come
-  last. The tests share one organisation and run in order. Each screen is kept as a picture
+  that starts next, `now` the API's time); nothing deployed has those paths. The API's clock is the
+  tests' own: `makeScene` moves it to nine in the morning at the first station (`untilMorning`),
+  so the story never crosses a midnight at whatever hour the tests run, and it stands still
+  until a test moves it. The browser's clock is put there before every test and after every
+  step that moves time (`clockStandsAt`, `happens`: `page.clock.setFixedTime`), or a screen
+  that reads today from the browser would be on another day than the API. The on-air tests
+  move the clock into the next hour and come last. The tests share one organisation and run in order. Each screen is kept as a picture
   under `e2e/shots/` (CI uploads them as `screens`). The files are named
   `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for

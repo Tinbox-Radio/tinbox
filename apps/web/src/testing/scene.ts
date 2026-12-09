@@ -4,6 +4,7 @@
  */
 import { giveAudio, newBoxKey, type Person, type TestApp } from "@tinbox/api/testing";
 import { sendDueNotices, watchOnce } from "@tinbox/api/watch";
+import { addDays, hoursOfDay, wallTime } from "@tinbox/scheduler";
 import { z } from "zod";
 
 const Made = z.object({ id: z.string() });
@@ -40,12 +41,38 @@ export const SILENT_AFTER_MS = 2 * 60 * 1000 + 1000;
 const SETTLE_STEP_MS = 91 * 1000;
 const AGENT = "2027.1.0";
 
+/** The hour on the first station's wall clock at which the scene's story starts. */
+const STORY_STARTS_AT = 9;
+const FIRST_ZONE = "Europe/Brussels";
+
+/**
+ * How long it is until the next nine in the morning on this clock; nothing at nine sharp.
+ *
+ * The scene's story starts there, at whatever hour the tests run. It moves the API's clock on by
+ * an hour or two, and a story that crosses a midnight changes what a screen calls today halfway:
+ * a time of two minutes ago is then written with its date. That broke the browser tests when
+ * they ran at 23:58 at the station.
+ */
+export function untilMorning(nowMs: number, timeZone: string): number {
+  const today = wallTime(nowMs, timeZone).day;
+  for (const day of [today, addDays(today, 1)]) {
+    const morning = hoursOfDay(day, timeZone).find((hour) => hour.hour === STORY_STARTS_AT);
+    if (morning !== undefined && morning.startsAt >= nowMs) return morning.startsAt - nowMs;
+  }
+  return 0;
+}
+
+/**
+ * The organisation every test looks at. Making it moves the API's clock to the morning at the
+ * first station (`untilMorning`), so make it before anything that reads the clock.
+ */
 export async function makeScene(app: TestApp, slug = "horizon"): Promise<Scene> {
+  app.advance(untilMorning(app.now().getTime(), FIRST_ZONE));
   const org = await app.newOrg(slug);
   const asOwner = { cookie: org.owner.cookie };
   const stations: Scene["stations"] = [];
   for (const wanted of [
-    { name: "Radio Dune", slug: "dune", timezone: "Europe/Brussels" },
+    { name: "Radio Dune", slug: "dune", timezone: FIRST_ZONE },
     { name: "Radio Polder", slug: "polder", timezone: "Europe/Lisbon" },
   ]) {
     const reply = await app.call("POST", `/api/orgs/${org.orgId}/stations`, { ...asOwner, body: wanted });
