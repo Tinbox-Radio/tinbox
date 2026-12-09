@@ -1,6 +1,7 @@
 import type { BulletinDeps } from "@tinbox/bulletins/ingest";
 import type { Db } from "@tinbox/db";
 import type { Auth } from "./auth.ts";
+import type { BoxTokens } from "./box-auth.ts";
 import type { Mailer } from "./mailer.ts";
 
 /**
@@ -19,6 +20,8 @@ export interface AppDeps {
    * is kept, how a source is read, and a folder for files on their way in.
    */
   bulletins: Omit<BulletinDeps, "db" | "now">;
+  /** Makes and reads the challenges and tokens boxes sign in with. */
+  boxTokens: BoxTokens;
   /** Told about every error that becomes a 500. */
   onError: (error: unknown) => void;
 }

@@ -26,8 +26,16 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - `day-log.ts` is what the engine plays: `DayLog` (entries that `follow`, or start `fixed` or `soft`
   at an instant; a clip, or a bulletin slot with its freshness rule, fallback, intro and outro) and
   `FeedEdition`. Cue points are milliseconds of the decoded audio. The cloud makes every choice
-  that needs the library; the box only keeps time. `@tinbox/playout` builds it. The manifest does
-  not carry editions or the emergency list yet (box protocol unit).
+  that needs the library; the box only keeps time. `@tinbox/playout` builds it.
+- `box-v1.ts` is every message of `/box/v1`, in the order a box meets them: `EnrolRequest` (the
+  code a person read out, the box's own Ed25519 public key) and `EnrolReply`; `ChallengeRequest`,
+  `Challenge`, `TokenRequest` (the box signs `signInMessage(boxId, nonce)`) and `TokenReply`;
+  `Manifest` (the coming days with the version of each log, the newest bulletin of every feed,
+  the emergency list as `filler`, and every file all of that needs, each once); `OutboxBatch`
+  and `OutboxAck`. An outbox entry is `as_run` (one clip that went on air: which part of which
+  log entry, for how long, how it ended), `reading` or `alarm`. Sequence numbers count within
+  the batch's `outboxId`, which a box draws anew when it starts counting again, so a new disk
+  never writes over what the old one reported. Keys and signatures are base64url without padding.
 - `analysis.ts` is what the Rust analyser (`tinbox-analyze`) prints for a file. Its two golden
   fixtures are that program's real output for `box/crates/audio/tests/fixtures`; the Rust tests
   fail when the program and the fixture drift apart. A level of "no signal" is `null`, never a
@@ -54,6 +62,13 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - Names people match on (artists, categories, titles) are stored twice: as typed, and as
   `nameKey(name)` (lower case, no accents) in a `*_key` column that carries the unique constraint
   and that searches use. Write both, always through `nameKey()`.
+- `schema/boxes.ts`: `box` (one playout machine of a station: name, role `on_air` or `standby`,
+  the public key it enrolled with, the hash of the enrolment code that is out, when it was last
+  seen, `revoked_at`) and `box_entry` (everything a box reported, keyed on box, outbox id and
+  sequence number, the contract's `OutboxEntry` in `body`). One box per station is on air and
+  not revoked (a partial unique index), and no two boxes anywhere share a code. Neither a code
+  nor a private key is ever stored. `box_entry` only grows: what is kept for how long comes with
+  monitoring.
 - A feed (`schema/programming.ts`) also says how its bulletin arrives (`source`, the sealed
   `source_secret`, `check_every_min`), when one is good to air (`fresh_rule`, `max_age_min`,
   `lead_min`), what plays without one (`fallback`, `fallback_item_id`) and how the last look at

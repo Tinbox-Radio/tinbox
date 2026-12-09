@@ -66,7 +66,16 @@ describe("permissions", () => {
       "programming.edit",
       "ads.plan",
       "bulletins.edit",
+      "boxes.manage",
     ]);
+  });
+
+  test("only a station's admin handles its boxes", () => {
+    for (const role of ["programmer", "ad_sales", "bulletin_editor", "viewer"] as const) {
+      expect(canAtStation(member({ stn_a: [role] }), "boxes.manage", "stn_a")).toBe(false);
+    }
+    expect(canAtStation(member({ stn_a: ["admin"] }), "boxes.manage", "stn_a")).toBe(true);
+    expect(canAtStation(member({ stn_a: ["admin"] }), "boxes.manage", "stn_b")).toBe(false);
   });
 
   test("what the stations share needs the role at any one station", () => {

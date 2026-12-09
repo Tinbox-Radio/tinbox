@@ -71,6 +71,13 @@
       "when": 1796827488315,
       "tag": "0009_playout",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796829596532,
+      "tag": "0010_boxes",
+      "breakpoints": true
     }
   ]
 }

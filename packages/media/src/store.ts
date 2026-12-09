@@ -14,8 +14,11 @@ export interface MediaStore {
    * match `sha256`. Storing a file that is already there changes nothing.
    */
   put(orgId: string, sha256: string, path: string): Promise<{ bytes: number; added: boolean }>;
-  /** The stored bytes. Rejects when the file is not stored. */
-  read(orgId: string, sha256: string): Promise<ReadableStream<Uint8Array>>;
+  /**
+   * The stored bytes, from byte `from` on (the whole file without it): a download that broke
+   * off goes on from where it was. Rejects when the file is not stored.
+   */
+  read(orgId: string, sha256: string, from?: number): Promise<ReadableStream<Uint8Array>>;
 }
 
 export class MediaStoreError extends Error {
@@ -98,12 +101,13 @@ export function diskStore(root: string): MediaStore {
       }
     },
 
-    async read(orgId, sha256) {
+    async read(orgId, sha256, from = 0) {
       const target = pathOf(orgId, sha256);
       if ((await size(orgId, sha256)) === null) {
         throw new MediaStoreError("not_found", "No such file in the store.");
       }
-      return Bun.file(target).stream();
+      const file = Bun.file(target);
+      return (from > 0 ? file.slice(from) : file).stream();
     },
   };
 }

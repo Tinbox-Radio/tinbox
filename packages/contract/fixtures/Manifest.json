@@ -1,10 +1,39 @@
 {
-  "manifestVersion": 42,
-  "generatedAt": "2026-12-09T05:00:00Z",
-  "playerVersion": "2026.12.1",
+  "stationId": "stn_01jeb7k4tq9v3m2x8c5n0p6r7a",
+  "playerVersion": null,
   "days": [
-    { "date": "2026-12-09", "version": 3 },
-    { "date": "2026-12-10", "version": 1 }
+    { "date": "2027-01-11", "version": 3 },
+    { "date": "2027-01-12", "version": 1 }
   ],
-  "files": [{ "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "sizeBytes": 7340032 }]
+  "editions": [
+    {
+      "feedId": "fed_01jeb7k4tq9v3m2x8c5n0p6r3b",
+      "editionId": "edn_01jeb7k4tq9v3m2x8c5n0p6r9h",
+      "receivedAt": "2027-01-11T05:52:10Z",
+      "clip": {
+        "itemId": "edn_01jeb7k4tq9v3m2x8c5n0p6r9h",
+        "sha256": "252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+        "cueInMs": 40,
+        "segueMs": 178500,
+        "cueOutMs": 179000,
+        "gainDb": 1.25,
+        "flipRight": false
+      }
+    }
+  ],
+  "filler": [
+    {
+      "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r2c",
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "cueInMs": 120,
+      "segueMs": 251300,
+      "cueOutMs": 254000,
+      "gainDb": -3.5,
+      "flipRight": false
+    }
+  ],
+  "files": [
+    { "sha256": "252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111", "sizeBytes": 2864000 },
+    { "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "sizeBytes": 7340032 }
+  ]
 }

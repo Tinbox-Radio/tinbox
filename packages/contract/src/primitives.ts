@@ -18,6 +18,16 @@ export const BoxId = z
   .regex(/^box_[0-9a-z]{20,32}$/)
   .meta({ id: "BoxId", description: "A playout box's id, assigned at enrolment." });
 
+export const PublicKey = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/)
+  .meta({ id: "PublicKey", description: "An Ed25519 public key: its 32 bytes in base64url, without padding." });
+
+export const Signature = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{86}$/)
+  .meta({ id: "Signature", description: "An Ed25519 signature: its 64 bytes in base64url, without padding." });
+
 export const Timestamp = z.iso.datetime({ offset: false }).meta({ id: "Timestamp", description: "RFC 3339 UTC time." });
 
 export const LocalDate = z.iso
