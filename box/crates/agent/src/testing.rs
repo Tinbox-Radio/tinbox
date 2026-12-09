@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256 as Hasher};
 use tinbox_contract::{
     box_v1::{
         Challenge, ChallengeRequest, Clip, DayLog, EnrolReply, EnrolRequest, FeedEdition, Manifest,
-        Sha256, TokenReply, TokenRequest,
+        OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
     },
     sign_in_message,
 };
@@ -56,6 +56,10 @@ pub enum Fault {
     Corrupt,
     /// A file goes on for this many bytes after its end.
     Longer(usize),
+    /// The cloud does what is asked and its answer gets lost on the way.
+    LostAnswer,
+    /// The cloud answers an outbox batch with this number, whatever it holds.
+    Ack(u64),
 }
 
 #[derive(Debug)]
@@ -78,6 +82,10 @@ pub struct Inner {
     faults: VecDeque<(&'static str, Fault)>,
     /// A file comes in pieces of this many bytes.
     pub piece: usize,
+    /// What boxes reported: the entries of every outbox, by its name and their numbers.
+    pub outboxes: BTreeMap<String, BTreeMap<u64, serde_json::Value>>,
+    /// A batch with an entry about one of these items is refused whole.
+    pub refused_items: HashSet<String>,
 }
 
 /// The made-up cloud. Clones are the same cloud, so a test keeps one to look and change.
@@ -100,6 +108,8 @@ impl Default for FakeCloud {
             calls: Vec::new(),
             faults: VecDeque::new(),
             piece: 1000,
+            outboxes: BTreeMap::new(),
+            refused_items: HashSet::new(),
         })))
     }
 }
@@ -371,6 +381,54 @@ impl Cloud for FakeCloud {
         } else {
             FileReply::Rest(body)
         })
+    }
+
+    async fn outbox(&self, token: &str, batch: &OutboxBatch) -> Result<OutboxAck, CloudError> {
+        let entries = serde_json::to_value(&batch.entries).unwrap();
+        let entries = entries.as_array().unwrap();
+        let seq = |entry: &serde_json::Value| entry["seq"].as_u64().unwrap();
+        let fault = self.begin(format!(
+            "outbox {}..{}",
+            entries.first().map_or(0, seq),
+            entries.last().map_or(0, seq)
+        ))?;
+        self.signed_in(token)?;
+        let mut inner = self.inner();
+        if entries.is_empty() || batch.box_id.as_str() != BOX {
+            return Err(CloudError::Refused {
+                status: 400,
+                code: "not_valid".into(),
+            });
+        }
+        let refused = entries.iter().any(|entry| {
+            entry["itemId"]
+                .as_str()
+                .is_some_and(|item| inner.refused_items.contains(item))
+        });
+        if refused {
+            return Err(CloudError::Refused {
+                status: 400,
+                code: "entry_not_valid".into(),
+            });
+        }
+        let held = inner
+            .outboxes
+            .entry(batch.outbox_id.to_string())
+            .or_default();
+        for entry in entries {
+            // What the cloud has stays as it is.
+            held.entry(seq(entry)).or_insert_with(|| entry.clone());
+        }
+        let highest = held.keys().next_back().copied().unwrap_or(0);
+        match fault {
+            Some(Fault::LostAnswer) => Err(CloudError::Unreachable("the connection broke".into())),
+            Some(Fault::Ack(number)) => Ok(OutboxAck {
+                highest_seq: number,
+            }),
+            _ => Ok(OutboxAck {
+                highest_seq: highest,
+            }),
+        }
     }
 }
 

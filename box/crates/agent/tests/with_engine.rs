@@ -1,5 +1,7 @@
 //! The agent and the engine on one disk: what the agent fetches over HTTP, the engine
-//! reads from the state folder and plays from the media folder. Real files, real sockets.
+//! reads from the state folder and plays from the media folder; what the engine played, it
+//! writes down, and the agent reports it over HTTP. Real files, real sockets, and for the
+//! second half the real clock for a few seconds.
 
 #![allow(
     clippy::unwrap_used,
@@ -9,20 +11,26 @@
 
 mod common;
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+    sync::atomic::AtomicBool,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use chrono::{DateTime, Utc};
 use common::{Answer, Server};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tinbox_agent::{
-    cli::sync_once,
+    cli::{Reporting, report_once, sync_once},
     identity::{Identity, Keys},
     session::Session,
     store::{Media, RealDisk, StateFolder, hex_of},
     sync::{Settings, Sync},
 };
 use tinbox_engine::{
+    live::{Live, Sink},
     source::{DiskLibrary, Library},
     state,
     timing::FrameTime,
@@ -213,4 +221,168 @@ async fn the_engine_plays_what_the_agent_fetched() {
         started[2].ends_with("started emergency itm_song"),
         "{report}"
     );
+}
+
+/// The time of day, as the agent's command line reads it.
+fn now() -> DateTime<Utc> {
+    DateTime::<Utc>::UNIX_EPOCH + SystemTime::now().duration_since(UNIX_EPOCH).unwrap()
+}
+
+fn instant(at: DateTime<Utc>) -> String {
+    at.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Puts a day of tones that started an hour before `started` on the disk, as the agent
+/// leaves it: the audio under its name, the day's log in the state folder.
+fn a_day_of_tones(state_folder: &Path, media_folder: &Path, started: DateTime<Utc>) {
+    let song = fixture("tone.flac");
+    let shelf = media_folder.join(&song.1[..2]);
+    fs::create_dir_all(&shelf).unwrap();
+    fs::write(shelf.join(&song.1), &song.0).unwrap();
+    let today = started.format("%Y-%m-%d").to_string();
+    let entries: Vec<Value> = (0..4_000)
+        .map(|n| {
+            json!({
+                "kind": "clip", "id": format!("sen_{n}"), "start": { "kind": "follow" },
+                "reserve": false, "clip": tone("itm_song", &song.1),
+            })
+        })
+        .collect();
+    let day = json!({
+        "stationId": STATION,
+        "date": today,
+        "version": 1,
+        "startsAt": instant(started - chrono::TimeDelta::hours(1)),
+        "endsAt": instant(started + chrono::TimeDelta::hours(23)),
+        "entries": entries,
+    });
+    fs::create_dir_all(state_folder.join("days")).unwrap();
+    fs::write(
+        state_folder.join(format!("days/{today}.json")),
+        day.to_string(),
+    )
+    .unwrap();
+}
+
+/// Has the engine play for three and a half seconds in real time, to nobody, and write
+/// down what left the air. Gives its report.
+fn play(state_folder: &Path, media_folder: &Path, journal: &Path) -> String {
+    let mut live = Live::new(state_folder, media_folder, Sink::Null);
+    live.journal = Some(journal.to_owned());
+    live.settle = 10;
+    live.run_for_ns = Some(3_500_000_000);
+    let mut report = Vec::new();
+    tinbox_engine::live::run(&live, &AtomicBool::new(false), &mut report).unwrap();
+    String::from_utf8(report).unwrap()
+}
+
+/// A cloud that signs a box in and takes one outbox batch.
+fn cloud_that_listens(started: DateTime<Utc>) -> Server {
+    Server::with(vec![
+        Answer::json(
+            200,
+            &json!({
+                "nonce": "c1.made-up-nonce-0123456789",
+                "expiresAt": instant(started + chrono::TimeDelta::minutes(2)),
+            }),
+        ),
+        Answer::json(
+            200,
+            &json!({
+                "token": "t1.made-up-token",
+                "expiresAt": instant(started + chrono::TimeDelta::minutes(50)),
+            }),
+        ),
+        Answer::ack(),
+    ])
+}
+
+#[tokio::test]
+async fn what_the_engine_played_reaches_the_cloud() {
+    let scratch = Scratch::new("agent-reports-engine").unwrap();
+    let (state_folder, media_folder) = (scratch.join("state"), scratch.join("media"));
+    let journal = scratch.join("journal");
+    fs::create_dir_all(scratch.join("agent")).unwrap();
+    let started = now();
+    a_day_of_tones(&state_folder, &media_folder, started);
+    let server = cloud_that_listens(started);
+    let reporting = Reporting {
+        cloud: server.cloud(),
+        identity: Identity {
+            cloud: server.address.clone(),
+            box_id: BOX.parse().unwrap(),
+            station_id: STATION.into(),
+            name: "Rack".into(),
+            keys: Keys::generate().unwrap(),
+        },
+        data: scratch.join("agent"),
+        journal: journal.clone(),
+    };
+
+    // The agent is there first: its outbox is new, and reports what airs from now on.
+    let mut said = Vec::new();
+    assert!(report_once(&reporting, &now, &mut said).await.unwrap());
+    assert!(server.asked().is_empty());
+
+    let report = play(&state_folder, &media_folder, &journal);
+    let ended = report
+        .lines()
+        .filter(|line| line.contains(" ended clip ") || line.contains(" was cut clip "))
+        .count();
+    assert!(ended >= 1, "{report}");
+    assert!(!report.contains("journal:"), "{report}");
+
+    // The agent reports it, and has nothing left to say.
+    assert!(report_once(&reporting, &now, &mut said).await.unwrap());
+    let said = String::from_utf8(said).unwrap();
+    assert_eq!(
+        said.matches("the cloud has everything this box had to report")
+            .count(),
+        2,
+        "{said}"
+    );
+    let asked = server.asked();
+    assert_eq!(
+        asked
+            .iter()
+            .map(|asked| asked.path.as_str())
+            .collect::<Vec<_>>(),
+        ["/box/v1/challenge", "/box/v1/token", "/box/v1/outbox"]
+    );
+    let batch = asked[2].json();
+    assert_eq!(batch["boxId"], BOX);
+    let name = batch["outboxId"].as_str().unwrap();
+    assert!(
+        name.len() == 16 && name.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{name}"
+    );
+    let entries = batch["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), ended, "{report}");
+    for (index, entry) in entries.iter().enumerate() {
+        assert_eq!(entry["seq"], index as u64 + 1);
+        assert_eq!(entry["kind"], "as_run");
+        assert_eq!(entry["part"], "clip");
+        assert_eq!(entry["itemId"], "itm_song");
+        assert_eq!(entry["editionId"], Value::Null);
+        assert!(entry["entryId"].as_str().unwrap().starts_with("sen_"));
+        let at: DateTime<Utc> = entry["at"].as_str().unwrap().parse().unwrap();
+        assert!(
+            at >= started - chrono::TimeDelta::seconds(2)
+                && at <= started + chrono::TimeDelta::seconds(10),
+            "{at} from {started}"
+        );
+        let played = entry["playedMs"].as_u64().unwrap();
+        assert!((1..=1_500).contains(&played), "{entry}");
+    }
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["playedMs"] == 1_500 && entry["ending"] == "complete"),
+        "{entries:?}"
+    );
+
+    // A third look sends nothing: the server's script is at its end, and nothing is asked.
+    let mut said = Vec::new();
+    assert!(report_once(&reporting, &now, &mut said).await.unwrap());
+    assert_eq!(server.asked().len(), 3);
 }

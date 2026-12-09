@@ -4,9 +4,12 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
 
 - `crates/engine`: plays the day log. Must keep playing if the agent stops or is updated. See
   "The engine" below.
-- `crates/agent`: the box's only line to the cloud. Today: enrol, sign in, and keep the engine's
-  folders in step with the cloud. To come: outbox, handover, updates, devices. See "The agent" below.
-- `crates/control`: engine <-> agent local socket messages (newline-delimited JSON).
+- `crates/agent`: the box's only line to the cloud. Today: enrol, sign in, keep the engine's
+  folders in step with the cloud, and report what aired. To come: readings and alarms, handover,
+  updates, devices. See "The agent" below.
+- `crates/control`: what the engine and the agent say to each other, and nothing either of them
+  does: the local socket's messages (newline-delimited JSON) and the as-run journal's line and
+  file names (`journal.rs`).
 - `crates/contract`: box <-> cloud types, generated at build time from
   `packages/contract/schema/box-v1.json` by typify. Never hand-edit; change the Zod schema instead.
 - `crates/audio`: the one decoder (Symphonia: MP3, MP2, WAV, AIFF, FLAC, Ogg Vorbis). The
@@ -34,14 +37,16 @@ It prints every start, end, skip and failure with its instant. An hour takes abo
 
 Make a machine a box, and keep it in step: `tinbox-agent enrol --url https://<cloud> --data <folder>
 [--code <code>] [--replace]` (without `--code` the code is read from standard input), then
-`tinbox-agent run --data <folder> --state <folder> --media <folder> [--reserve-mb n]`, with the same
-`--state` and `--media` as the engine. `sync` instead of `run` does one pass and ends: 0 when the box
-holds everything, 1 when something is in the way.
+`tinbox-agent run --data <folder> --state <folder> --media <folder> [--journal <folder>]
+[--reserve-mb n]`, with the same `--state`, `--media` and `--journal` as the engine. `sync` instead of
+`run` does one pass and ends: 0 when the box holds everything and the cloud has everything the box
+had to report, 1 when something is in the way.
 
 Run the engine as the box does: `tinbox-engine run --state <folder> --media <folder> --output <null |
-command> [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for everything that
-happens. `--output null` plays to nobody at the clock's pace; on a machine with PipeWire the command
-is `"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -"`.
+command> [--journal <folder>] [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for
+everything that happens. `--output null` plays to nobody at the clock's pace; on a machine with
+PipeWire the command is `"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -"`.
+With `--journal` every clip that leaves the air is written down for the agent to report.
 
 ## The engine
 
@@ -75,7 +80,7 @@ Playing a log:
   and levels to the bit; `player/tests.rs` also renders generated days. A change to a rule of play
   starts with a test there.
 
-In real time (`run`), two threads with a ring between them:
+In real time (`run`), two threads with a ring between them, and a third for the journal:
 
 - `ring.rs`: half a second of frames, one writer, one reader, atomic cells (no `unsafe`).
 - `output.rs`: the `Pump` thread moves the ring to the `Output` a chunk (10 ms) at a time and hands
@@ -101,12 +106,22 @@ In real time (`run`), two threads with a ring between them:
   days from yesterday to the day after tomorrow (UTC) are read; those not ended play as one log,
   three at most. A file that cannot be read changes nothing and is said once; a file taken away
   takes its day with it.
-- `live.rs`: the two threads and the loop around `Feeder::step`. `tests/live.rs` runs it for three
+- `journal.rs`: the as-run journal. Every `Event::Ended` becomes a line (`tinbox_control::journal::
+  Aired`: first frame in ms since 1970, entry, part, item, edition, played ms up to where the next
+  clip took over, ending) in `<journal>/<ten digits>.jsonl`. A thread of its own writes; the
+  rendering side hands a line to a queue of 1,024 and never waits. A file is closed at 256 KiB and
+  the newest 64 are kept, so the journal is 16 MiB at most (about three months of radio). A line is
+  on the disk (`sync_data`) before the next is taken. After a start the engine goes on in the
+  newest file when that ends with a whole line, else in the next number: a line a power cut cut
+  off is never added to. A disk that takes nothing costs lines, which are counted and said, never
+  sound; the engine plays without a journal as it does with one. No clock is in the names.
+- `live.rs`: the threads and the loop around `Feeder::step`. `tests/live.rs` runs it for three
   seconds on real files.
 - Not there yet: PipeWire without `pw-cat` in between (the latency through the pipe, about 200 ms,
   must be measured on the box and given as `--latency-ms`), the control socket beyond its
-  messages, the as-run journal (events go to standard output), stopping on a signal at a hard cut,
-  a second output for the stream encoder, and preloading the next file.
+  messages, stopping on a signal at a hard cut (today the process is ended, and the clip on air at
+  that moment is never written to the journal), a second output for the stream encoder, and
+  preloading the next file.
 
 ## The agent
 
@@ -146,14 +161,43 @@ real folder and tokio's paused clock.
     reserve. A full disk is said once and looked at again with every manifest.
   - Day files older than the day before the first one listed are removed.
   - Everything kept is bounded by the manifest: one manifest, its logs, a count per broken file.
+- `journal.rs`: reads the engine's journal from where the last look ended (`Cursor`: a file's
+  number and a place in it), whole lines only, 500 at a look. What is not a line is counted and
+  passed over; a file gone before it was read (`missed`) and a journal that is not the one read
+  before (`made_new`: lower numbers, or a file shorter than what was read of it) are told apart.
+- `outbox.rs`: `outbox.db` in `--data`, SQLite (rusqlite with SQLite built in; WAL, a transaction
+  is on the disk when it ends). An entry is the contract's `OutboxEntry` as JSON under its number;
+  numbers only go up. The journal's cursor lives here and changes in the same transaction as the
+  entries read from it, so a line becomes an entry once. The outbox is made new, with a new random
+  name (`OutboxId`), on a first start, when it was another box's (`enrol --replace`: what that box
+  had to say is dropped), and when the file is no database any more (kept as `outbox.db.broken`).
+  At most 100,000 entries; the oldest go first, counted and said.
+- `reports.rs`: `Reports::step`, next to `Sync::step` with a session of its own: journal into
+  outbox, outbox to the cloud (`POST /outbox`, 500 entries at a time, in the order of their
+  numbers), remove what the answer says the cloud holds. Rules:
+  - A new outbox reports what airs from then on, never what the journal held before: that was
+    another box's, or went up under another name already.
+  - No line, or a box the cloud no longer knows: the entries wait (2 s, 4 s ... 5 minutes between
+    tries) and nothing is said here, because `sync.rs` says it. Said once when the cloud has them:
+    how many.
+  - A batch the cloud refuses is tried at half its length, down to one entry; every batch taken
+    doubles the next. An entry refused alone is set aside and dropped (said) once the cloud takes
+    one after it. More than three refused alone in a row means it is not the entries: nothing is
+    dropped, it is said once, and all of it is tried again later.
+  - An answer below what was sent removes nothing. An answer above any number the outbox ever
+    gave means its name was in use (a copied disk): it goes on under a new name.
 - `cli.rs`: the commands, the only reading of the time of day (`time_of_day`), and the stop on
-  SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped.
+  SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. With
+  `--journal`, keeping in step and reporting take turns on the one thread (`keep_going`); keeping
+  in step goes first. An outbox that cannot be opened is said once and tried every minute, and the
+  box is kept in step all the same.
 - `tests/http.rs` (real sockets, a scripted server), `tests/with_engine.rs` (the engine reads and
-  plays what the agent fetched) and `apps/api/src/box-agent.test.ts` (the built agent against the
-  real API; CI's end-to-end job) are the tests that need more than a made-up clock.
-- Not there yet: the outbox (what aired, readings, alarms; only its acknowledgement rule is in
-  `outbox.rs`), the control socket, updates, device monitoring, and a second try for an enrolment
-  whose answer got lost on the way (the code is used up: make a new one in the web app).
+  plays what the agent fetched; the agent reports what the engine wrote down) and
+  `apps/api/src/box-agent.test.ts` (the built agent and engine against the real API; CI's
+  end-to-end job) are the tests that need more than a made-up clock.
+- Not there yet: readings and alarms in the outbox, the control socket, updates, device
+  monitoring, and a second try for an enrolment whose answer got lost on the way (the code is used
+  up: make a new one in the web app).
 
 ## The sound card
 

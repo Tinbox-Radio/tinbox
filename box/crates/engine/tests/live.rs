@@ -17,6 +17,8 @@ use std::{
 
 use chrono::DateTime;
 use serde_json::{Value, json};
+use tinbox_contract::box_v1::{AirEnding, AirPart};
+use tinbox_control::journal::{Aired, file_name};
 use tinbox_engine::live::{Live, Sink, run};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../audio/tests/fixtures");
@@ -110,9 +112,11 @@ fn a_state_folder_is_played_to_a_command_in_real_time() {
         root.join("media"),
         Sink::Command(format!("cat > {}", heard.display())),
     );
+    live.journal = Some(root.join("journal"));
     // A tenth of a second of settling, three seconds in all.
     live.settle = 10;
     live.run_for_ns = Some(3_000_000_000);
+    let began = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let mut out = Vec::new();
     let stats = run(&live, &AtomicBool::new(false), &mut out).unwrap();
     let report = String::from_utf8(out).unwrap();
@@ -157,6 +161,47 @@ fn a_state_folder_is_played_to_a_command_in_real_time() {
     assert!(stats.rendered >= 48_000);
     assert_eq!(stats.refused, 0);
     assert_eq!(stats.lost_events, 0);
+
+    // What left the air is in the journal when the engine has stopped: a line for each
+    // tone that ended, as many as were said to have ended, with when it went on air.
+    let journal = std::fs::read_to_string(root.join("journal").join(file_name(1))).unwrap();
+    let aired: Vec<Aired> = journal
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(!aired.is_empty(), "{report}");
+    assert_eq!(
+        aired.len(),
+        lines
+            .iter()
+            .filter(|line| [" ended ", " was cut ", " broke "]
+                .iter()
+                .any(|how| line.contains(how)))
+            .count(),
+        "{report}"
+    );
+    assert!(!report.contains("journal:"), "{report}");
+    let began = u64::try_from(began.as_millis()).unwrap();
+    for line in &aired {
+        assert_eq!(line.part, AirPart::Clip);
+        assert!(line.item_id == "itm_0" || line.item_id == "itm_1");
+        assert!(line.entry_id.as_deref().unwrap().starts_with("ent_"));
+        assert_eq!(line.edition_id, None);
+        // The first one may be joined under way; the others play their 1.5 s up to
+        // where the next one starts.
+        assert!((1..=1_500).contains(&line.played_ms), "{line:?}");
+        // On air while the engine ran, give or take the 200 ms to the ear.
+        assert!(
+            (began..=began + 4_000).contains(&line.at_ms),
+            "{line:?} from {began}"
+        );
+    }
+    assert!(
+        aired
+            .iter()
+            .any(|line| line.played_ms == 1_500 && line.ending == AirEnding::Complete),
+        "{aired:?}"
+    );
 
     std::fs::remove_dir_all(&root).unwrap();
 }

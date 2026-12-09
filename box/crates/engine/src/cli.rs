@@ -26,7 +26,7 @@ use crate::{
 pub const USAGE: &str = "\
 tinbox-engine version
 tinbox-engine run --state <folder> --media <folder> --output <null | command>
-                  [--latency-ms <n>] [--buffer-ms <n>] [--seconds <n>]
+                  [--journal <folder>] [--latency-ms <n>] [--buffer-ms <n>] [--seconds <n>]
 tinbox-engine render --log <day log .json> --media <folder> --out <file.wav>
                      [--from <instant, RFC 3339>] [--seconds <n>]
                      [--editions <feed editions .json>] [--filler <clips .json>]
@@ -38,6 +38,8 @@ run plays what the state folder holds, in real time, and prints what happens.
   --output      null (nobody hears it), or a command that plays 32-bit float stereo at
                 48 kHz from its standard input, such as
                 \"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -\"
+  --journal     what left the air is written here, a line for each clip, for the agent
+                to report; without it nothing is written down
   --latency-ms  from the output taking a frame to the ear; without it 200 for a command
   --buffer-ms   rendered ahead of the output; without it 500
   --seconds     stop after this long; without it, run until stopped
@@ -119,10 +121,11 @@ const RENDER_FLAGS: [&str; 7] = [
     "log", "media", "out", "from", "seconds", "editions", "filler",
 ];
 
-const RUN_FLAGS: [&str; 6] = [
+const RUN_FLAGS: [&str; 7] = [
     "state",
     "media",
     "output",
+    "journal",
     "latency-ms",
     "buffer-ms",
     "seconds",
@@ -183,6 +186,7 @@ fn live(flags: &Flags) -> Result<Live, CliError> {
         command => Sink::Command(command.to_owned()),
     };
     let mut live = Live::new(flags.need("state")?, flags.need("media")?, sink);
+    live.journal = flags.get("journal").map(PathBuf::from);
     if let Some(ms) = flags.number("latency-ms", "milliseconds")? {
         live.latency = Some(ms.saturating_mul(FRAMES_PER_MS));
     }
@@ -325,6 +329,7 @@ mod tests {
         assert_eq!(live.buffer, 24_000);
         assert_eq!(live.latency, None);
         assert_eq!(live.run_for_ns, None);
+        assert_eq!(live.journal, None);
 
         let live = live_of(&[
             "--state",
@@ -333,6 +338,8 @@ mod tests {
             "/m",
             "--output",
             "pw-cat --playback -",
+            "--journal",
+            "/j",
             "--latency-ms",
             "150",
             "--buffer-ms",
@@ -342,6 +349,7 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(live.sink, Sink::Command("pw-cat --playback -".to_owned()));
+        assert_eq!(live.journal, Some(PathBuf::from("/j")));
         assert_eq!(live.latency, Some(7_200));
         assert_eq!(live.buffer, 48_000);
         assert_eq!(live.run_for_ns, Some(30_000_000_000));

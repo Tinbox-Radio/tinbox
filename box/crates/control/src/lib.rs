@@ -1,9 +1,13 @@
-//! Messages on the engine's local control socket (newline-delimited JSON over a Unix socket).
+//! What the engine and the agent say to each other on the box: the messages of the engine's
+//! local control socket (newline-delimited JSON over a Unix socket) and the lines of its
+//! as-run journal ([`journal`]).
 //!
 //! The engine never depends on the agent: if the agent stops, the engine keeps playing
 //! its queue. Every request has a bounded response; there are no streams without limits.
 
 use serde::{Deserialize, Serialize};
+
+pub mod journal;
 
 /// Protocol version; bump on any incompatible change and support N-1 during a handover.
 pub const CONTROL_PROTOCOL_VERSION: u32 = 1;

@@ -27,6 +27,7 @@ pub mod cli;
 pub mod clock;
 pub mod discipline;
 pub mod feeder;
+pub mod journal;
 pub mod live;
 pub mod log;
 pub mod output;

@@ -1,34 +1,735 @@
-//! Outbox acknowledgement: the cloud replies with the highest sequence it holds and the
-//! box deletes everything up to and including it. Replays after an outage are harmless.
+//! The outbox: what the box has to tell the cloud, kept on the disk until the cloud has it.
+//!
+//! A small SQLite file in the agent's folder. An entry gets the next number when it is put
+//! in and keeps it; the cloud answers a batch with the highest number it holds, and
+//! everything up to there is removed. Sending an entry again changes nothing in the cloud,
+//! so an answer that got lost costs a second sending and nothing else.
+//!
+//! The outbox has a name of its own, drawn at random when it is made new: on a first
+//! start, for another box (the machine was enrolled again as something else), or when the
+//! file is no longer a database. Numbers count within that name, so an outbox that starts
+//! at one again never lands on what the box reported before.
+//!
+//! How far the engine's journal is read is kept here too, and changes in the same
+//! transaction as the entries that came from it: a line of the journal becomes an entry
+//! once, whatever stops the agent in between.
 
-use tinbox_contract::box_v1::OutboxAck;
+use std::{
+    fmt, fs, io,
+    num::NonZeroU64,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
-/// Sequence numbers still to send after an ack, given those currently queued (ascending).
-#[must_use]
-pub fn remaining_after_ack(queued: &[u64], ack: &OutboxAck) -> Vec<u64> {
-    queued
-        .iter()
-        .copied()
-        .filter(|&seq| seq > ack.highest_seq)
-        .collect()
+use chrono::{DateTime, Datelike};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
+use tinbox_contract::box_v1::{
+    AsRunEntry, AsRunEntryKind, BoxId, OutboxEntry, OutboxId, Seq, Timestamp,
+};
+use tinbox_control::journal::Aired;
+
+use crate::{journal::Cursor, store::hex_of};
+
+/// The outbox's file in the agent's folder.
+pub const OUTBOX_FILE: &str = "outbox.db";
+
+/// What a file that was not a database (any more) is kept as, for someone to look at.
+pub const BROKEN_FILE: &str = "outbox.db.broken";
+
+/// As many entries are kept. A day of radio is about a thousand, so this is three months
+/// without the cloud, in some 30 MB.
+pub const MOST: u64 = 100_000;
+
+/// The layout of the file. Another number is another agent's file.
+const FORMAT: &str = "1";
+
+/// The outbox could not be read or written. The text says why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxError(String);
+
+impl fmt::Display for OutboxError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the outbox cannot be read or written: {}", self.0)
+    }
+}
+
+impl std::error::Error for OutboxError {}
+
+impl From<rusqlite::Error> for OutboxError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self(e.to_string())
+    }
+}
+
+/// Draws the name of a new outbox.
+pub type Draw = Box<dyn FnMut() -> Result<OutboxId, OutboxError>>;
+
+/// A name from the system's random source: eight bytes, sixteen characters.
+pub fn random_id() -> Result<OutboxId, OutboxError> {
+    let mut bytes = [0_u8; 8];
+    getrandom::fill(&mut bytes).map_err(|e| OutboxError(format!("no random numbers: {e}")))?;
+    hex_of(&bytes)
+        .parse()
+        .map_err(|e| OutboxError(format!("a name that does not fit the contract: {e}")))
+}
+
+/// What opening the outbox found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opened {
+    /// The outbox of this box, as it was left.
+    Kept,
+    /// There was none: a new one.
+    First,
+    /// It was another box's: what that box had to say is gone, and this is a new one.
+    OtherBox,
+    /// The file was not a database (any more): it is set aside, and this is a new one.
+    Broken,
+}
+
+/// What putting journal lines in came to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TakenIn {
+    /// Lines that are entries now.
+    pub added: u64,
+    /// Lines the contract has no entry for (an id that is empty or too long): left out.
+    pub unfit: u64,
+    /// The oldest entries, removed because the outbox is full.
+    pub dropped: u64,
+}
+
+/// The next entries to send, lowest number first.
+#[derive(Debug, Default)]
+pub struct Batch {
+    pub entries: Vec<OutboxEntry>,
+    /// The number of the last one; `None` when there is nothing to send.
+    pub last: Option<u64>,
+    /// Entries that could not be read back: removed.
+    pub unreadable: u64,
+}
+
+pub struct Outbox {
+    db: Connection,
+    id: OutboxId,
+    most: u64,
+    draw: Draw,
+}
+
+impl fmt::Debug for Outbox {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Outbox({})", self.id.as_str())
+    }
+}
+
+/// Why a file could not be opened as the outbox.
+enum Fail {
+    /// The disk, a lock, permissions: trying again later may work.
+    Sqlite(rusqlite::Error),
+    /// The file is something else, or damaged, or another agent's.
+    NotOurs(String),
+}
+
+impl From<rusqlite::Error> for Fail {
+    fn from(e: rusqlite::Error) -> Self {
+        match e.sqlite_error_code() {
+            Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => {
+                Self::NotOurs(e.to_string())
+            }
+            _ => Self::Sqlite(e),
+        }
+    }
+}
+
+fn connect(path: &Path) -> Result<Connection, Fail> {
+    let db = Connection::open(path)?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    // The log is written before the file, and a transaction is on the disk when it ends:
+    // a power cut leaves the outbox as it was after the last one.
+    db.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
+    db.pragma_update(None, "synchronous", "FULL")?;
+    let check: String = db.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    if check != "ok" {
+        return Err(Fail::NotOurs(check));
+    }
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS entry (seq INTEGER PRIMARY KEY, body TEXT NOT NULL);",
+    )?;
+    match meta(&db, "format")? {
+        Some(format) if format != FORMAT => Err(Fail::NotOurs(format!("format {format}"))),
+        _ => Ok(db),
+    }
+}
+
+fn meta(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
+        row.get(0)
+    })
+    .optional()
+}
+
+fn number(db: &Connection, key: &str) -> rusqlite::Result<Option<u64>> {
+    Ok(meta(db, key)?.and_then(|text| text.parse().ok()))
+}
+
+fn set(db: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [key, value],
+    )?;
+    Ok(())
+}
+
+/// A number as SQLite keeps it. Numbers here never come near the limit.
+fn int(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// Moves a file that is not the outbox out of the way, with what SQLite keeps beside it.
+fn set_aside(path: &Path) -> io::Result<()> {
+    fs::rename(path, path.with_file_name(BROKEN_FILE))?;
+    for beside in ["-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(beside);
+        match fs::remove_file(PathBuf::from(name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// A journal line as the contract's entry with this number, when it is one.
+fn entry_of(aired: &Aired, seq: u64) -> Option<OutboxEntry> {
+    let at = DateTime::from_timestamp_millis(i64::try_from(aired.at_ms).ok()?)?;
+    // An instant is written with a year of four digits.
+    if at.year() > 9999 {
+        return None;
+    }
+    Some(OutboxEntry::AsRunEntry(AsRunEntry {
+        at: Timestamp(at),
+        edition_id: match &aired.edition_id {
+            Some(id) => Some(id.parse().ok()?),
+            None => None,
+        },
+        ending: aired.ending,
+        entry_id: match &aired.entry_id {
+            Some(id) => Some(id.parse().ok()?),
+            None => None,
+        },
+        item_id: aired.item_id.parse().ok()?,
+        kind: AsRunEntryKind::AsRun,
+        part: aired.part,
+        played_ms: aired.played_ms,
+        seq: Seq(NonZeroU64::new(seq)?),
+    }))
+}
+
+impl Outbox {
+    /// Opens the outbox in the agent's folder `data` for this box, or makes it new.
+    pub fn open(data: &Path, box_id: &BoxId, draw: Draw) -> Result<(Self, Opened), OutboxError> {
+        let path = data.join(OUTBOX_FILE);
+        let (db, broken) = match connect(&path) {
+            Ok(db) => (db, false),
+            Err(Fail::Sqlite(e)) => return Err(e.into()),
+            Err(Fail::NotOurs(_)) => {
+                set_aside(&path).map_err(|e| OutboxError(e.to_string()))?;
+                match connect(&path) {
+                    Ok(db) => (db, true),
+                    Err(Fail::Sqlite(e)) => return Err(e.into()),
+                    Err(Fail::NotOurs(why)) => return Err(OutboxError(why)),
+                }
+            }
+        };
+        let kept = match (meta(&db, "box_id")?, meta(&db, "outbox_id")?) {
+            (Some(owner), Some(id)) => (owner == box_id.as_str())
+                .then(|| id.parse::<OutboxId>().ok())
+                .flatten()
+                .ok_or(Opened::OtherBox),
+            _ => Err(if broken {
+                Opened::Broken
+            } else {
+                Opened::First
+            }),
+        };
+        let mut outbox = Self {
+            db,
+            // Replaced below when the outbox is made new.
+            id: match &kept {
+                Ok(id) => id.clone(),
+                Err(_) => OutboxId::try_from("0000000000000000")
+                    .map_err(|e| OutboxError(e.to_string()))?,
+            },
+            most: MOST,
+            draw,
+        };
+        match kept {
+            Ok(_) => Ok((outbox, Opened::Kept)),
+            Err(why) => {
+                outbox.make_new(box_id)?;
+                Ok((outbox, why))
+            }
+        }
+    }
+
+    /// Empties the outbox and gives it a new name, for this box.
+    fn make_new(&mut self, box_id: &BoxId) -> Result<(), OutboxError> {
+        let id = (self.draw)()?;
+        let tx = self.db.transaction()?;
+        tx.execute("DELETE FROM entry", [])?;
+        tx.execute("DELETE FROM meta", [])?;
+        set(&tx, "format", FORMAT)?;
+        set(&tx, "box_id", box_id.as_str())?;
+        set(&tx, "outbox_id", id.as_str())?;
+        set(&tx, "next_seq", "1")?;
+        tx.commit()?;
+        self.id = id;
+        Ok(())
+    }
+
+    /// As many entries are kept; the oldest go when more come. For tests.
+    pub const fn keep_at_most(&mut self, most: u64) {
+        self.most = most;
+    }
+
+    /// The outbox's name.
+    #[must_use]
+    pub const fn id(&self) -> &OutboxId {
+        &self.id
+    }
+
+    /// Gives the outbox a new name. Its entries stay, with their numbers.
+    pub fn renew(&mut self) -> Result<(), OutboxError> {
+        let id = (self.draw)()?;
+        set(&self.db, "outbox_id", id.as_str())?;
+        self.id = id;
+        Ok(())
+    }
+
+    /// How far the journal is read; `None` when this outbox has not looked at it yet.
+    pub fn cursor(&self) -> Result<Option<Cursor>, OutboxError> {
+        Ok(
+            match (
+                number(&self.db, "journal_file")?,
+                number(&self.db, "journal_offset")?,
+            ) {
+                (Some(file), Some(offset)) => Some(Cursor { file, offset }),
+                _ => None,
+            },
+        )
+    }
+
+    /// Says where the reading of the journal goes on, without taking anything in.
+    pub fn place(&mut self, cursor: Cursor) -> Result<(), OutboxError> {
+        let tx = self.db.transaction()?;
+        set(&tx, "journal_file", &cursor.file.to_string())?;
+        set(&tx, "journal_offset", &cursor.offset.to_string())?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Makes journal lines entries, each with the next number, and notes how far the
+    /// journal is read now: both or neither.
+    pub fn take_in(&mut self, lines: &[Aired], cursor: Cursor) -> Result<TakenIn, OutboxError> {
+        let most = self.most;
+        let tx = self.db.transaction()?;
+        let mut next = number(&tx, "next_seq")?.unwrap_or(1).max(1);
+        let mut taken = TakenIn::default();
+        {
+            let mut insert = tx.prepare_cached("INSERT INTO entry (seq, body) VALUES (?1, ?2)")?;
+            for aired in lines {
+                let Some(entry) = entry_of(aired, next) else {
+                    taken.unfit += 1;
+                    continue;
+                };
+                let body = serde_json::to_string(&entry).map_err(|e| OutboxError(e.to_string()))?;
+                insert.execute(params![int(next), body])?;
+                next += 1;
+                taken.added += 1;
+            }
+        }
+        set(&tx, "next_seq", &next.to_string())?;
+        set(&tx, "journal_file", &cursor.file.to_string())?;
+        set(&tx, "journal_offset", &cursor.offset.to_string())?;
+        let held: i64 = tx.query_row("SELECT count(*) FROM entry", [], |row| row.get(0))?;
+        let over = u64::try_from(held).unwrap_or(0).saturating_sub(most);
+        if over > 0 {
+            tx.execute(
+                "DELETE FROM entry WHERE seq IN (SELECT seq FROM entry ORDER BY seq LIMIT ?1)",
+                [int(over)],
+            )?;
+            taken.dropped = over;
+        }
+        tx.commit()?;
+        Ok(taken)
+    }
+
+    /// Entries waiting for the cloud.
+    pub fn waiting(&self) -> Result<u64, OutboxError> {
+        let held: i64 = self
+            .db
+            .query_row("SELECT count(*) FROM entry", [], |row| row.get(0))?;
+        Ok(u64::try_from(held).unwrap_or(0))
+    }
+
+    /// The highest number this outbox ever gave an entry; 0 before the first.
+    pub fn highest_given(&self) -> Result<u64, OutboxError> {
+        Ok(number(&self.db, "next_seq")?.unwrap_or(1).saturating_sub(1))
+    }
+
+    /// The entries to send next: those with a number above `after`, `most` of them at
+    /// most. One that cannot be read back is removed and counted.
+    pub fn batch(&mut self, after: u64, most: usize) -> Result<Batch, OutboxError> {
+        let rows: Vec<(i64, String)> = {
+            let mut select = self.db.prepare_cached(
+                "SELECT seq, body FROM entry WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let rows = select.query_map(params![int(after), int(most as u64)], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut batch = Batch::default();
+        for (seq, body) in rows {
+            if let Ok(entry) = serde_json::from_str::<OutboxEntry>(&body) {
+                batch.entries.push(entry);
+                batch.last = u64::try_from(seq).ok();
+            } else {
+                self.db.execute("DELETE FROM entry WHERE seq = ?1", [seq])?;
+                batch.unreadable += 1;
+            }
+        }
+        Ok(batch)
+    }
+
+    /// The cloud holds everything up to this number: removes it. Says how many went.
+    pub fn acked(&mut self, highest: u64) -> Result<u64, OutboxError> {
+        let removed = self
+            .db
+            .execute("DELETE FROM entry WHERE seq <= ?1", [int(highest)])?;
+        Ok(removed as u64)
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "tests report problems by panicking"
+    )]
+
+    use serde_json::json;
+    use tinbox_contract::box_v1::{AirEnding, AirPart};
+    use tinbox_testkit::Scratch;
+
     use super::*;
+    use crate::testing::BOX;
+
+    /// Names in a fixed order: `00000000000000a1`, `...a2`, and so on.
+    pub fn names() -> Draw {
+        let mut drawn = 0_u64;
+        Box::new(move || {
+            drawn += 1;
+            Ok(format!("{:016x}", 0xa0 + drawn).parse().unwrap())
+        })
+    }
+
+    pub fn aired(n: u64) -> Aired {
+        Aired {
+            // Monday 11 January 2027, 06:00 UTC, and every three minutes after.
+            at_ms: 1_799_647_200_000 + n * 180_000,
+            entry_id: Some(format!("sen_{n}")),
+            part: AirPart::Clip,
+            item_id: format!("itm_{n}"),
+            edition_id: None,
+            played_ms: 178_000,
+            ending: AirEnding::Complete,
+        }
+    }
+
+    fn this_box() -> BoxId {
+        BOX.parse().unwrap()
+    }
+
+    fn open(scratch: &Scratch) -> (Outbox, Opened) {
+        Outbox::open(scratch.path(), &this_box(), names()).unwrap()
+    }
+
+    fn at(file: u64, offset: u64) -> Cursor {
+        Cursor { file, offset }
+    }
+
+    fn numbers(batch: &Batch) -> Vec<u64> {
+        serde_json::to_value(&batch.entries)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["seq"].as_u64().unwrap())
+            .collect()
+    }
 
     #[test]
-    fn ack_drops_everything_up_to_the_highest_sequence() {
-        let ack = OutboxAck { highest_seq: 1002 };
+    fn a_first_outbox_has_a_name_and_nothing_in_it() {
+        let scratch = Scratch::new("agent-outbox-first").unwrap();
+        let (mut outbox, opened) = open(&scratch);
+        assert_eq!(opened, Opened::First);
+        assert_eq!(outbox.id().as_str(), "00000000000000a1");
+        assert_eq!(outbox.waiting().unwrap(), 0);
+        assert_eq!(outbox.highest_given().unwrap(), 0);
+        assert_eq!(outbox.cursor().unwrap(), None);
+        let batch = outbox.batch(0, 10).unwrap();
+        assert!(batch.entries.is_empty());
+        assert_eq!(batch.last, None);
+    }
+
+    #[test]
+    fn a_name_from_the_system_fits_the_contract_and_is_never_the_same() {
+        let (one, other) = (random_id().unwrap(), random_id().unwrap());
+        assert_eq!(one.len(), 16);
+        assert_ne!(one, other);
+    }
+
+    #[test]
+    fn a_line_becomes_the_contracts_entry_with_the_next_number() {
+        let scratch = Scratch::new("agent-outbox-entry").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        let news = Aired {
+            at_ms: 1_799_647_200_250,
+            entry_id: None,
+            part: AirPart::StaleBulletin,
+            item_id: "edn_9".into(),
+            edition_id: Some("edn_9".into()),
+            played_ms: 61_000,
+            ending: AirEnding::Trimmed,
+        };
+        let taken = outbox.take_in(&[aired(0), news], at(1, 400)).unwrap();
         assert_eq!(
-            remaining_after_ack(&[1001, 1002, 1003, 1004], &ack),
-            vec![1003, 1004]
+            taken,
+            TakenIn {
+                added: 2,
+                unfit: 0,
+                dropped: 0
+            }
+        );
+        let batch = outbox.batch(0, 10).unwrap();
+        assert_eq!(batch.last, Some(2));
+        assert_eq!(
+            serde_json::to_value(&batch.entries).unwrap(),
+            json!([
+                {
+                    "kind": "as_run", "seq": 1, "at": "2027-01-11T06:00:00Z",
+                    "entryId": "sen_0", "part": "clip", "itemId": "itm_0", "editionId": null,
+                    "playedMs": 178_000, "ending": "complete",
+                },
+                {
+                    "kind": "as_run", "seq": 2, "at": "2027-01-11T06:00:00.250Z",
+                    "entryId": null, "part": "stale_bulletin", "itemId": "edn_9",
+                    "editionId": "edn_9", "playedMs": 61_000, "ending": "trimmed",
+                },
+            ])
+        );
+        assert_eq!(outbox.cursor().unwrap(), Some(at(1, 400)));
+    }
+
+    #[test]
+    fn what_the_cloud_holds_is_removed_and_a_number_is_never_given_twice() {
+        let scratch = Scratch::new("agent-outbox-acked").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        outbox
+            .take_in(&[aired(0), aired(1), aired(2)], at(1, 600))
+            .unwrap();
+        assert_eq!(numbers(&outbox.batch(0, 2).unwrap()), [1, 2]);
+        assert_eq!(numbers(&outbox.batch(1, 10).unwrap()), [2, 3]);
+
+        assert_eq!(outbox.acked(2).unwrap(), 2);
+        assert_eq!(outbox.waiting().unwrap(), 1);
+        // An answer that comes a second time, or an older one, removes nothing more.
+        assert_eq!(outbox.acked(2).unwrap(), 0);
+        assert_eq!(outbox.acked(1).unwrap(), 0);
+        assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [3]);
+
+        assert_eq!(outbox.acked(3).unwrap(), 1);
+        outbox.take_in(&[aired(3)], at(1, 800)).unwrap();
+        assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [4]);
+        assert_eq!(outbox.highest_given().unwrap(), 4);
+    }
+
+    #[test]
+    fn an_outbox_that_is_opened_again_is_as_it_was_left() {
+        let scratch = Scratch::new("agent-outbox-again").unwrap();
+        {
+            let (mut outbox, _) = open(&scratch);
+            outbox.take_in(&[aired(0), aired(1)], at(3, 70)).unwrap();
+            outbox.acked(1).unwrap();
+        }
+        let (mut outbox, opened) = open(&scratch);
+        assert_eq!(opened, Opened::Kept);
+        // The name it had, not the next one drawn.
+        assert_eq!(outbox.id().as_str(), "00000000000000a1");
+        assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [2]);
+        assert_eq!(outbox.cursor().unwrap(), Some(at(3, 70)));
+        assert_eq!(outbox.highest_given().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_line_the_contract_has_no_entry_for_is_left_out_and_takes_no_number() {
+        let scratch = Scratch::new("agent-outbox-unfit").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        let odd = [
+            Aired {
+                item_id: String::new(),
+                ..aired(1)
+            },
+            Aired {
+                entry_id: Some("x".repeat(101)),
+                ..aired(2)
+            },
+            Aired {
+                edition_id: Some(String::new()),
+                ..aired(3)
+            },
+            Aired {
+                at_ms: u64::MAX,
+                ..aired(4)
+            },
+            Aired {
+                // The year 10000.
+                at_ms: 253_402_300_800_000,
+                ..aired(5)
+            },
+        ];
+        let mut lines = vec![aired(0)];
+        lines.extend(odd);
+        lines.push(aired(6));
+        let taken = outbox.take_in(&lines, at(1, 2_000)).unwrap();
+        assert_eq!(
+            taken,
+            TakenIn {
+                added: 2,
+                unfit: 5,
+                dropped: 0
+            }
+        );
+        assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [1, 2]);
+        assert_eq!(outbox.cursor().unwrap(), Some(at(1, 2_000)));
+    }
+
+    #[test]
+    fn a_full_outbox_lets_go_of_its_oldest_entries() {
+        let scratch = Scratch::new("agent-outbox-full").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        outbox.keep_at_most(5);
+        let lines: Vec<Aired> = (0..4).map(aired).collect();
+        assert_eq!(outbox.take_in(&lines, at(1, 1)).unwrap().dropped, 0);
+        assert_eq!(outbox.take_in(&lines, at(1, 2)).unwrap().dropped, 3);
+        assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [4, 5, 6, 7, 8]);
+        assert_eq!(outbox.waiting().unwrap(), 5);
+    }
+
+    #[test]
+    fn another_boxs_outbox_is_emptied_and_gets_a_new_name() {
+        let scratch = Scratch::new("agent-outbox-other").unwrap();
+        {
+            let (mut outbox, _) = open(&scratch);
+            outbox.take_in(&[aired(0), aired(1)], at(3, 70)).unwrap();
+        }
+        let other: BoxId = "box_01jeb7k4tq9v3m2x8c5n0p6r9z".parse().unwrap();
+        let mut draw = names();
+        // Not the first name again: the second this source gives.
+        draw().unwrap();
+        let (mut outbox, opened) = Outbox::open(scratch.path(), &other, draw).unwrap();
+        assert_eq!(opened, Opened::OtherBox);
+        assert_eq!(outbox.id().as_str(), "00000000000000a2");
+        assert_eq!(outbox.waiting().unwrap(), 0);
+        assert_eq!(outbox.cursor().unwrap(), None);
+        outbox.take_in(&[aired(5)], at(4, 0)).unwrap();
+        assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [1]);
+
+        // And it is that box's from now on.
+        drop(outbox);
+        let (_, opened) = Outbox::open(scratch.path(), &other, names()).unwrap();
+        assert_eq!(opened, Opened::Kept);
+    }
+
+    #[test]
+    fn a_file_that_is_no_database_is_set_aside_and_a_new_outbox_made() {
+        let scratch = Scratch::new("agent-outbox-broken").unwrap();
+        fs::write(
+            scratch.join(OUTBOX_FILE),
+            "this is not a database, not at all",
+        )
+        .unwrap();
+        let (mut outbox, opened) = open(&scratch);
+        assert_eq!(opened, Opened::Broken);
+        assert_eq!(outbox.waiting().unwrap(), 0);
+        assert_eq!(
+            fs::read_to_string(scratch.join(BROKEN_FILE)).unwrap(),
+            "this is not a database, not at all"
+        );
+        outbox.take_in(&[aired(0)], at(1, 1)).unwrap();
+        drop(outbox);
+        assert_eq!(open(&scratch).1, Opened::Kept);
+
+        // Another agent's file is not guessed at either.
+        let scratch = Scratch::new("agent-outbox-format").unwrap();
+        drop(open(&scratch));
+        let db = Connection::open(scratch.join(OUTBOX_FILE)).unwrap();
+        set(&db, "format", "2").unwrap();
+        drop(db);
+        assert_eq!(open(&scratch).1, Opened::Broken);
+        assert!(scratch.join(BROKEN_FILE).exists());
+    }
+
+    #[test]
+    fn a_folder_that_cannot_hold_the_outbox_is_an_error() {
+        let scratch = Scratch::new("agent-outbox-nowhere").unwrap();
+        let result = Outbox::open(&scratch.join("not-there"), &this_box(), names());
+        let Err(error) = result else {
+            panic!("opened an outbox in a folder that is not there");
+        };
+        assert!(
+            error
+                .to_string()
+                .starts_with("the outbox cannot be read or written: "),
+            "{error}"
         );
     }
 
     #[test]
-    fn a_stale_ack_after_a_replay_drops_nothing_new() {
-        let ack = OutboxAck { highest_seq: 900 };
-        assert_eq!(remaining_after_ack(&[1001], &ack), vec![1001]);
+    fn an_entry_that_cannot_be_read_back_is_removed_and_the_rest_goes_on() {
+        let scratch = Scratch::new("agent-outbox-row").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        outbox
+            .take_in(&[aired(0), aired(1), aired(2)], at(1, 1))
+            .unwrap();
+        outbox
+            .db
+            .execute(
+                "UPDATE entry SET body = '{\"kind\":\"as_run\"}' WHERE seq = 2",
+                [],
+            )
+            .unwrap();
+        let batch = outbox.batch(0, 10).unwrap();
+        assert_eq!(numbers(&batch), [1, 3]);
+        assert_eq!(batch.unreadable, 1);
+        assert_eq!(batch.last, Some(3));
+        assert_eq!(outbox.waiting().unwrap(), 2);
+        assert_eq!(outbox.batch(0, 10).unwrap().unreadable, 0);
+    }
+
+    #[test]
+    fn a_new_name_keeps_the_entries_and_their_numbers() {
+        let scratch = Scratch::new("agent-outbox-renew").unwrap();
+        let (mut outbox, _) = open(&scratch);
+        outbox.take_in(&[aired(0), aired(1)], at(1, 1)).unwrap();
+        outbox.renew().unwrap();
+        assert_eq!(outbox.id().as_str(), "00000000000000a2");
+        assert_eq!(numbers(&outbox.batch(0, 10).unwrap()), [1, 2]);
+        drop(outbox);
+        let (outbox, opened) = open(&scratch);
+        assert_eq!(opened, Opened::Kept);
+        assert_eq!(outbox.id().as_str(), "00000000000000a2");
     }
 }

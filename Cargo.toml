@@ -51,6 +51,9 @@ base64 = "0.23.1"
 getrandom = "0.4.4"
 # agent: how much room the disk has left
 rustix = { version = "1.1.6", features = ["fs"] }
+# agent: the outbox, on disk until the cloud has it. SQLite is built in, so the box image
+# needs no library for it.
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 # build-time contract generation
 typify = "0.10.2"
 prettyplease = "0.2"

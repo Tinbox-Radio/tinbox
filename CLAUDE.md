@@ -22,7 +22,7 @@ packages/media    Where audio lives (by SHA-256, per organisation) and the analy
 packages/bulletins News and weather feeds: freshness and deadlines (pure); reading a source under ./ingest
 packages/ads      Pure ads planner: campaign plays into breaks, daily files of other planners, proof of play
 packages/playout  Pure: a station's planned day made into the log its box plays, the emergency list, the newest bulletins
-box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, audio, analyze, testkit
+box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (OpenTofu)
 ```
@@ -45,7 +45,7 @@ box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (Ope
 | Audio analyser               | `cargo build --release -p tinbox-analyze` (the worker's tests use it when it is built)   |
 | Hear a day log               | `cargo run --release -p tinbox-engine -- render --log ... --media ... --out hour.wav`    |
 | Run the engine in real time  | `cargo run --release -p tinbox-engine -- run --state ... --media ... --output null`      |
-| Box agent                    | `cargo build --release -p tinbox-agent` (`apps/api/src/box-agent.test.ts` runs it)       |
+| Box agent and engine         | `cargo build --release -p tinbox-agent -p tinbox-engine` (`box-agent.test.ts` runs both) |
 | Make a machine a box         | `tinbox-agent enrol --url https://... --data <folder>`, then `tinbox-agent run ...`      |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.

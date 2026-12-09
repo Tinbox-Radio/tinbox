@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tinbox_contract::{
     BOX_API_PREFIX,
     box_v1::{
-        Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, Manifest, Sha256,
-        TokenReply, TokenRequest,
+        Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, Manifest, OutboxAck,
+        OutboxBatch, Sha256, TokenReply, TokenRequest,
     },
 };
 
@@ -306,6 +306,19 @@ impl Cloud for HttpCloud {
             }
             StatusCode::NOT_FOUND => Ok(FileReply::Missing),
             StatusCode::RANGE_NOT_SATISFIABLE => Ok(FileReply::PastEnd),
+            _ => Err(refusal(response).await),
+        }
+    }
+
+    async fn outbox(&self, token: &str, batch: &OutboxBatch) -> Result<OutboxAck, CloudError> {
+        let request = self
+            .request(Method::POST, "/outbox")
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .json(batch)
+            .timeout(REQUEST);
+        let response = send(request).await?;
+        match response.status() {
+            StatusCode::OK => json(response, SMALL_ANSWER).await,
             _ => Err(refusal(response).await),
         }
     }

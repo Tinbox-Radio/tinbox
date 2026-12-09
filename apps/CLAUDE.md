@@ -134,9 +134,12 @@
   accepts only 404; a new kind of id in a path needs an example there. End each file with the
   "nothing became a 500" check.
 - `box-agent.test.ts` runs the built Rust agent (`tinbox-agent`) against the API listening on a
-  local port: enrol, sign in, fetch a station's days and audio, a new bulletin, a revoked box. It
-  is skipped where the agent is not built; CI's end-to-end job builds it and sets
-  `TINBOX_REQUIRE_AGENT=1`. A change to `/box/v1` that the agent does not follow fails there.
+  local port: enrol, sign in, fetch a station's days and audio, a new bulletin, a revoked box. For
+  what aired it also runs the built engine (`tinbox-engine`) for four seconds in real time on what
+  the agent fetched, and checks that every clip that left the air is a `box_entry` and every song
+  among them a `play`. It is skipped where the agent is not built (that one test where the engine
+  is not); CI's end-to-end job builds both and sets `TINBOX_REQUIRE_AGENT=1`. A change to
+  `/box/v1` that the agent does not follow fails there.
 
 ## worker
 

@@ -410,3 +410,95 @@ fn the_cloud_is_https_unless_it_is_this_machine() {
         );
     }
 }
+
+#[tokio::test]
+async fn an_outbox_batch_is_a_post_with_the_token_and_the_answer_is_what_the_cloud_holds() {
+    // The batch of the contract's fixture, as the cloud's own tests read it.
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../packages/contract/fixtures/OutboxBatch.json"
+    ))
+    .unwrap();
+    let batch = serde_json::from_value(fixture.clone()).unwrap();
+    let server = Server::with(vec![
+        Answer::json(200, &json!({ "highestSeq": 1005 })),
+        Answer::json(
+            400,
+            &json!({ "error": { "code": "other_box", "message": "Not this box's outbox." } }),
+        ),
+        Answer::new(401),
+        Answer::new(503),
+        Answer::json(
+            413,
+            &json!({ "error": { "code": "too_large", "message": "Too large." } }),
+        ),
+        Answer::json(200, &json!({ "highest": 1005 })),
+    ]);
+    let cloud = server.cloud();
+
+    let ack = cloud.outbox(TOKEN, &batch).await.unwrap();
+    assert_eq!(ack.highest_seq, 1005);
+    assert_eq!(
+        cloud.outbox(TOKEN, &batch).await.unwrap_err(),
+        CloudError::Refused {
+            status: 400,
+            code: "other_box".into()
+        }
+    );
+    assert_eq!(
+        cloud.outbox(TOKEN, &batch).await.unwrap_err(),
+        CloudError::Unauthorised
+    );
+    assert!(matches!(
+        cloud.outbox(TOKEN, &batch).await.unwrap_err(),
+        CloudError::Unreachable(_)
+    ));
+    assert_eq!(
+        cloud.outbox(TOKEN, &batch).await.unwrap_err(),
+        CloudError::Refused {
+            status: 413,
+            code: "too_large".into()
+        }
+    );
+    assert!(matches!(
+        cloud.outbox(TOKEN, &batch).await.unwrap_err(),
+        CloudError::Broken(_)
+    ));
+
+    let asked = server.asked();
+    assert_eq!(asked.len(), 6);
+    for request in &asked {
+        assert_eq!(request.method, "POST");
+        assert_eq!(request.path, "/box/v1/outbox");
+        assert_eq!(
+            request.header("authorization"),
+            Some(format!("Bearer {TOKEN}").as_str())
+        );
+        assert_eq!(request.header("content-type"), Some("application/json"));
+    }
+    // What goes over the line is the fixture, entry for entry. An instant may be
+    // written another way (the same instant).
+    let sent = asked[0].json();
+    assert_eq!(sent["boxId"], fixture["boxId"]);
+    assert_eq!(sent["outboxId"], fixture["outboxId"]);
+    let (sent, wanted) = (
+        sent["entries"].as_array().unwrap(),
+        fixture["entries"].as_array().unwrap(),
+    );
+    assert_eq!(sent.len(), wanted.len());
+    for (sent, wanted) in sent.iter().zip(wanted) {
+        for (field, value) in wanted.as_object().unwrap() {
+            if field == "at" {
+                let instant = |text: &Value| {
+                    chrono::DateTime::parse_from_rfc3339(text.as_str().unwrap()).unwrap()
+                };
+                assert_eq!(instant(&sent[field]), instant(value));
+            } else {
+                assert_eq!(&sent[field], value, "{field}");
+            }
+        }
+        assert_eq!(
+            sent.as_object().unwrap().len(),
+            wanted.as_object().unwrap().len()
+        );
+    }
+}

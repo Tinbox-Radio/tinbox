@@ -7,8 +7,8 @@ use std::fmt;
 
 use chrono::NaiveDate;
 use tinbox_contract::box_v1::{
-    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, Manifest, Sha256, TokenReply,
-    TokenRequest,
+    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, Manifest, OutboxAck,
+    OutboxBatch, Sha256, TokenReply, TokenRequest,
 };
 
 /// Why a request got no usable answer.
@@ -104,4 +104,7 @@ pub trait Cloud {
         sha256: &Sha256,
         from: u64,
     ) -> Result<FileReply<Self::Body>, CloudError>;
+    /// Entries of the box's outbox. The answer is the highest number the cloud holds of
+    /// that outbox; an entry it had already changes nothing.
+    async fn outbox(&self, token: &str, batch: &OutboxBatch) -> Result<OutboxAck, CloudError>;
 }
