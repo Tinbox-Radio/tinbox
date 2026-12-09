@@ -41,9 +41,18 @@ const Hour = z.object({
   warnings: z.array(z.looseObject({ kind: z.string() })),
   entries: z.array(Entry),
 });
+const Named = z.record(z.string(), z.object({ name: z.string() }));
 const Schedule = z.object({
   hours: z.array(Hour),
-  items: z.record(z.string(), z.object({ title: z.string(), kind: z.string(), artists: z.array(z.string()) })),
+  items: z.record(
+    z.string(),
+    z.object({ title: z.string(), kind: z.string(), artists: z.array(z.string()), categoryIds: z.array(z.string()) }),
+  ),
+  clocks: Named,
+  feeds: z.record(z.string(), z.object({ name: z.string(), kind: z.string() })),
+  breakTypes: Named,
+  categories: Named,
+  problems: z.record(z.string(), z.string()),
 });
 const Generated = z.object({
   generated: z.number(),
@@ -251,8 +260,33 @@ describe("a station's schedule", () => {
       const firstSong = picks[0]?.itemId ?? "";
       expect(songs).toContain(firstSong);
       const index = songs.indexOf(firstSong);
-      expect(items[firstSong]).toEqual({ title: `Song ${index}`, kind: "song", artists: [`Artist ${index}`] });
+      expect(items[firstSong]).toEqual({
+        title: `Song ${index}`,
+        kind: "song",
+        artists: [`Artist ${index}`],
+        categoryIds: [hits],
+      });
       expect(items[timeSignal]).toMatchObject({ title: "Time signal", kind: "jingle" });
+    });
+
+    test("what the hours point at comes with its name: the clock, the feed, the break and the categories", async () => {
+      const named = await scheduleOf(day(2));
+      expect(named.clocks).toEqual({ [dayClock]: { name: "Day" } });
+      expect(named.feeds).toEqual({ [news]: { name: "News", kind: "news" } });
+      expect(named.breakTypes).toEqual({ [adBreak]: { name: "After the news" } });
+      expect(named.categories).toEqual({ [hits]: { name: "Hits" } });
+      // Everything planned on this day can play.
+      expect(named.problems).toEqual({});
+      // A day without a schedule names nothing.
+      expect(await scheduleOf(day(25))).toEqual({
+        hours: [],
+        items: {},
+        clocks: {},
+        feeds: {},
+        breakTypes: {},
+        categories: {},
+        problems: {},
+      });
     });
 
     test("an item without stored audio or with a file that cannot play is never picked", async () => {
@@ -284,11 +318,13 @@ describe("a station's schedule", () => {
 
     test("audio that is not stored yet can be planned when asked", async () => {
       expect(await generateDays({ from: day(5), allowMissingAudio: true })).toMatchObject({ generated: 24 });
-      const { hours, items } = await scheduleOf(day(5));
+      const { hours, items, problems } = await scheduleOf(day(5));
       const picked = new Set(hours.flatMap((hour) => hour.entries.map((entry) => entry.itemId)));
       expect(picked.has(noAudio)).toBe(true);
       expect(picked.has(broken)).toBe(false);
       expect(items[noAudio]).toMatchObject({ title: "Not copied yet" });
+      // The plan has it, and says that no box will be given it as it is.
+      expect(problems).toEqual({ [noAudio]: "no_audio" });
     });
 
     test("rules that cannot be kept are reported, and the mildest break is taken", async () => {
@@ -321,6 +357,27 @@ describe("a station's schedule", () => {
       });
       const hour = await hourOf(day(9), 12);
       expect(hour).toMatchObject({ clockId: null, entries: [], warnings: [{ kind: "no_clock" }] });
+    });
+
+    test("an item the clock names that cannot play gets no place, and the warning comes with its title", async () => {
+      const slot = { kind: "category", categoryIds: [hits] };
+      const named = made(
+        await at(main, programmer).send("POST", "/clocks", {
+          name: "Names a song without audio",
+          elements: [{ kind: "item", itemId: noAudio }, ...Array.from({ length: 22 }, () => slot)],
+        }),
+      );
+      const template = made(
+        await at(main, programmer).send("POST", "/day-templates", { name: "One song missing", hours: all(named) }),
+      );
+      const special = await at(main, programmer).send("PUT", `/special-days/${day(26)}`, { templateId: template });
+      expect(special.status).toBe(200);
+      expect(await generateDays({ from: day(26) })).toMatchObject({ generated: 24, hoursWithWarnings: 24 });
+      const { hours, items, clocks } = await scheduleOf(day(26));
+      expect(hours[0]?.warnings).toEqual([{ kind: "item_unavailable", element: 0, itemId: noAudio }]);
+      expect(hours[0]?.entries.some((entry) => entry.itemId === noAudio)).toBe(false);
+      expect(items[noAudio]).toMatchObject({ title: "Not copied yet", artists: ["Artist 30"] });
+      expect(clocks).toEqual({ [named]: { name: "Names a song without audio" } });
     });
 
     test("a day the clocks change has 23 or 25 hours", async () => {

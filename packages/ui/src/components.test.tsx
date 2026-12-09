@@ -5,10 +5,13 @@ import {
   Badge,
   Brand,
   Button,
+  Choice,
+  ChoiceList,
   ContentMark,
   EmptyState,
   FormField,
   Frame,
+  HourBar,
   Initials,
   LiveBadge,
   Menu,
@@ -23,6 +26,8 @@ import {
   SegmentedControl,
   SidebarFoot,
   Stage,
+  Stat,
+  Stats,
   Switcher,
   Table,
   TopBar,
@@ -91,6 +96,90 @@ describe("components", () => {
     expect(html(<Progress value={-1} />)).toContain("width:0%");
     expect(html(<Progress value={Number.NaN} />)).toContain("width:0%");
     expect(html(<Progress value={0.5} />)).not.toContain("tb-progress-mark");
+  });
+
+  test("HourBar is decorative: every part where it lies in the hour, in the colour of what it is", () => {
+    const out = html(
+      <HourBar
+        parts={[
+          { from: 0, to: 0.05, type: "news" },
+          { from: 0.05, to: 0.125, type: "music" },
+          { from: 0.125, to: 0.25, type: null },
+        ]}
+      />,
+    );
+    expect(out).toContain('aria-hidden="true"');
+    expect(out).toContain('<span class="tb-hour-bar-part" data-type="news" style="left:0%;width:5%"></span>');
+    expect(out).toContain('<span class="tb-hour-bar-part" data-type="music" style="left:5%;width:7.5%"></span>');
+    expect(out).toContain('<span class="tb-hour-bar-part" style="left:12.5%;width:12.5%"></span>');
+    expect(out).toContain('<span style="left:25%">:15</span>');
+    expect(out).not.toContain("tb-hour-bar-now");
+    expect(out).not.toContain("data-over");
+  });
+
+  test("HourBar of an hour on air fades what is over and marks the moment", () => {
+    const out = html(
+      <HourBar
+        now={0.4}
+        parts={[
+          { from: 0, to: 0.3, type: "music" },
+          { from: 0.3, to: 0.5, type: "music" },
+        ]}
+      />,
+    );
+    expect(out).toContain('data-type="music" data-over="" style="left:0%;width:30%"');
+    expect(out).toContain('data-type="music" style="left:30%;width:20%"');
+    expect(out).toContain('<span class="tb-hour-bar-now" style="left:40%"></span>');
+  });
+
+  test("HourBar never draws outside the hour, and leaves out what takes no time", () => {
+    const out = html(
+      <HourBar
+        compact
+        parts={[
+          { from: -0.2, to: 0.1, type: "ads" },
+          { from: 0.5, to: 0.5, type: "jingles" },
+          { from: 0.9, to: 1.4, type: "music" },
+          { from: Number.NaN, to: Number.NaN, type: "news" },
+        ]}
+      />,
+    );
+    expect(out).toContain('data-type="ads" style="left:0%;width:10%"');
+    expect(out).toContain('data-type="music" style="left:90%;width:10%"');
+    expect(out).not.toContain("jingles");
+    expect(out).not.toContain("news");
+    // The small bar of a list has no scale.
+    expect(out).toContain('data-compact=""');
+    expect(out).not.toContain("tb-hour-bar-scale");
+  });
+
+  test("Stats is a list of figures, each with its label and the words after it", () => {
+    const out = html(
+      <Stats>
+        <Stat label="Music" value="48:57" note="14 songs" />
+        <Stat label="Breaks" value="4:00" />
+      </Stats>,
+    );
+    expect(out).toContain('<dl class="tb-stats">');
+    expect(out).toContain('<dt class="tb-stat-label">Music</dt>');
+    expect(out).toContain(
+      '<span class="tb-mono tb-stat-figure">48:57</span><span class="tb-stat-note">14 songs</span>',
+    );
+    expect(out).toContain('<span class="tb-mono tb-stat-figure">4:00</span></dd>');
+  });
+
+  test("ChoiceList marks the one that is chosen, also when a router link is the row", () => {
+    const out = html(
+      <ChoiceList aria-label="Hours">
+        <Choice href="/13">13:00</Choice>
+        <Choice asChild chosen>
+          <a href="/14">14:00</a>
+        </Choice>
+      </ChoiceList>,
+    );
+    expect(out).toContain('<ul class="tb-choices" aria-label="Hours">');
+    expect(out).toContain('<li><a class="tb-choice" href="/13">13:00</a></li>');
+    expect(out).toContain('<li><a href="/14" class="tb-choice" data-chosen="" aria-current="true">14:00</a></li>');
   });
 
   test("Alert uses role=alert only for errors", () => {
