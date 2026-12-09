@@ -1,6 +1,33 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Alert, Badge, Button, ContentMark, LiveBadge, Panel, Row, SegmentedControl, Table } from "./index.ts";
+import {
+  Alert,
+  Badge,
+  Brand,
+  Button,
+  ContentMark,
+  EmptyState,
+  FormField,
+  Frame,
+  Initials,
+  LiveBadge,
+  Menu,
+  MenuTrigger,
+  Nav,
+  NavGroup,
+  NavItem,
+  Page,
+  Panel,
+  Row,
+  SegmentedControl,
+  SidebarFoot,
+  Stage,
+  Switcher,
+  Table,
+  TopBar,
+  Trail,
+  initialsOf,
+} from "./index.ts";
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 
@@ -69,5 +96,129 @@ describe("components", () => {
       />,
     );
     expect(out).toMatch(/data-state="on"[^>]*>Music</);
+  });
+
+  test("Frame puts the sidebar beside the top bar and the page", () => {
+    const out = html(
+      <Frame
+        sidebar={
+          <>
+            <Brand />
+            <Nav aria-label="Main">
+              <NavGroup label="Live">
+                <NavItem href="/on-air" current>
+                  On air
+                </NavItem>
+              </NavGroup>
+            </Nav>
+            <SidebarFoot>Station admin</SidebarFoot>
+          </>
+        }
+      >
+        <TopBar trail={<Trail steps={["Radio Beach", "On air"]} />} actions={<Button>Insert item</Button>} />
+        <Page>Now playing</Page>
+      </Frame>,
+    );
+    expect(out).toStartWith('<div class="tb-frame"><aside class="tb-sidebar"><div class="tb-brand">');
+    expect(out).toContain('<div class="tb-nav-group"><div class="tb-nav-label">Live</div>');
+    expect(out).toContain('<div class="tb-sidebar-foot">Station admin</div></aside><div class="tb-frame-main">');
+    expect(out).toContain('<header class="tb-topbar"><nav aria-label="You are here">');
+    expect(out).toContain('<main class="tb-page">Now playing</main>');
+  });
+
+  test("Trail makes its last step the heading of the page, and only that one", () => {
+    const out = html(<Trail steps={["Radio Horizon", "Radio Beach", "Alerts"]} />);
+    expect(out).toContain("<li>Radio Horizon</li><li>Radio Beach</li>");
+    expect(out).toContain('<li aria-current="page"><h1>Alerts</h1></li>');
+    expect(out.match(/<h1>/g)).toHaveLength(1);
+  });
+
+  test("TopBar leaves the actions out when there are none", () => {
+    expect(html(<TopBar trail={<Trail steps={["On air"]} />} />)).not.toContain("tb-topbar-actions");
+  });
+
+  test("Stage is a page of its own with the brand, one heading and a lead", () => {
+    const out = html(
+      <Stage title="Sign in" lead="Use the address you were invited on.">
+        <form />
+      </Stage>,
+    );
+    expect(out).toStartWith('<main class="tb-stage"><div class="tb-stage-box"><div class="tb-brand">');
+    expect(out).toContain("<h1>Sign in</h1><p>Use the address you were invited on.</p>");
+    expect(html(<Stage title="Sign in" />)).not.toContain("<p>");
+  });
+
+  test("initialsOf: two words give their first letters, one word its first two", () => {
+    expect(initialsOf("Radio Beach")).toBe("RB");
+    expect(initialsOf("station admin")).toBe("SA");
+    expect(initialsOf("Tinbox")).toBe("TI");
+    expect(initialsOf("  Radio   Noordzee  Nationaal ")).toBe("RN");
+    expect(initialsOf("106.1 FM")).toBe("1F");
+    expect(initialsOf("Émile Zola")).toBe("ÉZ");
+    // An accent written as a sign of its own stays on its letter.
+    expect(initialsOf("E\u0301mile Zola")).toBe("E\u0301Z");
+    expect(initialsOf("x")).toBe("X");
+    expect(initialsOf("")).toBe("?");
+    expect(initialsOf(" - ")).toBe("?");
+  });
+
+  test("Initials are decorative: the name stands beside them", () => {
+    expect(html(<Initials name="Radio Beach" />)).toBe(
+      '<span class="tb-initials" data-shape="square" aria-hidden="true">RB</span>',
+    );
+    expect(html(<Initials name="Station admin" shape="round" />)).toContain('data-shape="round"');
+  });
+
+  test("FormField ties its label, its help and what is wrong to the input", () => {
+    const plain = html(<FormField label="Email" id="email" type="email" hint="The address you were invited on." />);
+    expect(plain).toContain('<label class="tb-form-label" for="email">Email</label>');
+    expect(plain).toContain('<input id="email" aria-describedby="email-note" type="email"/>');
+    expect(plain).toContain('<p class="tb-form-hint" id="email-note">The address you were invited on.</p>');
+    expect(plain).not.toContain("aria-invalid");
+
+    const wrong = html(<FormField label="Password" id="pw" hint="Ten characters or more." error="Too short." />);
+    expect(wrong).toContain('<div class="tb-field" data-invalid="">');
+    expect(wrong).toContain('aria-invalid="true"');
+    expect(wrong).toContain('<p class="tb-form-error" id="pw-note" role="alert">Too short.</p>');
+    expect(wrong).not.toContain("Ten characters or more.");
+
+    const bare = html(<FormField label="Name" id="name" error="" />);
+    expect(bare).not.toContain("aria-describedby");
+    expect(bare).not.toContain("data-invalid");
+  });
+
+  test("FormField makes an id of its own when it is given none", () => {
+    const out = html(<FormField label="Name" />);
+    const id = /<label class="tb-form-label" for="([^"]+)"/.exec(out)?.[1];
+    expect(id).toBeDefined();
+    expect(out).toContain(`<input id="${id}"`);
+  });
+
+  test("Switcher is a button that names what is chosen, and opens a menu", () => {
+    const out = html(
+      <Menu>
+        <MenuTrigger asChild>
+          <Switcher name="Radio Beach" note="2 stations" />
+        </MenuTrigger>
+      </Menu>,
+    );
+    expect(out).toStartWith('<button type="button" class="tb-switcher"');
+    expect(out).toContain('aria-haspopup="menu"');
+    expect(out).toContain('<span class="tb-switcher-name">Radio Beach</span>');
+    expect(out).toContain('<span class="tb-switcher-note">2 stations</span>');
+    expect(html(<Switcher name="Station admin" shape="round" plain />)).toContain('data-plain=""');
+  });
+
+  test("EmptyState says what is missing and what to do", () => {
+    const out = html(
+      <EmptyState title="No stations yet" action={<Button variant="primary">Add a station</Button>}>
+        A station is one programme on air.
+      </EmptyState>,
+    );
+    expect(out).toContain('<div class="tb-empty-title">No stations yet</div>');
+    expect(out).toContain('<div class="tb-empty-action"><button');
+    expect(html(<EmptyState title="Nothing is wrong" />)).toBe(
+      '<div class="tb-empty"><div class="tb-empty-title">Nothing is wrong</div></div>',
+    );
   });
 });

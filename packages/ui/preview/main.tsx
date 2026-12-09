@@ -3,20 +3,39 @@ import { createRoot } from "react-dom/client";
 import {
   Alert,
   Badge,
+  Brand,
   Button,
   Cell,
   ContentMark,
+  EmptyState,
+  FormField,
+  Frame,
   HeadCell,
+  Initials,
   LiveBadge,
+  Menu,
+  MenuChoice,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  MenuTrigger,
   Mono,
   Nav,
+  NavGroup,
   NavItem,
+  Page,
   Panel,
   Row,
   SegmentedControl,
+  SidebarFoot,
+  Stage,
+  Switcher,
   Table,
   TextField,
   ThemeProvider,
+  TopBar,
+  Trail,
   colorNames,
   colors,
   contrastPairs,
@@ -238,6 +257,163 @@ function Components() {
   );
 }
 
+const STATIONS = ["Radio Dune", "Radio Polder"] as const;
+
+function StationMenu({ fill = false }: { fill?: boolean }) {
+  const [station, setStation] = useState<(typeof STATIONS)[number]>("Radio Dune");
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Switcher name={station} note="Horizon Media" aria-label={`${station}: choose another station`} />
+      </MenuTrigger>
+      <MenuContent fill={fill} aria-label="Stations">
+        <MenuItem>All stations</MenuItem>
+        <MenuSeparator />
+        {STATIONS.map((name) => (
+          <MenuItem key={name} onSelect={() => setStation(name)}>
+            {name}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function AccountMenu() {
+  const { preference, setPreference } = useTheme();
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Switcher name="Noor Peeters" note="noor@horizon.test" shape="round" plain aria-label="Your account" />
+      </MenuTrigger>
+      <MenuContent side="top" fill aria-label="Your account">
+        <MenuLabel>Look</MenuLabel>
+        <MenuChoice<ThemePreference>
+          value={preference}
+          onValueChange={setPreference}
+          options={[
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+            { value: "system", label: "As the device" },
+          ]}
+        />
+        <MenuSeparator />
+        <MenuItem>Sign out</MenuItem>
+        <MenuItem disabled>Delete my account</MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** The frame around every screen, at a size that fits this page. */
+function FrameExample() {
+  return (
+    <Panel
+      title="Frame"
+      actions={
+        <span className="pv-label">
+          sidebar {size.sidebar} px · top bar {size.topBar} px
+        </span>
+      }
+      padded={false}
+    >
+      <div className="pv-frame">
+        <Frame
+          sidebar={
+            <>
+              <Brand />
+              <StationMenu fill />
+              <Nav aria-label="Example of a sidebar">
+                <NavGroup label="Live">
+                  <NavItem href="#" current>
+                    On air
+                  </NavItem>
+                  <NavItem href="#">Schedule</NavItem>
+                </NavGroup>
+                <NavGroup label="System">
+                  <NavItem href="#">Alerts</NavItem>
+                  <NavItem href="#">Devices</NavItem>
+                </NavGroup>
+              </Nav>
+              <SidebarFoot>
+                <AccountMenu />
+              </SidebarFoot>
+            </>
+          }
+        >
+          <TopBar
+            trail={<Trail steps={["Horizon Media", "Radio Dune", "On air"]} />}
+            actions={
+              <span className="pv-row">
+                <span className="pv-label">Tue 8 Dec</span>
+                <Mono>14:23:07</Mono>
+              </span>
+            }
+          />
+          <Page>
+            <EmptyState
+              title="Nothing is planned for this hour"
+              action={<Button variant="primary">Generate the day</Button>}
+            >
+              A station without a schedule plays its emergency list.
+            </EmptyState>
+          </Page>
+        </Frame>
+      </div>
+    </Panel>
+  );
+}
+
+function Forms() {
+  return (
+    <div className="pv-grid">
+      <Panel title="Form fields">
+        <form className="pv-stack" onSubmit={(event) => event.preventDefault()}>
+          <FormField label="Email" type="email" name="email" autoComplete="off" defaultValue="noor@horizon.test" />
+          <FormField
+            label="Password"
+            type="password"
+            name="password"
+            autoComplete="off"
+            hint="10 characters or more."
+          />
+          <FormField
+            label="Station name"
+            name="station"
+            autoComplete="off"
+            defaultValue="Radio Dune"
+            error="Another station is called this already."
+          />
+          <div className="pv-row">
+            <Button variant="primary" type="submit">
+              Save
+            </Button>
+          </div>
+        </form>
+      </Panel>
+      <Panel title="Switcher, menu and initials">
+        <div className="pv-stack">
+          <StationMenu />
+          <div className="pv-row">
+            <Initials name="Radio Dune" />
+            <Initials name="106.1 FM" />
+            <Initials name="Noor Peeters" shape="round" />
+            <Initials name="Élodie" shape="round" />
+            <span className="pv-label">square for a station, round for a person</span>
+          </div>
+        </div>
+      </Panel>
+      <Panel title="A screen that stands alone" padded={false}>
+        <div className="pv-stage">
+          <Stage title="Sign in" lead="Tinbox is by invitation: your station's owner sends you one.">
+            <Button variant="primary">Sign in</Button>
+          </Stage>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
 function HourLog() {
   const rows = [
     { start: "14:20:19", title: "Jingles Middag", cat: "Jingles", type: "jingles", state: "past" },
@@ -303,6 +479,8 @@ function App() {
       </header>
       <HourLog />
       <Components />
+      <Forms />
+      <FrameExample />
       <TypeAndShape />
       <ColorTable />
       <ContrastTable />

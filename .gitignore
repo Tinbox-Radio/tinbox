@@ -8,3 +8,7 @@ dist/
 !.env.example
 .DS_Store
 coverage/
+
+# Browser tests: pictures of every screen and what Playwright keeps of a failure
+apps/web/e2e/shots/
+apps/web/e2e/results/

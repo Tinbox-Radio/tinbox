@@ -14,6 +14,7 @@
     "lint": "oxlint --type-aware --type-check --deny-warnings",
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test",
+    "e2e": "bun run --filter @tinbox/web build && bun run --filter @tinbox/web e2e",
     "gen": "bun run --filter @tinbox/ui gen && bun run --filter @tinbox/contract gen",
     "gen:check": "bun run gen && git diff --exit-code -- packages/ui/generated packages/contract/schema && bun run --filter @tinbox/db gen:check",
     "db:up": "docker compose up -d --wait db",

@@ -123,7 +123,16 @@ const sessionCookie = (response: Response): string | null => {
   return live.length > 0 ? live.join("; ") : null;
 };
 
-export async function createTestApp(): Promise<TestApp> {
+export interface TestAppOptions {
+  /**
+   * Where people reach the web app. Only a test that puts a real browser in front of the API
+   * needs to say: sign-in refuses a browser that comes from anywhere else.
+   */
+  publicUrl?: string;
+}
+
+export async function createTestApp(settings: TestAppOptions = {}): Promise<TestApp> {
+  const publicUrl = settings.publicUrl ?? TEST_PUBLIC_URL;
   const t = await createTestDatabase();
   const mailer = memoryMailer();
   const errors: unknown[] = [];
@@ -132,7 +141,7 @@ export async function createTestApp(): Promise<TestApp> {
     db: t.db,
     mailer,
     secret: "test-secret-test-secret-test-secret-0123",
-    publicUrl: TEST_PUBLIC_URL,
+    publicUrl,
     quiet: true,
   });
   const folder = await scratchFolder();
@@ -146,7 +155,7 @@ export async function createTestApp(): Promise<TestApp> {
     db: t.db,
     auth,
     mailer,
-    publicUrl: TEST_PUBLIC_URL,
+    publicUrl,
     now: () => now,
     bulletins: {
       store: diskStore(join(folder.path, "media")),
@@ -165,7 +174,7 @@ export async function createTestApp(): Promise<TestApp> {
   const app = createApp(deps);
 
   const call: TestApp["call"] = async (method, path, options = {}) => {
-    const headers = new Headers({ origin: TEST_PUBLIC_URL });
+    const headers = new Headers({ origin: publicUrl });
     if (options.cookie) headers.set("cookie", options.cookie);
     const init: RequestInit = { method, headers };
     for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
@@ -228,7 +237,7 @@ export async function createTestApp(): Promise<TestApp> {
       mailer,
       drivers,
       now: () => now,
-      publicUrl: TEST_PUBLIC_URL,
+      publicUrl,
       onError: (error: unknown) => {
         errors.push(error);
       },

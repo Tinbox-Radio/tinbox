@@ -1,0 +1,38 @@
+/**
+ * The screens of a station, in the order and under the words the sidebar shows them. A screen
+ * is listed here when it exists; the sidebar never offers one that is still to be built.
+ */
+
+export const PAGE_GROUPS = ["Live", "Programming", "Commercial", "System"] as const;
+export type PageGroup = (typeof PAGE_GROUPS)[number];
+
+export interface StationPage {
+  id: string;
+  label: string;
+  group: PageGroup;
+  /** The route of the screen. */
+  to: "/o/$org/s/$station/alerts";
+  /** The permission at the station without which the screen is not offered. Seeing the station is always needed. */
+  needs?: string;
+}
+
+export const STATION_PAGES: readonly StationPage[] = [
+  { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
+];
+
+/** Where a station opens. */
+export const FIRST_PAGE: StationPage["to"] = "/o/$org/s/$station/alerts";
+
+/** The screens someone with these permissions at a station is offered, group by group; empty groups are left out. */
+export function pagesFor(permissions: readonly string[]): { group: PageGroup; pages: StationPage[] }[] {
+  const held = new Set(permissions);
+  return PAGE_GROUPS.map((group) => ({
+    group,
+    pages: STATION_PAGES.filter((page) => page.group === group && (page.needs === undefined || held.has(page.needs))),
+  })).filter((entry) => entry.pages.length > 0);
+}
+
+/** The screen that is open, told from the routes that match the address; null on a screen of no station. */
+export function currentPage(matchedPaths: readonly string[]): StationPage | null {
+  return STATION_PAGES.find((page) => matchedPaths.includes(page.to)) ?? null;
+}
