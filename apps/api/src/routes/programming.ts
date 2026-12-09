@@ -4,6 +4,7 @@ import { Hono, type Context } from "hono";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
 import { conflict, invalid, jsonBody, notFound } from "../http.ts";
+import { canAtStation } from "../permissions.ts";
 import {
   idParam,
   requireAtStation,
@@ -187,14 +188,16 @@ export const programmingRoutes = (deps: AppDeps) =>
     })
 
     .get("/feeds", async (c) => {
-      const { orgId } = c.get("principal");
+      const principal = c.get("principal");
       const { id: stationId } = c.get("station");
-      return c.json(await deps.db.withOrg(orgId, (tx) => listFeeds(tx, orgId, stationId)));
+      // Where a source is read from is for those who set it up.
+      const full = canAtStation(principal, "programming.edit", stationId);
+      return c.json(await deps.db.withOrg(principal.orgId, (tx) => listFeeds(tx, principal.orgId, stationId, full)));
     })
     .post("/feeds", jsonBody(NewFeed), async (c) => {
       const body = c.req.valid("json");
       const made = await change(deps, c, "feed.create", async (tx, orgId, stationId) => {
-        const value = await createFeed(tx, orgId, stationId, body, deps.now());
+        const value = await createFeed(tx, orgId, stationId, body, deps.now(), deps.bulletins.secrets);
         return { entityId: value.id, after: value, value };
       });
       return c.json(made, 201);
@@ -203,7 +206,8 @@ export const programmingRoutes = (deps: AppDeps) =>
       const feedId = idParam(c, "feedId", "feed");
       const body = c.req.valid("json");
       const saved = await change(deps, c, "feed.update", async (tx, orgId, stationId) => {
-        const done = await updateFeed(tx, orgId, stationId, feedId, body, deps.now());
+        const done = await updateFeed(tx, orgId, stationId, feedId, body, deps.now(), deps.bulletins.secrets);
+        if (done && "issues" in done) throw invalid(done.issues);
         return done && { entityId: feedId, ...done, value: done.after };
       });
       return c.json(saved);

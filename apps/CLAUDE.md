@@ -10,8 +10,10 @@
 
 ## api
 
-- Hono on Bun. `src/app.ts` builds the app from `AppDeps` (database, auth, mailer, clock) with no I/O
-  at import; tests call `app.request()`. `src/server.ts` is the only file that listens.
+- Hono on Bun. `src/app.ts` builds the app from `AppDeps` (database, auth, mailer, clock, and what
+  bulletins need: media store, analyser, secret box, source fetcher, scratch folder) with no I/O
+  at import; tests call `app.request()`. `src/server.ts` is the only file that listens. It needs
+  `TINBOX_MEDIA_ROOT`, `TINBOX_SECRET_KEY` and the analyser (`.env.example`).
 - Paths: `/api/auth/*` (Better Auth: sign-in, sessions, password reset), `/api/me`,
   `/api/orgs/:orgId/...` (everything of one organisation; `.../library` is its library),
   `/api/invitations/:token`, and `/box/v1` for boxes (`BOX_API_PREFIX`).
@@ -60,6 +62,17 @@
   (`services/import-spots.ts`): `importSpots` from `@tinbox/importer-caliope` plus `replanAds` for
   the days it changed (and `syncBreaksFrom` when break types got jingles), in one transaction.
   The API depends on the importer, never the other way.
+- Bulletins. A feed's settings are programming (`feeds`, `programming.edit`): its `source`, a
+  `password` (write-only: replies say `hasPassword`), `checkEveryMin`, `freshRule` + `maxAgeMin`,
+  `leadMin`, `fallback` + `fallbackItemId`. Only who may edit the programming sees where a source
+  is read from; everyone else sees its kind. A password stays only while the server and account
+  stay (`samePlace`). What happens every day is under `.../stations/:stationId/bulletins`
+  (`routes/bulletins.ts`, `services/bulletins.ts`): `GET` how every feed stands (newest edition,
+  last look at the source, next airing, the airings of up to 7 days, alerts), `GET
+  :feedId/editions`, `PUT :feedId/edition` (the raw bytes, name in `x-file-name`) and `POST
+  :feedId/check` (read the source now). The last two need `bulletins.edit` (admin, programmer,
+  bulletin editor). Airings come from the stored hours where there are any, else from the clock.
+  An upload is streamed to the scratch folder, never held in memory.
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.
@@ -80,23 +93,31 @@
   everyone else is invited by an owner. Better Auth runs as `tinbox_system` and is the only code that
   touches the `auth_*` tables.
 - Tests: `createTestApp()` from `src/testing.ts` gives the real app on a real Postgres, an in-memory
-  mailer and a clock the test moves. Make people with `newOrg()` / `newMember()`, the way real ones
+  mailer, a clock the test moves, a pretend analyser (`contentAnalyzer`) and feed sources that
+  answer from a script (`api.sources.answers`, no network). Make people with `newOrg()` / `newMember()`, the way real ones
   are made. `isolation.test.ts` calls every organisation route as a member of another organisation and
   accepts only 404; a new kind of id in a path needs an example there. End each file with the
   "nothing became a 500" check.
 
 ## worker
 
-- Work that is not a request. Today: the audio ingest (`src/ingest.ts`), run by hand with
+- Work that is not a request. `src/feed-loop.ts` (`scripts/check-feeds.ts`) keeps bulletins
+  coming: `runFeedLoop` asks `checkDueFeeds` of `@tinbox/bulletins/ingest` which feeds are due,
+  rests and asks again until its `AbortSignal` fires; a full round is followed by the next at
+  once. It shares `TINBOX_MEDIA_ROOT` and `TINBOX_SECRET_KEY` with the API.
+- The audio ingest (`src/ingest.ts`), run by hand with
   `scripts/ingest-folder.ts`. It walks a folder, and for every file that a live item names in
   `source_path`: hashes it, runs the analyser unless today's analysis is stored, copies it into the
   media store, saves `media_file` with its faults, links the items and gives cue points to those
   that have none. Running it again only hashes. Jobs on pg-boss come with uploads.
-- Everything outside the process is an interface passed in `IngestDeps`: `MediaStore` (a folder
-  today, which may be a mounted bucket), `Analyzer` (the Rust program `tinbox-analyze`, one process
-  per file) and the clock. Tests pass `fakeAnalyzer()` from `src/testing.ts`, which answers with the
-  contract's golden measurement instead of decoding.
+- Everything outside the process is an interface passed in `IngestDeps` (`MediaDeps` of
+  `@tinbox/media`): `MediaStore` (a folder today, which may be a mounted bucket), `Analyzer` (the
+  Rust program `tinbox-analyze`, one process per file) and the clock. Tests pass `fakeAnalyzer()`
+  from `@tinbox/media/testing`, which answers with the contract's golden measurement instead of
+  decoding.
 - The tests that run the real analyser skip when it is not built; CI's end-to-end job builds it and
   sets `TINBOX_REQUIRE_ANALYZER=1`, which turns a missing analyser into a failure.
+  `feeds-end-to-end.test.ts` reads a bulletin from a web server it starts itself, with the real
+  fetcher and the real analyser.
 - A file's name in the store is its SHA-256, below the organisation's id. The store hashes what it
   writes and refuses anything else, so only an id and a hash ever become a path.

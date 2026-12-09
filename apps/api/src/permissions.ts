@@ -22,6 +22,8 @@ export const STATION_PERMISSIONS = {
   "programming.edit": ["admin", "programmer"],
   /** Plan the station's breaks: move, add and lock spots, and take in an ad source's daily file. */
   "ads.plan": ["admin", "ad_sales"],
+  /** Send in a bulletin, and have a feed's source read now. */
+  "bulletins.edit": ["admin", "programmer", "bulletin_editor"],
 } as const satisfies Record<string, readonly StationRole[]>;
 
 /**

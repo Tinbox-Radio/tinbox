@@ -1,8 +1,12 @@
+import type { BulletinDeps } from "@tinbox/bulletins/ingest";
 import type { Db } from "@tinbox/db";
 import type { Auth } from "./auth.ts";
 import type { Mailer } from "./mailer.ts";
 
-/** Everything the API needs from outside. Tests pass a test database and an in-memory mailer. */
+/**
+ * Everything the API needs from outside. Tests pass a test database, an in-memory mailer, a
+ * pretend analyser and sources that answer from a script.
+ */
 export interface AppDeps {
   db: Db;
   auth: Auth;
@@ -10,6 +14,11 @@ export interface AppDeps {
   /** Where people reach the web app; invitation links start with it. */
   publicUrl: string;
   now: () => Date;
+  /**
+   * What bulletins need from outside: where audio is stored and measured, how a feed's password
+   * is kept, how a source is read, and a folder for files on their way in.
+   */
+  bulletins: Omit<BulletinDeps, "db" | "now">;
   /** Told about every error that becomes a 500. */
   onError: (error: unknown) => void;
 }

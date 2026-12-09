@@ -49,6 +49,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - Names people match on (artists, categories, titles) are stored twice: as typed, and as
   `nameKey(name)` (lower case, no accents) in a `*_key` column that carries the unique constraint
   and that searches use. Write both, always through `nameKey()`.
+- A feed (`schema/programming.ts`) also says how its bulletin arrives (`source`, the sealed
+  `source_secret`, `check_every_min`), when one is good to air (`fresh_rule`, `max_age_min`,
+  `lead_min`), what plays without one (`fallback`, `fallback_item_id`) and how the last look at
+  its source went. What arrived is in `feed_edition` (`schema/bulletins.ts`).
 - Programming (`schema/programming.ts`: feeds, break types, clocks, day templates, the week,
   special days, rules) and the schedule (`schema/schedule.ts`: hours, entries, the play log) belong
   to a station. Their foreign keys include `station_id` next to `org_id`, so a clock cannot use
@@ -78,6 +82,57 @@ Rules of the library as pure functions, shared by the API, the worker and later 
 - `playbackGainDb(loudness, target)`: the gain to the station's loudness target, never past the
   true-peak ceiling. `cuesAfterAnalysis(item, cues)`: analysed cue points fill an item that has
   none and never replace imported or hand-set ones. `pathKey(path)`: one spelling for a Windows path.
+
+## media
+
+Audio files as the cloud keeps them, for whoever takes one in: the worker's ingest, a bulletin
+that is fetched or sent in.
+
+- `MediaStore` (`diskStore(root)`: `<root>/<org id>/<2 hex>/<sha256>`, a disk or a mounted
+  bucket) hashes what it writes and refuses anything else. `Analyzer` is the Rust program
+  (`commandAnalyzer`, one process per file); `findAnalyzerBinary()` finds it.
+- `takeFile(deps, orgId, file, { refuse })` is the one way in: hash, analyse unless today's
+  analysis is stored, judge (`faultsOf`), ask `refuse` (a reason there stores nothing and throws
+  `FileRefused`), copy into the store, save `media_file`. The same bytes again only hash.
+- `@tinbox/media/testing`: `scratchFolder()`, `audioFixture()`, `fakeAnalyzer()` (the contract's
+  golden measurement instead of decoding) and `contentAnalyzer()` (judges by how the file starts:
+  `<html` cannot be read, `silence` has nothing to hear), for tests that send bytes in.
+
+## bulletins
+
+News, weather and other feeds whose audio arrives again and again. The root export is pure (the
+same lint rule as the scheduler); everything that touches the network, a disk or the database is
+under `./ingest`.
+
+- A feed's `source` (`source.ts`) is `upload`, `http` (also how a shared Dropbox or Google Drive
+  file is read: `directUrl()` turns the share link into the file's own address) or `ftp`. A
+  password is never in the source: it is sealed on its own (`ingest/secret.ts`, AES-256-GCM, bound
+  to the organisation and the feed).
+- `freshness.ts`: a bulletin's age counts from when Tinbox had it (`receivedAt`), never from a
+  date its source claims. `airingStatus()` says how one airing stands (`fresh`/`fallback` behind
+  us; `ready`/`waiting`/`late` ahead) and what the slot plays; `feedAlerts()` what someone must be
+  told (`late`, and `source_failing` after three failed looks in a row). `bulletinOffsets()` reads
+  a clock for hours without a schedule: a bulletin counts from the last fixed or soft start before
+  it, so a deadline is never too late.
+- An edition (`feed_edition`) is one arrival, pointing at a `media_file`. `takeEdition()` refuses
+  a file without audio or with nothing to hear (nothing is stored), compares a fetched file with
+  the last fetched one and an upload with the newest of all: the same bytes are not news, and a
+  source that still has yesterday's file never pushes aside what a person sent in since.
+- Reading a source (`ingest/http.ts`, `ingest/ftp.ts`) is closed against requests into our own
+  network: `pin()` resolves the name, every address must be public (`isPublicAddress`), and the
+  connection goes to the address that was checked. Every redirect hop is checked again; a password
+  goes only to the address it was given for, over https; a file is cut off at `MAX_EDITION_BYTES`
+  and a whole look at 120 s. A new way of fetching must go through `pin()` too.
+- `checkFeed()` is one look: fetch, take the edition, write the look down on the feed
+  (`checked_at`, outcome, failures in a row, what the source said for next time). A refused
+  file's hash is remembered so it is not measured at every look. `checkDueFeeds()` claims the due
+  feeds of all organisations in one statement (`for update skip locked`), so several workers
+  never read one source at once.
+- `@tinbox/bulletins/testing`: `scriptedFetcher()` (answers from a script, no network),
+  `ftpTestServer()`, `localPolicy()` (lets a test reach the servers it starts itself, under a
+  made-up name), `TEST_SECRET_KEY`.
+- Not here yet: telling people about an alert (monitoring), giving the box an edition (box
+  contract), removing old editions and their audio.
 
 ## scheduler
 

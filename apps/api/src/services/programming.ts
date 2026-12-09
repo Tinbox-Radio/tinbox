@@ -1,3 +1,5 @@
+import { FeedSource, isFetched } from "@tinbox/bulletins";
+import { secretContext, type SecretBox } from "@tinbox/bulletins/ingest";
 import { nameKey, newId, type Tx } from "@tinbox/db";
 import {
   BREAK_POSITIONS,
@@ -13,20 +15,24 @@ import {
   specialDay,
   weekDay,
   type BreakPosition,
+  type FeedFallback,
+  type FeedFreshRule,
   type FeedKind,
 } from "@tinbox/db/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { z } from "zod";
-import type {
-  BreakTypePatch,
-  ClockBody,
-  ClockElement,
-  DayTemplateBody,
-  FeedPatch,
-  NewBreakType,
-  NewFeed,
-  RulesBody,
-  Start,
+import {
+  feedRuleIssues,
+  takesPassword,
+  type BreakTypePatch,
+  type ClockBody,
+  type ClockElement,
+  type DayTemplateBody,
+  type FeedPatch,
+  type NewBreakType,
+  type NewFeed,
+  type RulesBody,
+  type Start,
 } from "../schemas-programming.ts";
 
 /**
@@ -235,30 +241,70 @@ export interface FeedJson {
   introItemId: string | null;
   outroItemId: string | null;
   sourcePath: string | null;
+  /**
+   * How the bulletin arrives. Only who may change the programming sees where from: an address
+   * someone shared is a key to the file. Everyone else sees the kind.
+   */
+  source: FeedSource | { kind: FeedSource["kind"] };
+  /** Whether a password is kept for the source. The password itself never leaves. */
+  hasPassword: boolean;
+  checkEveryMin: number;
+  freshRule: FeedFreshRule;
+  maxAgeMin: number | null;
+  leadMin: number;
+  fallback: FeedFallback;
+  fallbackItemId: string | null;
   archived: boolean;
 }
 
 type FeedRow = typeof feed.$inferSelect;
 
-const feedJson = (row: FeedRow): FeedJson => ({
-  id: row.id,
-  name: row.name,
-  kind: row.kind,
-  expectedMs: row.expectedMs,
-  introItemId: row.introItemId,
-  outroItemId: row.outroItemId,
-  sourcePath: row.sourcePath,
-  archived: row.archivedAt !== null,
-});
+/** A feed's source as stored; a row that somehow holds nonsense reads as "people upload". */
+export const sourceOf = (row: Pick<FeedRow, "source">): FeedSource =>
+  FeedSource.safeParse(row.source).data ?? { kind: "upload" };
 
-export async function listFeeds(tx: Tx, orgId: string, stationId: string): Promise<FeedJson[]> {
+const feedJson = (row: FeedRow, full: boolean): FeedJson => {
+  const source = sourceOf(row);
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    expectedMs: row.expectedMs,
+    introItemId: row.introItemId,
+    outroItemId: row.outroItemId,
+    sourcePath: row.sourcePath,
+    source: full ? source : { kind: source.kind },
+    hasPassword: row.sourceSecret !== null,
+    checkEveryMin: row.checkEveryMin,
+    freshRule: row.freshRule,
+    maxAgeMin: row.maxAgeMin,
+    leadMin: row.leadMin,
+    fallback: row.fallback,
+    fallbackItemId: row.fallbackItemId,
+    archived: row.archivedAt !== null,
+  };
+};
+
+/** A station's feeds by name. `full` adds where each source is read from. */
+export async function listFeeds(tx: Tx, orgId: string, stationId: string, full = false): Promise<FeedJson[]> {
   const rows = await tx
     .select()
     .from(feed)
     .where(and(eq(feed.orgId, orgId), eq(feed.stationId, stationId)))
     .orderBy(asc(feed.nameKey));
-  return rows.map(feedJson);
+  return rows.map((row) => feedJson(row, full));
 }
+
+/** A source that is read for the first time, or again after a change, starts with a clean record. */
+const freshCheck = (source: FeedSource, now: Date) => ({
+  checkedAt: null,
+  checkOutcome: null,
+  checkError: null,
+  failuresInRow: 0,
+  failingSince: null,
+  sourceState: null,
+  nextCheckAt: isFetched(source) ? now : null,
+});
 
 export async function createFeed(
   tx: Tx,
@@ -266,11 +312,13 @@ export async function createFeed(
   stationId: string,
   body: z.output<typeof NewFeed>,
   now: Date,
+  secrets: SecretBox,
 ): Promise<FeedJson> {
+  const id = newId("feed");
   const [row] = await tx
     .insert(feed)
     .values({
-      id: newId("feed"),
+      id,
       orgId,
       stationId,
       name: body.name,
@@ -279,13 +327,38 @@ export async function createFeed(
       expectedMs: body.expectedMs,
       introItemId: body.introItemId,
       outroItemId: body.outroItemId,
+      source: body.source,
+      sourceSecret: body.password ? await secrets.seal(body.password, secretContext(orgId, id)) : null,
+      checkEveryMin: body.checkEveryMin,
+      freshRule: body.freshRule,
+      maxAgeMin: body.maxAgeMin,
+      leadMin: body.leadMin,
+      fallback: body.fallback,
+      fallbackItemId: body.fallbackItemId,
+      ...freshCheck(body.source, now),
       createdAt: now,
       updatedAt: now,
     })
     .returning();
   if (!row) throw new Error("insert returned no row");
-  return feedJson(row);
+  return feedJson(row, true);
 }
+
+/**
+ * Is this still the place the password was given for? The same server and account, whatever the
+ * file: a password is never sent on to a new address by changing the address alone.
+ */
+function samePlace(before: FeedSource, after: FeedSource): boolean {
+  if (before.kind === "ftp" && after.kind === "ftp") {
+    return before.host === after.host && before.port === after.port && before.username === after.username;
+  }
+  if (before.kind === "http" && after.kind === "http") {
+    return new URL(before.url).origin === new URL(after.url).origin && before.username === after.username;
+  }
+  return false;
+}
+
+export type FeedChange = Change<FeedJson> | { issues: { path: string; message: string }[] };
 
 export async function updateFeed(
   tx: Tx,
@@ -294,11 +367,34 @@ export async function updateFeed(
   feedId: string,
   body: z.output<typeof FeedPatch>,
   now: Date,
-): Promise<Change<FeedJson> | null> {
+  secrets: SecretBox,
+): Promise<FeedChange | null> {
   const where = and(eq(feed.orgId, orgId), eq(feed.stationId, stationId), eq(feed.id, feedId));
   const [before] = await tx.select().from(feed).where(where).for("update");
   if (!before) return null;
   const name = body.name ?? before.name;
+  const was = sourceOf(before);
+  const source = body.source ?? was;
+  const freshRule = body.freshRule ?? before.freshRule;
+  const fallback = body.fallback ?? before.fallback;
+  // A value that belongs to the rule left behind goes with it, unless the change says otherwise.
+  const maxAgeMin = body.maxAgeMin === undefined ? (freshRule === "max_age" ? before.maxAgeMin : null) : body.maxAgeMin;
+  const fallbackItemId =
+    body.fallbackItemId === undefined ? (fallback === "item" ? before.fallbackItemId : null) : body.fallbackItemId;
+  const issues = feedRuleIssues({ source, password: body.password, freshRule, maxAgeMin, fallback, fallbackItemId });
+  if (issues.length > 0) return { issues };
+
+  let sourceSecret = before.sourceSecret;
+  if (body.password !== undefined) {
+    sourceSecret = body.password === null ? null : await secrets.seal(body.password, secretContext(orgId, feedId));
+  } else if (!takesPassword(source) || !samePlace(was, source)) {
+    sourceSecret = null;
+  }
+  const sourceChanged = JSON.stringify(source) !== JSON.stringify(was) || sourceSecret !== before.sourceSecret;
+  const checkEveryMin = body.checkEveryMin ?? before.checkEveryMin;
+  // A source that is to be read more or less often starts its new rhythm now.
+  const rhythmChanged = checkEveryMin !== before.checkEveryMin && isFetched(source);
+
   const [after] = await tx
     .update(feed)
     .set({
@@ -308,12 +404,22 @@ export async function updateFeed(
       expectedMs: body.expectedMs ?? before.expectedMs,
       introItemId: body.introItemId === undefined ? before.introItemId : body.introItemId,
       outroItemId: body.outroItemId === undefined ? before.outroItemId : body.outroItemId,
+      source,
+      sourceSecret,
+      checkEveryMin,
+      freshRule,
+      maxAgeMin,
+      leadMin: body.leadMin ?? before.leadMin,
+      fallback,
+      fallbackItemId,
+      ...(rhythmChanged && { nextCheckAt: now }),
+      ...(sourceChanged && freshCheck(source, now)),
       archivedAt: body.archived === undefined ? before.archivedAt : body.archived ? (before.archivedAt ?? now) : null,
       updatedAt: now,
     })
     .where(where)
     .returning();
-  return after ? { before: feedJson(before), after: feedJson(after) } : null;
+  return after ? { before: feedJson(before, true), after: feedJson(after, true) } : null;
 }
 
 export async function deleteFeed(tx: Tx, orgId: string, stationId: string, feedId: string): Promise<FeedJson | null> {
@@ -321,7 +427,7 @@ export async function deleteFeed(tx: Tx, orgId: string, stationId: string, feedI
     .delete(feed)
     .where(and(eq(feed.orgId, orgId), eq(feed.stationId, stationId), eq(feed.id, feedId)))
     .returning();
-  return gone ? feedJson(gone) : null;
+  return gone ? feedJson(gone, true) : null;
 }
 
 export interface BreakTypeJson {

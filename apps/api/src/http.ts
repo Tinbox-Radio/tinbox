@@ -28,6 +28,10 @@ export const forbidden = (): HTTPException =>
 export const conflict = (code: string, message: string): HTTPException =>
   errorResponse(409, { error: { code, message } });
 
+/** The request is well formed and still cannot be taken: `code` says why, for programs. */
+export const refused = (code: string, message: string): HTTPException =>
+  errorResponse(400, { error: { code, message } });
+
 export const invalid = (issues: { path: string; message: string }[]): HTTPException =>
   errorResponse(400, { error: { code: "invalid_request", message: "The request is not valid.", issues } });
 

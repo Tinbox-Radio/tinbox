@@ -11,13 +11,15 @@ Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box
 ```
 apps/web          React 19 SPA (Vite, TanStack Router, Tailwind on Grid tokens)
 apps/api          Hono API on Bun: people and boxes (/box/v1)
-apps/worker       Audio ingest (store, analyse, link); pg-boss jobs to come
+apps/worker       Audio ingest (store, analyse, link) and the loop that reads feed sources; pg-boss jobs to come
 apps/site         Public sites (v2)
 packages/ui       Grid design system: tokens (source of truth), CSS, React components, preview
 packages/contract Box <-> cloud contract: Zod -> JSON Schema -> Rust (typify)
 packages/scheduler Pure schedule generator (no I/O, seeded, deterministic)
 packages/db       Drizzle schema, migrations, row-level security, test databases
 packages/library  Library rules without I/O: file faults, playback gain, cue points, path matching
+packages/media    Where audio lives (by SHA-256, per organisation) and the analyser that measures it
+packages/bulletins News and weather feeds: freshness and deadlines (pure); reading a source under ./ingest
 packages/ads      Pure ads planner: campaign plays into breaks, daily files of other planners, proof of play
 box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again

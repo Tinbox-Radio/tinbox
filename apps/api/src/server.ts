@@ -1,10 +1,25 @@
+import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createFetcher, createSecretBox } from "@tinbox/bulletins/ingest";
 import { createDb } from "@tinbox/db";
+import { commandAnalyzer, diskStore, findAnalyzerBinary } from "@tinbox/media";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { readConfig } from "./config.ts";
 import { consoleMailer } from "./mailer.ts";
 
 const config = readConfig(process.env);
+// A bulletin sent in is measured before it is kept, so the API cannot run without the analyser.
+const analyzerBinary = findAnalyzerBinary();
+if (analyzerBinary === null) {
+  throw new Error(
+    "The API cannot start: no audio analyser. Build it (cargo build --release -p tinbox-analyze) or set TINBOX_ANALYZE_BIN.",
+  );
+}
+const secrets = await createSecretBox(config.TINBOX_SECRET_KEY);
+const scratch = join(config.TINBOX_SCRATCH ?? tmpdir(), "tinbox-uploads");
+await mkdir(scratch, { recursive: true });
 const db = createDb({ connectionString: config.DATABASE_URL });
 await db.verifyRole();
 
@@ -17,6 +32,13 @@ const app = createApp({
   mailer,
   publicUrl: config.PUBLIC_URL,
   now: () => new Date(),
+  bulletins: {
+    store: diskStore(config.TINBOX_MEDIA_ROOT),
+    analyzer: commandAnalyzer(analyzerBinary),
+    secrets,
+    fetchSource: createFetcher(),
+    scratch,
+  },
   onError: (error) => console.error(error),
 });
 
