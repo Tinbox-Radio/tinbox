@@ -2,21 +2,24 @@
  * The real box agent against the real API: the program `tinbox-agent` (box/crates/agent) is run
  * as a box runs it, with the API listening on a port of this machine. It proves that the two
  * sides of the contract meet: the Rust agent enrols, signs in and fetches what this API gives,
- * what the real engine (`tinbox-engine`) then plays comes back as plays, and the numbers the
- * agent measures on this machine show as the box's health.
+ * what the real engine (`tinbox-engine`) then plays comes back as plays, the numbers the agent
+ * measures on this machine show as the box's health, and what it reads over SNMP from a made-up
+ * device on this machine shows as that device's readings.
  *
  * Needs both built (`cargo build --release -p tinbox-agent -p tinbox-engine`, or `TINBOX_AGENT_BIN`
  * and `TINBOX_ENGINE_BIN`). Without the agent these tests are skipped, and without the engine the
  * one that needs it, except where `TINBOX_REQUIRE_AGENT=1` says they must be there (CI).
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { BoxMetric, DayLog, FeedEdition, Clip } from "@tinbox/contract";
+import { ANSWERS_METRIC, BoxMetric, DayLog, FeedEdition, Clip } from "@tinbox/contract";
 import { newId } from "@tinbox/db";
 import { sha256OfFile } from "@tinbox/media";
 import { audioFixture, scratchFolder } from "@tinbox/media/testing";
 import { wallTime } from "@tinbox/scheduler";
+import { createSocket } from "node:dgram";
 import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { createTestApp, type Person, type Reply, type TestApp } from "./testing.ts";
@@ -80,6 +83,135 @@ const Vitals = z.object({
     }),
   ),
 });
+
+const DeviceSeen = z.object({
+  id: z.string(),
+  state: z.enum(["answers", "silent", "unknown"]),
+  toldAt: z.string().nullable(),
+  readings: z.array(
+    z.object({ metric: z.string(), value: z.number().nullable(), text: z.string().nullable(), level: z.string() }),
+  ),
+});
+const DevicesSeen = z.object({ devices: z.array(DeviceSeen) });
+
+/** One value as SNMP writes it (BER): its tag, what is in it, all of it, and what comes after it. */
+interface Ber {
+  tag: number;
+  body: Uint8Array;
+  whole: Uint8Array;
+  rest: Uint8Array;
+}
+
+const ber = (bytes: Uint8Array): Ber => {
+  const first = bytes[1] ?? 0;
+  let length = first;
+  let start = 2;
+  if (first >= 0x80) {
+    // The long form: the length itself in the next few bytes.
+    const count = first - 0x80;
+    length = 0;
+    for (let at = 0; at < count; at += 1) length = length * 256 + (bytes[2 + at] ?? 0);
+    start = 2 + count;
+  }
+  const end = start + length;
+  return {
+    tag: bytes[0] ?? 0,
+    body: bytes.subarray(start, end),
+    whole: bytes.subarray(0, end),
+    rest: bytes.subarray(end),
+  };
+};
+
+const tlv = (tag: number, body: readonly number[]): number[] =>
+  body.length < 128
+    ? [tag, body.length, ...body]
+    : [tag, 0x82, Math.floor(body.length / 256), body.length % 256, ...body];
+
+/** A whole number that is not negative, as an INTEGER (0x02) or a Gauge32 (0x42). */
+const whole = (tag: number, value: number): number[] => {
+  const bytes: number[] = [];
+  for (let left = value; left > 0 || bytes.length === 0; left = Math.floor(left / 256)) bytes.unshift(left % 256);
+  // A first bit that is set would read as a minus sign.
+  if ((bytes[0] ?? 0) >= 0x80) bytes.unshift(0);
+  return tlv(tag, bytes);
+};
+
+/** An object id as it is written in numbers: 1.3.6.1.2.1.33.1.2.4.0. */
+const oidText = (body: Uint8Array): string => {
+  const arcs: number[] = [];
+  let arc = 0;
+  for (const [at, byte] of body.entries()) {
+    if (at === 0) {
+      arcs.push(Math.floor(byte / 40), byte % 40);
+      continue;
+    }
+    arc = arc * 128 + (byte % 128);
+    if (byte < 128) {
+      arcs.push(arc);
+      arc = 0;
+    }
+  }
+  return arcs.join(".");
+};
+
+/**
+ * A made-up device that speaks SNMP version 2c on a UDP socket of this machine: it answers a GET
+ * with the numbers it has, says "no such instance" for a number it does not have, and says
+ * nothing to a question with another community, as a real one does. Just enough of RFC 3416 for
+ * a GET. Whoever starts it closes it.
+ */
+async function madeUpDevice(
+  address: string,
+  community: string,
+  numbers: Record<string, number[]>,
+): Promise<{ port: number; asked: () => number; close: () => Promise<void> }> {
+  const socket = createSocket("udp4");
+  let asked = 0;
+  socket.on("message", (datagram, from) => {
+    const message = ber(datagram);
+    const version = ber(message.body);
+    const said = ber(version.rest);
+    const pdu = ber(said.rest);
+    // 0xa0 is a GET; version 1 in the message is SNMP version 2c.
+    if (pdu.tag !== 0xa0 || version.body[0] !== 1 || new TextDecoder().decode(said.body) !== community) return;
+    asked += 1;
+    const id = ber(pdu.body);
+    const names = ber(ber(ber(id.rest).rest).rest);
+    const answers: number[] = [];
+    for (let rest = names.body; rest.length > 0;) {
+      const bind = ber(rest);
+      rest = bind.rest;
+      const name = ber(bind.body);
+      // 0x81 with nothing in it: no such instance.
+      answers.push(...tlv(0x30, [...name.whole, ...(numbers[oidText(name.body)] ?? [0x81, 0x00])]));
+    }
+    // 0xa2 is a response: the question's id, no error (twice 0), and the answers.
+    const response = tlv(0xa2, [...id.whole, 2, 1, 0, 2, 1, 0, ...tlv(0x30, answers)]);
+    socket.send(Uint8Array.from(tlv(0x30, [...version.whole, ...said.whole, ...response])), from.port, from.address);
+  });
+  await new Promise<void>((resolve) => {
+    socket.bind(0, address, resolve);
+  });
+  return {
+    port: socket.address().port,
+    asked: () => asked,
+    close: () =>
+      new Promise<void>((resolve) => {
+        socket.close(() => {
+          resolve();
+        });
+      }),
+  };
+}
+
+/**
+ * An address of this machine on a network: a device is never at the box's own (loopback)
+ * address, and the API refuses one there, so the made-up device listens here.
+ */
+const ownAddress = (): string | null =>
+  Object.values(networkInterfaces())
+    .flatMap((addresses) => addresses ?? [])
+    .find((one) => one.family === "IPv4" && !one.internal)?.address ?? null;
 
 /** The same value with every instant as a number: the agent writes `...:00Z`, the cloud `...:00.000Z`. */
 const instantsAsNumbers = (value: unknown): unknown =>
@@ -513,13 +645,112 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
 
     // The numbers are kept as the contract spells a reading, by the names the contract knows.
     const kept = await api.t.admin(
-      "select body->>'metric' as metric from box_entry where box_id = $1 and kind = 'reading' order by seq",
+      `select body->>'metric' as metric from box_entry
+       where box_id = $1 and kind = 'reading' and body->>'source' = 'box' order by seq`,
       [box.id],
     );
     const metrics = kept.map((row) => BoxMetric.parse(row["metric"]));
     expect(metrics.length).toBeGreaterThanOrEqual(6);
     expect(new Set(metrics).size).toBe(metrics.length);
   }, 30_000);
+
+  const address = ownAddress();
+
+  test.skipIf(address === null && !required)(
+    "a box that runs reads the station's devices and the cloud shows what it read",
+    async () => {
+      if (binary === null) throw new Error("not built");
+      if (address === null) throw new Error("this machine has no address on a network for the made-up device");
+      const COMMUNITY = "ups-Read-4f1c";
+      // A UPS on battery with one alarm, and no thermometer in its battery.
+      const ups = await madeUpDevice(address, COMMUNITY, {
+        "1.3.6.1.2.1.33.1.4.1.0": whole(0x02, 5),
+        "1.3.6.1.2.1.33.1.2.1.0": whole(0x02, 2),
+        "1.3.6.1.2.1.33.1.2.2.0": whole(0x02, 310),
+        "1.3.6.1.2.1.33.1.2.3.0": whole(0x02, 42),
+        "1.3.6.1.2.1.33.1.2.4.0": whole(0x02, 87),
+        "1.3.6.1.2.1.33.1.4.4.1.5.1": whole(0x02, 35),
+        "1.3.6.1.2.1.33.1.6.1.0": whole(0x42, 1),
+      });
+      try {
+        const added = await atStation("POST", "/devices", {
+          name: "UPS",
+          driver: "ups-rfc1628",
+          host: address,
+          port: ups.port,
+          community: COMMUNITY,
+          pollEveryS: 5,
+        });
+        expect(added.status).toBe(201);
+        const device = DeviceSeen.parse(added.body);
+        expect(device.state).toBe("unknown");
+
+        const words = ["run", "--data", folder("data"), "--state", folder("state"), "--media", folder("media")];
+        const child = Bun.spawn([binary, ...words, "--reserve-mb", "0"], {
+          stdout: "pipe",
+          stderr: "pipe",
+          stdin: "ignore",
+          env: {},
+        });
+        // The box reads the device as soon as the manifest lists it, and reports within a few seconds.
+        let seen: z.infer<typeof DeviceSeen> | undefined;
+        try {
+          for (let tries = 0; tries < 200 && seen?.state !== "answers"; tries += 1) {
+            await Bun.sleep(100);
+            seen = DevicesSeen.parse((await atStation("GET", "/devices")).body).devices.find(
+              (one) => one.id === device.id,
+            );
+          }
+        } finally {
+          // Stopped the way the box's service manager stops it.
+          child.kill("SIGTERM");
+        }
+        const [out, err, code] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        expect(err).toBe("");
+        expect(code).toBe(0);
+        const lines = out.trimEnd().split("\n");
+        expect(lines).toContain("devices: reading 1");
+        expect(lines.at(-1)).toBe("stopped");
+        // The community went to the box in the manifest and from there to the device, and nowhere else.
+        expect(out).not.toContain(COMMUNITY);
+        expect(ups.asked()).toBeGreaterThan(0);
+
+        if (seen === undefined) throw new Error(`the device never showed: ${out}`);
+        const readings = seen.readings;
+        const reading = (metric: string) => readings.find((one) => one.metric === metric);
+        expect(seen.state).toBe("answers");
+        expect(Math.abs(new Date(seen.toldAt ?? "").getTime() - Date.now())).toBeLessThan(120_000);
+        // What the numbers mean is the driver's, in the cloud: the box only sent numbers.
+        expect(reading("output_source")).toMatchObject({ value: 5, text: "battery", level: "warning" });
+        expect(reading("battery_status")).toMatchObject({ value: 2, text: "normal", level: "ok" });
+        expect(reading("on_battery_s")).toMatchObject({ value: 310 });
+        expect(reading("battery_remaining_min")).toMatchObject({ value: 42, level: "ok" });
+        expect(reading("battery_charge_pct")).toMatchObject({ value: 87 });
+        expect(reading("output_load_pct")).toMatchObject({ value: 35, level: "ok" });
+        expect(reading("alarms")).toMatchObject({ value: 1, level: "warning" });
+        // The number the device does not have is not made up.
+        expect(reading("battery_temperature_c")).toMatchObject({ value: null, text: null, level: "unknown" });
+
+        // Kept as the contract spells a reading, with the device as its source.
+        const kept = await api.t.admin(
+          `select body->>'metric' as metric from box_entry
+           where box_id = $1 and kind = 'reading' and body->>'source' = $2 order by seq`,
+          [box.id, device.id],
+        );
+        const metrics = kept.map((row) => row["metric"]);
+        expect(metrics).toContain(ANSWERS_METRIC);
+        expect(metrics).not.toContain("battery_temperature_c");
+        expect(new Set(metrics).size).toBe(8);
+      } finally {
+        await ups.close();
+      }
+    },
+    40_000,
+  );
 
   test("a box whose access is taken away is told so and keeps what it has", async () => {
     expect((await atStation("DELETE", `/boxes/${box.id}`)).status).toBe(200);

@@ -21,12 +21,15 @@ base64.workspace = true
 getrandom.workspace = true
 rustix.workspace = true
 rusqlite.workspace = true
+async-snmp.workspace = true
 
 [dev-dependencies]
 tinbox-testkit.workspace = true
 # tests/with_engine.rs: the engine reads and plays what the agent fetched
 tinbox-engine.workspace = true
 tokio = { workspace = true, features = ["test-util", "net"] }
+# tests/devices.rs: a device that answers, to ask over a real socket
+async-snmp = { workspace = true, features = ["agent"] }
 
 [lints]
 workspace = true

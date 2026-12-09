@@ -15,11 +15,14 @@
 //!   until the cloud has it, and the work of sending it.
 //! - [`vitals`]: the box's own disk, memory, heat, load and uptime, and which of those
 //!   numbers are worth sending.
+//! - [`devices`], [`snmp`]: the station's devices (an encoder, a transmitter, a UPS): which
+//!   of their numbers are worth sending, and asking for them over SNMP.
 //! - [`cli`]: the commands.
 
 pub mod backoff;
 pub mod cli;
 pub mod cloud;
+pub mod devices;
 pub mod enrol;
 pub mod http;
 pub mod identity;
@@ -28,6 +31,7 @@ pub mod outbox;
 pub mod plan;
 pub mod reports;
 pub mod session;
+pub mod snmp;
 pub mod store;
 pub mod sync;
 #[cfg(test)]

@@ -30,13 +30,13 @@ use tinbox_contract::{
     BOX_SOURCE,
     box_v1::{OutboxAck, OutboxBatch, OutboxEntry, Timestamp},
 };
-use tokio::time::Instant;
+use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     backoff::Backoff,
     cloud::{Cloud, CloudError},
     journal,
-    outbox::{Outbox, OutboxError, Reading},
+    outbox::{Outbox, OutboxError, Put, Reading},
     session::Session,
     vitals::Health,
 };
@@ -182,6 +182,8 @@ pub struct Reports<C> {
     journal: Option<PathBuf>,
     /// The box's own numbers; `None` when it does not measure itself.
     health: Option<Health>,
+    /// Where the numbers read from the station's devices come in; `None` when none are read.
+    devices: Option<mpsc::Receiver<Reading>>,
     /// Readings are being dropped for want of room: said when it begins.
     readings_overflow: bool,
     /// As many entries go in the next batch.
@@ -210,6 +212,7 @@ impl<C: Cloud> Reports<C> {
             outbox,
             journal,
             health: None,
+            devices: None,
             readings_overflow: false,
             limit: BATCH,
             set_aside: Vec::new(),
@@ -225,6 +228,12 @@ impl<C: Cloud> Reports<C> {
     /// From now on, how the box itself is doing is reported too.
     pub fn watch_health(&mut self, health: Health) {
         self.health = Some(health);
+    }
+
+    /// From now on, the readings that come in here go into the outbox too: what was read
+    /// from the station's devices ([`crate::devices`]).
+    pub fn take_readings(&mut self, from: mpsc::Receiver<Reading>) {
+        self.devices = Some(from);
     }
 
     pub const fn outbox(&self) -> &Outbox {
@@ -246,9 +255,10 @@ impl<C: Cloud> Reports<C> {
         say: &mut dyn FnMut(Note),
     ) -> Pace {
         let measured = self.measure(wall, say);
+        let read = self.take_read(say);
         let taken = self.take_in(say);
-        let more = *taken.as_ref().unwrap_or(&false);
-        match measured.err().or(taken.err()) {
+        let more = *taken.as_ref().unwrap_or(&false) || *read.as_ref().unwrap_or(&false);
+        match measured.err().or(read.err()).or(taken.err()) {
             Some(what) => once(&mut self.said_here, Note::Trouble(what), say),
             None => self.said_here = None,
         }
@@ -310,11 +320,7 @@ impl<C: Cloud> Reports<C> {
         match self.outbox.put(&readings) {
             Ok(put) => {
                 health.sent(&due, now);
-                let overflow = put.dropped > 0;
-                if overflow && !self.readings_overflow {
-                    say(Note::ReadingsOverflow);
-                }
-                self.readings_overflow = overflow;
+                self.note_overflow(put, say);
                 Ok(())
             }
             Err(e) => {
@@ -323,6 +329,37 @@ impl<C: Cloud> Reports<C> {
                 Err(e.to_string())
             }
         }
+    }
+
+    /// Says that readings are being dropped for want of room, when that begins.
+    fn note_overflow(&mut self, put: Put, say: &mut dyn FnMut(Note)) {
+        let overflow = put.dropped > 0;
+        if overflow && !self.readings_overflow {
+            say(Note::ReadingsOverflow);
+        }
+        self.readings_overflow = overflow;
+    }
+
+    /// Makes what was read from the station's devices entries, as they were stamped. True
+    /// when more is waiting. Readings the outbox does not take are gone: every number comes
+    /// again within five minutes.
+    fn take_read(&mut self, say: &mut dyn FnMut(Note)) -> Result<bool, String> {
+        let Some(devices) = self.devices.as_mut() else {
+            return Ok(false);
+        };
+        let mut readings = Vec::new();
+        while readings.len() < TAKE
+            && let Ok(reading) = devices.try_recv()
+        {
+            readings.push(reading);
+        }
+        if readings.is_empty() {
+            return Ok(false);
+        }
+        let more = readings.len() == TAKE;
+        let put = self.outbox.put(&readings).map_err(|e| e.to_string())?;
+        self.note_overflow(put, say);
+        Ok(more)
     }
 
     /// Makes the journal's new lines entries. True when the journal has more.

@@ -27,6 +27,12 @@ pub const BOX_API_PREFIX: &str = "/box/v1";
 /// tests look for it under this name.
 pub const BOX_SOURCE: &str = "box";
 
+/// The `metric` of the reading that says whether a device answers the box (1) or has not for
+/// three looks in a row (0); must match `ANSWERS_METRIC` in packages/contract.
+/// `apps/api/src/box-agent.test.ts` holds both sides to it: the built agent reads a device, and
+/// the cloud must then show it as answering.
+pub const ANSWERS_METRIC: &str = "answers";
+
 /// The bytes a box signs to sign in: the three lines `tinbox box sign-in v1`, the box id and
 /// the challenge's nonce, joined by a line feed, with none at the end. It must match
 /// `signInMessage` in packages/contract; the golden pair of `EnrolRequest.json` (the public

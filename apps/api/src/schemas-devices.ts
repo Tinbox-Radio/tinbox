@@ -50,8 +50,12 @@ const Community = z
   .regex(/^[ -~]+$/, { message: "Use letters, digits and signs only." })
   .refine((text) => text === text.trim(), { message: "There is a space at the start or the end." });
 
-/** How often the box asks, in seconds. */
-const PollEvery = z.int().min(5).max(3600);
+/**
+ * How often the box asks, in seconds. Five minutes at the slowest: the cloud takes a reading
+ * for unknown once it is fifteen minutes old, and a device counts as not answering only after
+ * three looks without an answer, so a slower pace would have devices go unknown between looks.
+ */
+const PollEvery = z.int().min(5).max(300);
 
 const SnmpVersion = z.enum(["v1", "v2c"]);
 

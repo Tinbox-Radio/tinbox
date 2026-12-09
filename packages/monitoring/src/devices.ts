@@ -20,6 +20,9 @@ const Limit = z
     message: "Say above which or below which value (above, below).",
   });
 
+/** The largest number an SNMP object id can hold. */
+const MOST_ARC = 4_294_967_295;
+
 /** What one value of a reading that is a state means, such as 3 = "on battery". */
 const State = z.strictObject({
   label: Label,
@@ -33,7 +36,10 @@ export const DriverReading = z
     }),
     /** What it is, as it reads inside a sentence: "forward power", "battery charge". */
     label: Label,
-    oid: Oid,
+    /** Every number of it fits 32 bits: SNMP has no larger ones, and a box could not ask for it. */
+    oid: Oid.refine((oid) => oid.split(".").every((arc) => Number(arc) <= MOST_ARC), {
+      message: "A number in this object id is larger than SNMP allows (4294967295 at most).",
+    }),
     /** After the number: "W", "%", "°C". Empty for a state or a count. */
     unit: z.string().trim().max(12).default(""),
     /** The reading is the device's number times `scale`, plus `offset`. */
