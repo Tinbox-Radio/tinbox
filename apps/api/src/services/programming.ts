@@ -6,6 +6,7 @@ import {
   clockElementCategory,
   dayTemplate,
   dayTemplateHour,
+  DEFAULT_SCHEDULING_RULES,
   feed,
   schedulingRules,
   specialDay,
@@ -622,12 +623,7 @@ export async function deleteSpecialDay(
 export type RulesJson = z.output<typeof RulesBody>;
 
 /** What a station plays by until it says otherwise. */
-export const DEFAULT_RULES: RulesJson = {
-  artistSeparationMin: 60,
-  titleSeparationMin: 120,
-  rotationSpreadPct: 10,
-  enforceDayParts: true,
-};
+export const DEFAULT_RULES: RulesJson = DEFAULT_SCHEDULING_RULES;
 
 export async function readRules(tx: Tx, orgId: string, stationId: string): Promise<RulesJson> {
   const [row] = await tx

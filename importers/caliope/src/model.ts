@@ -118,3 +118,100 @@ export const ItemArtistRow = z.object({ playitem_id: Int, artist_name: z.string(
 export const ItemCategoryRow = z.object({ playitem_id: Int, category_id: Int });
 export const ItemGridColumnRow = z.object({ playitem_id: Int, grid_column_id: Int });
 export const CountRow = z.object({ n: Int });
+
+/**
+ * How the station is programmed in Caliope: clocks, the commands they use, the day templates and
+ * the week. One Caliope database programmes one station.
+ */
+
+/** A command a clock can place: a news track, a break, a pause. `type` is Caliope's command type. */
+export interface CaliopeCommand {
+  id: number;
+  type: number;
+  typeName: string;
+  /** What the type gives it: the minute for a fixed break, the block for the ad player. */
+  value: number;
+  name: string;
+  /** Milliseconds Caliope plans for it. */
+  avgLengthMs: number;
+  /** The file a news track plays, as a Windows path. */
+  newsFile: string | null;
+}
+
+/** One line of a clock, in order. Exactly one of the three is set in a healthy database. */
+export interface CaliopeClockItem {
+  itemId: number | null;
+  categoryId: number | null;
+  commandId: number | null;
+}
+
+export interface CaliopeClock {
+  id: number;
+  name: string;
+  items: CaliopeClockItem[];
+}
+
+export interface CaliopeTemplate {
+  id: number;
+  name: string;
+  /** Which clock plays at each hour and minute of the day. */
+  slots: { hour: number; minute: number; clockId: number | null }[];
+}
+
+export interface CaliopeProgramming {
+  commands: CaliopeCommand[];
+  clocks: CaliopeClock[];
+  templates: CaliopeTemplate[];
+  /** The normal week: weekday (1 is Monday) and its template, per Caliope licence. */
+  week: { licenseId: number; weekday: number; templateId: number }[];
+  /** The separation Caliope's category rules ask for; the largest of each over all categories. */
+  artistSeparation: number;
+  titleSeparation: number;
+}
+
+/** One line of Caliope's play log (table `buma`), with its times as instants. */
+export interface CaliopePlay {
+  id: number;
+  itemId: number;
+  startedAt: Date;
+  endedAt: Date | null;
+}
+
+export const CommandRow = z.object({
+  command_id: Int,
+  command_type_id: Int,
+  command_type_name: z.string().nullable(),
+  command_value: Int,
+  remark: z.string().nullable(),
+  avg_length: Int.nullable(),
+  news_file: z.string().nullable(),
+});
+
+export const ClockRow = z.object({ clock_id: Int, clock_name: z.string() });
+
+export const ClockItemRow = z.object({
+  clock_id: Int,
+  playitem_id: Int.nullable(),
+  category_id: Int.nullable(),
+  command_id: Int.nullable(),
+});
+
+export const TemplateRow = z.object({ template_id: Int, template_name: z.string() });
+
+export const TemplateClockRow = z.object({
+  template_id: Int,
+  hour: Int,
+  minute: Int,
+  clock_id: Int.nullable(),
+});
+
+export const WeekRow = z.object({ license_id: Int, day: Int, template_id: Int });
+
+export const SeparationRow = z.object({ artist: Int.nullable(), title: Int.nullable() });
+
+export const PlayRow = z.object({
+  buma_id: Int,
+  playitem_id: Int,
+  started_at: z.date(),
+  ended_at: z.date().nullable(),
+});

@@ -6,7 +6,6 @@ import {
   auditLog,
   category,
   dayPart,
-  importLink,
   item,
   itemArtist,
   itemAttribute,
@@ -26,6 +25,7 @@ import {
   yearOf,
   type RawCues,
 } from "./map.ts";
+import { chunks, inImport, Links, Notes, SOURCE, tally, type NoteOf, type Tally } from "./links.ts";
 import type { CaliopeLibrary } from "./model.ts";
 
 /**
@@ -38,28 +38,15 @@ import type { CaliopeLibrary } from "./model.ts";
  * a person or Tinbox's own analysis set are left alone, and so is an item's audio.
  */
 
-/** The `source` of every import link this importer writes. */
-export const SOURCE = "caliope";
-
-export interface Tally {
-  created: number;
-  updated: number;
-  unchanged: number;
-}
-
-export interface Note {
-  code:
-    | "no_title"
-    | "no_length"
-    | "cues_out_of_range"
-    | "no_audio_file"
-    | "unknown_category"
-    | "unknown_day_part"
-    | "unused_sound_files";
-  count: number;
-  /** A few of the Caliope items concerned, as `id: name`. */
-  examples: string[];
-}
+export type Note = NoteOf<
+  | "no_title"
+  | "no_length"
+  | "cues_out_of_range"
+  | "no_audio_file"
+  | "unknown_category"
+  | "unknown_day_part"
+  | "unused_sound_files"
+>;
 
 export interface ImportReport {
   /** True when nothing was written: the report says what would happen. */
@@ -78,116 +65,6 @@ export interface ImportOptions {
   now: Date;
   /** Do everything, report, then roll back. */
   dryRun?: boolean;
-}
-
-const EXAMPLES_PER_NOTE = 5;
-const CHUNK = 500;
-
-const tally = (): Tally => ({ created: 0, updated: 0, unchanged: 0 });
-
-function chunks<T>(rows: readonly T[], size = CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let start = 0; start < rows.length; start += size) out.push(rows.slice(start, start + size));
-  return out;
-}
-
-class Notes {
-  readonly #byCode = new Map<Note["code"], Note>();
-
-  add(code: Note["code"], example?: string, count = 1): void {
-    const note = this.#byCode.get(code) ?? { code, count: 0, examples: [] };
-    note.count += count;
-    if (example !== undefined && note.examples.length < EXAMPLES_PER_NOTE) note.examples.push(example);
-    this.#byCode.set(code, note);
-  }
-
-  list(): Note[] {
-    return [...this.#byCode.values()];
-  }
-}
-
-type LinkKind = "category" | "day_part" | "attribute" | "attribute_value" | "item";
-
-interface Link {
-  entityId: string;
-  data: unknown;
-}
-
-/** What earlier runs brought in: for each kind, the old system's id to the Tinbox row. */
-class Links {
-  readonly #known = new Map<string, Link>();
-  readonly #changed = new Map<string, typeof importLink.$inferInsert>();
-
-  constructor(
-    private readonly orgId: string,
-    private readonly now: Date,
-  ) {}
-
-  static async load(tx: Tx, orgId: string, now: Date): Promise<Links> {
-    const links = new Links(orgId, now);
-    const rows = await tx
-      .select({ kind: importLink.kind, ref: importLink.ref, entityId: importLink.entityId, data: importLink.data })
-      .from(importLink)
-      .where(and(eq(importLink.orgId, orgId), eq(importLink.source, SOURCE)));
-    for (const row of rows) links.#known.set(`${row.kind}:${row.ref}`, { entityId: row.entityId, data: row.data });
-    return links;
-  }
-
-  get(kind: LinkKind, ref: number): Link | undefined {
-    return this.#known.get(`${kind}:${ref}`);
-  }
-
-  /** Every link of a kind, as old id (text) to Tinbox id. */
-  ofKind(kind: LinkKind): Map<string, string> {
-    const prefix = `${kind}:`;
-    const found = new Map<string, string>();
-    for (const [key, link] of this.#known) {
-      if (key.startsWith(prefix)) found.set(key.slice(prefix.length), link.entityId);
-    }
-    return found;
-  }
-
-  /** Records the link if it is new or changed; written by save(). */
-  set(kind: LinkKind, ref: number, entityId: string, data: Record<string, number | null> | null = null): void {
-    const key = `${kind}:${ref}`;
-    const known = this.#known.get(key);
-    if (known?.entityId === entityId && JSON.stringify(sorted(known.data)) === JSON.stringify(sorted(data))) return;
-    this.#known.set(key, { entityId, data });
-    this.#changed.set(key, {
-      orgId: this.orgId,
-      source: SOURCE,
-      kind,
-      ref: String(ref),
-      entityId,
-      data,
-      updatedAt: this.now,
-    });
-  }
-
-  async save(tx: Tx): Promise<void> {
-    await inOrder(
-      chunks([...this.#changed.values()]).map(
-        (rows) => () =>
-          tx
-            .insert(importLink)
-            .values(rows)
-            .onConflictDoUpdate({
-              target: [importLink.orgId, importLink.source, importLink.kind, importLink.ref],
-              set: {
-                entityId: sql`excluded.entity_id`,
-                data: sql`excluded.data`,
-                updatedAt: sql`excluded.updated_at`,
-              },
-            }),
-      ),
-    );
-  }
-}
-
-/** An object's entries in key order, so two objects with the same content compare equal as text. */
-function sorted(value: unknown): unknown {
-  if (value === null || typeof value !== "object") return value ?? null;
-  return Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** Parents before their children. A parent that is missing, or part of a loop, counts as none. */
@@ -478,7 +355,7 @@ async function importItems(
     artistOf: Map<string, string>;
   },
   report: ImportReport,
-  notes: Notes,
+  notes: Notes<Note["code"]>,
   now: Date,
 ): Promise<void> {
   const existing = new Map<string, ItemRow>();
@@ -692,13 +569,6 @@ async function importItems(
   );
 }
 
-/** Thrown inside the transaction of a dry run, so everything it did is rolled back. */
-class DryRun extends Error {
-  constructor(readonly report: ImportReport) {
-    super("dry run");
-  }
-}
-
 export async function importLibrary(
   db: Db,
   orgId: string,
@@ -717,7 +587,7 @@ export async function importLibrary(
       items: { ...tally(), archived: 0, skipped: 0 },
       notes: [],
     };
-    const notes = new Notes();
+    const notes = new Notes<Note["code"]>();
     const links = await Links.load(tx, orgId, options.now);
     const categoryOf = await importCategories(tx, orgId, library, links, report);
     const dayPartOf = await importDayParts(tx, orgId, library, links, report);
@@ -747,16 +617,9 @@ export async function importLibrary(
       entityId: orgId,
       after: report,
     });
-    if (dryRun) throw new DryRun(report);
     return report;
   };
-
-  try {
-    return await db.withOrg(orgId, run);
-  } catch (error) {
-    if (error instanceof DryRun) return error.report;
-    throw error;
-  }
+  return inImport(db, orgId, dryRun, run);
 }
 
 const line = (label: string, t: Tally): string =>

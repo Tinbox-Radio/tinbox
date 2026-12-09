@@ -348,6 +348,14 @@ export const specialDay = pgTable(
   ],
 );
 
+/** The rules of a station that has set none. */
+export const DEFAULT_SCHEDULING_RULES = {
+  artistSeparationMin: 60,
+  titleSeparationMin: 120,
+  rotationSpreadPct: 10,
+  enforceDayParts: true,
+} as const;
+
 /** The rules every pick at a station keeps. A station without a row uses the defaults. */
 export const schedulingRules = pgTable(
   "scheduling_rules",

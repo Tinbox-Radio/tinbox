@@ -80,3 +80,95 @@ export const FIXTURE_SQL: readonly string[] = [
   `insert into ${s}.playitem_grid_column (playitem_grid_column_id, grid_column_id, playitem_id) values
      (1, 67, 1), (2, 62, 1), (3, 65, 4), (4, 63, 4), (5, 65, 155)`,
 ];
+
+/**
+ * The same station's programming, on top of FIXTURE_SQL: commands, three clocks, two day
+ * templates, the week, a category rule and a few lines of the play log. The clocks are built like
+ * Radio Beach's: a fixed break and the time signal, the news between its two jingles, the ad
+ * player, then slots.
+ */
+export const PROGRAMMING_FIXTURE_SQL: readonly string[] = [
+  `create table ${s}.command_type (command_type_id integer primary key, command_type_name varchar(50))`,
+  `create table ${s}.command (
+     command_id integer primary key, command_type_id integer not null, command_value integer not null,
+     remark varchar(255), avg_length integer, file varchar(255), news_file varchar(255))`,
+  `create table ${s}.clock (clock_id integer primary key, clock_name varchar(100) not null, length integer not null default 60)`,
+  `create table ${s}.clock_item (
+     clock_item_id integer primary key, clock_id integer not null, playitem_id integer, category_id integer,
+     command_id integer, start_time bigint, counter integer)`,
+  `create table ${s}.template (template_id integer primary key, template_name varchar(100) not null)`,
+  `create table ${s}.template_clock (
+     template_clock_id serial primary key, hour smallint not null default 0, minute smallint not null default 0,
+     template_id integer not null, clock_id integer)`,
+  `create table ${s}.default_day_template (
+     default_day_template_id serial primary key, license_id integer not null, day smallint not null,
+     template_id integer not null)`,
+  `create table ${s}.category_rule (
+     category_rule_id serial primary key, license_id integer, category_id integer,
+     default_artist_separation integer not null default 0, default_title_separation integer not null default 0)`,
+  `create table ${s}.buma (
+     buma_id integer primary key, playitem_id integer not null, start_date timestamp, end_date timestamp,
+     license_id integer not null default 1)`,
+
+  // The news jingles, and an item the library import skips: it has no name and no file.
+  `insert into ${s}.playitem (playitem_id, playitem_name, preroll, intro, outro, nextpoint, postroll,
+     playitem_length, playitem_type, hidden) values
+     (20467, 'belga start', 0, 0, 0, 0, 0, 4000, 'Jingle', false),
+     (20468, 'belga einde', 0, 0, 0, 0, 0, 3000, 'Jingle', false),
+     (30000, null, 0, 0, 0, 0, 0, 1000, 'Standard', false)`,
+  `insert into ${s}.playitem_category (playitem_category_id, category_id, playitem_id) values
+     (7, 9, 20467), (8, 9, 20468)`,
+
+  `insert into ${s}.command_type (command_type_id, command_type_name) values
+     (1, 'Voice track'), (5, 'News track'), (8, 'News track  (remove both items when not exist)'),
+     (11, 'Fixed break'), (30, 'Start edition player')`,
+  `insert into ${s}.command (command_id, command_type_id, command_value, remark, avg_length, file, news_file) values
+     (31, 1, 0, 'Default Voice track', 30000, '', ''),
+     (32, 11, 0, 'Fixed break tijdsein', 0, '', ''),
+     (33, 30, 14, 'Start reclame 14', 60000, '', ''),
+     (35, 8, 1, 'Belga Nieuws', 180000, '', 'U:\\Nieuws\\Belga\\nieuws.mp3'),
+     (36, 30, 3, 'Start reclame na nieuws of tijdsein', 60000, '', ''),
+     (37, 11, 30, 'Fixed break 30 min', 0, '', ''),
+     (38, 5, 0, 'Weerbericht 1', 45000, '', 'C:\\Users\\Horizon\\Dropbox\\Weerbericht\\Weer 1.mp3')`,
+  `insert into ${s}.clock (clock_id, clock_name) values (1, 'Week 09 Belga'), (2, 'Nacht 01-06'), (3, 'Leeg')`,
+  `insert into ${s}.clock_item (clock_item_id, clock_id, counter, playitem_id, category_id, command_id) values
+     (101, 1, 1, null, null, 32),
+     (102, 1, 2, 25700, null, null),
+     (103, 1, 3, 20467, null, null),
+     (104, 1, 4, null, null, 35),
+     (105, 1, 5, 20468, null, null),
+     (106, 1, 6, null, null, 36),
+     (107, 1, 7, null, 1, null),
+     (108, 1, 8, null, 17, null),
+     (109, 1, 9, null, null, 33),
+     (110, 1, 10, null, null, 38),
+     (111, 1, 11, null, null, 31),
+     (112, 1, 12, null, 9, null),
+     (204, 2, 4, null, null, 37),
+     (201, 2, 1, null, null, 32),
+     (202, 2, 2, 25700, null, null),
+     (203, 2, 3, null, 17, null),
+     (205, 2, 5, 30000, null, null),
+     (206, 2, 6, null, 17, null),
+     (207, 2, 7, 155, null, null)`,
+  `insert into ${s}.template (template_id, template_name) values (1, 'Maandag'), (2, 'Zondag')`,
+  `insert into ${s}.template_clock (template_id, hour, minute, clock_id)
+   select 1, h, 0, case when h < 6 then 2 else 1 end from generate_series(0, 23) as h`,
+  `insert into ${s}.template_clock (template_id, hour, minute, clock_id)
+   select 2, h, 0, case when h = 12 then null else 2 end from generate_series(0, 23) as h`,
+  `insert into ${s}.template_clock (template_id, hour, minute, clock_id) values (2, 12, 30, 1)`,
+  `insert into ${s}.default_day_template (license_id, day, template_id)
+   select 1, d, case when d < 7 then 1 else 2 end from generate_series(1, 7) as d`,
+  `insert into ${s}.category_rule (license_id, category_id, default_artist_separation, default_title_separation) values
+     (1, 17, 3, 0), (1, 9, 0, 0)`,
+  // Wall-clock times of a station in Brussels. 3 and 4: the same song either side of the window
+  // of days. 5: the hour the clocks go back. 6: an item the library does not have.
+  `insert into ${s}.buma (buma_id, playitem_id, start_date, end_date) values
+     (1, 25700, '2026-06-01 12:00:00', '2026-06-01 12:00:03'),
+     (2, 1, '2026-07-01 10:00:00', '2026-07-01 10:04:36'),
+     (3, 4, '2026-07-01 10:04:30', '2026-07-01 10:09:20'),
+     (4, 4, '2026-12-08 08:00:00.5', '2026-12-08 08:04:51'),
+     (5, 26166, '2026-10-25 02:58:33', '2026-10-25 02:01:20'),
+     (6, 30000, '2026-12-08 08:04:50', '2026-12-08 08:04:51'),
+     (7, 26166, '2026-12-08 09:12:18', '2026-12-08 09:13:44')`,
+];

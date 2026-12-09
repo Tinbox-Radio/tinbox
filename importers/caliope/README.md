@@ -1,21 +1,39 @@
 # importers/caliope
 
-Reads a Caliope OnAir database (schema 1.2.5, as Radio Beach runs it) and brings it into one Tinbox
-organisation. It is the template for importers from other systems.
+Reads a Caliope OnAir database (schema 1.2.5, as Radio Beach runs it) and brings it into Tinbox:
+the library into one organisation and, with `--station`, the programming into one of its stations.
+It is the template for importers from other systems.
 
 ```
 CALIOPE_URL=postgres://... DATABASE_URL=postgres://... \
-  bun importers/caliope/scripts/import.ts --org org_... [--dry-run]
+  bun importers/caliope/scripts/import.ts --org org_... [--station stn_...] [--dry-run] \
+    [--history-days 90] [--break "3=Top of hour"]
 ```
 
 - `src/source.ts` reads Caliope, on a connection that refuses writes. `src/model.ts` is what it
   reads, as plain data; every row is validated.
-- `src/map.ts` is the pure mapping: Caliope's types to kinds, its cue values to positions from the
-  start of the file, its folders to source paths. Each rule has a test with rows from the real library.
-- `src/load.ts` writes into Tinbox in one transaction and reports what it did. Running it again
-  changes only what changed in Caliope; `import_link` remembers what came from where.
+- `src/map.ts` (library) and `src/map-programming.ts` (clocks, templates, week) are the pure
+  mapping. Each rule has a test with rows shaped like the real ones.
+- `src/load.ts` (library) and `src/load-programming.ts` (a station's programming and plays) write
+  into Tinbox, each in one transaction, and report what they did. Running them again changes only
+  what changed in Caliope; `import_link` remembers what came from where (`src/links.ts`).
 
-Imported so far: items with artists, categories, attributes (Caliope's grids), day parts and cue
-points. Next: clocks and templates, play history, and the OnAir Spots logs.
+## What comes over
 
-What it leaves alone: an item's audio, and cue points a person or Tinbox's analysis set.
+- Library: items with artists, categories, attributes (Caliope's grids), day parts and cue points.
+- Clocks: a line with an item or a category becomes an element. A "Fixed break" is not an element:
+  it makes the next one start at its minute. A news track becomes a bulletin of a feed; the jingles
+  that Caliope drops together with a missing news file become the feed's intro and outro. "Start
+  edition player" becomes an ad break, with one break type per block unless `--break` names them.
+  A slot on a category that has sub-categories draws from the sub-categories only, as Caliope does.
+- Day templates (the clock of each hour) and the week.
+- Rules, once, for a station that has none: strict rotation and no day parts, as Caliope plays;
+  Tinbox's own separations (the unit of Caliope's is not known).
+- Plays: every play of the last `--history-days` days and, before that, each item's last play, so
+  the rotation carries on where Caliope left off. Caliope logs in the station's wall-clock time.
+
+One Caliope database programmes one station. Commands Tinbox has nothing for yet (voice tracks,
+RDS, relays) are left out and listed in the report.
+
+What it leaves alone: an item's audio, cue points a person or Tinbox's analysis set, and rules the
+station has set itself. Next: the OnAir Spots logs.
