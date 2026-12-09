@@ -8,7 +8,18 @@
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
-import { boxComesBack, boxFallsSilent, look, mailGoesOut, makeScene } from "../src/testing/scene.ts";
+import {
+  addStudio,
+  boxComesBack,
+  boxFallsSilent,
+  boxTells,
+  look,
+  mailGoesOut,
+  makeScene,
+  streamIsHeard,
+  studioRunsFor,
+  type Studio,
+} from "../src/testing/scene.ts";
 
 const port = Number(process.env["TINBOX_E2E_PORT"] ?? "4173");
 const origin = `http://127.0.0.1:${port}`;
@@ -21,6 +32,11 @@ if (!(await index.exists())) {
 const app = await createTestApp({ publicUrl: origin });
 const scene = await makeScene(app);
 await look(app);
+/** The stream and the UPS of the first station, once a test has asked for them. */
+let studio: Studio | null = null;
+
+/** Longer than a reading must stay right before its alert is over (five minutes after the first good look). */
+const SETTLED_AFTER_MS = 7 * 60 * 1000;
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
@@ -42,6 +58,27 @@ async function control(request: Request, url: URL): Promise<Response> {
   }
   if (what === "POST /__test/back") {
     await boxComesBack(app, scene);
+    await mailGoesOut(app);
+    return json({ ok: true });
+  }
+  if (what === "POST /__test/studio") {
+    // The first station gets a stream and a UPS; the box reports all is well and the stream is heard.
+    studio ??= await addStudio(app, scene);
+    await boxTells(app, scene, studio);
+    await streamIsHeard(app, scene, studio);
+    await look(app);
+    return json({ ok: true });
+  }
+  if (what === "POST /__test/power") {
+    if (studio === null) return json({ error: "ask for the studio first" }, 400);
+    if (url.searchParams.get("is") === "out") {
+      await boxTells(app, scene, studio, "battery");
+      await look(app);
+    } else {
+      // Back, and it stays so until the alerts are over; by then the stream is due another listen.
+      await studioRunsFor(app, scene, studio, SETTLED_AFTER_MS);
+      await streamIsHeard(app, scene, studio);
+    }
     await mailGoesOut(app);
     return json({ ok: true });
   }

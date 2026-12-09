@@ -1,7 +1,8 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
- * a forgotten password, the stations overview, a station's alerts, the station switcher and the
- * look. One organisation is shared by all tests (`serve.ts`), so they run in this order.
+ * a forgotten password, the stations overview, a station's alerts and devices, the station
+ * switcher and the look. One organisation is shared by all tests (`serve.ts`), so they run in
+ * this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
  */
@@ -383,6 +384,103 @@ test("the box is back: the alert is over, and in the history with who saw it and
   // An alert that is not this station's, or not at all, does not exist.
   await page.goto(`/o/${scene.org.slug}/s/dune/alerts/alr_00000000000000000000000000`);
   await expect(page.getByText("This alert does not exist")).toBeVisible();
+});
+
+/** The boxes, streams or studio devices of the station, one item each. */
+const things = (page: Page, kind: "Boxes" | "Streams" | "Studio devices") =>
+  page.getByRole("list", { name: kind }).getByRole("listitem");
+
+test("a station with no box, stream or device says so", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/polder/devices`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Devices")).toBeVisible();
+  await expect(page.getByText("No box yet")).toBeVisible();
+  await expect(page.getByText("No stream is listened to")).toBeVisible();
+  await expect(page.getByText("No studio device is read")).toBeVisible();
+  await shot(page, "devices-empty-light");
+});
+
+test("what a station runs on: its box with what it measures, the stream as it was heard, a UPS as the box read it", async ({
+  page,
+}) => {
+  expect((await page.request.post("/__test/studio")).ok()).toBe(true);
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Devices" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/devices`);
+  await expect(heading(page, "Devices")).toBeVisible();
+
+  const box = things(page, "Boxes");
+  await expect(box).toHaveCount(1);
+  await expect(box.getByRole("heading", { name: "Studio rack" })).toContainText("On air");
+  await expect(box.getByText("OK", { exact: true })).toBeVisible();
+  const told = ["182 GB free of 256 GB", "5.2 GB free of 8.0 GB", "48 °C", "0.42", "0.3 s ahead", "2027.1.0"];
+  await Promise.all(told.map((words) => expect(box.getByText(words, { exact: true })).toBeVisible()));
+  await expect(box.getByText(/^Its own numbers as of \d\d:\d\d$/)).toBeVisible();
+
+  const stream = things(page, "Streams");
+  await expect(stream).toHaveCount(1);
+  await expect(stream.getByRole("heading", { name: "Radio Dune 128" })).toBeVisible();
+  await expect(stream.getByText("Sound", { exact: true })).toBeVisible();
+  await expect(stream.getByText("−12.2 dBFS")).toBeVisible();
+  await expect(stream.getByText("MP3, 98 kbps, 44.1 kHz, stereo")).toBeVisible();
+
+  const ups = things(page, "Studio devices");
+  await expect(ups).toHaveCount(1);
+  await expect(ups.getByRole("heading", { name: "UPS in the rack" })).toBeVisible();
+  await expect(ups.getByText("Answers", { exact: true })).toBeVisible();
+  await expect(ups.getByText("Power source")).toBeVisible();
+  await expect(ups.getByText("mains", { exact: true })).toBeVisible();
+  await expect(ups.getByText("48 min")).toBeVisible();
+  // All is well, so nothing here points at an alert.
+  await expect(page.getByRole("main").getByRole("link", { name: /UPS/ })).toHaveCount(0);
+  await shot(page, "devices-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "devices-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // The station's alerts cannot be read: the screen says what is missing, and calls no box fine.
+  await page.route("**/monitoring", (route) => route.abort());
+  await page.reload();
+  await expect(page.getByText("The station's alerts could not be read")).toBeVisible({ timeout: 20_000 });
+  await expect(box.getByText("182 GB free of 256 GB")).toBeVisible();
+  await expect(box.getByText("OK", { exact: true })).toHaveCount(0);
+  await page.unroute("**/monitoring");
+});
+
+test("the power goes: the UPS says so on the Devices screen, with the way to its alerts", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/devices`);
+  await signIn(page, scene.owner, scene.password);
+  const ups = things(page, "Studio devices");
+  await expect(ups.getByText("mains", { exact: true })).toBeVisible();
+
+  expect((await page.request.post("/__test/power?is=out")).ok()).toBe(true);
+  // Nobody reloads: the screen asks again by itself.
+  await expect(ups.getByText("battery", { exact: true })).toBeVisible({ timeout: 20_000 });
+  const about = ups.getByRole("link", { name: 'UPS "UPS in the rack": power source is battery' });
+  await expect(about).toBeVisible({ timeout: 20_000 });
+  await expect(ups.getByRole("link")).toHaveCount(2);
+  // The box itself is fine: the alerts are the UPS's.
+  await expect(things(page, "Boxes").getByText("OK", { exact: true })).toBeVisible();
+  await shot(page, "devices-warning-light");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, "devices-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await about.click();
+  await expect(page).toHaveURL(/\/s\/dune\/alerts\/alr_[0-9a-z]+$/);
+  await expect(heading(page, /power source is battery/)).toBeVisible();
+
+  expect((await page.request.post("/__test/power?is=back")).ok()).toBe(true);
+  await page.goto(`/o/${scene.org.slug}/s/dune/devices`);
+  await expect(ups.getByText("mains", { exact: true })).toBeVisible();
+  await expect(ups.getByRole("link")).toHaveCount(0);
+  await expect(things(page, "Streams").getByText("Sound", { exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Alerts" }).click();
+  await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible();
 });
 
 test("nothing became a 500", async ({ request }) => {

@@ -11,13 +11,14 @@ export interface StationPage {
   label: string;
   group: PageGroup;
   /** The route of the screen. */
-  to: "/o/$org/s/$station/alerts";
+  to: "/o/$org/s/$station/alerts" | "/o/$org/s/$station/devices";
   /** The permission at the station without which the screen is not offered. Seeing the station is always needed. */
   needs?: string;
 }
 
 export const STATION_PAGES: readonly StationPage[] = [
   { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
+  { id: "devices", label: "Devices", group: "System", to: "/o/$org/s/$station/devices" },
 ];
 
 /** Where a station opens. */

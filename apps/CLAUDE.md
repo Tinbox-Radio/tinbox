@@ -16,6 +16,15 @@
   it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time;
   `.../alerts/$alertId` one alert with who was told. The alert's own words come from the API;
   what the screens add is in `src/lib/alert-words.ts`, on the station's clock.
+- A station's devices (`src/routes/devices.tsx`, `.../devices`): its boxes with what they
+  measure about themselves, the public streams as they were last heard and the studio devices
+  with what the box read, for anyone who sees the station; changing them comes with the
+  settings. The screen holds no limit: a box's light is the worst open alert about it
+  (`standingOf`; unknown when the watch is late), a stream's and a device's are the API's
+  `state`, a reading carries the driver's level, and each thing links to the alerts about it
+  (`alertsAbout` by the alert's `subject`). Its words are in `src/lib/system-words.ts`; sizes
+  are said like the alerts say them (`sizeWords` follows `amount` of `@tinbox/monitoring`,
+  which the browser cannot import). A box whose access was taken away is not shown.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -39,7 +48,8 @@
   changes shape fails there. Pure helpers are tested next to them (`lib.test.ts`, `app.test.ts`).
 - Browser tests: `bun run e2e` builds the app and runs `e2e/*.e2e.ts` with Playwright in
   Chromium against `e2e/serve.ts`: the built app and the real API behind one address, on a test
-  database. `/__test/...` there lets a test read a mail or let the box fall silent; nothing
+  database. `/__test/...` there lets a test read a mail, let the box fall silent, give the first
+  station a stream and a UPS (`studio`) or cut its power (`power?is=out|back`); nothing
   deployed has those paths. The tests share one organisation and run in order. Each screen is
   kept as a picture under `e2e/shots/` (CI uploads them as `screens`). The files are named
   `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.

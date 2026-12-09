@@ -146,7 +146,7 @@ describe("the screens of a station", () => {
   test("only groups with a screen in them are shown, in the sidebar's order", () => {
     const groups = pagesFor([]);
     expect(groups.map((entry) => entry.group)).toEqual(["System"]);
-    expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual(["Alerts"]);
+    expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual(["Alerts", "Devices"]);
     for (const page of STATION_PAGES) {
       const offered = pagesFor(page.needs === undefined ? [] : [page.needs]).flatMap((entry) => entry.pages);
       expect(offered).toContain(page);
@@ -155,6 +155,9 @@ describe("the screens of a station", () => {
 
   test("the open screen is told from the routes that match", () => {
     expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/alerts"])?.id).toBe("alerts");
+    expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/devices"])?.id).toBe(
+      "devices",
+    );
     expect(currentPage(["__root__", "/o/$org", "/o/$org/"])).toBeNull();
   });
 });
