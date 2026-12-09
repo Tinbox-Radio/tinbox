@@ -29,3 +29,23 @@ export {
   type CaliopeQuery,
   type PlayWindow,
 } from "./source.ts";
+export {
+  describeSpotsReport,
+  importSpots,
+  SPOTS_SOURCE,
+  type SpotsNote,
+  type SpotsOptions,
+  type SpotsPlanning,
+  type SpotsReport,
+} from "./spots-load.ts";
+export type {
+  SpotsAccount,
+  SpotsBlock,
+  SpotsBranch,
+  SpotsCampaign,
+  SpotsCommercial,
+  SpotsExport,
+  SpotsRule,
+  SpotsRuleCommercial,
+} from "./spots-model.ts";
+export { readSpotsExport, SpotsExportError, spotsExportOf } from "./spots-source.ts";

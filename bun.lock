@@ -19,6 +19,7 @@
         "@tinbox/ads": "workspace:*",
         "@tinbox/contract": "workspace:*",
         "@tinbox/db": "workspace:*",
+        "@tinbox/importer-caliope": "workspace:*",
         "@tinbox/library": "workspace:*",
         "@tinbox/scheduler": "workspace:*",
         "better-auth": "1.7.30",

@@ -31,6 +31,19 @@ export function chunks<T>(rows: readonly T[], size = CHUNK): T[][] {
   return out;
 }
 
+/** Reads rows for many keys in chunks, one query after another: a transaction has one connection. */
+export async function readInChunks<Key, Row>(
+  keys: readonly Key[],
+  read: (part: Key[]) => Promise<Row[]>,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (const part of chunks(keys)) {
+    // oxlint-disable-next-line no-await-in-loop
+    rows.push(...(await read(part)));
+  }
+  return rows;
+}
+
 export class Notes<Code extends string> {
   readonly #byCode = new Map<Code, NoteOf<Code>>();
 
@@ -55,14 +68,22 @@ export type LinkKind =
   | "feed"
   | "break_type"
   | "clock"
-  | "day_template";
+  | "day_template"
+  | "sector"
+  | "advertiser"
+  | "campaign"
+  | "campaign_rule";
 
 interface Link {
   entityId: string;
   data: unknown;
 }
 
-/** What earlier runs brought in: for each kind, the old system's id to the Tinbox row. */
+/**
+ * What earlier runs brought in: for each kind, the old system's id to the Tinbox row. Each old
+ * database has its own `source`, because its ids are its own: Caliope OnAir and OnAir Spots both
+ * count from 1.
+ */
 export class Links {
   readonly #known = new Map<string, Link>();
   readonly #changed = new Map<string, typeof importLink.$inferInsert>();
@@ -70,19 +91,20 @@ export class Links {
   constructor(
     private readonly orgId: string,
     private readonly now: Date,
+    private readonly source: string = SOURCE,
   ) {}
 
-  static async load(tx: Tx, orgId: string, now: Date): Promise<Links> {
-    const links = new Links(orgId, now);
+  static async load(tx: Tx, orgId: string, now: Date, source: string = SOURCE): Promise<Links> {
+    const links = new Links(orgId, now, source);
     const rows = await tx
       .select({ kind: importLink.kind, ref: importLink.ref, entityId: importLink.entityId, data: importLink.data })
       .from(importLink)
-      .where(and(eq(importLink.orgId, orgId), eq(importLink.source, SOURCE)));
+      .where(and(eq(importLink.orgId, orgId), eq(importLink.source, source)));
     for (const row of rows) links.#known.set(`${row.kind}:${row.ref}`, { entityId: row.entityId, data: row.data });
     return links;
   }
 
-  get(kind: LinkKind, ref: number): Link | undefined {
+  get(kind: LinkKind, ref: number | string): Link | undefined {
     return this.#known.get(`${kind}:${ref}`);
   }
 
@@ -107,14 +129,14 @@ export class Links {
   }
 
   /** Records the link if it is new or changed; written by save(). */
-  set(kind: LinkKind, ref: number, entityId: string, data: Record<string, number | null> | null = null): void {
+  set(kind: LinkKind, ref: number | string, entityId: string, data: Record<string, number | null> | null = null): void {
     const key = `${kind}:${ref}`;
     const known = this.#known.get(key);
     if (known?.entityId === entityId && JSON.stringify(sorted(known.data)) === JSON.stringify(sorted(data))) return;
     this.#known.set(key, { entityId, data });
     this.#changed.set(key, {
       orgId: this.orgId,
-      source: SOURCE,
+      source: this.source,
       kind,
       ref: String(ref),
       entityId,

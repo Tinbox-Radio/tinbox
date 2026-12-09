@@ -2,10 +2,11 @@
   "name": "@tinbox/importer-caliope",
   "version": "0.0.0",
   "private": true,
-  "description": "Reads a Caliope OnAir database and brings its library into Tinbox. Safe to run again.",
+  "description": "Reads a Caliope OnAir database and an OnAir Spots export and brings them into Tinbox. Safe to run again.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./spots-fixture": "./src/spots-fixture.ts"
   },
   "scripts": {
     "import": "bun scripts/import.ts",
