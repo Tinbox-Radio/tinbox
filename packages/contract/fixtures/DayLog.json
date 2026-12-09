@@ -1,0 +1,109 @@
+{
+  "stationId": "stn_01jeb7k4tq9v3m2x8c5n0p6r1s",
+  "date": "2027-01-11",
+  "version": 4,
+  "startsAt": "2027-01-10T23:00:00Z",
+  "endsAt": "2027-01-11T23:00:00Z",
+  "entries": [
+    {
+      "kind": "clip",
+      "id": "ent_0700_01",
+      "start": { "kind": "fixed", "at": "2027-01-11T06:00:00Z" },
+      "reserve": false,
+      "clip": {
+        "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r2a",
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "cueInMs": 0,
+        "segueMs": 4800,
+        "cueOutMs": 5000,
+        "gainDb": -1.5,
+        "flipRight": false
+      }
+    },
+    {
+      "kind": "bulletin",
+      "id": "ent_0700_02",
+      "start": { "kind": "follow" },
+      "reserve": false,
+      "feedId": "fed_01jeb7k4tq9v3m2x8c5n0p6r3b",
+      "expectedMs": 180000,
+      "freshFrom": "2027-01-11T05:00:00Z",
+      "fallback": {
+        "kind": "clip",
+        "clip": {
+          "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r4c",
+          "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+          "cueInMs": 120,
+          "segueMs": 9000,
+          "cueOutMs": 9400,
+          "gainDb": 0.75,
+          "flipRight": false
+        }
+      },
+      "intro": {
+        "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r5d",
+        "sha256": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+        "cueInMs": 0,
+        "segueMs": 3200,
+        "cueOutMs": 3900,
+        "gainDb": -2.5,
+        "flipRight": false
+      },
+      "outro": null
+    },
+    {
+      "kind": "clip",
+      "id": "ent_0700_03",
+      "start": { "kind": "follow" },
+      "reserve": false,
+      "clip": {
+        "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r6e",
+        "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+        "cueInMs": 180,
+        "segueMs": 201350,
+        "cueOutMs": 207900,
+        "gainDb": 2.25,
+        "flipRight": true
+      }
+    },
+    {
+      "kind": "bulletin",
+      "id": "ent_0700_04",
+      "start": { "kind": "soft", "at": "2027-01-11T06:30:00Z" },
+      "reserve": false,
+      "feedId": "fed_01jeb7k4tq9v3m2x8c5n0p6r7f",
+      "expectedMs": 45000,
+      "freshFrom": null,
+      "fallback": { "kind": "stale" },
+      "intro": null,
+      "outro": null
+    },
+    {
+      "kind": "clip",
+      "id": "ent_0700_05",
+      "start": { "kind": "follow" },
+      "reserve": true,
+      "clip": {
+        "itemId": "itm_01jeb7k4tq9v3m2x8c5n0p6r8g",
+        "sha256": "18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+        "cueInMs": 0,
+        "segueMs": 180000,
+        "cueOutMs": 184000,
+        "gainDb": -0.5,
+        "flipRight": false
+      }
+    },
+    {
+      "kind": "bulletin",
+      "id": "ent_0800_01",
+      "start": { "kind": "fixed", "at": "2027-01-11T07:00:00Z" },
+      "reserve": false,
+      "feedId": "fed_01jeb7k4tq9v3m2x8c5n0p6r3b",
+      "expectedMs": 180000,
+      "freshFrom": "2027-01-11T06:00:00Z",
+      "fallback": { "kind": "skip" },
+      "intro": null,
+      "outro": null
+    }
+  ]
+}

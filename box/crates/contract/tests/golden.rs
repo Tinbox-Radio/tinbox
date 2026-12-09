@@ -10,7 +10,8 @@ use std::{fs, path::PathBuf};
 
 use serde::{Serialize, de::DeserializeOwned};
 use tinbox_contract::box_v1::{
-    AudioAnalysis, AudioUnreadableReason, Manifest, OutboxAck, OutboxBatch, OutboxEntry,
+    AudioAnalysis, AudioUnreadableReason, BulletinFallback, DayLog, FeedEdition, LogEntry,
+    LogStart, Manifest, OutboxAck, OutboxBatch, OutboxEntry,
 };
 
 fn fixture(name: &str) -> serde_json::Value {
@@ -98,4 +99,64 @@ fn a_level_of_no_signal_is_null_and_stays_null() {
         loudness.remove("integratedLufs");
     }
     assert!(serde_json::from_value::<AudioAnalysis>(json).is_err());
+}
+
+#[test]
+fn a_day_log_round_trips_with_every_kind_of_entry_and_start() {
+    let log: DayLog = round_trip("DayLog");
+    let shapes: Vec<(&str, &str)> = log
+        .entries
+        .iter()
+        .map(|entry| {
+            let (kind, start) = match entry {
+                LogEntry::ClipEntry(clip) => ("clip", &clip.start),
+                LogEntry::BulletinEntry(bulletin) => ("bulletin", &bulletin.start),
+            };
+            let start = match start {
+                LogStart::Follow(_) => "follow",
+                LogStart::Fixed(_) => "fixed",
+                LogStart::Soft(_) => "soft",
+            };
+            (kind, start)
+        })
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            ("clip", "fixed"),
+            ("bulletin", "follow"),
+            ("clip", "follow"),
+            ("bulletin", "soft"),
+            ("clip", "follow"),
+            ("bulletin", "fixed"),
+        ]
+    );
+    let fallbacks: Vec<&str> = log
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            LogEntry::BulletinEntry(bulletin) => Some(match bulletin.fallback {
+                BulletinFallback::Skip(_) => "skip",
+                BulletinFallback::Stale(_) => "stale",
+                BulletinFallback::Clip(_) => "clip",
+            }),
+            LogEntry::ClipEntry(_) => None,
+        })
+        .collect();
+    assert_eq!(fallbacks, ["clip", "stale", "skip"]);
+}
+
+#[test]
+fn a_bulletin_without_its_freshness_is_a_broken_message() {
+    let mut json = fixture("DayLog");
+    if let Some(bulletin) = json["entries"][1].as_object_mut() {
+        bulletin.remove("freshFrom");
+    }
+    assert!(serde_json::from_value::<DayLog>(json).is_err());
+}
+
+#[test]
+fn a_feed_edition_round_trips() {
+    let edition: FeedEdition = round_trip("FeedEdition");
+    assert_eq!(edition.clip.segue_ms, 178_500);
 }

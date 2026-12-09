@@ -299,6 +299,97 @@
       "pattern": "^box_[0-9a-z]{20,32}$",
       "description": "A playout box's id, assigned at enrolment."
     },
+    "BulletinEntry": {
+      "title": "BulletinEntry",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "bulletin"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "start": {
+          "$ref": "#/$defs/LogStart"
+        },
+        "reserve": {
+          "type": "boolean"
+        },
+        "feedId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expectedMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "freshFrom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallback": {
+          "$ref": "#/$defs/BulletinFallback"
+        },
+        "intro": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Clip"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outro": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Clip"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "start",
+        "reserve",
+        "feedId",
+        "expectedMs",
+        "freshFrom",
+        "fallback",
+        "intro",
+        "outro"
+      ],
+      "additionalProperties": false,
+      "description": "The newest edition of a feed, chosen by the box when the slot comes up. An edition is good when the cloud received it at or after freshFrom (null: any edition is good). The intro and outro play around a bulletin only, not around the fallback. expectedMs is how long the slot usually takes, for a box that starts in the middle of a day."
+    },
+    "BulletinFallback": {
+      "title": "BulletinFallback",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FallbackSkip"
+        },
+        {
+          "$ref": "#/$defs/FallbackStale"
+        },
+        {
+          "$ref": "#/$defs/FallbackClip"
+        }
+      ]
+    },
     "ChannelLevel": {
       "title": "ChannelLevel",
       "type": "object",
@@ -322,6 +413,86 @@
       ],
       "additionalProperties": false,
       "description": "One channel over the whole file."
+    },
+    "Clip": {
+      "title": "Clip",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "cueInMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "segueMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cueOutMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "gainDb": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 30
+        },
+        "flipRight": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "itemId",
+        "sha256",
+        "cueInMs",
+        "segueMs",
+        "cueOutMs",
+        "gainDb",
+        "flipRight"
+      ],
+      "additionalProperties": false,
+      "description": "One file as it is played: from cueInMs to cueOutMs of the decoded audio, with the next entry starting at segueMs (cueInMs <= segueMs <= cueOutMs). gainDb brings it to the station's loudness. flipRight turns the right channel over for a file whose channels are out of phase."
+    },
+    "ClipEntry": {
+      "title": "ClipEntry",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "clip"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "start": {
+          "$ref": "#/$defs/LogStart"
+        },
+        "reserve": {
+          "type": "boolean"
+        },
+        "clip": {
+          "$ref": "#/$defs/Clip"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "start",
+        "reserve",
+        "clip"
+      ],
+      "additionalProperties": false,
+      "description": "A song, jingle or spot. reserve marks an entry planned past the next fixed start: it plays only when the hour runs short, and is not missed when it does not."
     },
     "Clipping": {
       "title": "Clipping",
@@ -351,6 +522,47 @@
       "additionalProperties": false,
       "description": "Runs of three or more samples in a row at full scale, counted per channel."
     },
+    "DayLog": {
+      "title": "DayLog",
+      "type": "object",
+      "properties": {
+        "stationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "$ref": "#/$defs/LocalDate"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "startsAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "endsAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "entries": {
+          "maxItems": 20000,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LogEntry"
+          }
+        }
+      },
+      "required": [
+        "stationId",
+        "date",
+        "version",
+        "startsAt",
+        "endsAt",
+        "entries"
+      ],
+      "additionalProperties": false,
+      "description": "One broadcast day of a station, from startsAt up to endsAt. A higher version replaces a lower one whole; entries keep their ids across versions where they stand for the same planned play."
+    },
     "DayLogRef": {
       "title": "DayLogRef",
       "type": "object",
@@ -369,6 +581,83 @@
         "version"
       ],
       "additionalProperties": false
+    },
+    "FallbackClip": {
+      "title": "FallbackClip",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "clip"
+        },
+        "clip": {
+          "$ref": "#/$defs/Clip"
+        }
+      },
+      "required": [
+        "kind",
+        "clip"
+      ],
+      "additionalProperties": false,
+      "description": "Without a good bulletin this plays instead."
+    },
+    "FallbackSkip": {
+      "title": "FallbackSkip",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "skip"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "Without a good bulletin the slot plays nothing."
+    },
+    "FallbackStale": {
+      "title": "FallbackStale",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "stale"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "Without a good bulletin the newest one there is plays, however old."
+    },
+    "FeedEdition": {
+      "title": "FeedEdition",
+      "type": "object",
+      "properties": {
+        "feedId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "editionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "clip": {
+          "$ref": "#/$defs/Clip"
+        }
+      },
+      "required": [
+        "feedId",
+        "editionId",
+        "receivedAt",
+        "clip"
+      ],
+      "additionalProperties": false,
+      "description": "The newest bulletin of a feed, with the moment the cloud received it."
     },
     "FileRef": {
       "title": "FileRef",
@@ -395,6 +684,31 @@
       "format": "date",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
       "description": "A broadcast day at the station, YYYY-MM-DD."
+    },
+    "LogEntry": {
+      "title": "LogEntry",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ClipEntry"
+        },
+        {
+          "$ref": "#/$defs/BulletinEntry"
+        }
+      ]
+    },
+    "LogStart": {
+      "title": "LogStart",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/StartFollow"
+        },
+        {
+          "$ref": "#/$defs/StartFixed"
+        },
+        {
+          "$ref": "#/$defs/StartSoft"
+        }
+      ]
     },
     "Loudness": {
       "title": "Loudness",
@@ -571,6 +885,59 @@
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
       "description": "Lower-case hex SHA-256 of a file's bytes; also its storage name."
+    },
+    "StartFixed": {
+      "title": "StartFixed",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "fixed"
+        },
+        "at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "kind",
+        "at"
+      ],
+      "additionalProperties": false,
+      "description": "Starts at this instant, on the sample. What is on air is cut; entries before it that have not started are skipped."
+    },
+    "StartFollow": {
+      "title": "StartFollow",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "follow"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "Starts when the entry before it reaches its segue point."
+    },
+    "StartSoft": {
+      "title": "StartSoft",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "soft"
+        },
+        "at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "kind",
+        "at"
+      ],
+      "additionalProperties": false,
+      "description": "Starts when the entry on air at this instant ends; entries before it that have not started by then are skipped. Starts earlier when everything before it has played."
     },
     "Timestamp": {
       "title": "Timestamp",
