@@ -1,6 +1,7 @@
-import { QueryCache, QueryClient, infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { QueryCache, QueryClient, infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
+import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } from "../api/library.ts";
 import { readAlert, readAlertHistory, readMonitoring } from "../api/monitoring.ts";
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
@@ -171,4 +172,39 @@ export const scheduleDayQuery = (api: Api, orgId: string, stationId: string, day
   queryOptions({
     queryKey: [...scheduleKey(orgId, stationId), day] as const,
     queryFn: ({ signal }) => readScheduleDay(api, orgId, stationId, day, { signal }),
+  });
+
+/** Everything read of an organisation's library starts with this key. */
+export const libraryKey = (orgId: string) => ["org", orgId, "library"] as const;
+
+/**
+ * A page of the library's items. While the next question is on its way (another word typed,
+ * another page) the last answer stays on the screen, so the list does not blink empty.
+ */
+export const itemsQuery = (api: Api, orgId: string, asked: ItemsAsked) =>
+  queryOptions({
+    queryKey: [...libraryKey(orgId), "items", asked] as const,
+    queryFn: ({ signal }) => readItems(api, orgId, asked, { signal }),
+    placeholderData: keepPreviousData,
+  });
+
+export const itemQuery = (api: Api, orgId: string, itemId: string) =>
+  queryOptions({
+    queryKey: [...libraryKey(orgId), "item", itemId] as const,
+    queryFn: ({ signal }) => readItem(api, orgId, itemId, { signal }),
+  });
+
+export const categoriesQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: [...libraryKey(orgId), "categories"] as const,
+    queryFn: ({ signal }) => readCategories(api, orgId, { signal }),
+    staleTime: 30 * SECOND,
+  });
+
+/** How the library's audio stands as a whole: counted over every item, so not asked on every keystroke. */
+export const audioCheckQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: [...libraryKey(orgId), "audio-check"] as const,
+    queryFn: ({ signal }) => readAudioCheck(api, orgId, { signal }),
+    staleTime: 30 * SECOND,
   });

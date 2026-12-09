@@ -52,6 +52,19 @@
   next start takes over). An item that cannot play says so (`problems` of the reply). What is today
   and which hour is on air come from the browser's clock (`useNow`); the day is read once and
   again after a change (everything under `stationKey` is asked again).
+- The library (`src/routes/library.tsx`): `.../library?q=&kind=&show=&category=&page=` lists
+  the organisation's items fifty at a time, `.../library/$itemId` shows one with its file and
+  its cue points; both for anyone who sees the station, and reading only (changing an item
+  comes next). The library belongs to the organisation, so every station's screen shows the
+  same one. The address says what is asked (`askedOf`, `addressOf`, `itemsAsked` of
+  `src/lib/library-words.ts`): words (title, artist, code; asked a moment after the last key,
+  `useTyped`), a kind, a category with everything below it, and one of `no-audio`, `fault`,
+  `shared`, `archived`. The figures above the list are the API's audio check; each leads to
+  the items it counts. The API measures and judges a file; the screen puts words to it: a
+  badge and a sentence per fault (`faultWords`; a fault this page does not know is still said
+  to be one), and why an item cannot go on air (`offAirWords`, the judgement of a day's log:
+  no audio, a file that cannot be played or is silent, no length). A category's number is its
+  own items and those of everything below it (`categoryTree`).
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -105,6 +118,14 @@
 - Paths: `/api/auth/*` (Better Auth: sign-in, sessions, password reset), `/api/me`,
   `/api/orgs/:orgId/...` (everything of one organisation; `.../library` is its library),
   `/api/invitations/:token`, and `/box/v1` for boxes (`BOX_API_PREFIX`).
+- The library (`routes/library.ts`, `services/library.ts`) is the organisation's: `items`
+  (`q`, `kind`, `categoryId` with what lies below it, `audio`, `fault`, `archived`, `sort`,
+  fifty at a time), `items/:itemId`, `audio-check` (live items without audio, not analysed,
+  sharing a file, `withFault`, and per fault), `categories`, `artists`, `day-parts`,
+  `attributes`. An item says its time on air (`lengthMs`: by its cue points, else its file,
+  `airTimeMs`) and its `audio` with how the file is coded (`format`, read from the stored
+  analysis; null for a measurement that does not say). Reading needs `library.view` (a role at
+  any station), changing `library.edit`.
 - A station's programming lives under `/api/orgs/:orgId/stations/:stationId`: `clocks`, `feeds`,
   `break-types`, `day-templates`, `week`, `special-days`, `rules` (`routes/programming.ts`) and
   `schedule` (`routes/schedule.ts`: read days, `generate`, `hours/:id/regenerate`,
@@ -291,7 +312,7 @@
   answer from a script (`api.sources.answers`, no network). Make people with `newOrg()` / `newMember()`, the way real ones
   are made; `api.box()` speaks to `/box/v1` and gives the raw reply, `newBoxKey()` is a box's key
   pair that signs challenges, `api.store` the media store, `giveAudio()` puts a measured file
-  behind a library item (the record only), as an ingest would. `isolation.test.ts` calls every
+  behind a library item (the record only), as an ingest would, clean unless told its loudness, coding or faults. `isolation.test.ts` calls every
   organisation route as a member of another organisation and accepts only 404; a new kind of id in a path needs an example there. End each file with the
   "nothing became a 500" check.
 - `box-agent.test.ts` runs the built Rust agent (`tinbox-agent`) against the API listening on a

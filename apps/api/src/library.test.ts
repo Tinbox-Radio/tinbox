@@ -54,7 +54,7 @@ describe("the library", () => {
   const storeAudio = async (
     digit: string,
     ofItems: string[],
-    analysed: { durationMs: number | null; loudnessLufs: number | null; faults: string[] } | null,
+    analysed: { durationMs: number | null; loudnessLufs: number | null; faults: string[]; format?: unknown } | null,
   ): Promise<void> => {
     const id = `med_${digit.repeat(26)}`;
     await api.t.admin(
@@ -65,7 +65,7 @@ describe("the library", () => {
         id,
         org.orgId,
         sha(digit),
-        analysed ? { kind: "measured" } : null,
+        analysed ? { kind: "measured", ...(analysed.format === undefined ? {} : { format: analysed.format }) } : null,
         analysed ? 1 : null,
         analysed ? new Date("2026-12-09T09:00:00Z") : null,
         analysed?.durationMs ?? null,
@@ -608,10 +608,21 @@ describe("the library", () => {
       analysed: z.boolean(),
       durationMs: z.number().nullable(),
       loudnessLufs: z.number().nullable(),
+      format: z
+        .object({
+          container: z.string(),
+          codec: z.string(),
+          lossy: z.boolean(),
+          sampleRate: z.number(),
+          channels: z.number(),
+          bitrateKbps: z.number(),
+        })
+        .nullable(),
       faults: z.array(z.string()),
     });
+    const MP3 = { container: "mp3", codec: "mp3", lossy: true, sampleRate: 44_100, channels: 2, bitrateKbps: 192 };
     beforeAll(async () => {
-      await storeAudio("1", ["Binnen"], { durationMs: 276_000, loudnessLufs: -9.4, faults: [] });
+      await storeAudio("1", ["Binnen"], { durationMs: 276_000, loudnessLufs: -9.4, faults: [], format: MP3 });
       // One recording planned as two items: the duplicate a library collects over the years.
       await storeAudio("2", ["Eye in the Sky", "Café del Mar 100%"], {
         durationMs: 251_000,
@@ -627,7 +638,7 @@ describe("the library", () => {
       await api.t.admin(`delete from media_file where org_id = $1`, [org.orgId]);
     });
 
-    test("an item shows its file: length, loudness and what is wrong with it", async () => {
+    test("an item shows its file: length, loudness, how it is coded and what is wrong with it", async () => {
       const reply = await as(viewer).get(`/items/${binnen}`);
       expect(z.object({ audio: Audio }).parse(reply.body).audio).toEqual({
         id: `med_${"1".repeat(26)}`,
@@ -636,8 +647,27 @@ describe("the library", () => {
         analysed: true,
         durationMs: 276_000,
         loudnessLufs: -9.4,
+        format: MP3,
         faults: [],
       });
+      // A measurement that says nothing of the coding, as an older one may: the rest still shows.
+      const [sky] = Items.parse((await as(viewer).get("/items?q=eye+in+the+sky")).body).items;
+      const older = await as(viewer).get(`/items/${sky?.id}`);
+      expect(z.object({ audio: Audio }).parse(older.body).audio).toMatchObject({ durationMs: 251_000, format: null });
+    });
+
+    test("an item says how long it is on air: by its cue points, else by its file, else not at all", async () => {
+      const Length = z.object({ items: z.array(z.object({ title: z.string(), lengthMs: z.number().nullable() })) });
+      const lengthOf = async (query: string): Promise<(number | null)[]> =>
+        Length.parse((await as(viewer).get(`/items?${query}`)).body).items.map((one) => one.lengthMs);
+      // From where it starts to where the next item takes over.
+      expect(await lengthOf("q=binnen")).toEqual([270_270]);
+      // No cue points: the whole file.
+      expect(await lengthOf("q=eye+in+the+sky")).toEqual([251_000]);
+      // A file nobody could read, and no cue points either.
+      expect(await lengthOf("q=juwelen+zeester")).toEqual([null]);
+      const single = await as(viewer).get(`/items/${binnen}`);
+      expect(single).toMatchObject({ status: 200, body: { lengthMs: 270_270 } });
     });
 
     test("a file that is stored but not analysed yet says so", async () => {
@@ -681,6 +711,8 @@ describe("the library", () => {
         withoutAudio: 1,
         notAnalysed: 1,
         sharingAudio: 2,
+        // Two items play one file with two faults, a third has a file nobody can read.
+        withFault: 3,
         faults: {
           unreadable: 1,
           silent: 0,

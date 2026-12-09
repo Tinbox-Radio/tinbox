@@ -6,11 +6,22 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestApp, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
+import { readAudioCheck, readCategories, readItem, readItems } from "./library.ts";
 import { acknowledgeAlert, readAlert, readAlertHistory, readMonitoring } from "./monitoring.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
-import { kindWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
+import {
+  askedOf,
+  categoryTree,
+  codingWords,
+  cueRows,
+  itemsAsked,
+  loudnessWords as lufsWords,
+  offAirWords,
+  qualityOf,
+} from "../lib/library-words.ts";
+import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import {
   clockWords as hourClockWords,
   dayFrom,
@@ -420,6 +431,19 @@ describe("the web app and the API", () => {
     viewerPassword = chosen;
   });
 
+  test("the library before anything is brought in: no items, no categories, nothing to count", async () => {
+    const owner = browser(app, scene.owner).api;
+    expect(await readItems(owner, scene.orgId, itemsAsked(askedOf({})))).toEqual({ items: [], total: 0 });
+    expect(await readCategories(owner, scene.orgId)).toEqual([]);
+    expect(await readAudioCheck(owner, scene.orgId)).toMatchObject({
+      items: 0,
+      withoutAudio: 0,
+      notAnalysed: 0,
+      sharingAudio: 0,
+      withFault: 0,
+    });
+  });
+
   test("a station's schedule: nothing before it is generated, then a day's hours and the hour arranged by hand", async () => {
     const [dune, polder] = scene.stations;
     if (!dune || !polder) throw new Error("the scene has two stations");
@@ -539,6 +563,102 @@ describe("the web app and the API", () => {
     const started = await failure(regenerateHour(owner, scene.orgId, dune.id, running.id));
     expect(started).toMatchObject({ status: 409, code: "hour_started" });
     expect(started.message).toBe("This hour is on air or over, so its schedule stays as it is.");
+  });
+
+  test("the library: its items with the file behind each, by words, kind, category and what is wrong", async () => {
+    programme ??= await addProgramme(app, scene);
+    // Anyone with a role at a station reads the organisation's library.
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const ask = (search: Parameters<typeof askedOf>[0]) => readItems(viewer, scene.orgId, itemsAsked(askedOf(search)));
+    const titles = async (search: Parameters<typeof askedOf>[0]): Promise<string[]> =>
+      (await ask(search)).items.map((item) => item.title);
+
+    // Twenty-four songs, four jingles and two spots, by title.
+    const all = await ask({});
+    expect(all.total).toBe(30);
+    expect(all.items.map((item) => item.title).slice(0, 3)).toEqual([
+      "Ads open",
+      "Bakery spring",
+      "Bike shop open day",
+    ]);
+    expect(await readAudioCheck(viewer, scene.orgId)).toEqual({
+      items: 30,
+      withoutAudio: 1,
+      notAnalysed: 0,
+      sharingAudio: 0,
+      withFault: 2,
+      faults: expect.objectContaining({ flipped_channel: 1, low_bitrate: 1, clipping: 1, unreadable: 0 }),
+    });
+
+    // The categories as a tree, each with the items that are in it itself.
+    const categories = await readCategories(viewer, scene.orgId);
+    expect(
+      categoryTree(categories).map((row) => [row.depth, row.category.name, row.category.items, row.items]),
+    ).toEqual([
+      [0, "Music", 0, 24],
+      [1, "Gold", 9, 9],
+      [1, "Hits", 15, 15],
+    ]);
+    const music = categories.find((category) => category.name === "Music");
+    const gold = categories.find((category) => category.name === "Gold");
+    // A category is asked with everything below it.
+    expect((await ask({ category: music?.id })).total).toBe(24);
+    expect((await ask({ category: gold?.id })).total).toBe(9);
+
+    expect(await titles({ kind: "jingle" })).toEqual(["Ads open", "News intro", "Station ident", "Time signal"]);
+    expect(await titles({ q: "tidelines" })).toEqual(["Ferris Wheel Summer", "Harbour Wall", "Slow Carousel"]);
+    // A spot is found by the number the station gave it.
+    expect(await titles({ q: "cp1" })).toEqual(["Bakery spring"]);
+    expect(await titles({ q: "tidelines", category: gold?.id, kind: "spot" })).toEqual([]);
+    expect(await titles({ show: "archived" })).toEqual([]);
+    expect(await titles({ show: "shared" })).toEqual([]);
+
+    // What is wrong, in the words of the list.
+    const faulty = await ask({ show: "fault" });
+    expect(faulty.items.map((item) => [item.title, qualityOf(item).map((one) => one.word)])).toEqual([
+      ["Deck Chairs", ["Low bit rate", "Clipping"]],
+      ["Windbreak", ["One side flipped"]],
+    ]);
+    expect(faulty.items.map((item) => offAirWords(item))).toEqual([null, null]);
+    const [silent] = (await ask({ show: "no-audio" })).items;
+    expect(silent).toMatchObject({ title: "Paper Boats", audio: null, lengthMs: 200_000 });
+    expect(silent && qualityOf(silent)).toEqual([{ tone: "warning", word: "No audio" }]);
+    expect(silent && offAirWords(silent)).toBe("No audio is stored for it.");
+
+    // One item, with its file and its cue points.
+    const [found] = (await ask({ q: "harbour wall" })).items;
+    if (found === undefined) throw new Error("Harbour Wall is in the library");
+    const wall = await readItem(viewer, scene.orgId, found.id);
+    expect(wall).toEqual(found);
+    expect(wall).toMatchObject({
+      kind: "song",
+      title: "Harbour Wall",
+      artists: [{ name: "The Tidelines" }],
+      categoryIds: [gold?.id],
+      year: 1980,
+      archived: false,
+    });
+    expect(wall.lengthMs === null ? null : lengthWords(wall.lengthMs)).toBe("4:14");
+    expect(qualityOf(wall)).toEqual([{ tone: "ok", word: "Clean" }]);
+    expect(wall.audio?.format && codingWords(wall.audio.format)).toBe("MP3, 192 kbps, 44.1 kHz, stereo");
+    expect(wall.audio?.loudnessLufs === null || wall.audio === null ? null : lufsWords(wall.audio.loudnessLufs)).toBe(
+      "−11.0 LUFS",
+    );
+    expect(wall.cues && cueRows(wall.cues).map((row) => [row.label, row.atMs])).toEqual([
+      ["Start", 300],
+      ["Intro ends", 12_300],
+      ["Next starts", 254_300],
+      ["End", 257_300],
+    ]);
+    expect(wall.cues?.source).toBe("manual");
+
+    // A jingle as a studio saves it.
+    const [signal] = (await ask({ q: "time signal" })).items;
+    expect(signal?.audio?.format && codingWords(signal.audio.format)).toBe("WAV, 1536 kbps, 48 kHz, stereo");
+
+    const error = await failure(readItem(viewer, scene.orgId, "itm_00000000000000000000000000"));
+    expect(error.status).toBe(404);
   });
 
   // The last to look at a station: the clock moves on to the next hour here.

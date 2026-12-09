@@ -145,10 +145,11 @@ describe("the screens of a station", () => {
 
   test("only groups with a screen in them are shown, in the sidebar's order", () => {
     const groups = pagesFor([]);
-    expect(groups.map((entry) => entry.group)).toEqual(["Live", "System"]);
+    expect(groups.map((entry) => entry.group)).toEqual(["Live", "Programming", "System"]);
     expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual([
       "On air",
       "Schedule",
+      "Library",
       "Alerts",
       "Devices",
     ]);
@@ -164,6 +165,16 @@ describe("the screens of a station", () => {
       "devices",
     );
     expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/on-air"])?.id).toBe("on-air");
+    // One item of the library is still the library.
+    expect(
+      currentPage([
+        "__root__",
+        "/o/$org",
+        "/o/$org/s/$station",
+        "/o/$org/s/$station/library",
+        "/o/$org/s/$station/library/$itemId",
+      ])?.id,
+    ).toBe("library");
     expect(currentPage(["__root__", "/o/$org", "/o/$org/"])).toBeNull();
   });
 });

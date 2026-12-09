@@ -1,7 +1,7 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
- * what it has on air, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
+ * the library, what it has on air, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
  * so they run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
@@ -535,6 +535,17 @@ const planRow = (page: Page, title: string) =>
     .getByRole("row")
     .filter({ has: page.getByRole("cell").getByText(title, { exact: true }) });
 
+test("library: before anything is brought in, it says so", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Library" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/library`);
+  await expect(heading(page, "Library")).toBeVisible();
+  await expect(page.getByText("The library is empty")).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await shot(page, "library-empty-light");
+});
+
 test("schedule: a day with nothing planned says so, and who programmes the station generates it", async ({ page }) => {
   await page.goto(`/o/${scene.org.slug}/s/polder/on-air`);
   await signIn(page, scene.owner, scene.password);
@@ -703,6 +714,142 @@ test("schedule: a viewer reads the plan and changes nothing", async ({ page }) =
   await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=2026-02-30&hour=77`);
   await expect(page.getByText("Today", { exact: true })).toBeVisible();
   await expect(openHour(page)).toContainText("This hour is on air and stays as it is planned.");
+});
+
+/** The rows of the library's list, without the row of headings. */
+const itemRows = (page: Page) => page.getByRole("main").getByRole("table").locator("tbody").getByRole("row");
+const itemRow = (page: Page, title: string) =>
+  itemRows(page).filter({ has: page.getByRole("link", { name: title, exact: true }) });
+const noOverflow = async (page: Page): Promise<void> => {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+};
+
+test("library: the items, found by words and narrowed by kind, category and what is wrong", async ({ page }) => {
+  await programmeIsMade(page);
+  // The library is the organisation's: the station that plays nothing yet shows the same one.
+  await page.goto(`/o/${scene.org.slug}/s/polder/library`);
+  await signIn(page, scene.owner, scene.password);
+  const figures = page.getByRole("region", { name: "The library's audio" });
+  await expect(figures.getByText("30", { exact: true })).toBeVisible();
+  await expect(itemRows(page)).toHaveCount(30);
+  await expect(page.getByText("1–30 of 30")).toBeVisible();
+  await expect(itemRow(page, "Harbour Wall")).toContainText("The Tidelines");
+  await expect(itemRow(page, "Harbour Wall")).toContainText("Gold");
+  await expect(itemRow(page, "Harbour Wall")).toContainText("4:14");
+  // A file with nothing wrong says so quietly; what is wrong stands out.
+  await expect(itemRow(page, "Harbour Wall").getByText("Clean")).toBeVisible();
+  await expect(itemRow(page, "Paper Boats").getByText("No audio")).toBeVisible();
+  await expect(itemRow(page, "Windbreak").getByText("One side flipped")).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1700 });
+  await shot(page, "library-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "library-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Typing asks, a moment after the last key; nobody presses Enter.
+  const search = page.getByRole("searchbox", { name: "Search the library" });
+  await search.fill("tidelines");
+  await expect(itemRows(page)).toHaveCount(3);
+  await expect(page).toHaveURL(/[?&]q=tidelines/);
+  await expect(page.getByText("1–3 of 3")).toBeVisible();
+  // The address says what is asked: a reload asks the same.
+  await page.reload();
+  await expect(search).toHaveValue("tidelines");
+  await expect(itemRows(page)).toHaveCount(3);
+
+  await page.getByRole("radio", { name: "Jingles" }).click();
+  await expect(page.getByText("No item is like that")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Show everything" }).first().click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/library`);
+  await expect(search).toHaveValue("");
+  await expect(itemRows(page)).toHaveCount(30);
+
+  await page.getByRole("radio", { name: "Jingles" }).click();
+  await expect(itemRows(page)).toHaveCount(4);
+  await expect(itemRow(page, "Time signal")).toContainText("0:05");
+  await page.getByRole("radio", { name: "All" }).click();
+
+  // A category is its own items and those of what lies below it.
+  const categories = page.getByRole("navigation", { name: "Categories" });
+  await categories.getByRole("link", { name: /^Music/ }).click();
+  await expect(itemRows(page)).toHaveCount(24);
+  await categories.getByRole("link", { name: /^Gold/ }).click();
+  // One category is the open one, and only that one.
+  await expect(categories.getByRole("link", { name: /^Gold/ })).toHaveAttribute("aria-current", /^(page|true)$/);
+  await expect(categories.locator("[aria-current]")).toHaveCount(1);
+  await expect(page.getByRole("table", { name: "Gold" })).toBeVisible();
+  await expect(itemRows(page)).toHaveCount(9);
+
+  // What is wrong, within what is asked for already.
+  await page.getByRole("button", { name: "Which items show: Everything" }).click();
+  await page.getByRole("menuitemradio", { name: "With a fault" }).click();
+  await expect(itemRows(page)).toHaveCount(1);
+  await expect(itemRow(page, "Deck Chairs").getByText("Low bit rate")).toBeVisible();
+  await expect(itemRow(page, "Deck Chairs").getByText("Clipping")).toBeVisible();
+  // A figure leads to the items it counts, in the whole library.
+  await figures.getByRole("link", { name: "Show" }).first().click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/library?show=no-audio`);
+  await expect(itemRows(page)).toHaveCount(1);
+  await expect(itemRow(page, "Paper Boats")).toBeVisible();
+
+  // On a phone the list keeps its titles and what is wrong; nothing sticks out at the side.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/o/${scene.org.slug}/s/polder/library`);
+  await expect(itemRows(page)).toHaveCount(30);
+  await noOverflow(page);
+  await shot(page, "library-phone-light");
+});
+
+test("library: one item with its file, what is wrong with it and its cue points", async ({ page }) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/library?q=harbour`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await itemRow(page, "Harbour Wall").getByRole("link", { name: "Harbour Wall" }).click();
+  await expect(heading(page, "Harbour Wall")).toBeVisible();
+  const about = page.getByRole("region", { name: "Harbour Wall" });
+  await expect(about).toContainText("The Tidelines");
+  await expect(about).toContainText("1980");
+  await expect(about).toContainText("4:14");
+  const file = page.getByRole("region", { name: "Audio file" });
+  await expect(file.getByText("Clean")).toBeVisible();
+  await expect(file).toContainText("MP3, 192 kbps, 44.1 kHz, stereo");
+  await expect(file).toContainText("−11.0 LUFS");
+  await expect(file).toContainText("6.2 MB");
+  const cues = page.getByRole("table", { name: "Cue points" });
+  await expect(cues.getByRole("row", { name: /^0:12\.3 Intro ends/ })).toBeVisible();
+  await expect(cues.getByRole("row", { name: /^4:14\.3 Next starts/ })).toBeVisible();
+  await expect(page.getByText("Somebody set them by hand.")).toBeVisible();
+  await shot(page, "library-item-light");
+  // Its category leads to the list of that category, and the trail back to the whole library.
+  await about.getByRole("link", { name: "Gold" }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/library\?category=/);
+  await expect(itemRows(page)).toHaveCount(9);
+
+  // A file that plays and is heard to be wrong: each fault in a sentence.
+  await itemRow(page, "Deck Chairs").getByRole("link", { name: "Deck Chairs" }).click();
+  const wrong = page.getByRole("list", { name: "What is wrong with the file" });
+  await expect(wrong.getByRole("listitem")).toHaveCount(2);
+  await expect(wrong).toContainText("It is coded with few bits");
+  await expect(page.getByRole("region", { name: "Audio file" })).toContainText("MP3, 96 kbps, 44.1 kHz, stereo");
+  await expect(page.getByText("This item cannot go on air")).toHaveCount(0);
+  await shot(page, "library-item-fault-light");
+
+  // An item without a file cannot go on air, and says so.
+  await page.getByRole("navigation", { name: "You are here" }).getByRole("link", { name: "Library" }).click();
+  await page.getByRole("searchbox", { name: "Search the library" }).fill("paper boats");
+  await itemRow(page, "Paper Boats").getByRole("link", { name: "Paper Boats" }).click();
+  await expect(page.getByText("This item cannot go on air")).toBeVisible();
+  await expect(page.getByText("No audio is stored for this item")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "library-item-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An address that names no item of this library.
+  await page.goto(`/o/${scene.org.slug}/s/dune/library/itm_00000000000000000000000000`);
+  await expect(page.getByText("This item does not exist")).toBeVisible();
 });
 
 test("on air at a station with no box and nothing planned says so", async ({ page }) => {

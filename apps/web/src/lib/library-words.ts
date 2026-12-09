@@ -1,0 +1,322 @@
+import type { ContentType } from "@tinbox/ui";
+import type { AudioFormat, Category, ItemKind, ItemsAsked, LibraryItem } from "../api/library.ts";
+import { formatWords } from "./system-words.ts";
+import type { LevelWords } from "./words.ts";
+
+/**
+ * What the Library screen says about items and their audio. The API measures and judges: a fault
+ * is the API's word, and nothing here holds a limit. This file puts words to it.
+ */
+
+/** How many items a page of the list holds. */
+export const PAGE_SIZE = 50;
+
+const KINDS: Readonly<Record<ItemKind, { one: string; many: string; mark: ContentType | null }>> = {
+  song: { one: "Song", many: "Songs", mark: "music" },
+  jingle: { one: "Jingle", many: "Jingles", mark: "jingles" },
+  spot: { one: "Spot", many: "Spots", mark: "ads" },
+  promo: { one: "Promo", many: "Promos", mark: "jingles" },
+  other: { one: "Other", many: "Other", mark: null },
+};
+
+/** The kinds in the order the screen offers them. */
+export const KIND_ORDER: readonly ItemKind[] = ["song", "jingle", "spot", "promo", "other"];
+
+export const kindWords = (kind: ItemKind): string => KINDS[kind].one;
+export const kindsWords = (kind: ItemKind): string => KINDS[kind].many;
+/** The colour mark of a kind, as the schedule and the hour bar use it. */
+export const kindMark = (kind: ItemKind): ContentType | null => KINDS[kind].mark;
+
+/** Which items the list shows besides the search, the kind and the category. */
+export const SHOWS = ["no-audio", "fault", "shared", "archived"] as const;
+export type Show = (typeof SHOWS)[number];
+
+const SHOW_WORDS: Readonly<Record<Show, string>> = {
+  "no-audio": "Without audio",
+  fault: "With a fault",
+  shared: "Sharing a file",
+  archived: "Put away",
+};
+
+export const showWords = (show: Show | null): string => (show === null ? "Everything" : SHOW_WORDS[show]);
+
+const isOneOf = <T extends string>(all: readonly T[], value: unknown): value is T =>
+  typeof value === "string" && all.some((one) => one === value);
+
+/** What the address asks for, as far as it is something this screen knows; the rest is not asked for. */
+export interface Asked {
+  q: string;
+  kind: ItemKind | null;
+  show: Show | null;
+  category: string | null;
+  /** From 1. */
+  page: number;
+}
+
+export function askedOf(search: {
+  q?: unknown;
+  kind?: unknown;
+  show?: unknown;
+  category?: unknown;
+  page?: unknown;
+}): Asked {
+  const page = typeof search.page === "number" ? search.page : Number(search.page);
+  return {
+    q: typeof search.q === "string" || typeof search.q === "number" ? String(search.q).trim().slice(0, 100) : "",
+    kind: isOneOf(KIND_ORDER, search.kind) ? search.kind : null,
+    show: isOneOf(SHOWS, search.show) ? search.show : null,
+    category: typeof search.category === "string" && search.category !== "" ? search.category : null,
+    page: Number.isInteger(page) && page >= 1 && page <= 200_000 ? page : 1,
+  };
+}
+
+/** What the address must say to ask for this: nothing for what is asked without saying so. */
+export function addressOf(asked: Asked): {
+  q?: string;
+  kind?: ItemKind;
+  show?: Show;
+  category?: string;
+  page?: number;
+} {
+  return {
+    ...(asked.q === "" ? {} : { q: asked.q }),
+    ...(asked.kind === null ? {} : { kind: asked.kind }),
+    ...(asked.show === null ? {} : { show: asked.show }),
+    ...(asked.category === null ? {} : { category: asked.category }),
+    ...(asked.page === 1 ? {} : { page: asked.page }),
+  };
+}
+
+/** Is anything asked for that narrows the list? */
+export const isNarrowed = (asked: Asked): boolean =>
+  asked.q !== "" || asked.kind !== null || asked.show !== null || asked.category !== null;
+
+/** The same question as the API takes it. */
+export function itemsAsked(asked: Asked): ItemsAsked {
+  return {
+    ...(asked.q === "" ? {} : { q: asked.q }),
+    ...(asked.kind === null ? {} : { kind: asked.kind }),
+    ...(asked.category === null ? {} : { categoryId: asked.category }),
+    ...(asked.show === "no-audio" ? { audio: "missing" as const } : {}),
+    ...(asked.show === "shared" ? { audio: "shared" as const } : {}),
+    ...(asked.show === "fault" ? { fault: "any" as const } : {}),
+    ...(asked.show === "archived" ? { archived: "only" as const } : {}),
+    limit: PAGE_SIZE,
+    offset: (asked.page - 1) * PAGE_SIZE,
+  };
+}
+
+/** A number with its thousands apart, as English writes it: "26,418". */
+export const countWords = (count: number): string => count.toLocaleString("en-GB");
+
+/** Which items of how many a page shows: "51–100 of 1,234". Null when the page shows none. */
+export function pageWords(total: number, page: number, shown: number): string | null {
+  if (shown === 0) return null;
+  const first = (page - 1) * PAGE_SIZE + 1;
+  return `${countWords(first)}–${countWords(first + shown - 1)} of ${countWords(total)}`;
+}
+
+/** The pages around this one: null where there is none. */
+export function pagesAround(total: number, page: number): { before: number | null; after: number | null } {
+  const last = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  return { before: page > 1 ? Math.min(page - 1, last) : null, after: page < last ? page + 1 : null };
+}
+
+/** A category with how deep it lies in the tree. */
+export interface TreeRow {
+  category: Category;
+  depth: number;
+  /** The items in it and in everything below it: what choosing it shows. An item in two of them counts twice. */
+  items: number;
+}
+
+/**
+ * The categories as a tree, written out top to bottom: every category is followed by what lies
+ * below it, names in order. A category whose parent is unknown, or that lies in a circle, stands
+ * at the top: it is never left out.
+ */
+export function categoryTree(categories: readonly Category[]): TreeRow[] {
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const below = new Map<string | null, Category[]>();
+  const inOrder = [...categories].toSorted((a, b) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id));
+  for (const category of inOrder) {
+    const parent = category.parentId !== null && byId.has(category.parentId) ? category.parentId : null;
+    below.set(parent, [...(below.get(parent) ?? []), category]);
+  }
+  const rows: TreeRow[] = [];
+  const seen = new Set<string>();
+  /** Writes out a category and what lies below it, and answers how many items that is. */
+  const write = (category: Category, depth: number): number => {
+    seen.add(category.id);
+    const row: TreeRow = { category, depth, items: category.items };
+    rows.push(row);
+    for (const child of below.get(category.id) ?? []) {
+      if (!seen.has(child.id)) row.items += write(child, depth + 1);
+    }
+    return row.items;
+  };
+  for (const category of below.get(null) ?? []) write(category, 0);
+  // What a circle kept away from the top.
+  for (const category of inOrder) {
+    if (!seen.has(category.id)) write(category, 0);
+  }
+  return rows;
+}
+
+/** The names of an item's categories, in order; one that is not known (made a moment ago) is left out. */
+export function categoryNames(item: Pick<LibraryItem, "categoryIds">, categories: readonly Category[]): string[] {
+  const names = new Map(categories.map((category) => [category.id, category.name]));
+  return item.categoryIds
+    .map((id) => names.get(id))
+    .filter((name) => name !== undefined)
+    .toSorted((a, b) => a.localeCompare(b, "en"));
+}
+
+/** Who sings or speaks: "Rosa and the Regulars", "A, B". Null for an item that names nobody. */
+export const artistsWords = (item: Pick<LibraryItem, "artists">): string | null =>
+  item.artists.length === 0 ? null : item.artists.map((artist) => artist.name).join(", ");
+
+/** What a fault is called, how bad it is and what it means for who listens. */
+export interface FaultWords extends LevelWords {
+  means: string;
+}
+
+/** With one of these a file does not go on air at all; the others are heard, and still play. */
+const FAULTS: Readonly<Record<string, FaultWords>> = {
+  unreadable: {
+    tone: "error",
+    word: "Cannot be played",
+    means: "Tinbox cannot play this file: its format is not one it knows, there is no audio in it, or it is damaged.",
+  },
+  silent: { tone: "error", word: "Silent", means: "The file plays, and there is nothing to hear." },
+  flipped_channel: {
+    tone: "warning",
+    word: "One side flipped",
+    means: "Left and right work against each other: fine on headphones, hollow or gone on a mono radio.",
+  },
+  one_side_silent: { tone: "warning", word: "One side silent", means: "Left or right is silent, or nearly." },
+  low_bitrate: {
+    tone: "warning",
+    word: "Low bit rate",
+    means: "It is coded with few bits, which a transmitter's sound processing makes easy to hear.",
+  },
+  low_sample_rate: {
+    tone: "warning",
+    word: "Low sample rate",
+    means: "It is sampled too slowly to carry the high tones FM does.",
+  },
+  odd_sample_rate: {
+    tone: "warning",
+    word: "Odd sample rate",
+    means: "It is sampled at a rate the box does not play as it is, mostly because the file says the wrong one.",
+  },
+  clipping: { tone: "warning", word: "Clipping", means: "The top of the wave is cut off, again and again." },
+  dropouts: {
+    tone: "warning",
+    word: "Dropouts",
+    means: "Parts of the file are damaged: each one is a short gap in the sound.",
+  },
+  dead_air: {
+    tone: "warning",
+    word: "Silence inside",
+    means: "There is a silence in the middle, long enough to sound like the station fell off air.",
+  },
+};
+
+/** A fault in words. One this page does not know yet is still said to be one. */
+export const faultWords = (fault: string): FaultWords =>
+  FAULTS[fault] ?? { tone: "warning", word: "A fault", means: "Something is wrong with this file." };
+
+type Sounding = Pick<LibraryItem, "audio">;
+
+/** How an item's audio stands, as badges: the worst first. Without a fault it is one badge. */
+export function qualityOf(item: Sounding): LevelWords[] {
+  if (item.audio === null) return [{ tone: "warning", word: "No audio" }];
+  if (!item.audio.analysed) return [{ tone: "neutral", word: "Not measured yet" }];
+  if (item.audio.faults.length === 0) return [{ tone: "ok", word: "Clean" }];
+  return item.audio.faults
+    .map((fault) => faultWords(fault))
+    .toSorted((a, b) => Number(b.tone === "error") - Number(a.tone === "error"))
+    .map(({ tone, word }) => ({ tone, word }));
+}
+
+/**
+ * Why an item cannot go on air, in a sentence; null when it can. The API judges the same way
+ * when it makes a day's log: no audio, a file that cannot be played or is silent, or no length.
+ */
+export function offAirWords(item: Pick<LibraryItem, "audio" | "lengthMs">): string | null {
+  if (item.audio === null) return "No audio is stored for it.";
+  if (item.audio.faults.includes("unreadable")) return "Its file cannot be played.";
+  if (item.audio.faults.includes("silent")) return "Its file is silent.";
+  if (item.audio.analysed && item.lengthMs === null) return "Neither its cue points nor its file say how long it is.";
+  return null;
+}
+
+const CODINGS: Readonly<Record<string, string>> = {
+  mp1: "MP1",
+  mp2: "MP2",
+  mp3: "MP3",
+  aac: "AAC",
+  flac: "FLAC",
+  vorbis: "Vorbis",
+  opus: "Opus",
+  alac: "ALAC",
+};
+const CONTAINERS: Readonly<Record<string, string>> = { wave: "WAV", wav: "WAV", aiff: "AIFF", caf: "CAF" };
+
+/** How a file is coded: "MP3, 192 kbps, 44.1 kHz, stereo"; a file that is not packed goes by what holds it ("WAV"). */
+export function codingWords(format: AudioFormat): string {
+  const codec = format.codec.toLowerCase();
+  const name = codec.startsWith("pcm")
+    ? (CONTAINERS[format.container.toLowerCase()] ?? "PCM")
+    : (CODINGS[codec] ?? format.codec);
+  const words = formatWords({
+    codec: name,
+    contentType: null,
+    bitrateKbps: format.bitrateKbps,
+    sampleRate: format.sampleRate,
+    channels: format.channels,
+  });
+  return words ?? name;
+}
+
+/** Loudness as radio measures it: "−9.4 LUFS", with a minus sign that is one. */
+export const loudnessWords = (lufs: number): string => `${lufs < 0 ? "−" : ""}${Math.abs(lufs).toFixed(1)} LUFS`;
+
+/** A file's size: "412 kB", "6.3 MB", "48 MB". In thousands, as a disk counts. */
+export function fileSizeWords(bytes: number): string {
+  if (bytes < 999_500) return `${Math.max(1, Math.round(bytes / 1000))} kB`;
+  const mb = bytes / 1e6;
+  if (mb < 999.5) return `${mb.toFixed(mb < 9.95 ? 1 : 0)} MB`;
+  return `${(bytes / 1e9).toFixed(1)} GB`;
+}
+
+/** A place in a file, to the tenth of a second: "0:12.3", "4:14.0". */
+export function cueWords(ms: number): string {
+  const tenths = Math.max(0, Math.round(ms / 100));
+  const minutes = Math.floor(tenths / 600);
+  const seconds = Math.floor((tenths % 600) / 10);
+  return `${minutes}:${String(seconds).padStart(2, "0")}.${tenths % 10}`;
+}
+
+/** An item's cue points in the order they come in the file, each with what happens there. Null points are left out. */
+export function cueRows(cues: NonNullable<LibraryItem["cues"]>): { label: string; means: string; atMs: number }[] {
+  const all: { label: string; means: string; atMs: number | null }[] = [
+    { label: "Start", means: "Where it goes on air", atMs: cues.inMs },
+    { label: "Intro ends", means: "Where the singing starts: a voice may talk up to here", atMs: cues.introMs },
+    { label: "Outro starts", means: "Where the singing ends", atMs: cues.outroMs },
+    { label: "Next starts", means: "Where the next item starts, over what is left of this one", atMs: cues.segueMs },
+    { label: "End", means: "Where it is off air", atMs: cues.outMs },
+  ];
+  return all.flatMap(({ label, means, atMs }) => (atMs === null ? [] : [{ label, means, atMs }]));
+}
+
+const CUE_SOURCES: Readonly<Record<NonNullable<NonNullable<LibraryItem["cues"]>["source"]>, string>> = {
+  import: "They came with the import.",
+  analysis: "Tinbox measured them from the file.",
+  manual: "Somebody set them by hand.",
+};
+
+/** Where an item's cue points come from, in a sentence; null when that is not known. */
+export const cueSourceWords = (cues: NonNullable<LibraryItem["cues"]>): string | null =>
+  cues.source === null ? null : CUE_SOURCES[cues.source];
