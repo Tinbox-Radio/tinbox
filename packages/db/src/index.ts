@@ -1,5 +1,6 @@
 export {
   createDb,
+  inOrder,
   isForeignKeyViolation,
   isUniqueViolation,
   postgresError,

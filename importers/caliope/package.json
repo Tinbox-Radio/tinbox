@@ -1,0 +1,23 @@
+{
+  "name": "@tinbox/importer-caliope",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reads a Caliope OnAir database and brings its library into Tinbox. Safe to run again.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "import": "bun scripts/import.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@tinbox/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

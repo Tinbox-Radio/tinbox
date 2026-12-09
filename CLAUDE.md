@@ -4,7 +4,7 @@ Radio automation for local stations, sold as a subscription. Stations plan in a 
 a playout box at the station plays the schedule around the clock, also when the internet is down.
 Radio Beach is the first customer.
 
-Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box/`.
+Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box/`, `importers/`.
 
 ## Layout
 
@@ -17,7 +17,8 @@ packages/contract Box <-> cloud contract: Zod -> JSON Schema -> Rust (typify)
 packages/scheduler Pure schedule generator (no I/O, seeded, deterministic)
 packages/db       Drizzle schema, migrations, row-level security, test databases
 box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, analyze, testkit
-box/image         mkosi + RAUC (planned)    drivers/  device YAML    importers/caliope    infra/ (OpenTofu)
+importers/caliope Reads a Caliope OnAir database into Tinbox (library so far); safe to run again
+box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (OpenTofu)
 ```
 
 ## Commands

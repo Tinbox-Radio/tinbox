@@ -1,4 +1,4 @@
-import { nameKey, newId, postgresError, type Tx } from "@tinbox/db";
+import { inOrder, nameKey, newId, postgresError, type Tx } from "@tinbox/db";
 import {
   artist,
   attribute,
@@ -555,7 +555,7 @@ export async function updateAttribute(
         .where(and(ofAttribute, inArray(attributeValue.id, kept)));
     }
     const added: (typeof attributeValue.$inferInsert)[] = [];
-    const renames: Promise<unknown>[] = [];
+    const renames: (() => Promise<unknown>)[] = [];
     for (const [position, value] of patch.values.entries()) {
       if (value.id === undefined) {
         added.push({
@@ -567,16 +567,16 @@ export async function updateAttribute(
           position,
         });
       } else {
-        renames.push(
+        const id = value.id;
+        renames.push(() =>
           tx
             .update(attributeValue)
             .set({ name: value.name, nameKey: nameKey(value.name), position })
-            .where(and(ofAttribute, eq(attributeValue.id, value.id))),
+            .where(and(ofAttribute, eq(attributeValue.id, id))),
         );
       }
     }
-    // One connection runs them in the order sent.
-    await Promise.all(renames);
+    await inOrder(renames);
     if (added.length > 0) await tx.insert(attributeValue).values(added);
   }
   const [after] = await listAttributes(tx, orgId, attributeId);

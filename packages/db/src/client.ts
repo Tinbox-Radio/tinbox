@@ -153,3 +153,11 @@ export const isUniqueViolation = (error: unknown): boolean => postgresError(erro
 
 /** A foreign key points at a row that does not exist (SQLSTATE 23503). */
 export const isForeignKeyViolation = (error: unknown): boolean => postgresError(error)?.code === "23503";
+
+/**
+ * Runs the steps one after another. A transaction has one connection, which takes one query at a
+ * time: writes in a loop go through here, never through Promise.all.
+ */
+export async function inOrder(steps: readonly (() => Promise<unknown>)[]): Promise<void> {
+  await steps.reduce<Promise<unknown>>((done, step) => done.then(step), Promise.resolve());
+}

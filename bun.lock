@@ -42,6 +42,19 @@
         "vite": "8.4.2",
       },
     },
+    "importers/caliope": {
+      "name": "@tinbox/importer-caliope",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tinbox/db": "workspace:*",
+        "drizzle-orm": "0.45.4",
+        "pg": "8.23.1",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@types/pg": "8.23.1",
+      },
+    },
     "packages/contract": {
       "name": "@tinbox/contract",
       "version": "0.0.0",
@@ -384,6 +397,8 @@
     "@tinbox/contract": ["@tinbox/contract@workspace:packages/contract"],
 
     "@tinbox/db": ["@tinbox/db@workspace:packages/db"],
+
+    "@tinbox/importer-caliope": ["@tinbox/importer-caliope@workspace:importers/caliope"],
 
     "@tinbox/scheduler": ["@tinbox/scheduler@workspace:packages/scheduler"],
 
