@@ -10,9 +10,22 @@ publish.workspace = true
 [dependencies]
 tinbox-contract.workspace = true
 tinbox-control.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+ed25519-dalek.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+rustix.workspace = true
 
 [dev-dependencies]
 tinbox-testkit.workspace = true
+# tests/with_engine.rs: the engine reads and plays what the agent fetched
+tinbox-engine.workspace = true
+tokio = { workspace = true, features = ["test-util", "net"] }
 
 [lints]
 workspace = true

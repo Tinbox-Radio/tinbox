@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { EnrolRequest, TokenRequest } from "@tinbox/contract";
 import {
   CHALLENGE_SECONDS,
   createBoxTokens,
@@ -18,6 +21,8 @@ const NOW = new Date("2027-01-11T06:00:00Z");
 const later = (seconds: number): Date => new Date(NOW.getTime() + seconds * 1000);
 const BOX = "box_01jeb7k4tq9v3m2x8c5n0p6r1a";
 const OTHER_BOX = "box_01jeb7k4tq9v3m2x8c5n0p6r2b";
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(join(import.meta.dir, `../../../packages/contract/fixtures/${name}.json`), "utf8"));
 
 describe("a challenge", () => {
   test("stands for the box it was made for, until it expires", async () => {
@@ -102,6 +107,15 @@ describe("a box's signature", () => {
     expect(await signedByBox(box.publicKey, OTHER_BOX, "the nonce as it came", signature)).toBe(false);
     expect(await signedByBox(box.publicKey, BOX, "another nonce", signature)).toBe(false);
     expect(await signedByBox(stranger.publicKey, BOX, "the nonce as it came", signature)).toBe(false);
+  });
+
+  test("the contract's golden key and signature are a pair: what the Rust agent signs, the cloud takes", async () => {
+    // box/crates/agent signs the same challenge with the same key (the bytes 1 to 32) and must
+    // get this very signature.
+    const enrol = EnrolRequest.parse(fixture("EnrolRequest"));
+    const token = TokenRequest.parse(fixture("TokenRequest"));
+    expect(await signedByBox(enrol.publicKey, token.boxId, token.nonce, token.signature)).toBe(true);
+    expect(await signedByBox(enrol.publicKey, OTHER_BOX, token.nonce, token.signature)).toBe(false);
   });
 
   test("what is not a key or not a signature is refused, not an error", async () => {

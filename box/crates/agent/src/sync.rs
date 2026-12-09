@@ -1,0 +1,837 @@
+//! Keeping the box in step with the cloud.
+//!
+//! The cloud says what the box should hold (the manifest): the coming days, the newest
+//! bulletins, the emergency list and every file all of that plays. The agent fetches what
+//! is missing and gives the engine a day, a bulletin or an emergency clip only when its
+//! audio is on the disk. What the engine has stays as it is until its replacement is whole,
+//! so a slow or broken line never takes anything off the air.
+//!
+//! [`Sync::step`] does one thing at a time: ask for the manifest when it is time, fetch the
+//! logs of the days that changed, give the engine what is ready, fetch one file. Between
+//! files it looks at the manifest again, so a bulletin that comes in during a long catch-up
+//! is fetched next and not last.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    fmt, io,
+    time::Duration,
+};
+
+use chrono::{DateTime, Days, NaiveDate, Utc};
+use tinbox_contract::box_v1::{DayLog, FeedEdition, FileRef, Manifest, Sha256};
+use tokio::time::Instant;
+
+use crate::{
+    backoff::{Backoff, LONGEST},
+    cloud::{Body, Cloud, CloudError, FileReply, ManifestReply},
+    plan::{Have, Plan, files_of, plan},
+    session::Session,
+    store::{Disk, Live, Media, StateFolder},
+};
+
+/// How the agent goes about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    /// The manifest is asked for this often.
+    pub poll_every: Duration,
+    /// This much of the disk stays free: old audio makes way before it is touched.
+    pub reserve_bytes: u64,
+    /// A file that arrives broken this often is left until the manifest changes.
+    pub tries: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            poll_every: Duration::from_secs(20),
+            reserve_bytes: 2 * 1024 * 1024 * 1024,
+            tries: 3,
+        }
+    }
+}
+
+/// When the cloud lists a day at another version than the log it then gives, the manifest
+/// is asked for again after this long.
+const STALE_WAIT: Duration = Duration::from_secs(2);
+
+/// Something that happened, for whoever reads the agent's log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// The cloud does not answer. Said once, until it answers again.
+    Unreachable(String),
+    /// The cloud answers again.
+    Reachable,
+    /// The cloud does not know this box (any more). The box keeps what it has.
+    SignedOut,
+    /// A new manifest came in.
+    Manifest {
+        days: usize,
+        files: usize,
+        to_fetch: usize,
+    },
+    /// The cloud's days moved on while they were being fetched; asking again.
+    Stale,
+    /// The engine was given a day's log.
+    Day { date: NaiveDate, version: u64 },
+    /// A day that is over was taken out of the engine's folder.
+    DayRemoved(NaiveDate),
+    /// The engine was given the bulletins: this many.
+    Editions(usize),
+    /// The engine was given the emergency list: this many clips of the list's whole length.
+    Filler { here: usize, of: usize },
+    /// A file came in whole. `from` is where the download was picked up.
+    Fetched {
+        sha256: Sha256,
+        bytes: u64,
+        from: u64,
+    },
+    /// The cloud does not have a file it lists. Nothing waits for it.
+    FileMissing(Sha256),
+    /// A file did not arrive as the file its name says. `given_up` after the last try.
+    FileBroken {
+        sha256: Sha256,
+        why: &'static str,
+        given_up: bool,
+    },
+    /// Something plays a file the manifest does not list.
+    Unlisted(usize),
+    /// Old audio nothing plays any more was removed to make room.
+    Removed { files: usize, bytes: u64 },
+    /// There is no room for a file, and nothing left to remove. `reserve` is what must stay
+    /// free besides.
+    DiskFull {
+        needed: u64,
+        free: u64,
+        reserve: u64,
+    },
+    /// Anything else that went wrong, in words.
+    Problem(String),
+}
+
+impl fmt::Display for Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreachable(why) => write!(f, "the cloud cannot be reached: {why}"),
+            Self::Reachable => f.write_str("the cloud answers again"),
+            Self::SignedOut => f.write_str(
+                "the cloud does not know this box (any more); playing on with what is here",
+            ),
+            Self::Manifest {
+                days,
+                files,
+                to_fetch,
+            } => write!(
+                f,
+                "new manifest: {days} days, {files} files, {to_fetch} to fetch"
+            ),
+            Self::Stale => f.write_str("the days changed while fetching them; asking again"),
+            Self::Day { date, version } => write!(f, "day {date} version {version} is live"),
+            Self::DayRemoved(date) => write!(f, "day {date} is over and was removed"),
+            Self::Editions(count) => write!(f, "bulletins are live: {count}"),
+            Self::Filler { here, of } => write!(f, "emergency list is live: {here} of {of} clips"),
+            Self::Fetched {
+                sha256,
+                bytes,
+                from: 0,
+            } => write!(
+                f,
+                "fetched {sha256} ({bytes} bytes)",
+                sha256 = &sha256[..12]
+            ),
+            Self::Fetched {
+                sha256,
+                bytes,
+                from,
+            } => write!(
+                f,
+                "fetched {sha256} ({bytes} bytes, picked up at {from})",
+                sha256 = &sha256[..12]
+            ),
+            Self::FileMissing(sha256) => write!(
+                f,
+                "the cloud lists {sha256} and does not have it",
+                sha256 = &sha256[..12]
+            ),
+            Self::FileBroken {
+                sha256,
+                why,
+                given_up,
+            } => write!(
+                f,
+                "{sha256} arrived broken ({why}){then}",
+                sha256 = &sha256[..12],
+                then = if *given_up {
+                    "; leaving it until the manifest changes"
+                } else {
+                    ""
+                }
+            ),
+            Self::Unlisted(count) => write!(
+                f,
+                "{count} files are played and not listed by the manifest; they cannot be fetched"
+            ),
+            Self::Removed { files, bytes } => {
+                write!(f, "removed {files} old files ({bytes} bytes) to make room")
+            }
+            Self::DiskFull {
+                needed,
+                free,
+                reserve: 0,
+            } => write!(
+                f,
+                "the disk is full: {needed} bytes needed, {free} free, nothing left to remove"
+            ),
+            Self::DiskFull {
+                needed,
+                free,
+                reserve,
+            } => write!(
+                f,
+                "the disk is full: {needed} bytes needed besides the {reserve} kept free, \
+                 {free} free, nothing left to remove"
+            ),
+            Self::Problem(what) => f.write_str(what),
+        }
+    }
+}
+
+/// What a step came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Something was done and there may be more: step again.
+    Again,
+    /// Not done, and nothing is wrong: step again after this long.
+    Soon(Duration),
+    /// The box holds everything the cloud wants. Look again after this long.
+    Idle(Duration),
+    /// Something is in the way (no line, no room, a refusal). Try again after this long.
+    Waiting(Duration),
+}
+
+/// What the cloud wants the box to hold, and how far the box is.
+#[derive(Debug)]
+struct Wanted {
+    etag: Option<String>,
+    manifest: Manifest,
+    /// The manifest's file list by name.
+    sizes: HashMap<Sha256, u64>,
+    /// The logs of the listed days, at the listed versions, as far as fetched.
+    logs: BTreeMap<NaiveDate, DayLog>,
+    /// Listed files known to be whole on the disk.
+    here: HashSet<Sha256>,
+    /// Listed files that will not come while this manifest stands.
+    never: HashSet<Sha256>,
+    /// How often a file arrived broken.
+    broken: HashMap<Sha256, u32>,
+    said_unlisted: bool,
+    said_full: bool,
+    said_stale: bool,
+}
+
+/// Why a step stopped short.
+enum Halt {
+    Cloud(CloudError),
+    Disk(io::Error),
+    /// Said already; wait and try again.
+    Wait,
+    /// No room on the disk, said already. Looked at again with the next manifest.
+    Full,
+}
+
+impl From<CloudError> for Halt {
+    fn from(e: CloudError) -> Self {
+        Self::Cloud(e)
+    }
+}
+
+impl From<io::Error> for Halt {
+    fn from(e: io::Error) -> Self {
+        Self::Disk(e)
+    }
+}
+
+/// The agent's work of keeping the box in step.
+pub struct Sync<C, D> {
+    session: Session<C>,
+    media: Media,
+    state: StateFolder,
+    disk: D,
+    settings: Settings,
+    /// A number for the spread of waits.
+    random: Box<dyn FnMut() -> u32>,
+    backoff: Backoff,
+    /// What the engine has now.
+    live: Live,
+    wanted: Option<Wanted>,
+    next_poll: Instant,
+    /// Said that the cloud is out of reach, and not yet that it is back.
+    outage: bool,
+    /// Said that the cloud does not know this box.
+    signed_out: bool,
+    /// Said that the cloud sent another station's manifest.
+    said_other_station: bool,
+}
+
+impl<C, D> fmt::Debug for Sync<C, D> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sync")
+            .field("media", &self.media)
+            .field("state", &self.state)
+            .field("settings", &self.settings)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C: Cloud, D: Disk> Sync<C, D> {
+    /// Starts from what the state folder holds: a box that starts again does not fetch what
+    /// it has.
+    pub fn new(
+        session: Session<C>,
+        media: Media,
+        state: StateFolder,
+        disk: D,
+        settings: Settings,
+        random: Box<dyn FnMut() -> u32>,
+    ) -> Self {
+        let live = state.load();
+        Self {
+            session,
+            media,
+            state,
+            disk,
+            settings,
+            random,
+            backoff: Backoff::default(),
+            live,
+            wanted: None,
+            next_poll: Instant::now(),
+            outage: false,
+            signed_out: false,
+            said_other_station: false,
+        }
+    }
+
+    /// Does the next thing. `wall` is the time of day, for the expiry of tokens only.
+    pub async fn step(&mut self, wall: DateTime<Utc>, say: &mut dyn FnMut(Note)) -> Step {
+        if !self.outage {
+            let result = self.advance(wall, say).await;
+            return self.conclude(result, say);
+        }
+        // During an outage what a step says is held until the step is over, so that "the
+        // cloud answers again" comes before what it then did. A step says a handful of things.
+        let mut held = Vec::new();
+        let result = self.advance(wall, &mut |note| held.push(note)).await;
+        if result.is_ok() {
+            self.outage = false;
+            say(Note::Reachable);
+        }
+        for note in held {
+            say(note);
+        }
+        self.conclude(result, say)
+    }
+
+    fn conclude(&mut self, result: Result<Step, Halt>, say: &mut dyn FnMut(Note)) -> Step {
+        match result {
+            Ok(step) => {
+                self.backoff.reset();
+                self.signed_out = false;
+                step
+            }
+            Err(Halt::Cloud(CloudError::Unauthorised)) => {
+                if !self.signed_out {
+                    self.signed_out = true;
+                    say(Note::SignedOut);
+                }
+                Step::Waiting(LONGEST)
+            }
+            Err(Halt::Cloud(CloudError::Unreachable(why))) => {
+                if !self.outage {
+                    self.outage = true;
+                    say(Note::Unreachable(why));
+                }
+                Step::Waiting(self.backoff.next((self.random)()))
+            }
+            Err(Halt::Cloud(other)) => {
+                say(Note::Problem(other.to_string()));
+                Step::Waiting(self.backoff.next((self.random)()))
+            }
+            Err(Halt::Disk(e)) => {
+                say(Note::Problem(format!("the disk: {e}")));
+                Step::Waiting(self.backoff.next((self.random)()))
+            }
+            Err(Halt::Wait) => Step::Waiting(self.backoff.next((self.random)())),
+            // The cloud is fine: the manifest is still asked for when it is time, so a new
+            // bulletin (which may use the room kept free) still comes in.
+            Err(Halt::Full) => Step::Waiting(self.until_poll().max(Duration::from_secs(1))),
+        }
+    }
+
+    async fn advance(
+        &mut self,
+        wall: DateTime<Utc>,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<Step, Halt> {
+        if Instant::now() >= self.next_poll {
+            self.poll(wall, say).await?;
+            self.next_poll = Instant::now() + self.settings.poll_every;
+        }
+        let Some(mut wanted) = self.wanted.take() else {
+            return Ok(Step::Idle(self.until_poll()));
+        };
+        let result = self.work(&mut wanted, wall, say).await;
+        self.wanted = Some(wanted);
+        result
+    }
+
+    fn until_poll(&self) -> Duration {
+        self.next_poll.saturating_duration_since(Instant::now())
+    }
+
+    /// Asks what the box should hold.
+    async fn poll(&mut self, wall: DateTime<Utc>, say: &mut dyn FnMut(Note)) -> Result<(), Halt> {
+        let etag = self.wanted.as_ref().and_then(|wanted| wanted.etag.clone());
+        let reply = self
+            .session
+            .ask(wall, async |cloud, token| {
+                cloud.manifest(token, etag.as_deref()).await
+            })
+            .await?;
+        let ManifestReply::New { manifest, etag } = reply else {
+            return Ok(());
+        };
+        if manifest.station_id.as_str() != self.session.identity().station_id {
+            if !self.said_other_station {
+                self.said_other_station = true;
+                say(Note::Problem(
+                    "the cloud sent what another station should hold; leaving it".into(),
+                ));
+            }
+            return Ok(());
+        }
+        self.said_other_station = false;
+        self.adopt(*manifest, etag, say)?;
+        Ok(())
+    }
+
+    /// Takes a new manifest in place of the one before.
+    fn adopt(
+        &mut self,
+        manifest: Manifest,
+        etag: Option<String>,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<(), Halt> {
+        let before = self.wanted.take();
+        let sizes: HashMap<Sha256, u64> = manifest
+            .files
+            .iter()
+            .map(|file| (file.sha256.clone(), file.size_bytes))
+            .collect();
+
+        // Logs the box has at the versions now listed: fetched for the manifest before, or
+        // with the engine already.
+        let mut known = before.as_ref().map(|w| w.logs.clone()).unwrap_or_default();
+        for (date, log) in &self.live.days {
+            known.entry(*date).or_insert_with(|| log.clone());
+        }
+        let logs: BTreeMap<NaiveDate, DayLog> = manifest
+            .days
+            .iter()
+            .filter_map(|listed| {
+                let log = known.remove(&*listed.date)?;
+                (log.version == listed.version).then_some((*listed.date, log))
+            })
+            .collect();
+
+        // What was whole stays whole; the disk is asked only about names that are new.
+        let was_here = before.map(|w| w.here).unwrap_or_default();
+        let here: HashSet<Sha256> = sizes
+            .iter()
+            .filter(|(sha256, size)| {
+                was_here.contains(*sha256) || self.media.size_of(sha256) == Some(**size)
+            })
+            .map(|(sha256, _)| sha256.clone())
+            .collect();
+
+        self.media.sweep_parts(&sizes.keys().collect())?;
+        say(Note::Manifest {
+            days: manifest.days.len(),
+            files: manifest.files.len(),
+            to_fetch: sizes.len() - here.len(),
+        });
+        self.wanted = Some(Wanted {
+            etag,
+            manifest,
+            sizes,
+            logs,
+            here,
+            never: HashSet::new(),
+            broken: HashMap::new(),
+            said_unlisted: false,
+            said_full: false,
+            said_stale: false,
+        });
+        Ok(())
+    }
+
+    /// Everything after the manifest: logs, what is ready, one file.
+    async fn work(
+        &mut self,
+        wanted: &mut Wanted,
+        wall: DateTime<Utc>,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<Step, Halt> {
+        if !self.fetch_logs(wanted, wall, say).await? {
+            // The manifest is older than the days: ask again, soon and not at once. A cloud
+            // that goes on listing what it does not give is asked at the usual pace, quietly.
+            let wait = if wanted.said_stale {
+                self.settings.poll_every
+            } else {
+                wanted.said_stale = true;
+                say(Note::Stale);
+                STALE_WAIT
+            };
+            self.next_poll = Instant::now() + wait;
+            return Ok(Step::Soon(wait));
+        }
+
+        let plan = {
+            let media = &self.media;
+            let have = |sha256: &Sha256| {
+                if wanted.here.contains(sha256) {
+                    Have::Yes
+                } else if wanted.never.contains(sha256) {
+                    Have::Never
+                } else if wanted.sizes.contains_key(sha256) || media.size_of(sha256).is_none() {
+                    Have::No
+                } else {
+                    // Not listed, and on the disk from before.
+                    Have::Yes
+                }
+            };
+            plan(
+                &wanted.manifest,
+                &wanted.sizes,
+                &wanted.logs,
+                &self.live.editions,
+                &have,
+            )
+        };
+        if !plan.unlisted.is_empty() && !wanted.said_unlisted {
+            wanted.said_unlisted = true;
+            say(Note::Unlisted(plan.unlisted.len()));
+        }
+        self.settle(wanted, &plan, say)?;
+
+        let Some(file) = plan.fetch.first() else {
+            return Ok(Step::Idle(self.until_poll()));
+        };
+        self.fetch(wanted, file, wall, say).await?;
+        Ok(Step::Again)
+    }
+
+    /// Fetches the log of every listed day the box does not hold at the listed version.
+    /// False when the cloud's days are not the ones the manifest lists (any more).
+    async fn fetch_logs(
+        &mut self,
+        wanted: &mut Wanted,
+        wall: DateTime<Utc>,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<bool, Halt> {
+        for listed in &wanted.manifest.days {
+            let date = *listed.date;
+            if wanted.logs.contains_key(&date) {
+                continue;
+            }
+            let log = self
+                .session
+                .ask(wall, async |cloud, token| cloud.day(token, date).await)
+                .await?;
+            let Some(log) = log else { return Ok(false) };
+            if *log.date != date || log.station_id.as_str() != self.session.identity().station_id {
+                say(Note::Problem(format!(
+                    "the cloud gave another log than the one of {date}; leaving it"
+                )));
+                return Err(Halt::Wait);
+            }
+            if log.version != listed.version {
+                return Ok(false);
+            }
+            wanted.logs.insert(date, log);
+        }
+        Ok(true)
+    }
+
+    /// Gives the engine what is ready and takes away what is over.
+    fn settle(
+        &mut self,
+        wanted: &Wanted,
+        plan: &Plan,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<(), Halt> {
+        for date in &plan.ready {
+            let Some(log) = wanted.logs.get(date) else {
+                continue;
+            };
+            if self
+                .live
+                .days
+                .get(date)
+                .is_some_and(|live| live.version == log.version)
+            {
+                continue;
+            }
+            self.state.write_day(log)?;
+            self.live.days.insert(*date, log.clone());
+            say(Note::Day {
+                date: *date,
+                version: log.version.get(),
+            });
+        }
+
+        if !same(&plan.editions, &self.live.editions) {
+            self.state.write_editions(&plan.editions)?;
+            self.live.editions.clone_from(&plan.editions);
+            say(Note::Editions(plan.editions.len()));
+        }
+        if !same(&plan.filler, &self.live.filler) {
+            self.state.write_filler(&plan.filler)?;
+            self.live.filler.clone_from(&plan.filler);
+            say(Note::Filler {
+                here: plan.filler.len(),
+                of: wanted.manifest.filler.len(),
+            });
+        }
+
+        // A day stays one day after the first the cloud still lists: the engine may be
+        // playing out its last minutes in another time zone's yesterday.
+        if let Some(keep_from) = wanted
+            .manifest
+            .days
+            .first()
+            .and_then(|first| first.date.checked_sub_days(Days::new(1)))
+        {
+            let over: Vec<NaiveDate> = self
+                .live
+                .days
+                .keys()
+                .copied()
+                .take_while(|date| *date < keep_from)
+                .collect();
+            for date in over {
+                self.state.remove_day(date)?;
+                self.live.days.remove(&date);
+                say(Note::DayRemoved(date));
+            }
+        }
+        Ok(())
+    }
+
+    /// Fetches one file, from where an earlier try stopped.
+    async fn fetch(
+        &mut self,
+        wanted: &mut Wanted,
+        file: &FileRef,
+        wall: DateTime<Utc>,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<(), Halt> {
+        let sha256 = &file.sha256;
+        let size = file.size_bytes;
+        let mut partial = self.media.resume(sha256)?;
+        if partial.len() > size || (partial.len() == size && !partial.is_whole()) {
+            partial.restart()?;
+        }
+        if partial.len() == size && partial.is_whole() {
+            // It was whole when the agent stopped, and had not been moved into place.
+            self.media.commit(partial)?;
+            wanted.here.insert(sha256.clone());
+            say(Note::Fetched {
+                sha256: sha256.clone(),
+                bytes: size,
+                from: size,
+            });
+            return Ok(());
+        }
+        // A bulletin is small and cannot wait: it may use the room that is kept free.
+        let news = wanted
+            .manifest
+            .editions
+            .iter()
+            .any(|edition| edition.clip.sha256 == *sha256);
+        let reserve = if news { 0 } else { self.settings.reserve_bytes };
+        self.make_room(wanted, size - partial.len(), reserve, say)?;
+
+        let from = partial.len();
+        let reply = self
+            .session
+            .ask(wall, async |cloud, token| {
+                cloud.file(token, sha256, from).await
+            })
+            .await?;
+        let mut body = match reply {
+            FileReply::Whole(body) => {
+                if !partial.is_empty() {
+                    partial.restart()?;
+                }
+                body
+            }
+            FileReply::Rest(body) => body,
+            FileReply::Missing => {
+                drop(partial);
+                self.media.discard(sha256)?;
+                wanted.never.insert(sha256.clone());
+                say(Note::FileMissing(sha256.clone()));
+                return Ok(());
+            }
+            FileReply::PastEnd => {
+                // What is here is longer than the file: start over next time.
+                drop(partial);
+                self.media.discard(sha256)?;
+                return Ok(());
+            }
+        };
+        let from = partial.len();
+
+        let mut piece = Vec::new();
+        while body.chunk(&mut piece).await? {
+            if partial.len() + piece.len() as u64 > size {
+                drop(partial);
+                self.media.discard(sha256)?;
+                self.broken(wanted, sha256, "longer than listed", say);
+                return Ok(());
+            }
+            partial.write(&piece)?;
+        }
+        if partial.len() < size {
+            // The answer ended early and said nothing: the rest is fetched next time.
+            return Err(Halt::Cloud(CloudError::Unreachable(
+                "a file stopped before its end".into(),
+            )));
+        }
+        if !partial.is_whole() {
+            drop(partial);
+            self.media.discard(sha256)?;
+            self.broken(wanted, sha256, "not the bytes its name says", say);
+            return Ok(());
+        }
+        self.media.commit(partial)?;
+        wanted.here.insert(sha256.clone());
+        say(Note::Fetched {
+            sha256: sha256.clone(),
+            bytes: size,
+            from,
+        });
+        Ok(())
+    }
+
+    fn broken(
+        &self,
+        wanted: &mut Wanted,
+        sha256: &Sha256,
+        why: &'static str,
+        say: &mut dyn FnMut(Note),
+    ) {
+        let times = wanted.broken.entry(sha256.clone()).or_insert(0);
+        *times += 1;
+        let given_up = *times >= self.settings.tries;
+        if given_up {
+            wanted.never.insert(sha256.clone());
+        }
+        say(Note::FileBroken {
+            sha256: sha256.clone(),
+            why,
+            given_up,
+        });
+    }
+
+    /// Makes sure `needed` bytes fit with `reserve` left over, by removing audio that
+    /// neither the manifest lists nor the engine has been given, oldest first.
+    fn make_room(
+        &mut self,
+        wanted: &mut Wanted,
+        needed: u64,
+        reserve: u64,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<(), Halt> {
+        let must_be_free = needed.saturating_add(reserve);
+        let mut free = self.disk.free_bytes(self.media.root())?;
+        if free >= must_be_free {
+            return Ok(());
+        }
+        let in_use: HashSet<&Sha256> = self
+            .live
+            .days
+            .values()
+            .flat_map(files_of)
+            .chain(
+                self.live
+                    .editions
+                    .iter()
+                    .map(|edition| &edition.clip.sha256),
+            )
+            .chain(self.live.filler.iter().map(|clip| &clip.sha256))
+            .collect();
+        let mut old: Vec<_> = self
+            .media
+            .held()?
+            .into_iter()
+            .filter(|held| {
+                !wanted.sizes.contains_key(&held.sha256) && !in_use.contains(&held.sha256)
+            })
+            .collect();
+        old.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.sha256.cmp(&b.sha256)));
+
+        let (mut files, mut bytes) = (0, 0);
+        for held in old {
+            if free >= must_be_free {
+                break;
+            }
+            self.media.remove(&held.sha256)?;
+            files += 1;
+            bytes += held.bytes;
+            free = self.disk.free_bytes(self.media.root())?;
+        }
+        if files > 0 {
+            say(Note::Removed { files, bytes });
+        }
+        if free >= must_be_free {
+            wanted.said_full = false;
+            return Ok(());
+        }
+        if !wanted.said_full {
+            wanted.said_full = true;
+            say(Note::DiskFull {
+                needed,
+                free,
+                reserve,
+            });
+        }
+        Err(Halt::Full)
+    }
+
+    /// What the engine has now.
+    #[must_use]
+    pub fn live(&self) -> &Live {
+        &self.live
+    }
+}
+
+/// Whether two lists would be written as the same file.
+fn same<T: serde::Serialize>(a: &[T], b: &[T]) -> bool {
+    a.len() == b.len()
+        && match (serde_json::to_string(a), serde_json::to_string(b)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+}
+
+/// The newest bulletin of a feed among those the engine has.
+#[must_use]
+pub fn edition_of<'a>(live: &'a Live, feed: &str) -> Option<&'a FeedEdition> {
+    live.editions
+        .iter()
+        .find(|edition| edition.feed_id.as_str() == feed)
+}
+
+#[cfg(test)]
+mod tests;

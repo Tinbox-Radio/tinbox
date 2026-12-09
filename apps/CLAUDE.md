@@ -133,6 +133,10 @@
   pair that signs challenges, `api.store` the media store. `isolation.test.ts` calls every organisation route as a member of another organisation and
   accepts only 404; a new kind of id in a path needs an example there. End each file with the
   "nothing became a 500" check.
+- `box-agent.test.ts` runs the built Rust agent (`tinbox-agent`) against the API listening on a
+  local port: enrol, sign in, fetch a station's days and audio, a new bulletin, a revoked box. It
+  is skipped where the agent is not built; CI's end-to-end job builds it and sets
+  `TINBOX_REQUIRE_AGENT=1`. A change to `/box/v1` that the agent does not follow fails there.
 
 ## worker
 

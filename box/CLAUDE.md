@@ -4,7 +4,8 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
 
 - `crates/engine`: plays the day log. Must keep playing if the agent stops or is updated. See
   "The engine" below.
-- `crates/agent`: the box's only line to the cloud (sync, outbox, handover, updates, devices).
+- `crates/agent`: the box's only line to the cloud. Today: enrol, sign in, and keep the engine's
+  folders in step with the cloud. To come: outbox, handover, updates, devices. See "The agent" below.
 - `crates/control`: engine <-> agent local socket messages (newline-delimited JSON).
 - `crates/contract`: box <-> cloud types, generated at build time from
   `packages/contract/schema/box-v1.json` by typify. Never hand-edit; change the Zod schema instead.
@@ -17,8 +18,10 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
   faults. It measures and never judges; limits live in the cloud (`faultsOf`). All measuring is in
   `meter.rs`, which takes frames and no files. Change what a number means? Bump `ANALYSIS_VERSION`
   here and in `packages/contract/src/analysis.ts`.
-- `crates/testkit`: simulated clock now; fake cloud to come. The day renderer is the engine's own
-  (`tinbox_engine::render`), its soak test `crates/engine/tests/soak.rs`.
+- `crates/testkit`: a simulated clock and `Scratch` (a folder for one test, removed after it). The
+  agent's made-up cloud is its own (`crates/agent/src/testing.rs`), because it implements the agent's
+  `Cloud` trait. The day renderer is the engine's own (`tinbox_engine::render`), its soak test
+  `crates/engine/tests/soak.rs`.
 
 ## Commands
 
@@ -28,6 +31,12 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
 Hear a day log without a sound card: `cargo run --release -p tinbox-engine -- render --log day.json
 --media <folder> --out hour.wav [--from <instant>] [--seconds 3600] [--editions e.json] [--filler f.json]`.
 It prints every start, end, skip and failure with its instant. An hour takes about 7 seconds.
+
+Make a machine a box, and keep it in step: `tinbox-agent enrol --url https://<cloud> --data <folder>
+[--code <code>] [--replace]` (without `--code` the code is read from standard input), then
+`tinbox-agent run --data <folder> --state <folder> --media <folder> [--reserve-mb n]`, with the same
+`--state` and `--media` as the engine. `sync` instead of `run` does one pass and ends: 0 when the box
+holds everything, 1 when something is in the way.
 
 Run the engine as the box does: `tinbox-engine run --state <folder> --media <folder> --output <null |
 command> [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for everything that
@@ -98,6 +107,67 @@ In real time (`run`), two threads with a ring between them:
   must be measured on the box and given as `--latency-ms`), the control socket beyond its
   messages, the as-run journal (events go to standard output), stopping on a signal at a hard cut,
   a second output for the stream encoder, and preloading the next file.
+
+## The agent
+
+One thread (tokio, current thread), outbound HTTPS only (reqwest with rustls). Everything but
+`http.rs` and `cli.rs` is tested against a made-up cloud that fails on purpose (`testing.rs`), on a
+real folder and tokio's paused clock.
+
+- `identity.rs`, `enrol.rs`: the box makes its Ed25519 key itself; only the public half leaves it.
+  `identity.json` in `--data` (owner-only, replaced in one move) holds the key, the box's id, its
+  station and the address it enrolled at, which is the only address it ever talks to. Enrolling a
+  machine that is a box already needs `--replace`. The key is never printed (`Keys`' `Debug`).
+- `cloud.rs`: the `Cloud` trait, one method per request of `/box/v1`, and the four ways a request
+  ends (`Unreachable`: try later; `Unauthorised`; `Refused`; `Broken`: not what the contract says).
+  `http.rs` is the real one: https only unless the host is this machine, no redirects (the token
+  goes nowhere else), every wait has an end, every answer is read up to a limit. TLS is rustls
+  with the system's root certificates, so the box image needs `ca-certificates`.
+- `session.rs`: holds the token. Signs in when there is none, a tenth before it runs out (by the
+  clock that only counts, so setting the clock changes nothing), and once more when the cloud
+  refuses it. A token is kept between one minute and twelve hours whatever its expiry says.
+- `plan.rs` (pure): what to fetch and in which order (bulletins, the first day listed, the
+  emergency list, the days after) and what may go to the engine.
+- `store.rs`: the engine's two folders. Audio grows in `<media>/.part/<sha256>` and gets its place
+  only when its SHA-256 is its name; a download goes on where it stopped (`Range`). State files are
+  written under another name and moved. The agent is the only writer of both folders.
+- `sync.rs`: `Sync::step` does one thing and says what happened (`Note`, a line each): ask for the
+  manifest when it is time (every 20 s, with `If-None-Match`), fetch the logs of days whose version
+  changed, give the engine what is ready, fetch one file. Rules:
+  - A day, a bulletin or an emergency clip goes to the engine only when its audio is on the disk.
+    What the engine has stays until its replacement is whole. A file the cloud does not have (404),
+    or that arrives broken three times, holds nothing up: the engine passes over it.
+  - One file per step, with a look at the manifest in between, so a bulletin that comes in during a
+    long catch-up is fetched next.
+  - No line: said once, tried again after 2 s, 4 s ... 5 minutes (spread by a fifth), said once
+    when it is back. A box the cloud no longer knows asks every 5 minutes and plays on.
+  - Room: `--reserve-mb` (2048) stays free. Audio that the manifest does not list and the engine
+    was not given is removed, oldest first, and only when room is needed. A bulletin may use the
+    reserve. A full disk is said once and looked at again with every manifest.
+  - Day files older than the day before the first one listed are removed.
+  - Everything kept is bounded by the manifest: one manifest, its logs, a count per broken file.
+- `cli.rs`: the commands, the only reading of the time of day (`time_of_day`), and the stop on
+  SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped.
+- `tests/http.rs` (real sockets, a scripted server), `tests/with_engine.rs` (the engine reads and
+  plays what the agent fetched) and `apps/api/src/box-agent.test.ts` (the built agent against the
+  real API; CI's end-to-end job) are the tests that need more than a made-up clock.
+- Not there yet: the outbox (what aired, readings, alarms; only its acknowledgement rule is in
+  `outbox.rs`), the control socket, updates, device monitoring, and a second try for an enrolment
+  whose answer got lost on the way (the code is used up: make a new one in the web app).
+
+## The sound card
+
+Radio Beach's is a Focusrite Scarlett 2i2 (4th generation): USB class compliant, 48 kHz native
+(the engine's rate, so nothing resamples), two balanced line outputs. Linux has its mixer driver
+(`scarlett2`) since kernel 6.8. For the box image and for commissioning:
+
+- A new card starts in "MSD" mode and shows up as a small disk, not as a sound card. Turn it off
+  once: hold 48V for five seconds while powering on, or set "MSD Mode" off in `alsamixer` and
+  power cycle.
+- Name the card in the engine's `--output` command (`pw-cat --target <node>`), so a second sound
+  device never takes the programme, and measure `--latency-ms` on the card itself.
+- The Output dial is analogue and sets the level into the processor: its position is fixed at
+  commissioning. Direct monitor stays off. Power it from a USB 3 port (900 mA) or its 5 V port.
 
 ## Rules (the box runs for months)
 
