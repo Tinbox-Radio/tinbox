@@ -8,7 +8,7 @@
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
-import { boxFallsSilent, look, makeScene } from "../src/testing/scene.ts";
+import { boxComesBack, boxFallsSilent, look, mailGoesOut, makeScene } from "../src/testing/scene.ts";
 
 const port = Number(process.env["TINBOX_E2E_PORT"] ?? "4173");
 const origin = `http://127.0.0.1:${port}`;
@@ -37,6 +37,12 @@ async function control(request: Request, url: URL): Promise<Response> {
   }
   if (what === "POST /__test/silent") {
     await boxFallsSilent(app);
+    await mailGoesOut(app);
+    return json({ ok: true });
+  }
+  if (what === "POST /__test/back") {
+    await boxComesBack(app, scene);
+    await mailGoesOut(app);
     return json({ ok: true });
   }
   if (what === "POST /__test/invite") {

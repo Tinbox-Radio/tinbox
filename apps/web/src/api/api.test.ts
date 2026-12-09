@@ -6,9 +6,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestApp, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
-import { readMonitoring } from "./monitoring.ts";
+import { acknowledgeAlert, readAlert, readAlertHistory, readMonitoring } from "./monitoring.ts";
 import { readOrg } from "./orgs.ts";
-import { boxFallsSilent, look, makeScene, type Scene } from "../testing/scene.ts";
+import { boxComesBack, boxFallsSilent, look, mailGoesOut, makeScene, type Scene } from "../testing/scene.ts";
 import { askForPasswordReset, choosePassword, PASSWORD_MIN, readMe, RESET_PATH, signIn, signOut } from "./session.ts";
 import { browser } from "../testing/browser.ts";
 
@@ -128,6 +128,56 @@ describe("the web app and the API", () => {
     expect((await failure(readMonitoring(tab.api, scene.orgId, polder.id))).status).toBe(404);
     const asOwner = await readMonitoring(browser(app, scene.owner).api, scene.orgId, polder.id);
     expect(asOwner.level).toBe("ok");
+  });
+
+  test("an alert: seen by who may say so, then over and in the history, with who was told", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    const viewer = browser(app, scene.viewer).api;
+    const owner = browser(app, scene.owner).api;
+    const [open] = (await readMonitoring(viewer, scene.orgId, dune.id)).alerts;
+    if (!open) throw new Error("the box of the scene is silent");
+    expect(open.acknowledgedBy).toBeNull();
+    expect(open.resolution).toBeNull();
+
+    // A viewer may look, not say they are on it.
+    expect((await failure(acknowledgeAlert(viewer, scene.orgId, dune.id, open.id))).status).toBe(403);
+    const seenAt = app.now().toISOString();
+    const byOwner = { userId: scene.owner.userId, name: "owner" };
+    const seen = await acknowledgeAlert(owner, scene.orgId, dune.id, open.id);
+    expect(seen).toMatchObject({ id: open.id, state: "open", acknowledgedAt: seenAt, acknowledgedBy: byOwner });
+    expect(await readAlertHistory(viewer, scene.orgId, dune.id)).toEqual({ alerts: [], more: false });
+
+    // Who was told: the owner, by a mail that has gone out.
+    const waiting = await readAlert(viewer, scene.orgId, dune.id, open.id);
+    expect(waiting.notices).toHaveLength(1);
+    expect(waiting.notices[0]).toMatchObject({ event: "opened", ...byOwner, sentAt: null, failedAt: null });
+    await mailGoesOut(app);
+    const told = await readAlert(viewer, scene.orgId, dune.id, open.id);
+    expect(told.notices[0]).toMatchObject({ event: "opened", sentAt: app.now().toISOString() });
+    expect(told).toMatchObject({ id: open.id, acknowledgedBy: byOwner });
+
+    await boxComesBack(app, scene);
+    expect(await readMonitoring(viewer, scene.orgId, dune.id)).toMatchObject({ level: "ok", alerts: [] });
+    const history = await readAlertHistory(viewer, scene.orgId, dune.id);
+    expect(history.more).toBe(false);
+    expect(history.alerts).toHaveLength(1);
+    expect(history.alerts[0]).toMatchObject({
+      id: open.id,
+      state: "resolved",
+      resolution: "recovered",
+      resolvedAt: app.now().toISOString(),
+      acknowledgedBy: byOwner,
+    });
+    const over = await readAlert(viewer, scene.orgId, dune.id, open.id);
+    expect(over.notices.map((notice) => notice.event)).toEqual(["opened", "resolved"]);
+
+    // No such alert, an alert of another station, and something that is no id at all.
+    const [, polder] = scene.stations;
+    if (!polder) throw new Error("the scene has two stations");
+    expect((await failure(readAlert(owner, scene.orgId, polder.id, open.id))).status).toBe(404);
+    expect((await failure(readAlert(viewer, scene.orgId, dune.id, "alr_00000000000000000000000000"))).status).toBe(404);
+    expect((await failure(readAlert(viewer, scene.orgId, dune.id, "../../me"))).status).toBe(404);
   });
 
   test("an invitation: what it is for, accepting it makes an account and signs it in", async () => {

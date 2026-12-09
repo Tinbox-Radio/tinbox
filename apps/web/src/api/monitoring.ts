@@ -20,9 +20,33 @@ export const Alert = z.object({
   text: z.string(),
   openedAt: z.iso.datetime(),
   resolvedAt: z.iso.datetime().nullable(),
+  /** Why it is over: it came right again, or what it was about is no longer watched. */
+  resolution: z.enum(["recovered", "gone"]).nullable(),
+  /** Somebody said "I have seen it". Their name is null once their account is gone. */
   acknowledgedAt: z.iso.datetime().nullable(),
+  acknowledgedBy: z.object({ userId: z.string(), name: z.string().nullable() }).nullable(),
 });
 export type Alert = z.infer<typeof Alert>;
+
+/** A page of a station's alerts, the newest first. `more`: older ones are left. */
+export const AlertPage = z.object({ alerts: z.array(Alert), more: z.boolean() });
+export type AlertPage = z.infer<typeof AlertPage>;
+
+/** One mail about an alert: to whom, about what, and whether it went out. */
+export const Notice = z.object({
+  /** It opened, a warning became an error, or it is over. */
+  event: z.enum(["opened", "worse", "resolved"]),
+  userId: z.string(),
+  name: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  sentAt: z.iso.datetime().nullable(),
+  /** Given up: it could not be sent. */
+  failedAt: z.iso.datetime().nullable(),
+});
+export type Notice = z.infer<typeof Notice>;
+
+export const AlertWithNotices = Alert.extend({ notices: z.array(Notice) });
+export type AlertWithNotices = z.infer<typeof AlertWithNotices>;
 
 export const Monitoring = z.object({
   /** The API's own clock when it answered. */
@@ -42,3 +66,36 @@ export const readMonitoring = (
   stationId: string,
   options?: CallOptions,
 ): Promise<Monitoring> => api.get(`/api/orgs/${orgId}/stations/${stationId}/monitoring`, Monitoring, options);
+
+const alertsOf = (orgId: string, stationId: string): string =>
+  `/api/orgs/${orgId}/stations/${stationId}/monitoring/alerts`;
+
+/** How many alerts a page of the history holds. */
+export const ALERTS_PER_PAGE = 50;
+
+/** The station's alerts that are over, the newest first; `before` is the last id of the page before. */
+export function readAlertHistory(
+  api: Api,
+  orgId: string,
+  stationId: string,
+  before?: string,
+  options?: CallOptions,
+): Promise<AlertPage> {
+  const query = new URLSearchParams({ state: "resolved", limit: String(ALERTS_PER_PAGE) });
+  if (before !== undefined) query.set("before", before);
+  return api.get(`${alertsOf(orgId, stationId)}?${query.toString()}`, AlertPage, options);
+}
+
+/** One alert, with who was told about it. */
+export const readAlert = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  alertId: string,
+  options?: CallOptions,
+): Promise<AlertWithNotices> =>
+  api.get(`${alertsOf(orgId, stationId)}/${encodeURIComponent(alertId)}`, AlertWithNotices, options);
+
+/** "I have seen it." The alert stays open until it is over; the first to say so is kept. */
+export const acknowledgeAlert = (api: Api, orgId: string, stationId: string, alertId: string): Promise<Alert> =>
+  api.send("POST", `${alertsOf(orgId, stationId)}/${encodeURIComponent(alertId)}/acknowledge`, undefined, Alert);

@@ -64,3 +64,23 @@ export function whenWords(at: Date, timeZone: string, now: Date): string {
   const date = `${read(then, "day")} ${read(then, "month")}`;
   return sameYear ? `${date} ${time}` : `${date} ${read(then, "year")} ${time}`;
 }
+
+const MINUTE_MS = 60_000;
+const HOUR_MIN = 60;
+const DAY_MIN = 24 * HOUR_MIN;
+
+/**
+ * How long something lasted, in the two largest parts that matter: "under a minute", "12 min",
+ * "3 h 05 min", "2 days 4 h". A time that runs backwards (two clocks) reads as no time at all.
+ */
+export function lastedWords(fromMs: number, toMs: number): string {
+  const minutes = Math.floor(Math.max(0, toMs - fromMs) / MINUTE_MS);
+  if (minutes < 1) return "under a minute";
+  if (minutes < HOUR_MIN) return `${minutes} min`;
+  if (minutes < DAY_MIN) {
+    return `${Math.floor(minutes / HOUR_MIN)} h ${String(minutes % HOUR_MIN).padStart(2, "0")} min`;
+  }
+  const days = Math.floor(minutes / DAY_MIN);
+  const hours = Math.floor((minutes % DAY_MIN) / HOUR_MIN);
+  return `${days} ${days === 1 ? "day" : "days"} ${hours} h`;
+}

@@ -1,7 +1,7 @@
-import { QueryCache, QueryClient, queryOptions } from "@tanstack/react-query";
+import { QueryCache, QueryClient, infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
-import { readMonitoring } from "../api/monitoring.ts";
+import { readAlert, readAlertHistory, readMonitoring } from "../api/monitoring.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readMe } from "../api/session.ts";
 
@@ -86,11 +86,31 @@ export const orgQuery = (api: Api, orgId: string) =>
     staleTime: 30 * SECOND,
   });
 
+/** Everything read about one station starts with this key: what a change there makes stale. */
+export const stationKey = (orgId: string, stationId: string) => ["org", orgId, "station", stationId] as const;
+
 export const monitoringQuery = (api: Api, orgId: string, stationId: string) =>
   queryOptions({
-    queryKey: ["org", orgId, "station", stationId, "monitoring"] as const,
+    queryKey: [...stationKey(orgId, stationId), "monitoring"] as const,
     queryFn: ({ signal }) => readMonitoring(api, orgId, stationId, { signal }),
     refetchInterval: LIVE_EVERY_MS,
+  });
+
+/** The alerts that are over, a page at a time, the newest first. */
+export const alertHistoryQuery = (api: Api, orgId: string, stationId: string) =>
+  infiniteQueryOptions({
+    queryKey: [...stationKey(orgId, stationId), "alerts", "over"] as const,
+    queryFn: ({ pageParam, signal }) => readAlertHistory(api, orgId, stationId, pageParam, { signal }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.more ? last.alerts.at(-1)?.id : undefined),
+  });
+
+/** One alert with who was told. It is asked again while it is open: it may end at any moment. */
+export const alertQuery = (api: Api, orgId: string, stationId: string, alertId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "alerts", "one", alertId] as const,
+    queryFn: ({ signal }) => readAlert(api, orgId, stationId, alertId, { signal }),
+    refetchInterval: (query) => (query.state.data?.state === "resolved" ? false : LIVE_EVERY_MS),
   });
 
 export const invitationQuery = (api: Api, token: string) =>

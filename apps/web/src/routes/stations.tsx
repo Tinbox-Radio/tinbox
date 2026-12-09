@@ -6,6 +6,7 @@ import type { Station } from "../api/orgs.ts";
 import { useApi } from "../app/context.tsx";
 import { FIRST_PAGE } from "../app/pages.ts";
 import { monitoringQuery } from "../app/queries.ts";
+import { alertsWords } from "../lib/alert-words.ts";
 import { clockTime } from "../lib/clock.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, levelWords } from "../lib/words.ts";
@@ -17,14 +18,6 @@ export const stationsRoute = createRoute({
   path: "/",
   component: Stations,
 });
-
-/** What the overview says about a station's alerts: how many, and the worst one by its title. */
-export function alertsWords(monitoring: Monitoring): string {
-  const [worst] = monitoring.alerts;
-  if (worst === undefined) return "None";
-  const more = monitoring.alerts.length - 1;
-  return more === 0 ? worst.title : `${worst.title}, and ${counted(more, "more", "more")}`;
-}
 
 function Stations() {
   const api = useApi();

@@ -448,8 +448,22 @@ export interface AlertJson {
   resolvedAt: string | null;
   resolution: AlertResolution | null;
   acknowledgedAt: string | null;
-  /** The member who said "I have seen it". */
-  acknowledgedBy: string | null;
+  /** The member who said "I have seen it". Their name is null once their account is gone. */
+  acknowledgedBy: { userId: string; name: string | null } | null;
+}
+
+/** The names of people, by user id. */
+type Names = ReadonlyMap<string, string>;
+
+/** The names of whoever said "I have seen it" to any of these alerts. */
+async function namesOfSeers(tx: Tx, rows: readonly AlertRow[]): Promise<Names> {
+  const ids = [...new Set(rows.flatMap((row) => (row.acknowledgedBy === null ? [] : [row.acknowledgedBy])))];
+  if (ids.length === 0) return new Map();
+  const people = await tx
+    .select({ id: authUser.id, name: authUser.name })
+    .from(authUser)
+    .where(inArray(authUser.id, ids));
+  return new Map(people.map((person) => [person.id, person.name]));
 }
 
 const iso = (at: Date | null): string | null => (at === null ? null : at.toISOString());
@@ -459,7 +473,7 @@ const stateOf = (row: AlertRow): AlertState => {
   return row.recoveringSince === null ? "open" : "recovering";
 };
 
-export function alertJson(row: AlertRow, now: Date, timeZone: string): AlertJson {
+function alertJson(row: AlertRow, now: Date, timeZone: string, names: Names): AlertJson {
   const words = describe(row, now.getTime(), timeZone);
   return {
     id: row.id,
@@ -475,7 +489,8 @@ export function alertJson(row: AlertRow, now: Date, timeZone: string): AlertJson
     resolvedAt: iso(row.resolvedAt),
     resolution: row.resolution,
     acknowledgedAt: iso(row.acknowledgedAt),
-    acknowledgedBy: row.acknowledgedBy,
+    acknowledgedBy:
+      row.acknowledgedBy === null ? null : { userId: row.acknowledgedBy, name: names.get(row.acknowledgedBy) ?? null },
   };
 }
 
@@ -515,11 +530,12 @@ export async function monitoringOverview(
     .from(stationWatch)
     .where(and(eq(stationWatch.orgId, orgId), eq(stationWatch.stationId, station.id)));
   const late = last === undefined || now.getTime() - last.watchedAt.getTime() > WATCH_LATE_AFTER_MS;
+  const names = await namesOfSeers(tx, sorted);
   return {
     now: now.toISOString(),
     level: worst?.severity ?? (late ? "unknown" : "ok"),
     watch: { at: iso(last?.watchedAt ?? null), late },
-    alerts: sorted.map((row) => alertJson(row, now, station.timezone)),
+    alerts: sorted.map((row) => alertJson(row, now, station.timezone, names)),
   };
 }
 
@@ -552,8 +568,10 @@ export async function listAlerts(
     )
     .orderBy(desc(alert.id))
     .limit(query.limit + 1);
+  const page = rows.slice(0, query.limit);
+  const names = await namesOfSeers(tx, page);
   return {
-    alerts: rows.slice(0, query.limit).map((row) => alertJson(row, now, station.timezone)),
+    alerts: page.map((row) => alertJson(row, now, station.timezone, names)),
     more: rows.length > query.limit,
   };
 }
@@ -596,7 +614,7 @@ export async function findAlert(
     .where(and(eq(alertNotice.orgId, orgId), eq(alertNotice.alertId, alertId)))
     .orderBy(asc(alertNotice.createdAt), asc(alertNotice.id));
   return {
-    ...alertJson(row, now, station.timezone),
+    ...alertJson(row, now, station.timezone, await namesOfSeers(tx, [row])),
     notices: notices.map((notice) => ({
       event: notice.event,
       userId: notice.userId,
@@ -626,7 +644,9 @@ export async function acknowledgeAlert(
     .where(and(atStation(orgId, station.id), eq(alert.id, alertId)))
     .for("update");
   if (!row) return null;
-  if (row.acknowledgedAt !== null || row.resolvedAt !== null) return alertJson(row, now, station.timezone);
+  if (row.acknowledgedAt !== null || row.resolvedAt !== null) {
+    return alertJson(row, now, station.timezone, await namesOfSeers(tx, [row]));
+  }
   const [after] = await tx
     .update(alert)
     .set({ acknowledgedAt: now, acknowledgedBy: actor.userId, updatedAt: now })
@@ -643,7 +663,7 @@ export async function acknowledgeAlert(
     before: { acknowledgedAt: null },
     after: { acknowledgedAt: now.toISOString() },
   });
-  return alertJson(after, now, station.timezone);
+  return alertJson(after, now, station.timezone, await namesOfSeers(tx, [after]));
 }
 
 export interface PersonJson {
