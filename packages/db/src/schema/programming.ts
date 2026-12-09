@@ -78,10 +78,48 @@ export const feed = pgTable(
   ],
 );
 
+/** The file formats Tinbox reads another ad planner's day from. */
+export const AD_SOURCE_FORMATS = ["onair_spots"] as const;
+export type AdSourceFormat = (typeof AD_SOURCE_FORMATS)[number];
+export const adSourceFormat = pgEnum("ad_source_format", AD_SOURCE_FORMATS);
+
+/**
+ * Ads booked outside Tinbox: another planner, a network or a sales house that sends a file per
+ * day. A break type fed by a source takes its spots from that file and from nowhere else.
+ */
+export const adSource = pgTable(
+  "ad_source",
+  {
+    id: text("id").primaryKey(),
+    orgId: orgIdColumn().references(() => org.id),
+    stationId: text("station_id").notNull(),
+    name: text("name").notNull(),
+    nameKey: text("name_key").notNull(),
+    format: adSourceFormat("format").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("ad_source_station_id_key").on(t.orgId, t.stationId, t.id),
+    unique("ad_source_station_name_key").on(t.orgId, t.stationId, t.nameKey),
+    foreignKey({
+      name: "ad_source_station_fk",
+      columns: [t.orgId, t.stationId],
+      foreignColumns: [station.orgId, station.id],
+    }),
+    check("ad_source_name_key_filled", sql`${t.nameKey} <> ''`),
+    ...tenantPolicies(),
+  ],
+);
+
+/** The places in a break a campaign's rule can ask for. */
+export const BREAK_POSITIONS = ["first", "second", "last"] as const;
+export type BreakPosition = (typeof BREAK_POSITIONS)[number];
+
 /**
  * A kind of advertising break the station names itself, such as "After the news". Tinbox has none
- * built in. Clocks place breaks of a type; campaigns and price lists will name the type, so moving
- * a break in a clock never touches a campaign.
+ * built in. Clocks place breaks of a type; campaigns and price lists name the type, so moving a
+ * break in a clock never touches a campaign.
  */
 export const breakType = pgTable(
   "break_type",
@@ -91,7 +129,10 @@ export const breakType = pgTable(
     stationId: text("station_id").notNull(),
     name: text("name").notNull(),
     nameKey: text("name_key").notNull(),
-    /** How long a break of this type usually is: what the schedule plans with until spots are placed. */
+    /**
+     * How long a break of this type usually is. The schedule plans with it only while the day's
+     * file of an ad source has not arrived; otherwise a break is as long as its spots.
+     */
     expectedMs: integer("expected_ms").notNull(),
     /** The most a break may hold; empty for no limit. */
     maxSpots: integer("max_spots"),
@@ -99,6 +140,14 @@ export const breakType = pgTable(
     /** The jingles that open and close the break. */
     openItemId: text("open_item_id"),
     closeItemId: text("close_item_id"),
+    /** The positions a campaign's rule may ask for in a break of this type. */
+    positions: text("positions")
+      .array()
+      .$type<BreakPosition[]>()
+      .notNull()
+      .default(sql`'{first,second,last}'::text[]`),
+    /** Where its spots come from: an ad source's daily file, or Tinbox's own campaigns when empty. */
+    adSourceId: text("ad_source_id"),
     archivedAt: timestamptz("archived_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -106,6 +155,14 @@ export const breakType = pgTable(
   (t) => [
     unique("break_type_org_id_key").on(t.orgId, t.id),
     unique("break_type_station_id_key").on(t.orgId, t.stationId, t.id),
+    // Target of ad_source_break's key, which proves a mapped break type is fed by that source.
+    unique("break_type_source_id_key").on(t.orgId, t.stationId, t.adSourceId, t.id),
+    foreignKey({
+      name: "break_type_ad_source_fk",
+      columns: [t.orgId, t.stationId, t.adSourceId],
+      foreignColumns: [adSource.orgId, adSource.stationId, adSource.id],
+    }),
+    check("break_type_positions_known", sql`${t.positions} <@ '{first,second,last}'::text[]`),
     unique("break_type_station_name_key").on(t.orgId, t.stationId, t.nameKey),
     foreignKey({
       name: "break_type_station_fk",

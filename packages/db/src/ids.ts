@@ -27,6 +27,12 @@ export const ID_PREFIXES = {
   scheduleHour: "shr",
   scheduleEntry: "sen",
   play: "ply",
+  sector: "sec",
+  advertiser: "adv",
+  campaign: "cmp",
+  campaignRule: "crl",
+  adSource: "ads",
+  adPlacement: "apl",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
