@@ -14,7 +14,7 @@
   "scripts": {
     "gen": "bun scripts/generate.ts",
     "preview": "bun --port 4600 preview/index.html",
-    "preview:build": "bun build preview/index.html --outdir dist/preview --minify",
+    "preview:build": "bun build preview/index.html --outdir dist/preview --production",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
