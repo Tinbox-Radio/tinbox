@@ -7,4 +7,5 @@ export * from "./programming.ts";
 export * from "./schedule.ts";
 export * from "./ads.ts";
 export * from "./bulletins.ts";
+export * from "./playout.ts";
 export { appRole, systemRole } from "../roles.ts";

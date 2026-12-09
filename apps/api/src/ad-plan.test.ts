@@ -165,16 +165,16 @@ describe("ads in a station's breaks", () => {
   let spot30: string;
   let spot15: string;
   let spot40: string;
-  let lantern: string;
-  let zien: string;
-  let anchor: string;
+  let alfa: string;
+  let beta: string;
+  let gamma: string;
   let top: string;
   let mid: string;
   let secondTop: string;
   let secondMid: string;
-  let lanternCampaign: string;
-  let anchorCampaign: string;
-  let zienCampaign: string;
+  let alfaCampaign: string;
+  let gammaCampaign: string;
+  let betaCampaign: string;
 
   const at = (station: string, person: Person) => ({
     get: (path: string) =>
@@ -313,23 +313,23 @@ describe("ads in a station's breaks", () => {
     const open = await library("/items", { kind: "jingle", title: "Ads open", cues: { outMs: OPEN_MS } });
     const spot = (title: string, code: string, seconds: number) =>
       library("/items", { kind: "spot", title, code, cues: { outMs: seconds * SECOND } });
-    spot20 = await spot("Lantern spring", "CP00000001", 20);
-    spot30 = await spot("Zien sale", "CP00000002", 30);
-    spot15 = await spot("Anchor terrace", "CP00000003", 15);
-    spot40 = await spot("Lantern long", "CP00000004", 40);
+    spot20 = await spot("Alfa spring", "CP00000001", 20);
+    spot30 = await spot("Beta sale", "CP00000002", 30);
+    spot15 = await spot("Gamma terrace", "CP00000003", 15);
+    spot40 = await spot("Alfa long", "CP00000004", 40);
     promo = await library("/items", { kind: "promo", title: "Listen on the beach", cues: { outMs: 10 * SECOND } });
 
     const opticians = made(await ads(sales).send("POST", "/sectors", { name: "Opticians" }));
     const advertiser = async (name: string, sectorId: string | null): Promise<string> =>
       made(await ads(sales).send("POST", "/advertisers", { name, sectorId }));
-    lantern = await advertiser("Optiek Lantern", opticians);
-    zien = await advertiser("Zien Optiek", opticians);
-    anchor = await advertiser("Café Anchor", null);
+    alfa = await advertiser("Optiek Alfa", opticians);
+    beta = await advertiser("Optiek Beta", opticians);
+    gamma = await advertiser("Café Gamma", null);
     for (const [itemId, advertiserId] of [
-      [spot20, lantern],
-      [spot40, lantern],
-      [spot30, zien],
-      [spot15, anchor],
+      [spot20, alfa],
+      [spot40, alfa],
+      [spot30, beta],
+      [spot15, gamma],
     ]) {
       expect((await ads(sales).send("PUT", `/spots/${itemId}`, { advertiserId })).status).toBe(200);
     }
@@ -346,9 +346,9 @@ describe("ads in a station's breaks", () => {
       const reply = await ads(sales).send(
         "POST",
         "/campaigns",
-        hourly("Spring", lantern, spot20, main, [8, 9, 10], [top], [2, 4]),
+        hourly("Spring", alfa, spot20, main, [8, 9, 10], [top], [2, 4]),
       );
-      lanternCampaign = made(reply);
+      alfaCampaign = made(reply);
       expect(Saved.parse(reply.body).planning).toEqual([
         { stationId: main, planned: 9, unplaced: [], unplacedPlays: 0 },
       ]);
@@ -372,7 +372,7 @@ describe("ads in a station's breaks", () => {
           {
             itemId: spot20,
             origin: "planner",
-            campaignId: lanternCampaign,
+            campaignId: alfaCampaign,
             position: 0,
             locked: false,
             dropped: [],
@@ -383,9 +383,9 @@ describe("ads in a station's breaks", () => {
       expect(view.breaks.filter((entry) => entry.spots.length > 0).map((entry) => entry.hour)).toEqual([8, 9, 10]);
       // A break without spots does not play.
       expect(view.breaks.find((entry) => entry.hour === 7 && entry.breakTypeId === top)?.lengthMs).toBe(0);
-      expect(view.items[spot20]).toEqual({ title: "Lantern spring", code: "CP00000001", advertiserId: lantern });
-      expect(view.campaigns[lanternCampaign]).toEqual({ name: "Spring", advertiserId: lantern });
-      expect(view.advertisers[lantern]).toEqual({ name: "Optiek Lantern" });
+      expect(view.items[spot20]).toEqual({ title: "Alfa spring", code: "CP00000001", advertiserId: alfa });
+      expect(view.campaigns[alfaCampaign]).toEqual({ name: "Spring", advertiserId: alfa });
+      expect(view.advertisers[alfa]).toEqual({ name: "Optiek Alfa" });
       // Nothing is planned outside the campaign's days.
       expect((await breaksOf(main, day(5))).breaks.every((entry) => entry.spots.length === 0)).toBe(true);
     });
@@ -417,9 +417,9 @@ describe("ads in a station's breaks", () => {
       const reply = await ads(sales).send(
         "POST",
         "/campaigns",
-        hourly("Terrace", anchor, spot15, main, [9], [mid], [2, 2]),
+        hourly("Terrace", gamma, spot15, main, [9], [mid], [2, 2]),
       );
-      anchorCampaign = made(reply);
+      gammaCampaign = made(reply);
       expect(Saved.parse(reply.body).planning).toMatchObject([{ planned: 1, unplacedPlays: 0 }]);
       const at9 = await hourOf(main, day(2), 9);
       expect(at9.revision).toBe(2);
@@ -448,9 +448,9 @@ describe("ads in a station's breaks", () => {
       const competitor = await ads(sales).send(
         "POST",
         "/campaigns",
-        hourly("Sale", zien, spot30, main, [8], [top], [2, 2]),
+        hourly("Sale", beta, spot30, main, [8], [top], [2, 2]),
       );
-      zienCampaign = made(competitor);
+      betaCampaign = made(competitor);
       expect(Saved.parse(competitor.body).planning).toMatchObject([{ planned: 1, unplacedPlays: 0 }]);
       const shared = await breakOf(main, day(2), 8, top);
       expect(shared.spots).toHaveLength(2);
@@ -458,11 +458,7 @@ describe("ads in a station's breaks", () => {
       expect(shared.lengthMs).toBe(OPEN_MS + 50 * SECOND);
 
       // A third spot is one more than the break type allows: it is reported, not squeezed in.
-      const third = await ads(sales).send(
-        "POST",
-        "/campaigns",
-        hourly("Long", lantern, spot40, main, [8], [top], [2, 2]),
-      );
+      const third = await ads(sales).send("POST", "/campaigns", hourly("Long", alfa, spot40, main, [8], [top], [2, 2]));
       const [planning] = Saved.parse(third.body).planning;
       expect(planning).toMatchObject({
         planned: 0,
@@ -482,8 +478,8 @@ describe("ads in a station's breaks", () => {
       expect(breakLengths(before)[0]).toBe(OPEN_MS + 50 * SECOND);
       const cancelled = await ads(sales).send(
         "PUT",
-        `/campaigns/${zienCampaign}`,
-        hourly("Sale", zien, spot30, main, [8], [top], [2, 2], { cancelled: true, rules: [] }),
+        `/campaigns/${betaCampaign}`,
+        hourly("Sale", beta, spot30, main, [8], [top], [2, 2], { cancelled: true, rules: [] }),
       );
       expect(Saved.parse(cancelled.body).status).toBe("cancelled");
       const after = await hourOf(main, day(2), 8);
@@ -497,8 +493,8 @@ describe("ads in a station's breaks", () => {
       // One spot at most in the break after the news, where two campaigns want to be at 8 again.
       const again = await ads(sales).send(
         "PUT",
-        `/campaigns/${zienCampaign}`,
-        hourly("Sale", zien, spot30, main, [8], [top], [3, 3]),
+        `/campaigns/${betaCampaign}`,
+        hourly("Sale", beta, spot30, main, [8], [top], [3, 3]),
       );
       expect(Saved.parse(again.body).planning).toMatchObject([{ planned: 1 }]);
       expect((await breakOf(main, day(3), 8, top)).spots).toHaveLength(2);
@@ -508,7 +504,7 @@ describe("ads in a station's breaks", () => {
       expect(breakLengths(await hourOf(main, day(3), 8))[0]).toBeLessThan(OPEN_MS + 50 * SECOND);
       expect((await at(main, org.owner).send("PATCH", `/break-types/${top}`, { maxSpots: 2 })).status).toBe(200);
       expect((await breakOf(main, day(3), 8, top)).spots).toHaveLength(2);
-      expect((await ads(sales).send("DELETE", `/campaigns/${zienCampaign}`)).status).toBe(204);
+      expect((await ads(sales).send("DELETE", `/campaigns/${betaCampaign}`)).status).toBe(204);
       expect((await breakOf(main, day(3), 8, top)).spots.map((held) => held.itemId)).toEqual([spot20]);
     });
   });
@@ -554,8 +550,8 @@ describe("ads in a station's breaks", () => {
       expect(await refused({ ordinal: 2 })).toBe("no_such_break");
       expect(await refused({ hourStartsAt: hourAt(day(2), 12).replace(":00:00", ":30:00") })).toBe("no_such_break");
       expect(await refused({ itemId: song })).toBe("not_a_spot");
-      expect(await refused({ itemId: spot15, campaignId: lanternCampaign })).toBe("not_in_campaign");
-      expect(await refused({ itemId: spot20, campaignId: lanternCampaign, hourStartsAt: hourAt(day(6), 12) })).toBe(
+      expect(await refused({ itemId: spot15, campaignId: alfaCampaign })).toBe("not_in_campaign");
+      expect(await refused({ itemId: spot20, campaignId: alfaCampaign, hourStartsAt: hourAt(day(6), 12) })).toBe(
         "not_in_campaign",
       );
       expect((await place({ hourStartsAt: "tomorrow" })).status).toBe(400);
@@ -677,15 +673,15 @@ describe("ads in a station's breaks", () => {
       file = fileOf([
         [
           fileLine(day(3), "0803", "pingel 01", "PINGLE BEFORE", "").trimEnd(),
-          fileLine(day(3), "0803", "CP00000001", "Lantern spring", "Optiek Lantern"),
-          fileLine(day(3), "0803", "cp00000002", "Zien sale", "Zien Optiek"),
+          fileLine(day(3), "0803", "CP00000001", "Alfa spring", "Optiek Alfa"),
+          fileLine(day(3), "0803", "cp00000002", "Beta sale", "Optiek Beta"),
         ],
-        [fileLine(day(3), "0814", "CP00000003", "Anchor terrace", "Café Anchor").replace("é", "e")],
+        [fileLine(day(3), "0814", "CP00000003", "Gamma terrace", "Café Gamma").replace("é", "e")],
         [
-          fileLine(day(3), "0942", "CP00000004", "Lantern long", "Optiek Lantern"),
+          fileLine(day(3), "0942", "CP00000004", "Alfa long", "Optiek Alfa"),
           fileLine(day(3), "0942", "CP99999999", "Not in the library", "Someone"),
         ],
-        [fileLine(day(3), "1055", "CP00000001", "Lantern spring", "Optiek Lantern")],
+        [fileLine(day(3), "1055", "CP00000001", "Alfa spring", "Optiek Alfa")],
       ]);
       const received = ok(SourceDay, await upload(day(3), file));
       expect(received).toMatchObject({
@@ -733,7 +729,7 @@ describe("ads in a station's breaks", () => {
     });
 
     test("a corrected file replaces what the source placed", async () => {
-      const corrected = fileOf([[fileLine(day(3), "0803", "CP00000002", "Zien sale", "Zien Optiek")]]);
+      const corrected = fileOf([[fileLine(day(3), "0803", "CP00000002", "Beta sale", "Optiek Beta")]]);
       expect(ok(SourceDay, await upload(day(3), corrected))).toMatchObject({ breaks: 1, spots: 1, hoursChanged: 2 });
       expect((await breakOf(second, day(3), 8, secondTop)).spots.map((held) => held.itemId)).toEqual([spot30]);
       expect(breakLengths(await hourOf(second, day(3), 8))).toEqual([OPEN_MS + 30 * SECOND, 0, 0]);
@@ -772,7 +768,7 @@ describe("ads in a station's breaks", () => {
       const reply = await ads(sales).send(
         "POST",
         "/campaigns",
-        hourly("Second station", anchor, spot15, second, [8], null, [3, 3]),
+        hourly("Second station", gamma, spot15, second, [8], null, [3, 3]),
       );
       const campaignId = made(reply);
       expect(Saved.parse(reply.body).planning).toMatchObject([
@@ -815,10 +811,10 @@ describe("ads in a station's breaks", () => {
     test("anyone who sees the station sees its breaks, but not who the clients are", async () => {
       const view = await breaksOf(main, day(2), viewer);
       expect(view.breaks.some((entry) => entry.spots.length > 0)).toBe(true);
-      expect(view.items[spot20]).toEqual({ title: "Lantern spring", code: "CP00000001", advertiserId: null });
+      expect(view.items[spot20]).toEqual({ title: "Alfa spring", code: "CP00000001", advertiserId: null });
       expect(view.campaigns).toEqual({});
       expect(view.advertisers).toEqual({});
-      expect(Object.keys((await breaksOf(main, day(2), programmer)).campaigns)).toContain(lanternCampaign);
+      expect(Object.keys((await breaksOf(main, day(2), programmer)).campaigns)).toContain(alfaCampaign);
     });
 
     test("the sales team plans; the programmer sets up where the ads come from", async () => {
@@ -865,7 +861,7 @@ describe("ads in a station's breaks", () => {
         itemId: promo,
       });
       expect(late).toMatchObject({ status: 409, body: { error: { code: "hour_started" } } });
-      expect(await ads(sales).send("DELETE", `/campaigns/${lanternCampaign}`)).toMatchObject({
+      expect(await ads(sales).send("DELETE", `/campaigns/${alfaCampaign}`)).toMatchObject({
         status: 409,
         body: { error: { code: "has_aired" } },
       });
@@ -874,8 +870,8 @@ describe("ads in a station's breaks", () => {
       const before = await hourOf(main, day(2), 9);
       const cancelled = await ads(sales).send(
         "PUT",
-        `/campaigns/${lanternCampaign}`,
-        hourly("Spring", lantern, spot20, main, [8, 9, 10], [top], [2, 4], { cancelled: true }),
+        `/campaigns/${alfaCampaign}`,
+        hourly("Spring", alfa, spot20, main, [8, 9, 10], [top], [2, 4], { cancelled: true }),
       );
       expect(Saved.parse(cancelled.body).status).toBe("cancelled");
       expect((await breakOf(main, day(2), 8, top)).spots.map((held) => held.id)).toEqual([aired?.id ?? ""]);
@@ -884,7 +880,7 @@ describe("ads in a station's breaks", () => {
       expect((await breakOf(main, day(3), 8, top)).spots).toEqual([]);
       expect(await hourOf(main, day(2), 9)).toEqual(before);
       expect(breakLengths(await hourOf(main, day(2), 10))[0]).toBe(0);
-      expect(anchorCampaign).not.toBe("");
+      expect(gammaCampaign).not.toBe("");
     });
   });
 

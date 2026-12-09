@@ -21,6 +21,7 @@ packages/library  Library rules without I/O: file faults, playback gain, cue poi
 packages/media    Where audio lives (by SHA-256, per organisation) and the analyser that measures it
 packages/bulletins News and weather feeds: freshness and deadlines (pure); reading a source under ./ingest
 packages/ads      Pure ads planner: campaign plays into breaks, daily files of other planners, proof of play
+packages/playout  Pure: a station's planned day made into the log its box plays, the emergency list, the newest bulletins
 box/crates/*      Rust: engine, agent, control (engine<->agent socket), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 box/image         mkosi + RAUC (planned)    drivers/  device YAML    infra/ (OpenTofu)

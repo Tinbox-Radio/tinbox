@@ -23,6 +23,7 @@
         "@tinbox/importer-caliope": "workspace:*",
         "@tinbox/library": "workspace:*",
         "@tinbox/media": "workspace:*",
+        "@tinbox/playout": "workspace:*",
         "@tinbox/scheduler": "workspace:*",
         "better-auth": "1.7.30",
         "drizzle-orm": "0.45.4",
@@ -132,6 +133,20 @@
         "@tinbox/db": "workspace:*",
         "@tinbox/library": "workspace:*",
         "drizzle-orm": "0.45.4",
+      },
+    },
+    "packages/playout": {
+      "name": "@tinbox/playout",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tinbox/ads": "workspace:*",
+        "@tinbox/bulletins": "workspace:*",
+        "@tinbox/contract": "workspace:*",
+        "@tinbox/library": "workspace:*",
+        "@tinbox/scheduler": "workspace:*",
+      },
+      "devDependencies": {
+        "fast-check": "4.11.0",
       },
     },
     "packages/scheduler": {
@@ -470,6 +485,8 @@
     "@tinbox/library": ["@tinbox/library@workspace:packages/library"],
 
     "@tinbox/media": ["@tinbox/media@workspace:packages/media"],
+
+    "@tinbox/playout": ["@tinbox/playout@workspace:packages/playout"],
 
     "@tinbox/scheduler": ["@tinbox/scheduler@workspace:packages/scheduler"],
 

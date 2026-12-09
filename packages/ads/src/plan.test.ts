@@ -61,19 +61,19 @@ const station = (day: string): DayInput => {
     breakAt(day, hour, { ordinal: 1, maxSpots: 10, maxMs: 300 * SECOND }),
   ]);
   const campaigns = [
-    campaign("lantern", {
+    campaign("alfa", {
       sectorId: "opticians",
       rules: [rule("p", { spread: "every_hour", breakTypeIds: ["top"], hours: hoursMask([10, 13, 15, 18]) })],
     }),
-    campaign("harbour", {
+    campaign("beta", {
       sectorId: "bikes",
       rules: [rule("j", { breakTypeIds: ["top"], playsPerDay: [6, 6, 6, 6, 6, 6, 6] })],
     }),
-    campaign("anchor", {
+    campaign("gamma", {
       sectorId: "bars",
       rules: [rule("g", { breakTypeIds: ["mid"], playsPerDay: [8, 8, 8, 8, 8, 8, 8] })],
     }),
-    campaign("seaside", {
+    campaign("delta", {
       sectorId: "hotels",
       rules: [rule("f", { breakTypeIds: ["mid"], spread: "random", playsPerDay: [5, 5, 5, 5, 5, 5, 5] })],
     }),
@@ -100,11 +100,11 @@ const laterThatDay = (input: DayInput, hour: number, planned: DayPlan): DayInput
 
 describe("a rule's hours", () => {
   test("every hour: one play in each hour the rule names", () => {
-    const lantern = campaign("lantern", {
+    const alfa = campaign("alfa", {
       rules: [rule("r", { spread: "every_hour", hours: hoursMask([10, 13, 15, 18]) })],
     });
-    const plan = planDay(dayOf(MONDAY, { breaks: daytime(MONDAY), campaigns: [lantern] }));
-    expect(hoursPlayed(plan.spots, "lantern", MONDAY)).toEqual([10, 13, 15, 18]);
+    const plan = planDay(dayOf(MONDAY, { breaks: daytime(MONDAY), campaigns: [alfa] }));
+    expect(hoursPlayed(plan.spots, "alfa", MONDAY)).toEqual([10, 13, 15, 18]);
     expect(plan.unplaced).toEqual([]);
   });
 
@@ -396,7 +396,7 @@ describe("separation", () => {
   });
 
   test("an advertiser is not its own competitor: its two campaigns break advertiser separation only", () => {
-    const same = { advertiserId: "lantern" };
+    const same = { advertiserId: "alfa" };
     const plan = planDay(
       dayOf(MONDAY, { breaks: [breakAt(MONDAY, 8)], campaigns: [optician("a", 8, same), optician("b", 8, same)] }),
     );
@@ -574,15 +574,15 @@ describe("spots a person placed", () => {
 
   test("a kept spot's campaign keeps competitors out of its break", () => {
     const slot = breakAt(MONDAY, 8);
-    const lantern = campaign("lantern", { sectorId: "opticians", rules: [] });
+    const alfa = campaign("alfa", { sectorId: "opticians", rules: [] });
     const rival = campaign("rival", {
       sectorId: "opticians",
       rules: [rule("r", { hours: hoursMask([8, 9]), playsPerDay: [1, 1, 1, 1, 1, 1, 1] })],
     });
-    const locked = kept("locked", slot, { campaignId: "lantern" });
+    const locked = kept("locked", slot, { campaignId: "alfa" });
     for (const seed of [1, 2, 3, 4]) {
       const plan = planDay(
-        dayOf(MONDAY, { breaks: [slot, breakAt(MONDAY, 9)], campaigns: [lantern, rival], kept: [locked], seed }),
+        dayOf(MONDAY, { breaks: [slot, breakAt(MONDAY, 9)], campaigns: [alfa, rival], kept: [locked], seed }),
       );
       expect(hoursPlayed(plan.spots, "rival", MONDAY)).toEqual([9]);
     }

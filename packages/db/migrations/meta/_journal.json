@@ -64,6 +64,13 @@
       "when": 1796819359580,
       "tag": "0008_bulletins",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796827488315,
+      "tag": "0009_playout",
+      "breakpoints": true
     }
   ]
 }
