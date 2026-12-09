@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  doublePrecision,
   foreignKey,
   index,
   jsonb,
@@ -53,6 +54,13 @@ export const box = pgTable(
     lastSeenAt: timestamptz("last_seen_at"),
     /** What the box said it runs when it last signed in. */
     agentVersion: text("agent_version"),
+    /**
+     * How far the box's clock was ahead of the cloud's (behind when negative) the last time it
+     * sent a report, in milliseconds: the report's own time against the moment it arrived, so a
+     * slow line shows as a little behind.
+     */
+    clockOffsetMs: bigint("clock_offset_ms", { mode: "number" }),
+    clockCheckedAt: timestamptz("clock_checked_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -74,6 +82,7 @@ export const box = pgTable(
     check("box_name_filled", sql`btrim(${t.name}) <> ''`),
     check("box_code_with_expiry", sql`(${t.enrolCodeHash} is null) = (${t.enrolCodeExpiresAt} is null)`),
     check("box_enrolled_with_key", sql`(${t.enrolledAt} is null) = (${t.publicKey} is null)`),
+    check("box_clock_with_time", sql`(${t.clockOffsetMs} is null) = (${t.clockCheckedAt} is null)`),
     ...tenantPolicies(),
   ],
 );
@@ -106,10 +115,43 @@ export const boxEntry = pgTable(
       foreignColumns: [box.orgId, box.id],
     }),
     index("box_entry_kind_at_idx").on(t.orgId, t.boxId, t.kind, t.at),
+    // What is older than it is kept goes, across every organisation at once.
+    index("box_entry_received_idx").on(t.receivedAt),
     check("box_entry_seq_positive", sql`${t.seq} >= 1`),
     check("box_entry_outbox_filled", sql`${t.outboxId} <> ''`),
     check("box_entry_kind_filled", sql`${t.kind} <> ''`),
     check("box_entry_body_is_object", sql`jsonb_typeof(${t.body}) = 'object'`),
+    ...tenantPolicies(),
+  ],
+);
+
+/**
+ * How things stand at a box: the newest reading of everything it measures, one row per source
+ * and metric. `box_entry` has every reading as it came; this is what the watch and the screens
+ * read. Only readings Tinbox knows the name of get a row, so a box cannot fill the table.
+ */
+export const readingNow = pgTable(
+  "reading_now",
+  {
+    orgId: orgIdColumn().references(() => org.id),
+    boxId: text("box_id").notNull(),
+    /** `box` for the box itself, else a device's id. */
+    source: text("source").notNull(),
+    metric: text("metric").notNull(),
+    value: doublePrecision("value").notNull(),
+    /** When it was measured, by the box's clock. */
+    at: timestamptz("at").notNull(),
+    receivedAt: timestamptz("received_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "reading_now_pkey", columns: [t.orgId, t.boxId, t.source, t.metric] }),
+    foreignKey({
+      name: "reading_now_box_fk",
+      columns: [t.orgId, t.boxId],
+      foreignColumns: [box.orgId, box.id],
+    }),
+    check("reading_now_source_filled", sql`${t.source} <> ''`),
+    check("reading_now_metric_filled", sql`${t.metric} <> ''`),
     ...tenantPolicies(),
   ],
 );

@@ -1,5 +1,5 @@
-//! Telling the cloud what the box did: the engine's journal goes into the outbox, and the
-//! outbox goes to the cloud.
+//! Telling the cloud what the box did and how it is doing: the engine's journal and the
+//! box's own numbers go into the outbox, and the outbox goes to the cloud.
 //!
 //! [`Reports::step`] does a little and says what the caller should do next, like the step
 //! of keeping in step, and next to it: its own session, its own waits. What it is given to
@@ -19,19 +19,26 @@
 //!   dropped, it is said once, and everything is tried again later.
 //! - A new outbox reports what airs from then on, not what the journal held before: that
 //!   was another box's, or was reported under another name already.
+//! - The box's own numbers ([`crate::vitals`]) go in as readings, stamped with the time of
+//!   day of the step that measured them. Every batch says when it left by the box's clock,
+//!   which is how the cloud sees that clock being off.
 
 use std::{fmt, path::PathBuf, time::Duration};
 
 use chrono::{DateTime, Utc};
-use tinbox_contract::box_v1::OutboxBatch;
+use tinbox_contract::{
+    BOX_SOURCE,
+    box_v1::{OutboxAck, OutboxBatch, OutboxEntry, Timestamp},
+};
 use tokio::time::Instant;
 
 use crate::{
     backoff::Backoff,
     cloud::{Cloud, CloudError},
     journal,
-    outbox::{Outbox, OutboxError},
+    outbox::{Outbox, OutboxError, Reading},
     session::Session,
+    vitals::Health,
 };
 
 /// Entries in one request. The contract allows a thousand.
@@ -67,6 +74,8 @@ pub enum Note {
     Unreadable { lines: u64 },
     /// More entries than the outbox keeps.
     Overflow { dropped: u64 },
+    /// More readings than the outbox keeps: the oldest go, for as long as this lasts.
+    ReadingsOverflow,
     /// Entries that could not be read back from the outbox.
     Lost { entries: u64 },
     /// Entries had to wait; the cloud has them now.
@@ -104,6 +113,10 @@ impl fmt::Display for Note {
             Self::Overflow { dropped } => write!(
                 f,
                 "reports: the outbox is full; oldest entries dropped: {dropped}"
+            ),
+            Self::ReadingsOverflow => f.write_str(
+                "reports: the outbox holds as many readings as it keeps; \
+                 the oldest go as new ones come, what aired stays",
             ),
             Self::Lost { entries } => write!(
                 f,
@@ -165,7 +178,12 @@ enum Sent {
 pub struct Reports<C> {
     session: Session<C>,
     outbox: Outbox,
-    journal: PathBuf,
+    /// Where the engine writes what it played; `None` when nothing of that is reported.
+    journal: Option<PathBuf>,
+    /// The box's own numbers; `None` when it does not measure itself.
+    health: Option<Health>,
+    /// Readings are being dropped for want of room: said when it begins.
+    readings_overflow: bool,
     /// As many entries go in the next batch.
     limit: usize,
     /// Entries the cloud refused when they came alone: the lowest numbers in the outbox.
@@ -182,14 +200,17 @@ pub struct Reports<C> {
 }
 
 impl<C: Cloud> Reports<C> {
-    /// `journal` is the folder the engine writes what it played to.
-    pub fn new(session: Session<C>, outbox: Outbox, journal: impl Into<PathBuf>) -> Self {
+    /// `journal` is the folder the engine writes what it played to; without one, nothing
+    /// of what aired is reported.
+    pub fn new(session: Session<C>, outbox: Outbox, journal: Option<PathBuf>) -> Self {
         // What an earlier run left in the outbox has been waiting.
         let behind = outbox.waiting().ok().filter(|left| *left > 0).map(|_| 0);
         Self {
             session,
             outbox,
-            journal: journal.into(),
+            journal,
+            health: None,
+            readings_overflow: false,
             limit: BATCH,
             set_aside: Vec::new(),
             refusal: None,
@@ -199,6 +220,11 @@ impl<C: Cloud> Reports<C> {
             said_here: None,
             said_cloud: None,
         }
+    }
+
+    /// From now on, how the box itself is doing is reported too.
+    pub fn watch_health(&mut self, health: Health) {
+        self.health = Some(health);
     }
 
     pub const fn outbox(&self) -> &Outbox {
@@ -219,16 +245,13 @@ impl<C: Cloud> Reports<C> {
         random: u32,
         say: &mut dyn FnMut(Note),
     ) -> Pace {
-        let more = match self.take_in(say) {
-            Ok(more) => {
-                self.said_here = None;
-                more
-            }
-            Err(what) => {
-                once(&mut self.said_here, Note::Trouble(what), say);
-                false
-            }
-        };
+        let measured = self.measure(wall, say);
+        let taken = self.take_in(say);
+        let more = *taken.as_ref().unwrap_or(&false);
+        match measured.err().or(taken.err()) {
+            Some(what) => once(&mut self.said_here, Note::Trouble(what), say),
+            None => self.said_here = None,
+        }
         let now = Instant::now();
         if let Some(at) = self.not_before
             && now < at
@@ -262,16 +285,59 @@ impl<C: Cloud> Reports<C> {
         }
     }
 
+    /// Looks at the box when it is time, and makes the numbers worth sending entries,
+    /// measured at `wall`.
+    fn measure(&mut self, wall: DateTime<Utc>, say: &mut dyn FnMut(Note)) -> Result<(), String> {
+        let Some(health) = self.health.as_mut() else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        let due = health.due(now);
+        if due.is_empty() {
+            return Ok(());
+        }
+        let readings: Vec<Reading> = due
+            .iter()
+            .filter_map(|(metric, value)| {
+                Some(Reading {
+                    at: wall,
+                    source: BOX_SOURCE.parse().ok()?,
+                    metric: metric.to_string().parse().ok()?,
+                    value: *value,
+                })
+            })
+            .collect();
+        match self.outbox.put(&readings) {
+            Ok(put) => {
+                health.sent(&due, now);
+                let overflow = put.dropped > 0;
+                if overflow && !self.readings_overflow {
+                    say(Note::ReadingsOverflow);
+                }
+                self.readings_overflow = overflow;
+                Ok(())
+            }
+            Err(e) => {
+                // Not kept: the same look is due at the next step.
+                health.look_again();
+                Err(e.to_string())
+            }
+        }
+    }
+
     /// Makes the journal's new lines entries. True when the journal has more.
     fn take_in(&mut self, say: &mut dyn FnMut(Note)) -> Result<bool, String> {
+        let Some(journal) = self.journal.as_deref() else {
+            return Ok(false);
+        };
         let journal_error = |e: std::io::Error| format!("cannot read the engine's journal: {e}");
         let Some(from) = self.outbox.cursor().map_err(|e| e.to_string())? else {
             // A new outbox: what airs from now on.
-            let end = journal::end(&self.journal).map_err(journal_error)?;
+            let end = journal::end(journal).map_err(journal_error)?;
             self.outbox.place(end).map_err(|e| e.to_string())?;
             return Ok(false);
         };
-        let found = journal::read(&self.journal, from, TAKE).map_err(journal_error)?;
+        let found = journal::read(journal, from, TAKE).map_err(journal_error)?;
         if found.cursor == from {
             return Ok(false);
         }
@@ -297,6 +363,33 @@ impl<C: Cloud> Reports<C> {
         Ok(found.more)
     }
 
+    /// Asks the cloud to take these entries.
+    async fn offer(
+        &mut self,
+        wall: DateTime<Utc>,
+        entries: Vec<OutboxEntry>,
+    ) -> Result<OutboxAck, CloudError> {
+        let (box_id, outbox_id) = (
+            self.session.identity().box_id.clone(),
+            self.outbox.id().clone(),
+        );
+        let asked = Instant::now();
+        self.session
+            .ask(wall, async |cloud, token| {
+                // Stamped as the request leaves: signing in first may have taken a while,
+                // and the cloud reads this against its own clock.
+                let waited = chrono::Duration::from_std(asked.elapsed()).unwrap_or_default();
+                let request = OutboxBatch {
+                    box_id: box_id.clone(),
+                    outbox_id: outbox_id.clone(),
+                    sent_at: Timestamp(wall + waited),
+                    entries: entries.clone(),
+                };
+                cloud.outbox(token, &request).await
+            })
+            .await
+    }
+
     /// Sends the next batch and takes the answer in.
     async fn send(
         &mut self,
@@ -314,17 +407,7 @@ impl<C: Cloud> Reports<C> {
             return Ok(Sent::Nothing);
         };
         let count = batch.entries.len();
-        let request = OutboxBatch {
-            box_id: self.session.identity().box_id.clone(),
-            outbox_id: self.outbox.id().clone(),
-            entries: batch.entries,
-        };
-        let answer = self
-            .session
-            .ask(wall, async |cloud, token| {
-                cloud.outbox(token, &request).await
-            })
-            .await;
+        let answer = self.offer(wall, batch.entries).await;
         match answer {
             Ok(ack) if ack.highest_seq > self.outbox.highest_given()? => {
                 // Numbers this outbox never gave: its name was used before (a disk that

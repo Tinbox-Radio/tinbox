@@ -12,6 +12,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     rc::Rc,
+    time::Duration,
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -86,6 +87,10 @@ pub struct Inner {
     pub outboxes: BTreeMap<String, BTreeMap<u64, serde_json::Value>>,
     /// A batch with an entry about one of these items is refused whole.
     pub refused_items: HashSet<String>,
+    /// When each batch that arrived said it left, by the box's clock.
+    pub sent_at: Vec<DateTime<Utc>>,
+    /// Answering a sign-in takes the cloud this long.
+    pub sign_in_takes: Duration,
 }
 
 /// The made-up cloud. Clones are the same cloud, so a test keeps one to look and change.
@@ -110,6 +115,8 @@ impl Default for FakeCloud {
             piece: 1000,
             outboxes: BTreeMap::new(),
             refused_items: HashSet::new(),
+            sent_at: Vec::new(),
+            sign_in_takes: Duration::ZERO,
         })))
     }
 }
@@ -147,6 +154,11 @@ impl FakeCloud {
     /// line.
     pub fn fail(&self, what: &'static str, fault: Fault) {
         self.inner().faults.push_back((what, fault));
+    }
+
+    /// Whatever was still set to fail works again.
+    pub fn works_again(&self) {
+        self.inner().faults.clear();
     }
 
     /// Every token handed out so far stops working.
@@ -290,6 +302,10 @@ impl Cloud for FakeCloud {
 
     async fn token(&self, request: &TokenRequest) -> Result<TokenReply, CloudError> {
         self.begin("token".into())?;
+        let takes = self.inner().sign_in_takes;
+        if !takes.is_zero() {
+            tokio::time::sleep(takes).await;
+        }
         let mut inner = self.inner();
         let signed = inner
             .boxes
@@ -411,6 +427,7 @@ impl Cloud for FakeCloud {
                 code: "entry_not_valid".into(),
             });
         }
+        inner.sent_at.push(batch.sent_at.0);
         let held = inner
             .outboxes
             .entry(batch.outbox_id.to_string())

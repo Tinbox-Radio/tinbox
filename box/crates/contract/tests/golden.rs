@@ -9,10 +9,11 @@
 use std::{fs, path::PathBuf};
 
 use serde::{Serialize, de::DeserializeOwned};
+use tinbox_contract::BOX_SOURCE;
 use tinbox_contract::box_v1::{
-    AirEnding, AirPart, AudioAnalysis, AudioUnreadableReason, BulletinFallback, Challenge,
-    ChallengeRequest, DayLog, EnrolReply, EnrolRequest, FeedEdition, LogEntry, LogStart, Manifest,
-    OutboxAck, OutboxBatch, OutboxEntry, TokenReply, TokenRequest,
+    AirEnding, AirPart, AudioAnalysis, AudioUnreadableReason, BoxMetric, BulletinFallback,
+    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, FeedEdition, LogEntry, LogStart,
+    Manifest, Metric, OutboxAck, OutboxBatch, OutboxEntry, TokenReply, TokenRequest,
 };
 
 fn fixture(name: &str) -> serde_json::Value {
@@ -81,9 +82,58 @@ fn outbox_batch_round_trips_with_every_entry_kind() {
             OutboxEntry::AlarmEntry(_) => "alarm",
         })
         .collect();
-    assert_eq!(kinds, ["as_run", "as_run", "as_run", "reading", "alarm"]);
+    assert_eq!(
+        kinds,
+        ["as_run", "as_run", "as_run", "reading", "reading", "alarm"]
+    );
     // The numbers count within this outbox.
     assert_eq!(b.outbox_id.as_str(), "5f1c0a9e37b24d68");
+    // The box's clock as the batch left.
+    assert_eq!(b.sent_at.0.to_rfc3339(), "2027-01-11T06:59:02.120+00:00");
+}
+
+#[test]
+fn what_a_box_measures_about_itself_has_a_name_the_contract_knows() {
+    let b: OutboxBatch = round_trip("OutboxBatch");
+    let about_itself: Vec<_> = b
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            OutboxEntry::ReadingEntry(reading) if reading.source.as_str() == BOX_SOURCE => {
+                Some(reading)
+            }
+            _ => None,
+        })
+        .collect();
+    let [heat] = about_itself.as_slice() else {
+        panic!(
+            "expected one reading of the box, found {}",
+            about_itself.len()
+        );
+    };
+    assert_eq!(
+        heat.metric.parse::<BoxMetric>().ok(),
+        Some(BoxMetric::TemperatureC)
+    );
+    assert_eq!(heat.metric.as_str(), BoxMetric::TemperatureC.to_string());
+    assert!((heat.value - 61.5).abs() < 1e-9);
+}
+
+#[test]
+fn a_metric_is_named_in_small_letters_digits_and_underscores() {
+    for good in ["disk_free_bytes", "load_1m", "x"] {
+        assert!(good.parse::<Metric>().is_ok(), "{good}");
+    }
+    for bad in [
+        "",
+        "Disk",
+        "1st",
+        "forward power",
+        "temp-c",
+        &"m".repeat(65),
+    ] {
+        assert!(bad.parse::<Metric>().is_err(), "{bad}");
+    }
 }
 
 #[test]
@@ -123,7 +173,7 @@ fn what_aired_says_which_part_of_which_entry_and_how_it_ended() {
 #[test]
 fn outbox_ack_round_trips() {
     let a: OutboxAck = round_trip("OutboxAck");
-    assert_eq!(a.highest_seq, 1005);
+    assert_eq!(a.highest_seq, 1006);
 }
 
 #[test]

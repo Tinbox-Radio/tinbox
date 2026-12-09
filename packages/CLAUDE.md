@@ -35,7 +35,12 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   and `OutboxAck`. An outbox entry is `as_run` (one clip that went on air: which part of which
   log entry, for how long, how it ended), `reading` or `alarm`. Sequence numbers count within
   the batch's `outboxId`, which a box draws anew when it starts counting again, so a new disk
-  never writes over what the old one reported. Keys and signatures are base64url without padding.
+  never writes over what the old one reported. A batch says when it left by the box's own clock
+  (`sentAt`): the cloud reads that against its own clock, which is how a box's clock being off
+  is seen. A reading is one number: a `source` (`BOX_SOURCE`, "box", for the machine itself; a
+  studio device's own name later), a `metric` (small letters, digits, underscores) and a value.
+  What the box measures about itself is the list `BoxMetric`; the box sends numbers and never
+  judges them. Keys and signatures are base64url without padding.
   The fixtures `EnrolRequest.json` and `TokenRequest.json` are a real pair: the public key of the
   Ed25519 key whose 32 bytes are 1 to 32, and that key's signature over the request's own box id
   and nonce. The API's tests check that the cloud takes it and the agent's tests that the box
@@ -72,8 +77,11 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   seen, `revoked_at`) and `box_entry` (everything a box reported, keyed on box, outbox id and
   sequence number, the contract's `OutboxEntry` in `body`). One box per station is on air and
   not revoked (a partial unique index), and no two boxes anywhere share a code. Neither a code
-  nor a private key is ever stored. `box_entry` only grows: what is kept for how long comes with
-  monitoring.
+  nor a private key is ever stored. `box` also holds how far the box's clock was off at its last
+  report (`clock_offset_ms`, ahead is positive, with `clock_checked_at`). `reading_now` is the
+  newest reading per box, source and metric: what the watch and the box's page read, so neither
+  searches `box_entry`. `box_entry` is trimmed by the API's watch (readings after 35 days, the
+  rest after 400); `reading_now` and `play` are not.
 - A feed (`schema/programming.ts`) also says how its bulletin arrives (`source`, the sealed
   `source_secret`, `check_every_min`), when one is good to air (`fresh_rule`, `max_age_min`,
   `lead_min`), what plays without one (`fallback`, `fallback_item_id`) and how the last look at
@@ -271,7 +279,7 @@ The files in `src/` are pure functions only (the same lint rule as the scheduler
 clock. They know nothing of sockets, mail or the database: `apps/api` reads, writes and sends.
 Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
 
-- A check gives a `Finding` about a subject (a box, a feed; later a stream, a device) and a
+- A check gives a `Finding` about a subject (a box, a feed, a stream; later a device) and a
   code: `ok`, `unknown`, or a severity (`warning`, `error`: the contract's and Grid's words)
   with the facts (`AlertDetail`, a Zod union on `code`). A new kind of trouble is a new member
   of that union, its check in `checks.ts` and its words in `words.ts`; nothing else changes.
@@ -298,6 +306,15 @@ Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
   nothing said either way about a stream nobody listened to lately. Down and silent are one
   alert, `stream_off`, whose facts change: an encoder restarting while the stream was silent
   is not a second mail.
+- `health.ts`: what a box's own numbers mean (`healthFindings`, one finding per code in
+  `HEALTH_CODES` for every watched box). `DEFAULT_HEALTH_LIMITS`: disk under 10% free is a
+  warning and under 4 GiB an error (`box_disk_low`); memory under 10% and 4% (`box_memory_low`);
+  85 and 95 degrees (`box_hot`); a clock 5 seconds and a minute off (`box_clock_off`); up for
+  less than a quarter of an hour is `box_restarted`, a warning that is told once and ends by
+  itself. Numbers older than a quarter of an hour, or from the future, are `unknown`: a box
+  that stopped telling is `box_silent`'s to say, and its last numbers are not believed. A
+  standby box is never more than a warning. The limits are the cloud's on purpose: changing one
+  needs no box update.
 - `whoToTell()` and `recipientsOf()` decide who hears; `noticeText()` writes the mail.
 - Example tests per rule next to each file; `reconcile.property.test.ts` checks with fast-check
   against a small model of the store that there is never more than one open alert per subject

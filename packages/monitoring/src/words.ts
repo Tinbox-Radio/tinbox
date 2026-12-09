@@ -62,6 +62,24 @@ const DOWN: Record<StreamDownReason, string> = {
   bad_response: "The stream's server gives an answer Tinbox does not understand.",
 };
 
+/** A size for people: "182 GB", "640 MB". In thousands, the way a disk is sold. */
+export function amount(bytes: number): string {
+  if (bytes >= 999.5e9) return `${(bytes / 1e12).toFixed(bytes < 9.95e12 ? 1 : 0)} TB`;
+  if (bytes >= 999.5e6) return `${(bytes / 1e9).toFixed(bytes < 9.95e9 ? 1 : 0)} GB`;
+  return `${Math.max(0, Math.round(bytes / 1e6))} MB`;
+}
+
+const counted = (count: number, unit: string): string => `${count} ${unit}${count === 1 ? "" : "s"}`;
+
+/** A length of time for people, in its biggest unit: "7 seconds", "3 minutes", "2 hours", "5 days". */
+export function span(ms: number): string {
+  const seconds = Math.round(Math.abs(ms) / 1000);
+  if (seconds < 120) return counted(seconds, "second");
+  if (seconds < 7200) return counted(Math.round(seconds / 60), "minute");
+  if (seconds < 172_800) return counted(Math.round(seconds / 3600), "hour");
+  return counted(Math.round(seconds / 86_400), "day");
+}
+
 /** Why a stream cannot be listened to, in words for whoever looks after it. */
 export const downWords = (reason: StreamDownReason | null): string => DOWN[reason ?? "bad_response"];
 
@@ -115,6 +133,54 @@ export function describe(alert: AlertFacts, now: number, timeZone: string): Aler
       title: `The stream "${name}" cannot be heard`,
       text: `${downWords(detail.reason)} Whoever tries to listen to it gets nothing.`,
       resolved,
+    };
+  }
+  if (detail.code === "box_disk_low") {
+    return {
+      title: `The disk of box "${name}" is nearly full`,
+      text:
+        `${amount(detail.freeBytes)} of ${amount(detail.totalBytes)} is free. A box that runs out of room ` +
+        `fetches no more audio: days ahead arrive with files missing, and those items are passed over on air.`,
+      resolved: `The disk of box "${name}" has room again`,
+    };
+  }
+  if (detail.code === "box_memory_low") {
+    return {
+      title: `Box "${name}" is running out of memory`,
+      text:
+        `${amount(detail.availableBytes)} of ${amount(detail.totalBytes)} is still to be had. A machine without ` +
+        `memory stops programs to get some, and the one that plays may be among them.`,
+      resolved: `Box "${name}" has memory to spare again`,
+    };
+  }
+  if (detail.code === "box_hot") {
+    return {
+      title: `Box "${name}" is running hot`,
+      text:
+        `Its hottest sensor reads ${Math.round(detail.celsius)} °C. A processor slows itself down near 100 °C ` +
+        `and switches off above it. Look at where the box stands: air around it, dust, the room's own heat.`,
+      resolved: `Box "${name}" has cooled down`,
+    };
+  }
+  if (detail.code === "box_restarted") {
+    return {
+      title: `Box "${name}" restarted`,
+      text:
+        `The machine started at ${clockTime(detail.upSince, now, timeZone)}: the power went, someone restarted ` +
+        `it, or it stopped by itself. While it was off, nothing played.`,
+      resolved: `Box "${name}" has kept running since it restarted`,
+    };
+  }
+  if (detail.code === "box_clock_off") {
+    const way = detail.offsetMs < 0 ? "behind" : "ahead";
+    const heard = detail.offsetMs < 0 ? "late" : "early";
+    return {
+      title: `The clock of box "${name}" is off`,
+      text:
+        `It runs ${span(detail.offsetMs)} ${way}. Everything the box starts by the clock (the news at the top of ` +
+        `the hour, a break at its time) is heard that much ${heard}. A box sets its clock over the internet; ` +
+        `look at whether it can reach a time server.`,
+      resolved: `The clock of box "${name}" is right again`,
     };
   }
   return {

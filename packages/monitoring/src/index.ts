@@ -10,6 +10,16 @@ export {
   type WatchLimits,
 } from "./checks.ts";
 export {
+  DEFAULT_HEALTH_LIMITS,
+  HEALTH_CODES,
+  healthFindings,
+  upSince,
+  type BoxHealth,
+  type BoxReading,
+  type HealthCode,
+  type HealthLimits,
+} from "./health.ts";
+export {
   ALERT_CODES,
   AlertDetail,
   isWorse,
@@ -51,4 +61,4 @@ export {
   type StreamRun,
   type WatchedStream,
 } from "./stream.ts";
-export { clockTime, describe, downWords, oneLine, type AlertFacts, type AlertWords } from "./words.ts";
+export { amount, clockTime, describe, downWords, oneLine, span, type AlertFacts, type AlertWords } from "./words.ts";

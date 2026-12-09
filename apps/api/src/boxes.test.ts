@@ -102,8 +102,12 @@ describe("a station's boxes", () => {
     return TokenReply.parse(await reply.json()).token;
   };
   /** Sends entries as a box does: under the outbox they are numbered in. */
-  const send = (as: string, boxId: string, entries: unknown[], outboxId = OUTBOX) =>
-    api.box("POST", "/outbox", { token: as, body: { boxId, outboxId, entries } });
+  /** A batch that leaves a box whose clock is right, unless `sentAt` says otherwise. */
+  const send = (as: string, boxId: string, entries: unknown[], outboxId = OUTBOX, sentAt?: string) =>
+    api.box("POST", "/outbox", {
+      token: as,
+      body: { boxId, outboxId, sentAt: sentAt ?? api.now().toISOString(), entries },
+    });
   /** The main station's play log, oldest first. */
   const plays = async () =>
     z

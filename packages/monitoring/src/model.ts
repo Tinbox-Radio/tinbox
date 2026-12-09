@@ -64,6 +64,8 @@ export type StreamDownReason = (typeof STREAM_DOWN_REASONS)[number];
  *   has passed.
  * - `source_failing`: Tinbox cannot read where a feed's bulletin comes from.
  * - `stream_off`: a public stream cannot be listened to (`down`), or plays without sound (`silent`).
+ * - `box_disk_low`, `box_memory_low`, `box_hot`, `box_restarted`, `box_clock_off`: what a box
+ *   measures about itself says it needs a look (`healthFindings`).
  */
 export const AlertDetail = z.discriminatedUnion("code", [
   z.strictObject({
@@ -94,6 +96,33 @@ export const AlertDetail = z.discriminatedUnion("code", [
     /** The loudest channel's level while silent, in dBFS; null for no signal at all, and when down. */
     levelDbfs: z.number().nullable(),
   }),
+  z.strictObject({
+    code: z.literal("box_disk_low"),
+    /** Of the disk the box keeps its audio on. */
+    freeBytes: z.number().min(0),
+    totalBytes: z.number().min(0),
+  }),
+  z.strictObject({
+    code: z.literal("box_memory_low"),
+    /** What programs can still get without swapping. */
+    availableBytes: z.number().min(0),
+    totalBytes: z.number().min(0),
+  }),
+  z.strictObject({
+    code: z.literal("box_hot"),
+    /** The hottest of the box's sensors, in whole degrees. */
+    celsius: z.number(),
+  }),
+  z.strictObject({
+    code: z.literal("box_restarted"),
+    /** When the machine started, to the minute. */
+    upSince: Instant,
+  }),
+  z.strictObject({
+    code: z.literal("box_clock_off"),
+    /** The box's clock against the cloud's, to the second: ahead when positive. */
+    offsetMs: z.number(),
+  }),
 ]);
 export type AlertDetail = z.infer<typeof AlertDetail>;
 export type AlertCode = AlertDetail["code"];
@@ -103,6 +132,11 @@ export const ALERT_CODES = [
   "bulletin_late",
   "source_failing",
   "stream_off",
+  "box_disk_low",
+  "box_memory_low",
+  "box_hot",
+  "box_restarted",
+  "box_clock_off",
 ] as const satisfies readonly AlertCode[];
 
 /** What one check says about one subject, now. */

@@ -5,8 +5,8 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
 - `crates/engine`: plays the day log. Must keep playing if the agent stops or is updated. See
   "The engine" below.
 - `crates/agent`: the box's only line to the cloud. Today: enrol, sign in, keep the engine's
-  folders in step with the cloud, and report what aired. To come: readings and alarms, handover,
-  updates, devices. See "The agent" below.
+  folders in step with the cloud, report what aired and how the machine itself is doing. To
+  come: studio devices, alarms, handover, updates. See "The agent" below.
 - `crates/control`: what the engine and the agent say to each other, and nothing either of them
   does: the local socket's messages (newline-delimited JSON) and the as-run journal's line and
   file names (`journal.rs`).
@@ -171,10 +171,24 @@ real folder and tokio's paused clock.
   entries read from it, so a line becomes an entry once. The outbox is made new, with a new random
   name (`OutboxId`), on a first start, when it was another box's (`enrol --replace`: what that box
   had to say is dropped), and when the file is no database any more (kept as `outbox.db.broken`).
-  At most 100,000 entries; the oldest go first, counted and said.
-- `reports.rs`: `Reports::step`, next to `Sync::step` with a session of its own: journal into
-  outbox, outbox to the cloud (`POST /outbox`, 500 entries at a time, in the order of their
-  numbers), remove what the answer says the cloud holds. Rules:
+  What aired and readings are counted apart (`light` marks a reading), so numbers that pile up
+  through a long outage never push out what aired: at most 100,000 entries of what aired and
+  20,000 readings; the oldest of each go first, counted and said. The file's format is 2; a
+  format 1 file (before readings) is brought up in place.
+- `vitals.rs`: how the machine is doing. `LinuxMachine` reads `/proc/meminfo`, `/proc/loadavg`,
+  `/proc/uptime`, the hottest of `/sys/class/thermal/thermal_zone*/temp` and the room on the
+  disk the audio is on (`statvfs` of `--media`); what a machine does not say is left out, never
+  made up. `Health` looks once a minute and gives the numbers worth sending: never sent, moved
+  by their step (64 MiB of disk or memory, 3 degrees, a load of 1), or not sent for five minutes.
+  The box measures and never judges: every limit is the cloud's (`@tinbox/monitoring`
+  `health.ts`), so one can change without a box update. Names are the contract's `BoxMetric`.
+- `reports.rs`: `Reports::step`, next to `Sync::step` with a session of its own: the machine's
+  numbers (`watch_health`) and the journal (when there is one) into the outbox, outbox to the
+  cloud (`POST /outbox`, 500 entries at a time, in the order of their numbers), remove what the
+  answer says the cloud holds. Rules:
+  - A reading is stamped with the time of day of the step that measured it. A batch is stamped
+    (`sent_at`) as the request leaves, after any signing in: the cloud measures the box's clock
+    by it.
   - A new outbox reports what airs from then on, never what the journal held before: that was
     another box's, or went up under another name already.
   - No line, or a box the cloud no longer knows: the entries wait (2 s, 4 s ... 5 minutes between
@@ -187,17 +201,18 @@ real folder and tokio's paused clock.
   - An answer below what was sent removes nothing. An answer above any number the outbox ever
     gave means its name was in use (a copied disk): it goes on under a new name.
 - `cli.rs`: the commands, the only reading of the time of day (`time_of_day`), and the stop on
-  SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. With
-  `--journal`, keeping in step and reporting take turns on the one thread (`keep_going`); keeping
-  in step goes first. An outbox that cannot be opened is said once and tried every minute, and the
-  box is kept in step all the same.
+  SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. `run`
+  always reports (how the machine is doing; with `--journal` also what aired): keeping in step
+  and reporting take turns on the one thread (`keep_going`), keeping in step first. `sync`
+  measures nothing and reports only with `--journal`. An outbox that cannot be opened is said
+  once and tried every minute, and the box is kept in step all the same.
 - `tests/http.rs` (real sockets, a scripted server), `tests/with_engine.rs` (the engine reads and
   plays what the agent fetched; the agent reports what the engine wrote down) and
   `apps/api/src/box-agent.test.ts` (the built agent and engine against the real API; CI's
   end-to-end job) are the tests that need more than a made-up clock.
-- Not there yet: readings and alarms in the outbox, the control socket, updates, device
-  monitoring, and a second try for an enrolment whose answer got lost on the way (the code is used
-  up: make a new one in the web app).
+- Not there yet: studio devices (SNMP) and alarms in the outbox, the control socket, updates,
+  and a second try for an enrolment whose answer got lost on the way (the code is used up: make a
+  new one in the web app).
 
 ## The sound card
 

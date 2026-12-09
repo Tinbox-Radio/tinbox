@@ -316,7 +316,8 @@ async fn what_the_engine_played_reaches_the_cloud() {
             keys: Keys::generate().unwrap(),
         },
         data: scratch.join("agent"),
-        journal: journal.clone(),
+        journal: Some(journal.clone()),
+        machine: None,
     };
 
     // The agent is there first: its outbox is new, and reports what airs from now on.

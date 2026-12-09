@@ -360,6 +360,20 @@
       "pattern": "^box_[0-9a-z]{20,32}$",
       "description": "A playout box's id, assigned at enrolment."
     },
+    "BoxMetric": {
+      "title": "BoxMetric",
+      "type": "string",
+      "enum": [
+        "disk_free_bytes",
+        "disk_total_bytes",
+        "memory_available_bytes",
+        "memory_total_bytes",
+        "temperature_c",
+        "load_1m",
+        "uptime_s"
+      ],
+      "description": "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started."
+    },
     "BulletinEntry": {
       "title": "BulletinEntry",
       "type": "object",
@@ -948,6 +962,12 @@
       "additionalProperties": false,
       "description": "GET /box/v1/manifest: everything one box should hold. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. playerVersion is the software the box should run, null to stay as it is. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304."
     },
+    "Metric": {
+      "title": "Metric",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+      "description": "What was measured, with its unit at the end: disk_free_bytes, temperature_c, forward_power_w."
+    },
     "Nonce": {
       "title": "Nonce",
       "type": "string",
@@ -981,6 +1001,9 @@
         "outboxId": {
           "$ref": "#/$defs/OutboxId"
         },
+        "sentAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
         "entries": {
           "minItems": 1,
           "maxItems": 1000,
@@ -993,10 +1016,11 @@
       "required": [
         "boxId",
         "outboxId",
+        "sentAt",
         "entries"
       ],
       "additionalProperties": false,
-      "description": "POST /box/v1/outbox: entries of one outbox, sent in the order of their sequence numbers. Sending an entry again changes nothing."
+      "description": "POST /box/v1/outbox: entries of one outbox, sent in the order of their sequence numbers. Sending an entry again changes nothing. sentAt is the box's clock as the request leaves, by which the cloud sees how far that clock is off."
     },
     "OutboxEntry": {
       "title": "OutboxEntry",
@@ -1039,12 +1063,10 @@
           "$ref": "#/$defs/Timestamp"
         },
         "source": {
-          "type": "string",
-          "minLength": 1
+          "$ref": "#/$defs/ReadingSource"
         },
         "metric": {
-          "type": "string",
-          "minLength": 1
+          "$ref": "#/$defs/Metric"
         },
         "value": {
           "type": "number"
@@ -1058,7 +1080,15 @@
         "metric",
         "value"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "One measurement, at the instant it was taken. A box sends a reading when the value has changed enough to matter and every few minutes while it has not, so the newest reading of a metric is how things stand."
+    },
+    "ReadingSource": {
+      "title": "ReadingSource",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "What a reading is about: 'box' for the box itself, else the id of a device at its station."
     },
     "Seq": {
       "title": "Seq",
