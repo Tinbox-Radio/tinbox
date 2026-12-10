@@ -19,7 +19,7 @@ import {
   type FeedFreshRule,
   type FeedKind,
 } from "@tinbox/db/schema";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, lt } from "drizzle-orm";
 import type { z } from "zod";
 import {
   feedRuleIssues,
@@ -644,18 +644,41 @@ export async function replaceDayTemplate(
   return { before, after: { id: templateId, name: body.name, hours: [...body.hours] } };
 }
 
+/** A day template as it was removed, with the special days that went with it. */
+export interface GoneDayTemplate extends DayTemplateJson {
+  /** The special days before `today` that named it, earliest first. */
+  pastDays: string[];
+}
+
+/**
+ * Removes a day template nothing plays any more. The special days that are over go with it:
+ * nothing is planned for them and nobody is shown them, so nobody could take them out first.
+ * The week or a special day from `today` on still holds it: the database refuses that.
+ */
 export async function deleteDayTemplate(
   tx: Tx,
   orgId: string,
   stationId: string,
   templateId: string,
-): Promise<DayTemplateJson | null> {
+  today: string,
+): Promise<GoneDayTemplate | null> {
   const [before] = await readDayTemplates(tx, orgId, stationId, [templateId]);
   if (!before) return null;
+  const over = await tx
+    .delete(specialDay)
+    .where(
+      and(
+        eq(specialDay.orgId, orgId),
+        eq(specialDay.stationId, stationId),
+        eq(specialDay.templateId, templateId),
+        lt(specialDay.day, today),
+      ),
+    )
+    .returning({ day: specialDay.day });
   await tx
     .delete(dayTemplate)
     .where(and(eq(dayTemplate.orgId, orgId), eq(dayTemplate.stationId, stationId), eq(dayTemplate.id, templateId)));
-  return before;
+  return { ...before, pastDays: over.map((row) => row.day).toSorted() };
 }
 
 export interface WeekJson {

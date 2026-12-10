@@ -16,6 +16,7 @@ import {
   atHint,
   blankClock,
   bodyOf,
+  byAnother,
   categoryChoices,
   choicesOf,
   clockProblems,
@@ -148,7 +149,7 @@ export function ClockEditor({
   const wrong = tried && hasClockProblems(problems);
   const nameTaken = nameRefused(save.error);
   // Somebody else saved it meanwhile; our own save is read again before the form closes, and is not that.
-  const since = was !== undefined && clock !== undefined && clock.updatedAt !== was.updatedAt && !save.isSuccess;
+  const since = was !== undefined && clock !== undefined && clock.updatedAt !== was.updatedAt && byAnother(save.status);
 
   return (
     <form

@@ -1333,6 +1333,12 @@ test("clocks: the station's clocks, and one clock place by place as it lies in t
   await shot(page, "clock-new-viewer-light");
   await page.getByRole("link", { name: "Open the clocks" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/clocks`);
+
+  // The week is theirs to read as well: the days are counted, and nothing offers to change them.
+  await clocksAndWeek(page).getByRole("link", { name: "Week" }).click();
+  await expect(rowsOf(page, "The days a week is made of")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "Days" }).getByText("2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Change|Remove|Take|New day|Add a special day)/ })).toHaveCount(0);
 });
 
 test("clocks: the week hour by hour, the days it is made of and the special days", async ({ page }) => {
@@ -1626,6 +1632,232 @@ test("clocks: a clock is made place by place with its hour sketched as it grows,
   await bare.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/clocks`);
   await expect(page.getByText("This station has no clocks yet")).toBeVisible();
+});
+
+/** One stretch of a day's form, by its place in the day. */
+const stretchOf = (within: Locator, number: number) =>
+  within.getByRole("group", { name: `Stretch ${number}`, exact: true });
+
+/** A day as the Week page's tables name it: "Wed 16 Dec 2026". */
+const fullDaySaid = (day: string): string => `${weekDaySaid(day)} ${dateParts(day)["year"] ?? ""}`;
+
+test("clocks: a day is made stretch by stretch, the week is said anew, and a special day is added, changed and taken out, by who programmes the station", async ({
+  page,
+}) => {
+  const today = inBrussels(await programmeIsMade(page)).day;
+  await page.goto(`/o/${scene.org.slug}/s/dune/clocks/week`);
+  await signIn(page, scene.owner, scene.password);
+  const weekPanel = page.getByRole("region", { name: "The week" });
+  const daysPanel = page.getByRole("region", { name: "Days" });
+  const specialPanel = page.getByRole("region", { name: "Special days" });
+  const timetable = rowsOf(page, "Which clock plays in which hour of the week");
+  const headers = page
+    .getByRole("table", { name: "Which clock plays in which hour of the week" })
+    .getByRole("columnheader");
+  const days = rowsOf(page, "The days a week is made of");
+  const special = rowsOf(page, "Days that play another day than their weekday's");
+  await expect(days).toHaveCount(2);
+
+  // A new day: one stretch over all of it, and no clock yet, which it says.
+  await daysPanel.getByRole("button", { name: "New day" }).click();
+  const form = page.getByRole("form", { name: "New day" });
+  await expect(form.getByRole("group", { name: /^Stretch \d+$/ })).toHaveCount(1);
+  await expect(stretchOf(form, 1)).toContainText("00:00");
+  await expect(stretchOf(form, 1)).toContainText("until midnight · 24 hours");
+  await expect(form.getByText("24 hours of this day have no clock")).toBeVisible();
+  await form.getByRole("button", { name: "Make the day" }).click();
+  await expect(form.getByRole("alert").filter({ hasText: "Give the day a name." })).toBeVisible();
+  await form.getByLabel("Name").fill("Holiday");
+  // The clocks that are put away are not offered.
+  await expect(stretchOf(form, 1).getByLabel("Plays").getByRole("option")).toHaveText(["No clock", "Daytime", "Night"]);
+  await stretchOf(form, 1).getByLabel("Plays").selectOption({ label: "Night" });
+  await expect(form.getByText(/of this day ha(s|ve) no clock/)).toHaveCount(0);
+
+  // A stretch more starts an hour after the last; its hour and its clock are chosen.
+  await form.getByRole("button", { name: "Add a stretch" }).click();
+  await expect(stretchOf(form, 2).getByLabel("From", { exact: true })).toHaveValue("1");
+  await stretchOf(form, 2).getByLabel("From", { exact: true }).selectOption({ label: "09:00" });
+  await stretchOf(form, 2).getByLabel("Plays").selectOption({ label: "Daytime" });
+  await expect(stretchOf(form, 1)).toContainText("until 09:00 · 9 hours");
+  await expect(stretchOf(form, 2)).toContainText("until midnight · 15 hours");
+
+  // A stretch whose hour lies before another's moves to its place in the day, and the keyboard stays with it.
+  await form.getByRole("button", { name: "Add a stretch" }).click();
+  await expect(stretchOf(form, 3).getByLabel("From", { exact: true })).toHaveValue("10");
+  await expect(form.getByText("14 hours of this day have no clock")).toBeVisible();
+  // An hour another stretch starts at is not offered.
+  await expect(
+    stretchOf(form, 3).getByLabel("From", { exact: true }).getByRole("option", { name: "09:00" }),
+  ).toHaveCount(0);
+  await stretchOf(form, 3).getByLabel("From", { exact: true }).focus();
+  await stretchOf(form, 3).getByLabel("From", { exact: true }).selectOption({ label: "05:00" });
+  await expect(stretchOf(form, 2).getByLabel("From", { exact: true })).toHaveValue("5");
+  await expect(stretchOf(form, 2).getByLabel("From", { exact: true })).toBeFocused();
+  await expect(stretchOf(form, 2)).toContainText("until 09:00 · 4 hours");
+  await expect(stretchOf(form, 3).getByLabel("From", { exact: true })).toHaveValue("9");
+  await expect(form.getByText("4 hours of this day have no clock")).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "day-new-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await form.getByRole("button", { name: "Remove the stretch from 05:00" }).click();
+  await expect(form.getByRole("group", { name: /^Stretch \d+$/ })).toHaveCount(2);
+  await expect(form.getByText(/of this day ha(s|ve) no clock/)).toHaveCount(0);
+  await expect(form).toContainText("Once it is made, the week or a special day can name it");
+  await form.getByRole("button", { name: "Make the day" }).click();
+  await expect(form).toHaveCount(0);
+
+  // The day is listed, in no use yet: only such a day can be removed.
+  await expect(days).toHaveCount(3);
+  const holiday = days.filter({ hasText: "Holiday" });
+  await expect(holiday).toContainText("Not in use");
+  await expect(holiday).toContainText("Night 00 to 09 · Daytime 09 to 24");
+  await expect(holiday.getByRole("button", { name: "Remove Holiday" })).toBeVisible();
+  await expect(days.filter({ hasText: "Weekday" }).getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+
+  // A name another day has is the API's to refuse, at the name.
+  await daysPanel.getByRole("button", { name: "New day" }).click();
+  await form.getByLabel("Name").fill("weekend");
+  await form.getByRole("button", { name: "Make the day" }).click();
+  await expect(
+    form.getByRole("alert").filter({ hasText: "This name is in use already at this station." }),
+  ).toBeVisible();
+  await form.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(days).toHaveCount(3);
+
+  // The week said anew: the table shows it as the form has it, before anything is saved.
+  await weekPanel.getByRole("button", { name: "Change the week" }).click();
+  const week = page.getByRole("form", { name: "Change the week" });
+  await expect(week.getByLabel("Monday").locator("option:checked")).toHaveText("Weekday");
+  await expect(week.getByLabel("Sunday").locator("option:checked")).toHaveText("Weekend");
+  await week.getByLabel("Sunday").selectOption({ label: "Holiday" });
+  await expect(headers.nth(7)).toContainText("Holiday");
+  await expect(timetable.first().getByRole("cell").nth(7)).toContainText("00 to 09");
+  await week.getByLabel("Saturday").selectOption({ label: "No day" });
+  await expect(headers.nth(6)).toContainText("No day");
+  await expect(page.getByText("24 hours of the week have no clock")).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "week-change-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Nothing is saved yet: the days are used as they were.
+  await expect(holiday).toContainText("Not in use");
+  await week.getByLabel("Saturday").selectOption({ label: "Weekend" });
+  await expect(page.getByText(/of the week ha(s|ve) no clock/)).toHaveCount(0);
+  await week.getByRole("button", { name: "Save" }).click();
+  await expect(week).toHaveCount(0);
+  await expect(headers.nth(7)).toContainText("Holiday");
+  await expect(holiday).toContainText("Sunday");
+  await expect(holiday.getByRole("button", { name: "Remove Holiday" })).toHaveCount(0);
+  await expect(days.filter({ hasText: "Weekend" })).toContainText("Saturday, and 1 special day");
+
+  // The day is changed: its form says who plays it, and the week follows.
+  await holiday.getByRole("button", { name: "Change Holiday" }).click();
+  const change = page.getByRole("form", { name: "Change Holiday" });
+  await expect(change).toContainText("Sunday plays this day. Hours that are planned already keep their plan");
+  await expect(change.getByLabel("Name")).toHaveValue("Holiday");
+  await stretchOf(change, 2).getByLabel("From", { exact: true }).selectOption({ label: "08:00" });
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(holiday).toContainText("Night 00 to 08 · Daytime 08 to 24");
+  await expect(timetable.first().getByRole("cell").nth(7)).toContainText("00 to 08");
+
+  // A special day: what the date plays as things stand is said while it is chosen.
+  const wednesday = dayPlus(today, 2);
+  const friday = dayPlus(today, 11);
+  await expect(special).toHaveCount(1);
+  await specialPanel.getByRole("button", { name: "Add a special day" }).click();
+  const add = page.getByRole("form", { name: "Add a special day" });
+  await add.getByRole("button", { name: "Add the special day" }).click();
+  await expect(add.getByRole("alert").filter({ hasText: "Choose a date." })).toBeVisible();
+  await expect(add.getByRole("alert").filter({ hasText: "Choose the day it plays." })).toBeVisible();
+  await add.getByLabel("Date").fill(dayPlus(today, -1));
+  await expect(add.getByRole("alert").filter({ hasText: "That day is over." })).toBeVisible();
+  await add.getByLabel("Date").fill(friday);
+  await expect(add).toContainText('A special day already, playing "Weekend": saving changes it.');
+  await add.getByLabel("Date").fill(wednesday);
+  await expect(add).toContainText('A Wednesday, which plays "Weekday" in the week.');
+  await add.getByLabel("Plays the day").selectOption({ label: "Weekday" });
+  await expect(add).toContainText("That is what a Wednesday plays anyway.");
+  await add.getByLabel("Plays the day").selectOption({ label: "Holiday" });
+  await expect(add.getByText("That is what a Wednesday plays anyway.")).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "special-day-add-light");
+  await add.getByRole("button", { name: "Add the special day" }).click();
+  await expect(add).toHaveCount(0);
+  await expect(special).toHaveCount(2);
+  await expect(special.nth(0)).toContainText(fullDaySaid(wednesday));
+  await expect(special.nth(0)).toContainText("Holiday");
+  await expect(holiday).toContainText("Sunday, and 1 special day");
+
+  // It plays another day after all, and is taken out again after being asked.
+  await special
+    .nth(0)
+    .getByRole("button", { name: `Change ${fullDaySaid(wednesday)}` })
+    .click();
+  const other = page.getByRole("form", { name: `Change ${fullDaySaid(wednesday)}` });
+  await expect(other.getByLabel("Date")).toHaveCount(0);
+  await other.getByLabel("Plays the day").selectOption({ label: "Weekend" });
+  await other.getByRole("button", { name: "Save" }).click();
+  await expect(other).toHaveCount(0);
+  await expect(special.nth(0)).toContainText("Weekend");
+  await special
+    .nth(0)
+    .getByRole("button", { name: `Take ${fullDaySaid(wednesday)} out` })
+    .click();
+  const taken = page.getByRole("region", { name: `Take ${fullDaySaid(wednesday)} out of the special days?` });
+  await expect(taken).toContainText('It plays "Weekday" again, as every Wednesday.');
+  await taken.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(taken).toHaveCount(0);
+  await special
+    .nth(0)
+    .getByRole("button", { name: `Take ${fullDaySaid(wednesday)} out` })
+    .click();
+  await taken.getByRole("button", { name: "Take it out" }).click();
+  await expect(special).toHaveCount(1);
+  await expect(special).toContainText(fullDaySaid(friday));
+
+  // On a phone and in the dark the day's form keeps to the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await days.filter({ hasText: "Weekend" }).getByRole("button", { name: "Change Weekend" }).click();
+  const weekend = page.getByRole("form", { name: "Change Weekend" });
+  await expect(weekend.getByRole("group", { name: /^Stretch \d+$/ })).toHaveCount(3);
+  await expect(weekend).toContainText("Saturday plays this day, and so does 1 special day.");
+  await noOverflow(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "day-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "day-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Saving a form that says what the day says sends nothing, and closes it.
+  await weekend.getByRole("button", { name: "Save" }).click();
+  await expect(weekend).toHaveCount(0);
+
+  // The week as it was, and the day nothing plays any more is removed after being asked.
+  await weekPanel.getByRole("button", { name: "Change the week" }).click();
+  await week.getByLabel("Sunday").selectOption({ label: "Weekend" });
+  await week.getByRole("button", { name: "Save" }).click();
+  await expect(week).toHaveCount(0);
+  await expect(days.filter({ hasText: "Weekend" })).toContainText("Saturday and Sunday, and 1 special day");
+  await expect(holiday).toContainText("Not in use");
+  await holiday.getByRole("button", { name: "Remove Holiday" }).click();
+  const gone = page.getByRole("region", { name: 'Remove "Holiday"?' });
+  await expect(gone).toContainText("Nothing plays this day, so no hour changes.");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "day-remove-light");
+  await gone.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(days).toHaveCount(2);
+  await expect(page.getByText(/of the week ha(s|ve) no clock/)).toHaveCount(0);
+
+  // A station without a clock is led to making one first: a day names clocks.
+  await page.goto(`/o/${scene.org.slug}/s/polder/clocks/week`);
+  await expect(page.getByText("No day is set up yet")).toBeVisible();
+  await expect(page.getByText("A day names clocks, so the station needs a clock first.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "New day" })).toHaveCount(0);
+  await page.getByRole("link", { name: "New clock" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/clocks/new`);
 });
 
 test("rules: what a station's rotation goes by, and what is always so", async ({ page }) => {

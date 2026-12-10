@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Api, CallOptions } from "./client.ts";
+import { Anything, type Api, type CallOptions } from "./client.ts";
 import { ItemKind, NotPlayable } from "./library.ts";
 import { Start } from "./schedule.ts";
 
@@ -158,3 +158,52 @@ export const saveClock = (
   body: ClockBody,
 ): Promise<Clock> =>
   api.send("PUT", `/api/orgs/${orgId}/stations/${stationId}/clocks/${encodeURIComponent(clockId)}`, body, Clock);
+
+/** A day template as it is saved: whole, with the clock of each of its 24 hours. */
+export interface DayBody {
+  name: string;
+  hours: (string | null)[];
+}
+
+const daysOf = (orgId: string, stationId: string): string => `/api/orgs/${orgId}/stations/${stationId}/day-templates`;
+
+export const makeDay = (api: Api, orgId: string, stationId: string, body: DayBody): Promise<DayTemplate> =>
+  api.send("POST", daysOf(orgId, stationId), body, DayTemplate);
+
+export const saveDay = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  templateId: string,
+  body: DayBody,
+): Promise<DayTemplate> =>
+  api.send("PUT", `${daysOf(orgId, stationId)}/${encodeURIComponent(templateId)}`, body, DayTemplate);
+
+/** Removes a day template nothing plays. One the week or a special day to come names is refused (`in_use`). */
+export const removeDay = (api: Api, orgId: string, stationId: string, templateId: string): Promise<unknown> =>
+  api.send("DELETE", `${daysOf(orgId, stationId)}/${encodeURIComponent(templateId)}`, undefined, Anything);
+
+const Week = z.object({ days: z.array(z.string().nullable()).length(7) });
+
+/** Says anew which day template plays on Monday to Sunday; null for a weekday without one. */
+export const saveWeek = async (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  days: readonly (string | null)[],
+): Promise<(string | null)[]> =>
+  (await api.send("PUT", `/api/orgs/${orgId}/stations/${stationId}/week`, { days }, Week)).days;
+
+export const SpecialDay = z.object({ day: z.iso.date(), templateId: z.string() });
+export type SpecialDay = z.infer<typeof SpecialDay>;
+
+const specialOf = (orgId: string, stationId: string, day: string): string =>
+  `/api/orgs/${orgId}/stations/${stationId}/special-days/${encodeURIComponent(day)}`;
+
+/** Makes a date a special day, or says anew which day template it plays. */
+export const saveSpecialDay = (api: Api, orgId: string, stationId: string, special: SpecialDay): Promise<SpecialDay> =>
+  api.send("PUT", specialOf(orgId, stationId, special.day), { templateId: special.templateId }, SpecialDay);
+
+/** The date plays its weekday's day again. */
+export const removeSpecialDay = (api: Api, orgId: string, stationId: string, day: string): Promise<unknown> =>
+  api.send("DELETE", specialOf(orgId, stationId, day), undefined, Anything);

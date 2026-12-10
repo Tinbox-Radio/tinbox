@@ -13,6 +13,7 @@ import {
   atOf,
   awayWords,
   blankClock,
+  byAnother,
   bodyOf,
   categoryChoices,
   choicesOf,
@@ -474,6 +475,14 @@ describe("the words of the form", () => {
       ),
     ).toBeUndefined();
     expect(nameRefused(new Error("no"))).toBeUndefined();
+  });
+
+  test("a change that shows while our own save is under way is ours, not somebody else's", () => {
+    // The page reads the station again before a save is called done: that reading shows our change.
+    expect(byAnother("pending")).toBe(false);
+    expect(byAnother("success")).toBe(false);
+    expect(byAnother("idle")).toBe(true);
+    expect(byAnother("error")).toBe(true);
   });
 });
 
