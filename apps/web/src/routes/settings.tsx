@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, createRoute } from "@tanstack/react-router";
 import { Alert, Badge, Button, EmptyState, FormField, Mono, Panel, Tab, Tabs } from "@tinbox/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
-import type { Station } from "../api/orgs.ts";
+import type { OrgHome, Station } from "../api/orgs.ts";
 import { changeBox, makeBox, newBoxCode, revokeBox, type Box, type BoxWithCode } from "../api/system.ts";
 import { useApi } from "../app/context.tsx";
 import { boxesQuery, stationKey } from "../app/queries.ts";
@@ -38,9 +38,12 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *   .../settings/streams   the public streams Tinbox listens to (`settings-streams.tsx`)
  *   .../settings/devices   the studio devices the box on air reads (`settings-devices.tsx`)
  *   .../settings/alerts    who is told about the station's alerts (`settings-alerts.tsx`)
+ *   .../settings/people    who is in the organisation, and what they may do at its stations
+ *                          (`settings-people.tsx`)
  *
  * Each page is for who holds what it needs at the station (`boxes.manage`,
- * `monitoring.manage`); everybody else sees how things fare on the Devices screen. The API
+ * `monitoring.manage`); everybody else sees how things fare on the Devices screen. The people
+ * are the organisation's (`org.manage`: its owners), and the same at every station. The API
  * decides what a change does; a page asks before each change that the station counts on. A
  * box's code is in the answer that made it and nowhere after, so the screen shows it until it
  * is put away and keeps it nowhere else.
@@ -62,43 +65,62 @@ export const MANAGE_BOXES = "boxes.manage";
 /** Who holds this at a station says what Tinbox watches there, and who hears of it. */
 export const MANAGE_MONITORING = "monitoring.manage";
 
+/** Who holds this in the organisation says who is in it, and what they may do at its stations. */
+export const MANAGE_ORG = "org.manage";
+
 /** Where a station's settings are, page by page. */
 export const SETTINGS = "/o/$org/s/$station/settings";
 export const SETTINGS_STREAMS = "/o/$org/s/$station/settings/streams";
 export const SETTINGS_DEVICES = "/o/$org/s/$station/settings/devices";
 export const SETTINGS_ALERTS = "/o/$org/s/$station/settings/alerts";
+export const SETTINGS_PEOPLE = "/o/$org/s/$station/settings/people";
 
 /** The first page stays the open one only at its own address: every other page lies below it. */
 const ITSELF = { exact: true } as const;
 
 /** The pages of the settings a person has, side by side. One page alone is no row of pages. */
-function SettingsPages({ station }: { station: Station }) {
+function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
   const params = stationRoute.useParams();
   const boxes = station.permissions.includes(MANAGE_BOXES);
   const watching = station.permissions.includes(MANAGE_MONITORING);
-  if (!boxes || !watching) return null;
+  const people = home.permissions.includes(MANAGE_ORG);
+  // What is watched is three pages; the boxes and the people are one each.
+  if ((boxes ? 1 : 0) + (watching ? 3 : 0) + (people ? 1 : 0) < 2) return null;
   return (
     <Tabs aria-label="The pages of Settings">
-      <Tab asChild>
-        <Link to={SETTINGS} params={params} activeOptions={ITSELF}>
-          Boxes
-        </Link>
-      </Tab>
-      <Tab asChild>
-        <Link to={SETTINGS_STREAMS} params={params}>
-          Streams
-        </Link>
-      </Tab>
-      <Tab asChild>
-        <Link to={SETTINGS_DEVICES} params={params}>
-          Studio devices
-        </Link>
-      </Tab>
-      <Tab asChild>
-        <Link to={SETTINGS_ALERTS} params={params}>
-          Who is told
-        </Link>
-      </Tab>
+      {boxes && (
+        <Tab asChild>
+          <Link to={SETTINGS} params={params} activeOptions={ITSELF}>
+            Boxes
+          </Link>
+        </Tab>
+      )}
+      {watching && (
+        <>
+          <Tab asChild>
+            <Link to={SETTINGS_STREAMS} params={params}>
+              Streams
+            </Link>
+          </Tab>
+          <Tab asChild>
+            <Link to={SETTINGS_DEVICES} params={params}>
+              Studio devices
+            </Link>
+          </Tab>
+          <Tab asChild>
+            <Link to={SETTINGS_ALERTS} params={params}>
+              Who is told
+            </Link>
+          </Tab>
+        </>
+      )}
+      {people && (
+        <Tab asChild>
+          <Link to={SETTINGS_PEOPLE} params={params}>
+            People
+          </Link>
+        </Tab>
+      )}
     </Tabs>
   );
 }
@@ -114,30 +136,39 @@ export function SettingsStep() {
 }
 
 /**
- * A page of the settings: the frame around it, the row of pages, and the page itself for who
- * holds what it needs. Everybody else is told whose it is and led to the devices.
+ * A page of the settings: the frame around it, the row of the pages the person has, and the
+ * page itself for who holds what it needs. Everybody else is told whose it is: the page's own
+ * words (`refused`), or that the settings are an admin's, with the way to the devices.
  */
 export function SettingsScreen({
   needs,
+  of = "station",
   page,
+  refused,
   children,
 }: {
   needs: string;
+  /** Where `needs` is held: at the station, or in the organisation for what its stations share. */
+  of?: "station" | "organisation";
   /** The page's own name in the trail; none for the first page. */
   page?: string;
+  /** What who lacks `needs` is shown instead of the page. */
+  refused?: ReactNode;
   children: (station: Station) => ReactNode;
 }) {
   const station = useStation();
+  const home = useOrgHome();
   const params = stationRoute.useParams();
   if (station === null) return <NotFound />;
   const steps = page === undefined ? ["Settings"] : [<SettingsStep key="settings" />, page];
+  const held = (of === "station" ? station.permissions : home.permissions).includes(needs);
   return (
     <StationScreen station={station} steps={steps}>
-      {station.permissions.includes(needs) ? (
-        <>
-          <SettingsPages station={station} />
-          {children(station)}
-        </>
+      <SettingsPages station={station} home={home} />
+      {held ? (
+        children(station)
+      ) : refused !== undefined ? (
+        refused
       ) : (
         <Panel>
           <EmptyState

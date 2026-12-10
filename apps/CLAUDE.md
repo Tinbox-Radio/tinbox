@@ -137,11 +137,13 @@
   link to each other without importing each other.
 - A station's settings (`src/routes/settings.tsx`, `.../settings`, in the menu only for who
   holds `boxes.manage` or `monitoring.manage`; everybody else is told so and led to the
-  devices). The settings have pages (`Tabs`): the boxes, `.../settings/streams`,
-  `.../settings/devices` and `.../settings/alerts`. A page is a file of its own
-  (`settings-streams.tsx`, `settings-devices.tsx`, `settings-alerts.tsx`) inside
-  `SettingsScreen`, which names the permission the page needs and shows the page, or that the
-  settings are an admin's. Its first page is
+  devices). The settings have pages (`Tabs`, each shown to who holds what it needs): the boxes,
+  `.../settings/streams`, `.../settings/devices`, `.../settings/alerts` and
+  `.../settings/people`. A page is a file of its own (`settings-streams.tsx`,
+  `settings-devices.tsx`, `settings-alerts.tsx`, `settings-people.tsx`) inside
+  `SettingsScreen`, which names the permission the page needs (at the station, or
+  `of="organisation"` for what the stations share) and shows the page, or whose it is: the
+  page's own words (`refused`), else that the settings are an admin's. Its first page is
   the boxes: add one, rename it, say which one is on air, give a new code, take its access
   away. The API decides what a change does; the words around it are in
   `src/lib/box-words.ts`: where a box stands between being made and playing (`setupWords`),
@@ -182,6 +184,25 @@
   community, and the form forgets it once the device is saved. A device nothing is known of
   says who would read it (`unreadWords`: the box on air once a machine has enrolled as it, or
   that there is none).
+  The people page is the organisation's and its owners' (`org.manage` of `home.permissions`),
+  the same at every station, as the library is: everyone in the organisation with what they
+  may do, the invitations that are out, and a form to invite somebody
+  (`src/api/people.ts`, `src/lib/people-words.ts`). Somebody is an owner or a member
+  (`SegmentedControl`), and a member holds roles station by station, several at one station if
+  need be (a `CheckField` per role in a `fieldset` per station). The API replaces all of a
+  member's roles at once, so the form holds every role and sends them all (`sentOf`: none for
+  an owner, who needs none; a role at a station the page does not know is sent back as it
+  was). Roles are offered at the stations that are not put away, and at one that is while the
+  person still holds a role there. What a change means is said before it is saved
+  (`changeNotes`), the organisation's only owner cannot be made a member (`changeProblem`; the
+  API refuses it too, `last_owner`), and nobody removes themselves: another owner does. An
+  invitation of a member without a role is not sent (`inviteProblem`: they would see nothing);
+  whether an address is one, and that its person is in already, the API says, under the field
+  (`emailSaid`). One invitation is out per address: "Send again" invites the address anew as
+  what the invitation said (`againOf`), which ends the earlier link. After any change
+  everything read about the organisation is asked again, the organisation itself first
+  (`usePeopleChanged`): who gave up being an owner has lost the page before anything on it is
+  asked again.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the

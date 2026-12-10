@@ -5,6 +5,7 @@ import {
   Badge,
   Brand,
   Button,
+  CheckField,
   Choice,
   ChoiceList,
   ContentMark,
@@ -342,6 +343,21 @@ describe("components", () => {
     expect(wrong).toContain('aria-invalid="true"');
     expect(wrong).toContain('<p class="tb-form-error" id="model-note" role="alert">Pick a model.</p>');
     expect(wrong).not.toContain("As it says on the device.");
+  });
+
+  test("CheckField is the browser's own checkbox with a label that ticks it, and its hint tied to it", () => {
+    const plain = html(<CheckField label="Programmer" id="programmer" defaultChecked />);
+    expect(plain).toBe(
+      '<div class="tb-check"><input type="checkbox" id="programmer" checked=""/><label for="programmer">Programmer</label></div>',
+    );
+    const hinted = html(<CheckField label="Viewer" id="viewer" hint="Changes nothing." disabled />);
+    expect(hinted).toContain('<input type="checkbox" id="viewer" aria-describedby="viewer-note" disabled=""/>');
+    expect(hinted).toContain('<span class="tb-check-hint" id="viewer-note">Changes nothing.</span>');
+    // Without an id it makes one, so the label still ticks the box.
+    const made = html(<CheckField label="Ad sales" />);
+    const id = /<input type="checkbox" id="([^"]+)"/.exec(made)?.[1];
+    expect(id).toBeDefined();
+    expect(made).toContain(`<label for="${id}">Ad sales</label>`);
   });
 
   test("FormField makes an id of its own when it is given none", () => {
