@@ -331,7 +331,7 @@ test("a link to choose a password that is used up says so, and offers a new one"
   await expect(heading(page, "Forgot your password?")).toBeVisible();
 });
 
-test("the screens fit a phone", async ({ page }) => {
+test("the screens fit a phone, where the menu is folded away behind a button", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
   await signIn(page, scene.owner, scene.password);
@@ -340,7 +340,55 @@ test("the screens fit a phone", async ({ page }) => {
   // Nothing sticks out at the side.
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // The menu is folded away, so the screen starts right under the brand.
+  const opens = page.getByRole("button", { name: "Menu" });
+  await expect(opens).toHaveAttribute("aria-expanded", "false");
+  await expect(menu(page)).toBeHidden();
+  const startsAt = await page.getByRole("main").evaluate((main) => main.getBoundingClientRect().top);
+  expect(startsAt).toBeLessThan(140);
   await shot(page, "alerts-phone-light");
+
+  // The button opens it under the brand, with the station, the screens and who is signed in.
+  await opens.click();
+  await expect(opens).toHaveAttribute("aria-expanded", "true");
+  await expect(menu(page).getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Radio Dune: choose another station" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "owner: your account" })).toBeVisible();
+  await shot(page, "menu-phone-light");
+
+  // A link of it leads on, and the menu is folded again on the screen it led to.
+  await menu(page).getByRole("link", { name: "Devices" }).click();
+  await expect(heading(page, "Devices")).toBeVisible();
+  await expect(opens).toHaveAttribute("aria-expanded", "false");
+  await expect(menu(page)).toBeHidden();
+
+  // So does the link to the screen that is open already, and the button itself.
+  await opens.click();
+  await menu(page).getByRole("link", { name: "Devices" }).click();
+  await expect(menu(page)).toBeHidden();
+  await opens.click();
+  await expect(menu(page)).toBeVisible();
+  await opens.click();
+  await expect(menu(page)).toBeHidden();
+
+  // Going back with the menu open leaves it behind.
+  await opens.click();
+  await expect(menu(page)).toBeVisible();
+  await page.goBack();
+  await expect(heading(page, "Alerts")).toBeVisible();
+  await expect(menu(page)).toBeHidden();
+
+  // Another station is chosen in the menu too, and that folds it as well.
+  await opens.click();
+  await page.getByRole("button", { name: "Radio Dune: choose another station" }).click();
+  await page.getByRole("menuitem", { name: "All stations" }).click();
+  await expect(heading(page, "Stations")).toBeVisible();
+  await expect(menu(page)).toBeHidden();
+
+  // Beside the page, on a wide screen, the menu is always there and has no button.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(menu(page)).toBeVisible();
+  await expect(opens).toBeHidden();
 });
 
 test("a viewer reads an alert and who was told, but cannot say they have seen it", async ({ page }) => {
@@ -675,7 +723,7 @@ test("schedule: the hours of a day, and one hour as it is planned, entry by entr
   // On a phone the hours are a short list that scrolls, with the open hour in sight.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(planRow(page, "Harbour Wall")).toBeVisible();
-  // The page's menu stands above all this on a phone, so it is the list's own box that counts.
+  // On a phone the page is longer than the screen, so it is the list's own box that counts.
   await expect.poll(() => showsInItsList(hoursOfDay(page).filter({ hasText: `${next.hh}:00` }))).toBe(true);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

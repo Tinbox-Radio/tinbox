@@ -12,6 +12,9 @@
   `/o/$org/s/$station/<screen>`. `$org` and `$station` are slugs. A station's screens are listed
   in `src/app/pages.ts`; the sidebar offers a screen only once it is there, and only to who holds
   one of the permissions it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
+  On a phone the sidebar is folded to the brand and a "Menu" button (`Frame` of Grid, which
+  `OrgFrame` tells the path that is open): a screen starts at the top of the phone however many
+  screens the menu lists.
 - A station's alerts (`src/routes/alerts.tsx`): `.../alerts` is what is open, with "I have seen
   it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time
   (the two are `Tabs`, as every screen with pages of its own);

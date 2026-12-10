@@ -230,12 +230,12 @@ describe("components", () => {
     expect(out).toMatch(/data-state="on"[^>]*>Music</);
   });
 
-  test("Frame puts the sidebar beside the top bar and the page", () => {
+  test("Frame puts the sidebar beside the top bar and the page, folded behind a button for a narrow screen", () => {
     const out = html(
       <Frame
+        head={<Brand />}
         sidebar={
           <>
-            <Brand />
             <Nav aria-label="Main">
               <NavGroup label="Live">
                 <NavItem href="/on-air" current>
@@ -251,9 +251,18 @@ describe("components", () => {
         <Page>Now playing</Page>
       </Frame>,
     );
-    expect(out).toStartWith('<div class="tb-frame"><aside class="tb-sidebar"><div class="tb-brand">');
+    expect(out).toStartWith(
+      '<div class="tb-frame"><aside class="tb-sidebar"><div class="tb-sidebar-head"><div class="tb-brand">',
+    );
+    // The button says that the rest is folded away, and names what it opens.
+    const opens =
+      /<button class="tb-button tb-sidebar-toggle" data-variant="secondary" type="button" aria-expanded="false" aria-controls="([^"]+)">Menu<svg class="tb-icon"/.exec(
+        out,
+      );
+    expect(opens).not.toBeNull();
+    expect(out).toContain(`</button></div><div id="${opens?.[1]}" class="tb-sidebar-body"><nav class="tb-nav"`);
     expect(out).toContain('<div class="tb-nav-group"><div class="tb-nav-label">Live</div>');
-    expect(out).toContain('<div class="tb-sidebar-foot">Station admin</div></aside><div class="tb-frame-main">');
+    expect(out).toContain('<div class="tb-sidebar-foot">Station admin</div></div></aside><div class="tb-frame-main">');
     expect(out).toContain('<header class="tb-topbar"><nav aria-label="You are here">');
     expect(out).toContain('<main class="tb-page">Now playing</main>');
   });

@@ -412,9 +412,9 @@ function FrameExample() {
     >
       <div className="pv-frame">
         <Frame
+          head={<Brand />}
           sidebar={
             <>
-              <Brand />
               <StationMenu fill />
               <Nav aria-label="Example of a sidebar">
                 <NavGroup label="Live">

@@ -1,15 +1,56 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import { useId, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { Button } from "./Button.tsx";
+import { Icon } from "./Icon.tsx";
 
 export interface FrameProps extends HTMLAttributes<HTMLDivElement> {
-  /** What stands at the left of every screen: the brand, the station switcher, the navigation. */
+  /**
+   * What names the app at the top of the sidebar, such as the `Brand`. On a narrow screen it is
+   * all of the sidebar that stays in sight, beside the button that opens the rest.
+   */
+  head: ReactNode;
+  /** The rest of the sidebar: the station switcher, the navigation, who is signed in. */
   sidebar: ReactNode;
+  /** The address of the screen that is open: a menu opened on a narrow screen folds away when it changes. */
+  at?: string;
 }
 
-/** The frame around every screen of an app: a sidebar and, beside it, a top bar over a page. */
-export function Frame({ sidebar, className, children, ...rest }: FrameProps) {
+/**
+ * The frame around every screen of an app: a sidebar and, beside it, a top bar over a page.
+ * On a narrow screen the sidebar lies on top and is folded to its head: "Menu" opens the rest,
+ * and following a link folds it again.
+ */
+export function Frame({ head, sidebar, at = "", className, children, ...rest }: FrameProps) {
+  const body = useId();
+  // The menu is open for the address it was opened at. On another screen it is folded again,
+  // with no effect to run and nothing to dispose.
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  const open = openAt === at;
+  // The link to the screen that is open changes no address, so a link that is followed says so itself.
+  const followed = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest("a") !== null) setOpenAt(null);
+  };
+
   return (
     <div className={className ? `tb-frame ${className}` : "tb-frame"} {...rest}>
-      <aside className="tb-sidebar">{sidebar}</aside>
+      <aside className="tb-sidebar">
+        <div className="tb-sidebar-head">
+          {head}
+          <Button
+            className="tb-sidebar-toggle"
+            aria-expanded={open}
+            aria-controls={body}
+            onClick={() => setOpenAt(open ? null : at)}
+          >
+            Menu
+            <Icon name="chevronDown" />
+          </Button>
+        </div>
+        {/* The links are what a person works, by hand or by key; the body only hears that one was followed. */}
+        {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+        <div id={body} className="tb-sidebar-body" data-open={open ? "" : undefined} onClick={followed}>
+          {sidebar}
+        </div>
+      </aside>
       <div className="tb-frame-main">{children}</div>
     </div>
   );

@@ -5,6 +5,7 @@ import {
   createRoute,
   notFound,
   redirect,
+  useLocation,
   useMatches,
   useNavigate,
   useParams,
@@ -110,12 +111,15 @@ function OrgFrame() {
   const home = useOrgHome();
   const params = useParams({ strict: false });
   const station = home.stations.find((one) => one.slug === params.station) ?? null;
+  // On a phone the menu is folded away, and folds again on the screen a link of it led to.
+  const at = useLocation({ select: (location) => location.pathname });
 
   return (
     <Frame
+      at={at}
+      head={<Brand />}
       sidebar={
         <>
-          <Brand />
           <StationSwitcher home={home} station={station} />
           <Nav aria-label="Main">
             {station === null ? (
