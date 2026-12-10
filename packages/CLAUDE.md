@@ -30,9 +30,15 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   field, for one file to send; the browser holds the file, so empty it by resetting its form),
   `TextAreaField` (the browser's own textarea as a field, for a text of several lines such as
   an address or a note; three lines high unless `rows` says otherwise),
+  `HourPicker` (the 24 hours of a day, any of which can be chosen: a Radix toggle group, so
+  one stop for the Tab key and the arrow keys from hour to hour; 24 in a row, twelve under
+  1100 px, six under 480; `marked` sets hours apart for something they lack and
+  `markedWords` says what to a screen reader; a marked hour that is chosen reads as a
+  warning, so say beside it what the marked hours lack),
   `EmptyState`,
   and `Stage` for a screen that stands alone (sign in). A screen never has an `h1` of its own
-  besides the one of `Trail` or `Stage`.
+  besides the one of `Trail` or `Stage`. A field whose input is `disabled` stands back (muted
+  text on the subtle ground): it keeps what it holds and is not asked for now.
 - An `Alert` is read out by a screen reader the moment it shows (an error at once). One of a
   list the page is about, such as a station's open alerts, is `quiet`: content, not news.
 - `Progress` (a thin track that fills, with `marks` along it), `HourBar` (an hour as a strip

@@ -448,6 +448,13 @@
 .tb-field input::placeholder {
   color: var(--tb-text-muted);
 }
+/* A field that is not asked for now keeps what it holds and stands back. */
+.tb-field:has(input:disabled) {
+  background: var(--tb-subtle);
+}
+.tb-field input:disabled {
+  color: var(--tb-text-muted);
+}
 
 /* ---------- Navigation ---------- */
 .tb-nav {
@@ -854,6 +861,61 @@
   color: var(--tb-text-muted);
   font-size: var(--tb-type-label-size);
   line-height: var(--tb-type-label-line);
+}
+
+/* ---------- Hour picker ---------- */
+.tb-hours {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+}
+.tb-hour {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: var(--tb-size-control-sm);
+  padding: 0;
+  border: var(--tb-hairline) solid var(--tb-line-strong);
+  border-radius: var(--tb-radius-badge);
+  background: var(--tb-surface);
+  color: var(--tb-text-secondary);
+  font-family: var(--tb-font-mono);
+  font-size: var(--tb-type-mono-size);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.tb-hour:hover {
+  background: var(--tb-hover);
+}
+.tb-hour[data-marked] {
+  border-style: dashed;
+  background: var(--tb-subtle);
+  color: var(--tb-text-muted);
+}
+.tb-hour[data-state="on"] {
+  border-color: var(--tb-primary);
+  background: var(--tb-primary);
+  color: var(--tb-on-primary);
+}
+.tb-hour[data-marked][data-state="on"] {
+  border-style: solid;
+  border-color: var(--tb-warning);
+  background: var(--tb-warning-soft);
+  color: var(--tb-warning);
+}
+.tb-hour:disabled {
+  cursor: default;
+}
+@media (max-width: 1100px) {
+  .tb-hours {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .tb-hours {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 
 /* ---------- Initials ---------- */

@@ -14,6 +14,7 @@ import {
   FormField,
   Frame,
   HourBar,
+  HourPicker,
   Initials,
   LiveBadge,
   Menu,
@@ -229,6 +230,31 @@ describe("components", () => {
       />,
     );
     expect(out).toMatch(/data-state="on"[^>]*>Music</);
+  });
+
+  test("HourPicker is 24 buttons, each pressed or not, named by what the hours are of", () => {
+    const hours = Array.from({ length: 24 }, (_, hour) => hour === 7 || hour === 23);
+    const marked = Array.from({ length: 24 }, (_, hour) => hour < 6 || hour === 23);
+    const out = html(
+      <HourPicker aria-label="Monday" hours={hours} marked={marked} markedWords="no break" onToggle={() => {}} />,
+    );
+    // Radix calls a group of toggles a toolbar: the arrow keys go from one to the next.
+    expect(out).toStartWith('<div dir="ltr" role="toolbar" class="tb-hours" aria-label="Monday"');
+    expect(out.match(/class="tb-hour"/g)).toHaveLength(24);
+    expect(out).toMatch(/<button[^>]*aria-pressed="true"[^>]*data-state="on"[^>]*aria-label="Monday 07"[^>]*>07</);
+    expect(out).toMatch(/<button[^>]*aria-pressed="false"[^>]*data-state="off"[^>]*aria-label="Monday 08"[^>]*>08</);
+    expect(out).toMatch(
+      /<button[^>]*aria-pressed="false"[^>]*aria-label="Monday 00, no break"[^>]*data-marked=""[^>]*>00</,
+    );
+    expect(out).toMatch(
+      /<button[^>]*aria-pressed="true"[^>]*aria-label="Monday 23, no break"[^>]*data-marked=""[^>]*>23</,
+    );
+    expect(out.match(/data-marked=""/g)).toHaveLength(7);
+
+    const plain = html(<HourPicker aria-label="Every day" hours={[]} onToggle={() => {}} disabled />);
+    expect(plain).not.toContain('aria-pressed="true"');
+    expect(plain).not.toContain("data-marked");
+    expect(plain.match(/ disabled=""/g)).toHaveLength(24);
   });
 
   test("Frame puts the sidebar beside the top bar and the page, folded behind a button for a narrow screen", () => {

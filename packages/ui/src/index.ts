@@ -12,6 +12,7 @@ export * from "./components/FileField.tsx";
 export * from "./components/FormField.tsx";
 export * from "./components/Frame.tsx";
 export * from "./components/HourBar.tsx";
+export * from "./components/HourPicker.tsx";
 export * from "./components/Icon.tsx";
 export * from "./components/Initials.tsx";
 export * from "./components/Menu.tsx";

@@ -15,6 +15,7 @@ import {
   FormField,
   Frame,
   HourBar,
+  HourPicker,
   HeadCell,
   Initials,
   LiveBadge,
@@ -215,6 +216,7 @@ function TypeAndShape() {
 
 function Components() {
   const [filter, setFilter] = useState<"all" | "music" | "breaks">("all");
+  const [hours, setHours] = useState(() => Array.from({ length: 24 }, (_, hour) => hour >= 7 && hour <= 18));
   return (
     <div className="pv-grid">
       <Panel title="Buttons">
@@ -249,6 +251,20 @@ function Components() {
             ]}
           />
           <TextField placeholder="Search the library" trailing={<Mono>⌘K</Mono>} />
+        </div>
+      </Panel>
+      <Panel title="Hour picker">
+        <div className="pv-stack">
+          <HourPicker
+            aria-label="Every day"
+            hours={hours}
+            marked={Array.from({ length: 24 }, (_, hour) => hour < 6 || hour === 18)}
+            markedWords="no break"
+            onToggle={(hour) => setHours((was) => was.with(hour, !(was[hour] ?? false)))}
+          />
+          <span className="pv-label">
+            {hours.filter(Boolean).length} hours chosen · the dashed ones have no break, and 18 is chosen all the same
+          </span>
         </div>
       </Panel>
       <Panel title="Progress">
