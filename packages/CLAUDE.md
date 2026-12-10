@@ -134,6 +134,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   special days, rules) and the schedule (`schema/schedule.ts`: hours, entries, the play log) belong
   to a station. Their foreign keys include `station_id` next to `org_id`, so a clock cannot use
   another station's feed. An hour is keyed by its instant; its `revision` goes up with every change.
+  A `play` is of a library item or of a feed's bulletin (`feed_id`), never both; what its box
+  said of it is its `part` and `ending` (`PLAY_PARTS`, `PLAY_ENDINGS`: the contract's `AirPart`
+  and `AirEnding`, which a test of the API holds them to), empty for a play an importer brought.
+  A feed that has been on air is kept by its plays, like an item: it is put away, not deleted.
 - Ads (`schema/ads.ts`): sectors, advertisers, spots (a library item made an advertiser's spot)
   and campaigns belong to the organisation; a campaign's rules and the placements (a spot in a
   break) belong to a station and name its break types. A break is named by its hour, its type and

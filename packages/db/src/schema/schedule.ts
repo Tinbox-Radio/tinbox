@@ -151,8 +151,23 @@ export const scheduleEntry = pgTable(
 );
 
 /**
+ * Which part of the plan a play was, as its box told it (`AirPart` of @tinbox/contract): the
+ * clip of an entry; a bulletin slot's intro, its bulletin (good, or stale), its outro or what
+ * played instead; `filler` is a clip of the emergency list.
+ */
+export const PLAY_PARTS = ["clip", "intro", "bulletin", "stale_bulletin", "outro", "fallback", "filler"] as const;
+export type PlayPart = (typeof PLAY_PARTS)[number];
+export const playPart = pgEnum("play_part", PLAY_PARTS);
+
+/** How a play left the air (`AirEnding` of @tinbox/contract): at its own end, cut, or its file broke. */
+export const PLAY_ENDINGS = ["complete", "trimmed", "failed"] as const;
+export type PlayEnding = (typeof PLAY_ENDINGS)[number];
+export const playEnding = pgEnum("play_ending", PLAY_ENDINGS);
+
+/**
  * What went on air, one row per play: the station's history. Boxes report it; an importer brings
- * the years before Tinbox. Rotation, rights reports and proof of play all read this.
+ * the years before Tinbox. Rotation, rights reports and proof of play all read this. A play is
+ * of a library item or of a feed's bulletin, never of both.
  */
 export const play = pgTable(
   "play",
@@ -160,8 +175,13 @@ export const play = pgTable(
     id: text("id").primaryKey(),
     orgId: orgIdColumn().references(() => org.id),
     stationId: text("station_id").notNull(),
-    /** Empty when what played is not in the library (any more). */
+    /** Empty for a bulletin, and when what played is not in the library (any more). */
     itemId: text("item_id"),
+    /** The feed whose bulletin it was; empty for everything else. */
+    feedId: text("feed_id"),
+    /** What the box said of it; both empty for a play an importer brought. */
+    part: playPart("part"),
+    ending: playEnding("ending"),
     startedAt: timestamptz("started_at").notNull(),
     endedAt: timestamptz("ended_at"),
     /** Who reported it: `box`, or the system an importer read, such as `caliope`. */
@@ -178,10 +198,20 @@ export const play = pgTable(
       foreignColumns: [station.orgId, station.id],
     }),
     foreignKey({ name: "play_item_fk", columns: [t.orgId, t.itemId], foreignColumns: [item.orgId, item.id] }),
+    foreignKey({
+      name: "play_feed_fk",
+      columns: [t.orgId, t.stationId, t.feedId],
+      foreignColumns: [feed.orgId, feed.stationId, feed.id],
+    }),
     index("play_station_item_idx").on(t.orgId, t.stationId, t.itemId, t.startedAt),
     index("play_station_started_idx").on(t.orgId, t.stationId, t.startedAt),
     check("play_ends_after_start", sql`${t.endedAt} >= ${t.startedAt}`),
     check("play_source_filled", sql`${t.source} <> ''`),
+    check("play_item_or_feed", sql`${t.itemId} is null or ${t.feedId} is null`),
+    check(
+      "play_bulletin_has_feed",
+      sql`(${t.feedId} is not null) = coalesce(${t.part} in ('bulletin', 'stale_bulletin'), false)`,
+    ),
     ...tenantPolicies(),
   ],
 );

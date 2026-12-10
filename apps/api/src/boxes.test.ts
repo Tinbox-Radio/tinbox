@@ -25,7 +25,10 @@ const Made = z.object({ box: Box, code: z.string() });
 const Boxes = z.object({ boxes: z.array(Box) });
 const ErrorBody = z.object({ error: z.object({ code: z.string() }) });
 const PlayRow = z.object({
-  item_id: z.string(),
+  item_id: z.string().nullable(),
+  feed_id: z.string().nullable(),
+  part: z.string().nullable(),
+  ending: z.string().nullable(),
   started_at: z.date(),
   ended_at: z.date(),
   source: z.string(),
@@ -110,14 +113,13 @@ describe("a station's boxes", () => {
     });
   /** The main station's play log, oldest first. */
   const plays = async () =>
-    z
-      .array(PlayRow)
-      .parse(
-        await api.t.admin(
-          "select item_id, started_at, ended_at, source, source_ref from play where station_id = $1 order by started_at",
-          [main],
-        ),
-      );
+    z.array(PlayRow).parse(
+      await api.t.admin(
+        `select item_id, feed_id, part::text, ending::text, started_at, ended_at, source, source_ref
+             from play where station_id = $1 order by started_at`,
+        [main],
+      ),
+    );
   /** What the cloud keeps of a box's reports, as "<seq> <kind>". */
   const kept = async (boxId: string) =>
     (
@@ -645,6 +647,8 @@ describe("a station's boxes", () => {
     let edition: string;
     const T0 = "2027-01-11T06:00:00.000Z";
     const after = (ms: number): string => new Date(Date.parse(T0) + ms).toISOString();
+    /** An instant past everything the other tests of this story report. */
+    const later = (seq: number): string => after(4000 * MINUTE + seq * MINUTE);
 
     const aired = (seq: number, over: Record<string, unknown> = {}) => ({
       kind: "as_run",
@@ -678,12 +682,28 @@ describe("a station's boxes", () => {
       expect((await boxNamed(rack.id)).lastSeenAt).toBe(api.now().toISOString());
     });
 
-    test("what aired on the box on air becomes the station's play log: library items only", async () => {
+    test("what aired on the box on air becomes the station's play log: items of the library and bulletins", async () => {
       const rows = await plays();
-      expect(rows.length).toBe(1);
-      expect(rows[0]).toMatchObject({ item_id: songs[1], source: "box", source_ref: `${rack.id}:${OUTBOX}:1` });
+      expect(rows.length).toBe(2);
+      expect(rows[0]).toMatchObject({
+        item_id: songs[1],
+        feed_id: null,
+        part: "clip",
+        ending: "complete",
+        source: "box",
+        source_ref: `${rack.id}:${OUTBOX}:1`,
+      });
       expect(rows[0]?.started_at.toISOString()).toBe(after(3 * MINUTE));
       expect(rows[0]?.ended_at.toISOString()).toBe(after(3 * MINUTE + 178_000));
+      // A bulletin is a play of its feed: which file it was that day is the box's own record.
+      expect(rows[1]).toMatchObject({
+        item_id: null,
+        feed_id: news,
+        part: "bulletin",
+        ending: "complete",
+        source_ref: `${rack.id}:${OUTBOX}:2`,
+      });
+      expect(rows[1]?.started_at.toISOString()).toBe(after(6 * MINUTE));
     });
 
     test("sending it again changes nothing", async () => {
@@ -693,10 +713,10 @@ describe("a station's boxes", () => {
       ]);
       expect(OutboxAck.parse(await reply.json())).toEqual({ highestSeq: 4 });
       expect((await kept(rack.id)).length).toBe(4);
-      expect((await plays()).length).toBe(1);
+      expect((await plays()).length).toBe(2);
       // Also when the box sends something else under a number the cloud already holds.
       await send(token, rack.id, [aired(1, { itemId: songs[5] })]);
-      expect((await plays()).map((row) => row.item_id)).toEqual(songs.slice(1, 2));
+      expect((await plays()).map((row) => row.item_id)).toEqual([songs[1] ?? "", null]);
     });
 
     test("the emergency list counts as played; what is no item of the library, or never sounded, does not", async () => {
@@ -708,8 +728,14 @@ describe("a station's boxes", () => {
       ]);
       expect(OutboxAck.parse(await reply.json())).toEqual({ highestSeq: 8 });
       expect((await plays()).map((row) => row.source_ref)).toEqual(
-        [1, 5, 8].map((seq) => `${rack.id}:${OUTBOX}:${seq}`),
+        [1, 2, 5, 8].map((seq) => `${rack.id}:${OUTBOX}:${seq}`),
       );
+      expect((await plays()).map((row) => [row.part, row.ending])).toEqual([
+        ["clip", "complete"],
+        ["bulletin", "complete"],
+        ["filler", "trimmed"],
+        ["intro", "complete"],
+      ]);
       expect((await kept(rack.id)).length).toBe(8);
     });
 
@@ -717,7 +743,7 @@ describe("a station's boxes", () => {
       await send(token, rack.id, [aired(20)]);
       const late = await send(token, rack.id, [aired(12), aired(13)]);
       expect(OutboxAck.parse(await late.json())).toEqual({ highestSeq: 20 });
-      expect((await plays()).length).toBe(6);
+      expect((await plays()).length).toBe(7);
     });
 
     test("a clip that goes on air is kept as told, and is a play only once it has ended", async () => {
@@ -794,6 +820,34 @@ describe("a station's boxes", () => {
       expect(OutboxAck.parse(await reply.json())).toEqual({ highestSeq: 1099 });
       expect((await kept(rack.id)).length).toBe(15 + 1000);
       expect((await send(token, rack.id, [...entries, aired(1100)])).status).toBe(400);
+    });
+
+    test("a bulletin is a play of its feed, an old one too; what names no bulletin of the station is none", async () => {
+      const before = (await plays()).length;
+      const bulletin = { itemId: edition, editionId: edition };
+      const reply = await send(
+        token,
+        rack.id,
+        [
+          aired(3, { ...bulletin, at: later(3), part: "stale_bulletin", playedMs: 61_000, ending: "trimmed" }),
+          // An edition the station does not have.
+          aired(4, { at: later(4), part: "bulletin", itemId: "fed_none", editionId: "fed_none" }),
+          // The part and the edition do not agree: a bulletin that says it is a clip, a clip that says it is a bulletin.
+          aired(5, { ...bulletin, at: later(5), part: "clip" }),
+          aired(6, { at: later(6), part: "bulletin" }),
+          aired(7, { at: later(7), part: "outro", itemId: songs[3] }),
+        ],
+        NEW_DISK,
+      );
+      expect(OutboxAck.parse(await reply.json())).toEqual({ highestSeq: 7 });
+      const rows = (await plays()).slice(before);
+      expect(rows.map((row) => [row.item_id, row.feed_id, row.part, row.ending])).toEqual([
+        [null, news, "stale_bulletin", "trimmed"],
+        [songs[3] ?? "", null, "outro", "complete"],
+      ]);
+      expect(rows[0]?.ended_at.getTime()).toBe(Date.parse(later(3)) + 61_000);
+      // Everything it said is kept as it said it, also what is no play.
+      expect((await kept(rack.id)).length).toBe(15 + 1000 + 5);
     });
   });
 
