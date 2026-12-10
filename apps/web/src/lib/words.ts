@@ -44,6 +44,12 @@ export const levelWords = (level: Level): LevelWords => LEVELS[level];
 /** "1 alert", "3 alerts": a count with its noun. */
 export const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+/** Things in a row, as a sentence names them: "Ada", "Ada and Bo", "Ada, Bo and Cy". */
+export function listed(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+}
+
 /** Why a library item cannot go on air as it is: the judgement a day's log is made with. */
 export type NotPlayable = "no_audio" | "bad_file" | "no_length" | "unknown_item";
 

@@ -1,5 +1,5 @@
 import type { Recipients, Severity } from "../api/monitoring.ts";
-import { counted } from "./words.ts";
+import { counted, listed } from "./words.ts";
 
 /**
  * Who is told about a station's alerts, as a form: one choice per person who can see the
@@ -46,12 +46,6 @@ export function chosenOf(choices: readonly Choice[]): { userId: string; minSever
 export const sameChoices = (one: readonly Choice[], other: readonly Choice[]): boolean =>
   one.length === other.length &&
   one.every((choice, at) => choice.userId === other[at]?.userId && choice.wants === other[at]?.wants);
-
-/** Names in a row: "Ada", "Ada and Bo", "Ada, Bo and Cy". */
-function listed(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
-}
 
 /** How things stand, in a line for the panel's head: "2 people are told". */
 export function toldWords(reply: Recipients): string {

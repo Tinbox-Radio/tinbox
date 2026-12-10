@@ -2163,7 +2163,7 @@ test("settings: a stream is added by its address and listened to at once, change
   // The settings have pages; the boxes are the first of them.
   await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
   await signIn(page, scene.owner, scene.password);
-  await expect(settingsPages(page).getByRole("link")).toHaveText(["Boxes", "Streams", "Who is told"]);
+  await expect(settingsPages(page).getByRole("link")).toHaveText(["Boxes", "Streams", "Studio devices", "Who is told"]);
   await expect(settingsPages(page).getByRole("link", { name: "Boxes" })).toHaveAttribute("aria-current", "page");
   await settingsPages(page).getByRole("link", { name: "Streams" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/settings/streams`);
@@ -2299,6 +2299,155 @@ test("settings: a stream is added by its address and listened to at once, change
   await shot(page, "settings-streams-empty-light");
 });
 
+/** A station's studio devices as its settings list them, one item each. */
+const devicesSetUp = (page: Page) =>
+  page.getByRole("list", { name: "The station's studio devices" }).getByRole("listitem");
+const deviceSetUp = (page: Page, name: string) =>
+  page.getByRole("list", { name: "The station's studio devices" }).getByRole("listitem", { name, exact: true });
+
+test("settings: a studio device is added by its model, address and community, changed, and let go after being asked", async ({
+  page,
+}) => {
+  // The box tells about the station's UPS again: what it said hours ago says nothing of now.
+  await happens(page, "studio");
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
+  await signIn(page, scene.owner, scene.password);
+  await settingsPages(page).getByRole("link", { name: "Studio devices" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/settings/devices`);
+  await expect(heading(page, "Studio devices")).toBeVisible();
+  await expect(settingsPages(page).getByRole("link", { name: "Studio devices" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  // The device that is read: where the box finds it and how it asks, and nothing of its community.
+  const list = page.getByRole("region", { name: "Studio devices" });
+  await expect(list).toContainText("1 device");
+  await expect(devicesSetUp(page)).toHaveCount(1);
+  const ups = deviceSetUp(page, "UPS in the rack");
+  await expect(ups.getByText("Answers", { exact: true })).toBeVisible();
+  await expect(ups).toContainText("UPS (standard UPS-MIB), at 192.168.1.104");
+  await expect(ups).toContainText("every 30 seconds, over SNMP v2c");
+  await expect(page.getByText("made-up-for-tests")).toHaveCount(0);
+
+  // A device needs a name, a model, an address and a community: what is missing is said, and nothing is sent.
+  const adding = page.getByRole("region", { name: "Add a device" });
+  await adding.getByRole("button", { name: "Add the device" }).click();
+  await expect(adding.getByText("Give the device a name.")).toBeVisible();
+  await expect(adding.getByText("Pick the model of the device.")).toBeVisible();
+  await expect(adding.getByText("Give the device's IP address, such as 192.168.1.101.")).toBeVisible();
+  await expect(adding.getByText("Give the community the device answers to.")).toBeVisible();
+
+  // The model says what to switch on at the device, and what the box reads of it.
+  await adding.getByLabel("Name").fill("Transmitter");
+  await adding.getByLabel("Model").selectOption({ label: "Any SNMP device" });
+  await expect(adding.getByText("Pick the model of the device.")).toHaveCount(0);
+  await expect(adding).toContainText("Switch on the device's SNMP agent (version 1 or 2c)");
+  await expect(adding).toContainText(
+    "The box reads its time since its SNMP agent started. An alert is raised when the device stops answering.",
+  );
+  // A name is no address: the box must find the device when the line is down.
+  await adding.getByLabel("Address").fill("transmitter.radiodune.test");
+  await expect(adding.getByText("Give the device's IP address, such as 192.168.1.101.")).toBeVisible();
+  await adding.getByLabel("Port").fill("0");
+  await expect(adding.getByText("A port is a number from 1 to 65535.")).toBeVisible();
+  await adding.getByLabel("Port").fill("1161");
+  await adding.getByLabel("Seconds between looks").fill("2");
+  await expect(adding.getByText("From 5 to 300 seconds.")).toBeVisible();
+  await adding.getByLabel("Seconds between looks").fill("60");
+
+  // Which address a device can have, and what a community may look like, the API says for each field.
+  await adding.getByLabel("Address").fill("127.0.0.1");
+  await adding.getByLabel("Community").fill(" made-up-too");
+  await adding.getByRole("button", { name: "Add the device" }).click();
+  await expect(adding.getByText("This address is the box itself.")).toBeVisible();
+  await expect(adding.getByText("There is a space at the start or the end.")).toBeVisible();
+  await expect(devicesSetUp(page)).toHaveCount(1);
+  await adding.getByLabel("Address").fill("192.168.1.110");
+  await expect(adding.getByText("This address is the box itself.")).toHaveCount(0);
+  await adding.getByLabel("Community").fill("made-up-too");
+
+  // Added: nothing is known of it until the box on air has asked it, and its community is gone from the page.
+  await adding.getByRole("button", { name: "Add the device" }).click();
+  const transmitter = deviceSetUp(page, "Transmitter");
+  await expect(transmitter.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(transmitter).toContainText("Any SNMP device, at 192.168.1.110:1161");
+  await expect(transmitter).toContainText("every minute, over SNMP v2c");
+  await expect(transmitter).toContainText("Studio rack has not asked it yet.");
+  await expect(list).toContainText("2 devices");
+  await expect(adding.getByLabel("Name")).toHaveValue("");
+  await expect(adding.getByLabel("Community")).toHaveValue("");
+  await expect(adding.getByLabel("Model")).toHaveValue("");
+  await expect(adding.getByLabel("Port")).toHaveValue("161");
+  await shot(page, "settings-devices-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "settings-devices-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(transmitter).toBeVisible();
+  await noOverflow(page);
+  await shot(page, "settings-devices-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Changed: the form starts as the device stands, but for its community, which is never given out.
+  await transmitter.getByRole("button", { name: "Change" }).click();
+  await expect(transmitter.getByRole("button", { name: "Stop reading" })).toHaveCount(0);
+  const name = page.getByLabel("Name of Transmitter");
+  await expect(name).toHaveValue("Transmitter");
+  await expect(page.getByLabel("Model of Transmitter")).toHaveValue("snmp-generic");
+  await expect(page.getByLabel("Address of Transmitter")).toHaveValue("192.168.1.110");
+  await expect(page.getByLabel("Port of Transmitter")).toHaveValue("1161");
+  await expect(page.getByLabel("Community of Transmitter")).toHaveValue("");
+  await expect(transmitter).toContainText("Leave it empty to keep the one that is stored.");
+  await name.fill("UPS in the rack");
+  await transmitter.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(transmitter.getByText("Another device of this station has this name.")).toBeVisible();
+  await name.fill("Transmitter at the mast");
+  await expect(transmitter.getByText("Another device of this station has this name.")).toHaveCount(0);
+  // Another port is another place to ask: the box starts over, and the form says so first.
+  await expect(transmitter).not.toContainText("The box starts over with this device");
+  await page.getByLabel("Port of Transmitter").fill("161");
+  await expect(transmitter).toContainText("The box starts over with this device");
+  await shot(page, "settings-devices-change-light");
+  await transmitter.getByRole("button", { name: "Save", exact: true }).click();
+  const moved = deviceSetUp(page, "Transmitter at the mast");
+  await expect(moved).toContainText("Any SNMP device, at 192.168.1.110");
+  await expect(moved).not.toContainText(":1161");
+  await expect(deviceSetUp(page, "Transmitter")).toHaveCount(0);
+  await expect(page.getByLabel("Name of Transmitter")).toHaveCount(0);
+  await expect(moved.getByRole("button", { name: "Change" })).toBeVisible();
+
+  // Let go, after being asked what that means.
+  await moved.getByRole("button", { name: "Stop reading" }).click();
+  const forStop = page.getByRole("region", { name: "Stop reading Transmitter at the mast?" });
+  await expect(forStop).toContainText("it leaves the Devices screen");
+  await forStop.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(forStop).toHaveCount(0);
+  await expect(devicesSetUp(page)).toHaveCount(2);
+  await moved.getByRole("button", { name: "Stop reading" }).click();
+  await forStop.getByRole("button", { name: "Stop reading" }).click();
+  await expect(devicesSetUp(page)).toHaveCount(1);
+  await expect(list).toContainText("1 device");
+  await expect(list).not.toContainText("2 devices");
+
+  // The Devices screen tells the same story.
+  await menu(page).getByRole("link", { name: "Devices", exact: true }).click();
+  await expect(heading(page, "Devices")).toBeVisible();
+  await expect(things(page, "Studio devices")).toHaveCount(1);
+  await expect(things(page, "Studio devices")).toContainText("UPS in the rack");
+
+  // A station that reads no device leads who may change that from its devices to this page.
+  await page.goto(`/o/${scene.org.slug}/s/polder/devices`);
+  await page.getByRole("link", { name: "Add a device" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/settings/devices`);
+  await expect(heading(page, "Studio devices")).toBeVisible();
+  await expect(page.getByText("No studio device is read")).toBeVisible();
+  await expect(page.getByRole("list", { name: "The station's studio devices" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Add a device" })).toBeVisible();
+  await shot(page, "settings-devices-empty-light");
+});
+
 /** Who can be told about a station's alerts, one item each, and one person's choice. */
 const whoCanBeTold = (page: Page) => page.getByRole("list", { name: "Who can be told" }).getByRole("listitem");
 const told = (page: Page, who: string, what: "Not told" | "Errors" | "Warnings and errors") =>
@@ -2396,6 +2545,11 @@ test("settings: who is no admin of a station has no settings there", async ({ pa
   await expect(page.getByText("The settings are an admin's")).toBeVisible();
   await expect(settingsPages(page)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Add a stream" })).toHaveCount(0);
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings/devices`);
+  await expect(heading(page, "Studio devices")).toBeVisible();
+  await expect(page.getByText("The settings are an admin's")).toBeVisible();
+  await expect(settingsPages(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Add a device" })).toHaveCount(0);
   await page.goto(`/o/${scene.org.slug}/s/dune/settings/alerts`);
   await expect(heading(page, "Who is told")).toBeVisible();
   await expect(page.getByText("The settings are an admin's")).toBeVisible();

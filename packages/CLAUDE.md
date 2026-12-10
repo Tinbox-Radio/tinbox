@@ -22,7 +22,9 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   lies on top), `Trail` (where the screen is; its last step is the page's one `h1`), `Brand`,
   `Nav` with `NavGroup`s, `Switcher` as the trigger of a `Menu` (`MenuItem`, `MenuChoice` for
   one of several, `MenuLabel`, `MenuSeparator`), `Initials` (square for a station, round for a
-  person), `FormField` (label, hint or error, tied together for screen readers), `EmptyState`,
+  person), `FormField` (label, hint or error, tied together for screen readers), `SelectField`
+  (the same around the browser's own select, for one of a list too long or too open for a
+  `SegmentedControl`), `EmptyState`,
   and `Stage` for a screen that stands alone (sign in). A screen never has an `h1` of its own
   besides the one of `Trail` or `Stage`.
 - An `Alert` is read out by a screen reader the moment it shows (an error at once). One of a

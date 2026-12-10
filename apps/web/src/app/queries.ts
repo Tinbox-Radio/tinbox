@@ -9,7 +9,7 @@ import { readOrg } from "../api/orgs.ts";
 import { readProgramme } from "../api/programme.ts";
 import { readScheduleDay } from "../api/schedule.ts";
 import { readMe } from "../api/session.ts";
-import { readBoxes, readDevices, readStreams } from "../api/system.ts";
+import { readBoxes, readDevices, readDrivers, readStreams } from "../api/system.ts";
 import { askAgainIn, screenNow } from "../lib/on-air-words.ts";
 
 const SECOND = 1000;
@@ -154,6 +154,14 @@ export const devicesQuery = (api: Api, orgId: string, stationId: string) =>
     queryKey: [...stationKey(orgId, stationId), "devices"] as const,
     queryFn: ({ signal }) => readDevices(api, orgId, stationId, { signal }),
     refetchInterval: LIVE_EVERY_MS,
+  });
+
+/** The models of studio device Tinbox can read. They change with a release of Tinbox only, so they never go stale by time. */
+export const driversQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "drivers"] as const,
+    queryFn: ({ signal }) => readDrivers(api, orgId, stationId, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
 /**

@@ -32,6 +32,7 @@ import {
   Progress,
   Row,
   SegmentedControl,
+  SelectField,
   SidebarFoot,
   Stage,
   Stat,
@@ -474,6 +475,10 @@ function Forms() {
             defaultValue="Radio Dune"
             error="Another station is called this already."
           />
+          <SelectField label="Model" name="model" defaultValue="ups" hint="What the box reads follows the model.">
+            <option value="ups">UPS (standard UPS-MIB)</option>
+            <option value="other">Any SNMP device</option>
+          </SelectField>
           <div className="pv-row">
             <Button variant="primary" type="submit">
               Save

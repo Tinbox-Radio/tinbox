@@ -20,8 +20,8 @@
 - A station's devices (`src/routes/devices.tsx`, `.../devices`): its boxes with what they
   measure about themselves, the public streams as they were last heard and the studio devices
   with what the box read, for anyone who sees the station; changing them belongs to the
-  settings (boxes and streams are there; studio devices come next), which a station without a box
-  or without a stream points to for who may add one. The screen holds no limit: a box's light is the worst open alert about it
+  settings, which a station that lacks a box, a stream or a device points to for who may add
+  one. The screen holds no limit: a box's light is the worst open alert about it
   (`standingOf`; unknown when the watch is late), a stream's and a device's are the API's
   `state`, a reading carries the driver's level, and each thing links to the alerts about it
   (`alertsAbout` by the alert's `subject`). Its words are in `src/lib/system-words.ts`; sizes
@@ -137,10 +137,11 @@
   link to each other without importing each other.
 - A station's settings (`src/routes/settings.tsx`, `.../settings`, in the menu only for who
   holds `boxes.manage` or `monitoring.manage`; everybody else is told so and led to the
-  devices). The settings have pages (`Tabs`): the boxes, `.../settings/streams` and
-  `.../settings/alerts`. A page is a file of its own (`settings-streams.tsx`,
-  `settings-alerts.tsx`) inside `SettingsScreen`, which names the permission the page needs
-  and shows the page, or that the settings are an admin's. Its first page is
+  devices). The settings have pages (`Tabs`): the boxes, `.../settings/streams`,
+  `.../settings/devices` and `.../settings/alerts`. A page is a file of its own
+  (`settings-streams.tsx`, `settings-devices.tsx`, `settings-alerts.tsx`) inside
+  `SettingsScreen`, which names the permission the page needs and shows the page, or that the
+  settings are an admin's. Its first page is
   the boxes: add one, rename it, say which one is on air, give a new code, take its access
   away. The API decides what a change does; the words around it are in
   `src/lib/box-words.ts`: where a box stands between being made and playing (`setupWords`),
@@ -168,6 +169,19 @@
   owners and the station's admins, so the form starts from who is told as things stand
   (`choicesOf`), says so (`defaultWords`), and says that choosing nobody gives the choice
   back to them (`savingWords`): nobody told at all cannot be.
+  The devices page adds a studio device by its name, its model (a driver of the API's
+  `drivers`, which says what to switch on at the device and what the box reads), its IP
+  address and its community, changes it and ends the reading (after being asked). The form is
+  text until it is checked (`TypedDevice`, `deviceProblems` of `src/lib/device-words.ts`: what
+  shows at a glance); which address a device can have and what a community may look like is
+  the API's to say, in its own words under the field (`issueWords` for `host` and
+  `community`). A community is a secret: it is typed, sent and never comes back, so a form to
+  change a device starts without one and an empty one keeps what is stored (`deviceChange`
+  sends only what differs). The calls that carry one are `mutate()` with nothing, and what is
+  sent is read inside `mutationFn`: nothing TanStack Query keeps of a call ever holds a
+  community, and the form forgets it once the device is saved. A device nothing is known of
+  says who would read it (`unreadWords`: the box on air once a machine has enrolled as it, or
+  that there is none).
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the

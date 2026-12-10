@@ -69,6 +69,19 @@ import {
 } from "../lib/campaign-words.ts";
 import { actsOf, askWords, boxesWords, listedBoxes, setupWords } from "../lib/box-words.ts";
 import {
+  addressWords,
+  askedWords,
+  blankDevice,
+  deviceChange,
+  deviceProblems,
+  devicesWords,
+  newDeviceOf,
+  readsWords,
+  startsOver,
+  typedOf,
+  unreadWords,
+} from "../lib/device-words.ts";
+import {
   chosenClock,
   clockNotes,
   clockRows,
@@ -131,14 +144,18 @@ import {
 import { askForPasswordReset, choosePassword, PASSWORD_MIN, readMe, RESET_PATH, signIn, signOut } from "./session.ts";
 import {
   changeBox,
+  changeDevice,
   changeStream,
+  dropDevice,
   dropStream,
   listenToStream,
   makeBox,
+  makeDevice,
   makeStream,
   newBoxCode,
   readBoxes,
   readDevices,
+  readDrivers,
   readStreams,
   revokeBox,
 } from "./system.ts";
@@ -1728,6 +1745,117 @@ describe("the web app and the API", () => {
     expect((await failure(readRecipients(viewer, scene.orgId, dune.id))).status).toBe(403);
     expect((await failure(writeRecipients(viewer, scene.orgId, dune.id, []))).status).toBe(403);
     expect((await failure(readRecipients(viewer, scene.orgId, polder.id))).status).toBe(404);
+  });
+
+  test("a station's studio devices set up: a model is picked, the API judges address and community, and a community never comes back", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const at = [owner, scene.orgId, polder.id] as const;
+    expect(await readDevices(...at)).toEqual([]);
+
+    // The models Tinbox reads, each with what to do at the device and what the box reads of it.
+    const drivers = await readDrivers(...at);
+    expect(drivers.map((driver) => driver.name).toSorted()).toEqual(["Any SNMP device", "UPS (standard UPS-MIB)"]);
+    const ups = drivers.find((driver) => driver.id === "ups-rfc1628");
+    if (!ups) throw new Error("the UPS driver is one of Tinbox's own");
+    expect(ups.setup).toStartWith("Switch on SNMP");
+    expect(readsWords(ups)).toStartWith("The box reads its power source, battery, time on battery, ");
+    expect(readsWords(ups)).toContain("An alert is raised when the device stops answering, and by its power source, ");
+
+    // What shows at a glance is said before it is sent; which address a device can have, and
+    // what a community may look like, the API says in words for the field.
+    const form = {
+      ...blankDevice(),
+      name: " UPS at the mast ",
+      driver: ups.id,
+      host: "127.0.0.1",
+      community: "made-up-for-tests",
+    };
+    expect(deviceProblems(blankDevice(), drivers)).toHaveProperty("driver");
+    expect(deviceProblems(form, drivers)).toEqual({});
+    const itself = await failure(makeDevice(...at, newDeviceOf(form)));
+    expect(itself.status).toBe(400);
+    expect(issueWords(itself, "host")).toBe("This address is the box itself.");
+    expect(issueWords(itself, "community")).toBeNull();
+    const spaced = await failure(
+      makeDevice(...at, newDeviceOf({ ...form, host: "192.168.7.20", community: " made-up-for-tests" })),
+    );
+    expect(issueWords(spaced, "community")).toBe("There is a space at the start or the end.");
+    expect(issueWords(spaced, "host")).toBeNull();
+    const unread = await failure(
+      makeDevice(...at, newDeviceOf({ ...form, host: "192.168.7.20", driver: "no-such-model" })),
+    );
+    expect([unread.status, unread.code]).toEqual([409, "no_driver"]);
+    expect(await readDevices(...at)).toEqual([]);
+
+    // Added: nothing is known of it until a box on air has asked it, and its community is nowhere in the answer.
+    const made = await makeDevice(...at, newDeviceOf({ ...form, host: " 192.168.7.20 " }));
+    expect(made).toMatchObject({
+      name: "UPS at the mast",
+      driver: "ups-rfc1628",
+      model: "UPS (standard UPS-MIB)",
+      host: "192.168.7.20",
+      port: 161,
+      snmpVersion: "v2c",
+      pollEveryS: 30,
+      state: "unknown",
+      toldAt: null,
+    });
+    expect(JSON.stringify(made)).not.toContain("made-up-for-tests");
+    expect(JSON.stringify(await readDevices(...at))).not.toContain("made-up-for-tests");
+    // This station's boxes: one shut out, one that no machine has enrolled as.
+    expect(unreadWords(made, await readBoxes(...at))).toBe(
+      "No box is on air at this station, so nothing asks this device.",
+    );
+    expect(typedOf(made).community).toBe("");
+    expect(deviceChange(made, typedOf(made))).toBeNull();
+    const taken = await failure(makeDevice(...at, newDeviceOf({ ...form, host: "192.168.7.21" })));
+    expect([taken.status, taken.code]).toEqual([409, "name_taken"]);
+
+    // Changed: only what differs is sent; another community is taken in and not given out.
+    const calmer = deviceChange(made, { ...typedOf(made), name: "UPS under the mast", pollEveryS: "60" });
+    expect(calmer).toEqual({ name: "UPS under the mast", pollEveryS: 60 });
+    const renamed = await changeDevice(...at, made.id, calmer ?? {});
+    expect(renamed).toMatchObject({ id: made.id, name: "UPS under the mast", pollEveryS: 60, host: "192.168.7.20" });
+    expect(askedWords(renamed)).toBe("every minute, over SNMP v2c");
+    const rekeyed = await changeDevice(...at, made.id, { community: "another-made-up" });
+    expect(JSON.stringify(rekeyed)).not.toContain("another-made-up");
+    expect(rekeyed).toEqual(renamed);
+    const moved = deviceChange(renamed, {
+      ...typedOf(renamed),
+      port: "1161",
+      snmpVersion: "v1",
+      driver: "snmp-generic",
+    });
+    expect(startsOver(moved ?? {})).toBe(true);
+    const elsewhere = await changeDevice(...at, made.id, moved ?? {});
+    expect(elsewhere).toMatchObject({ model: "Any SNMP device", port: 1161, snmpVersion: "v1" });
+    expect(addressWords(elsewhere)).toBe("192.168.7.20:1161");
+    const wrong = await failure(changeDevice(...at, made.id, { host: "ups.radiopolder.test" }));
+    expect(issueWords(wrong, "host")).toBe("Give the device's IP address, such as 192.168.1.101.");
+    expect(devicesWords(await readDevices(...at))).toBe("1 device");
+
+    // Let go: no longer listed, and its name is free again.
+    await dropDevice(...at, made.id);
+    expect(await readDevices(...at)).toEqual([]);
+    const again = await makeDevice(...at, newDeviceOf({ ...form, name: "UPS under the mast", host: "192.168.7.20" }));
+    await dropDevice(...at, again.id);
+    expect(await readDevices(...at)).toEqual([]);
+
+    // Setting devices up is the admins': a viewer reads how they fare and the models, and changes nothing.
+    const [theirs] = await readDevices(viewer, scene.orgId, dune.id);
+    if (!theirs) throw new Error("the first station has a UPS");
+    expect((await readDrivers(viewer, scene.orgId, dune.id)).length).toBe(drivers.length);
+    const fine = newDeviceOf({ ...form, host: "192.168.7.20" });
+    expect((await failure(makeDevice(viewer, scene.orgId, dune.id, fine))).status).toBe(403);
+    expect((await failure(changeDevice(viewer, scene.orgId, dune.id, theirs.id, { name: "Mine" }))).status).toBe(403);
+    expect((await failure(dropDevice(viewer, scene.orgId, dune.id, theirs.id))).status).toBe(403);
+    // A device of another station is not there.
+    expect((await failure(changeDevice(...at, theirs.id, { name: "Theirs" }))).status).toBe(404);
+    expect((await failure(dropDevice(...at, "../../me"))).status).toBe(404);
   });
 
   test("nothing became a 500", () => {
