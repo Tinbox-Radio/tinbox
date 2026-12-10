@@ -19,13 +19,38 @@ import {
   Stats,
   Table,
 } from "@tinbox/ui";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
+import type { LibraryItem } from "../api/library.ts";
 import type { Station } from "../api/orgs.ts";
-import { generateDay, regenerateHour, type Schedule, type ScheduleHour } from "../api/schedule.ts";
+import {
+  changeEntry,
+  generateDay,
+  regenerateHour,
+  type EntryChange,
+  type Schedule,
+  type ScheduleEntry,
+  type ScheduleHour,
+} from "../api/schedule.ts";
 import { useApi } from "../app/context.tsx";
 import { scheduleDayQuery, stationKey } from "../app/queries.ts";
 import { clockTime, wallClock } from "../lib/clock.ts";
+import {
+  AGAIN_SAYING,
+  CHANGING_NOTE,
+  entryActsOf,
+  entrySaid,
+  lockWord,
+  SWAP_SAYING,
+  swapItemOf,
+  swapLengthNote,
+  swapNotes,
+  swapOf,
+  swapProblem,
+  swapWords,
+  type EntryActs,
+  type SwapItem,
+} from "../lib/entry-change-words.ts";
 import { lengthWords, markOf } from "../lib/on-air-words.ts";
 import {
   chosenHour,
@@ -48,8 +73,9 @@ import {
   type PlanRow,
 } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
-import { counted, errorWords } from "../lib/words.ts";
+import { counted, errorWords, issueWords } from "../lib/words.ts";
 import { DayBar, dayInAddress } from "./day-bar.tsx";
+import { ItemPicker } from "./item-picker.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
@@ -59,7 +85,9 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  * generator laid it out, entry by entry, with what to look at before it plays.
  *
  * The API plans and this screen shows it. Who may programme the station can have a day without
- * a schedule generated, and an hour that has not started generated again.
+ * a schedule generated, and in an hour that has not started have every pick made again, put
+ * another item of the library in an entry's place, and say which entries stay when the hour is
+ * generated again (`src/lib/entry-change-words.ts`).
  */
 
 /** The address names the day and the hour: `?day=2026-12-08&hour=14`. Anything else in it is not asked for. */
@@ -136,6 +164,18 @@ function useChange<T>(station: Station, work: () => Promise<T>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: work,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: stationKey(home.org.id, station.id) }),
+  });
+}
+
+/** One entry of an hour is changed; everything read about the station is asked again. */
+function useEntryChange(station: Station) {
+  const api = useApi();
+  const home = useOrgHome();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sent: { id: string; change: EntryChange }) =>
+      changeEntry(api, home.org.id, station.id, sent.id, sent.change),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: stationKey(home.org.id, station.id) }),
   });
 }
@@ -289,6 +329,22 @@ function Hours({
 /** A moment on the station's clock, to the second. */
 const toTheSecond = (at: number, timeZone: string): string => wallClock(new Date(at), timeZone).time;
 
+/** What is open in an hour's panel: the question before it is generated again, or the form that replaces an entry. */
+type Open = { what: "again" } | { what: "swap"; id: string } | null;
+
+/** The table's columns, for a row that takes its whole width. */
+const COLUMNS = 7;
+
+/**
+ * Which columns the plan shows goes by the room its own box has, not the window: beside the
+ * sidebar and the hours a wide window leaves the plan less than a narrow one gives it alone.
+ * The lengths show once there is room for them, the artists and the buttons get a column of
+ * their own in a wider box (below that they stand under the title), the categories in the widest.
+ */
+const ROOMY = "hidden @md:table-cell";
+const WIDE = "hidden @2xl:table-cell";
+const WIDEST = "hidden @3xl:table-cell";
+
 /** One hour: its figures, the hour as a strip, what to look at, and every entry in order. */
 function Hour({
   station,
@@ -306,8 +362,16 @@ function Hour({
   const api = useApi();
   const home = useOrgHome();
   const params = stationRoute.useParams();
-  const [asking, setAsking] = useState(false);
+  const [open, setOpen] = useState<Open>(null);
   const again = useChange(station, () => regenerateHour(api, home.org.id, station.id, hour.id));
+  const hold = useEntryChange(station);
+  const entries = new Map(hour.entries.map((entry) => [entry.id, entry]));
+  const start = (next: Open) => {
+    // What the API said to the last change is about that change.
+    if (again.isError) again.reset();
+    if (hold.isError) hold.reset();
+    setOpen(next);
+  };
   const timeZone = station.timezone;
   const span = hourSpanWords(hour, timeZone);
   const standing = hourStanding(hour, now.getTime());
@@ -316,6 +380,10 @@ function Hour({
   const clock = clockWords(hour, view);
   const about = [clock === null ? "No clock" : `Clock ${clock}`, longDayWords(hour.day)];
   const may = station.permissions.includes(EDIT) && standing === "ahead";
+  // An hour that went on air while a question or a form was open takes it along, and so does
+  // an entry that somebody else took out of the hour meanwhile.
+  const asking = may && open?.what === "again";
+  const swapped = may && open?.what === "swap" ? (entries.get(open.id) ?? null) : null;
   return (
     <Panel
       title={
@@ -326,7 +394,7 @@ function Hour({
       actions={
         may &&
         !asking && (
-          <Button size="sm" disabled={again.isPending} onClick={() => setAsking(true)}>
+          <Button size="sm" disabled={again.isPending || hold.isPending} onClick={() => start({ what: "again" })}>
             Regenerate hour
           </Button>
         )
@@ -338,18 +406,18 @@ function Hour({
       {asking && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
           <p className="m-0">
-            Regenerate {span}? Every pick of this hour is made again. What is locked or was placed by hand stays.
+            Regenerate {span}? {AGAIN_SAYING}
           </p>
           <div className="flex gap-2">
             <Button
               variant="primary"
               size="sm"
               disabled={again.isPending}
-              onClick={() => again.mutate(undefined, { onSettled: () => setAsking(false) })}
+              onClick={() => again.mutate(undefined, { onSettled: () => setOpen(null) })}
             >
               {again.isPending ? "Regenerating…" : "Regenerate"}
             </Button>
-            <Button size="sm" disabled={again.isPending} onClick={() => setAsking(false)}>
+            <Button size="sm" disabled={again.isPending} onClick={() => setOpen(null)}>
               Keep it as it is
             </Button>
           </div>
@@ -358,6 +426,11 @@ function Hour({
       {again.isError && (
         <div className="border-b border-line p-4">
           <Alert tone="error" title={errorWords(again.error)} />
+        </div>
+      )}
+      {hold.isError && (
+        <div className="border-b border-line p-4">
+          <Alert tone="error" title={issueWords(hold.error, "") ?? errorWords(hold.error)} />
         </div>
       )}
       {standing !== "ahead" && (
@@ -415,27 +488,76 @@ function Hour({
         </EmptyState>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div className="@container relative overflow-x-auto">
             <Table aria-label={`The plan of ${span}`}>
               <thead>
                 <tr>
                   <HeadCell>Start</HeadCell>
                   <HeadCell>Title</HeadCell>
-                  <HeadCell className="max-md:hidden">Artist</HeadCell>
-                  <HeadCell className="max-md:hidden">Category</HeadCell>
-                  <HeadCell align="right" className="max-sm:hidden">
+                  <HeadCell className={WIDE}>Artist</HeadCell>
+                  <HeadCell className={WIDEST}>Category</HeadCell>
+                  <HeadCell align="right" className={ROOMY}>
                     Length
                   </HeadCell>
                   <HeadCell>Checks</HeadCell>
+                  {may && (
+                    <HeadCell className={WIDE}>
+                      <span className="sr-only">Change</span>
+                    </HeadCell>
+                  )}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <PlanLine key={row.id} row={row} over={standing === "over"} timeZone={timeZone} />
-                ))}
+                {rows.map((row) => {
+                  const entry = entries.get(row.id);
+                  const said = entrySaid(row, rows, timeZone);
+                  return (
+                    <Fragment key={row.id}>
+                      <PlanLine
+                        row={row}
+                        over={standing === "over"}
+                        timeZone={timeZone}
+                        chosen={swapped?.id === row.id}
+                        does={
+                          may && entry !== undefined
+                            ? {
+                                acts: entryActsOf(entry),
+                                said,
+                                busy: hold.isPending || again.isPending,
+                                onSwap: () => start({ what: "swap", id: row.id }),
+                                onLock: (locked) => {
+                                  start(null);
+                                  hold.mutate({ id: row.id, change: { locked } });
+                                },
+                              }
+                            : undefined
+                        }
+                      />
+                      {swapped !== null && swapped.id === row.id && (
+                        <Row>
+                          <Cell colSpan={COLUMNS} className="bg-subtle p-0">
+                            {/* A table wider than its box scrolls sideways; the form stays as wide as the box, in sight. */}
+                            <div className="sticky left-0 max-w-[100cqw]">
+                              <SwapEntry
+                                station={station}
+                                hour={hour}
+                                entry={swapped}
+                                said={said}
+                                onDone={() => setOpen(null)}
+                              />
+                            </div>
+                          </Cell>
+                        </Row>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </Table>
           </div>
+          {may && (
+            <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">{CHANGING_NOTE}</p>
+          )}
           {stats.reserve > 0 && (
             <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
               {counted(stats.reserve, "entry stands", "entries stand")} in reserve: the box plays from them only when
@@ -448,10 +570,33 @@ function Hour({
   );
 }
 
-function PlanLine({ row, over, timeZone }: { row: PlanRow; over: boolean; timeZone: string }) {
+/** What who may change the hour can do to one of its entries. */
+interface EntryDoes {
+  acts: EntryActs;
+  /** What the entry goes by on its buttons. */
+  said: string;
+  busy: boolean;
+  onSwap: () => void;
+  onLock: (locked: boolean) => void;
+}
+
+function PlanLine({
+  row,
+  over,
+  timeZone,
+  chosen = false,
+  does,
+}: {
+  row: PlanRow;
+  over: boolean;
+  timeZone: string;
+  /** Its form is open under it. */
+  chosen?: boolean;
+  does?: EntryDoes | undefined;
+}) {
   const mark = markOf(row.content);
   return (
-    <Row state={over || row.startsAt === null ? "past" : undefined}>
+    <Row state={chosen ? "selected" : over || row.startsAt === null ? "past" : undefined}>
       <Cell>{row.startsAt !== null && <Mono>{toTheSecond(row.startsAt, timeZone)}</Mono>}</Cell>
       <Cell>
         <span className="flex items-center gap-2">
@@ -459,14 +604,16 @@ function PlanLine({ row, over, timeZone }: { row: PlanRow; over: boolean; timeZo
           <span className="flex min-w-0 flex-col">
             <span className="wrap-anywhere">{row.title}</span>
             {row.artists !== null && (
-              <span className="text-label font-normal text-text-muted md:hidden">{row.artists}</span>
+              <span className="text-label font-normal text-text-muted @2xl:hidden">{row.artists}</span>
             )}
+            {/* A narrow box has no room for a column of buttons: there they stand under the title. */}
+            {does !== undefined && <EntryButtons does={does} chosen={chosen} className="pt-1 pb-2 @2xl:hidden" />}
           </span>
         </span>
       </Cell>
-      <Cell className="max-md:hidden">{row.artists}</Cell>
-      <Cell className="max-md:hidden">{row.category}</Cell>
-      <Cell align="right" className="max-sm:hidden">
+      <Cell className={WIDE}>{row.artists}</Cell>
+      <Cell className={WIDEST}>{row.category}</Cell>
+      <Cell align="right" className={ROOMY}>
         {row.lengthMs > 0 && <Mono>{lengthWords(row.lengthMs)}</Mono>}
       </Cell>
       <Cell>
@@ -478,6 +625,123 @@ function PlanLine({ row, over, timeZone }: { row: PlanRow; over: boolean; timeZo
           ))}
         </span>
       </Cell>
+      {does !== undefined && (
+        <Cell align="right" className={WIDE}>
+          <EntryButtons does={does} chosen={chosen} className="justify-end" />
+        </Cell>
+      )}
     </Row>
+  );
+}
+
+/** The buttons of one entry, side by side. An entry whose form is open has no button to open it. */
+function EntryButtons({ does, chosen, className }: { does: EntryDoes; chosen: boolean; className: string }) {
+  const lock = does.acts.lock;
+  const replace = does.acts.replace && !chosen;
+  if (!replace && lock === null) return null;
+  return (
+    <span className={`flex gap-2 ${className}`}>
+      {replace && (
+        <Button size="sm" disabled={does.busy} aria-label={`Replace ${does.said}`} onClick={does.onSwap}>
+          Replace
+        </Button>
+      )}
+      {lock !== null && (
+        <Button
+          size="sm"
+          disabled={does.busy}
+          aria-label={`${lockWord(lock)} ${does.said}`}
+          onClick={() => does.onLock(lock === "lock")}
+        >
+          {lockWord(lock)}
+        </Button>
+      )}
+    </span>
+  );
+}
+
+/** The form that puts another item of the library in an entry's place. */
+function SwapEntry({
+  station,
+  hour,
+  entry,
+  said,
+  onDone,
+}: {
+  station: Station;
+  hour: ScheduleHour;
+  entry: ScheduleEntry;
+  said: string;
+  onDone: () => void;
+}) {
+  const change = useEntryChange(station);
+  const [item, setItem] = useState<SwapItem | null>(null);
+  const [tried, setTried] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  // The form opens under the entry somebody chose, far from the top of the page: what is typed
+  // next is the search.
+  useEffect(() => {
+    form.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+  }, []);
+  const problem = swapProblem(item, entry);
+  const notes = swapNotes(item, entry, hour, station.timezone);
+  const length = swapLengthNote(item, entry);
+  const pick = (found: LibraryItem) => {
+    // What the API said to the last try is about that try.
+    if (change.isError) change.reset();
+    setItem(swapItemOf(found));
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    const body = swapOf(item, entry);
+    if (body === null) return;
+    change.mutate({ id: entry.id, change: body }, { onSuccess: onDone });
+  };
+  return (
+    <form
+      ref={form}
+      className="flex max-w-170 flex-col gap-4 p-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={`Replace ${said}`}
+    >
+      <p className="m-0 font-semibold">Replace {said}</p>
+      <div className="flex flex-col gap-2">
+        <ItemPicker
+          label="Item"
+          hint="Type a few letters of its title, an artist or its code. Any item of the library can stand here."
+          picked={
+            item === null
+              ? null
+              : { title: item.title, artists: item.artists, kind: item.kind, lengthMs: item.lengthMs }
+          }
+          // Before the form is sent only what is wrong with the chosen item shows, as soon as it is chosen.
+          error={tried || item !== null ? (problem ?? undefined) : undefined}
+          onPick={pick}
+        />
+        {notes.length > 0 && (
+          <Alert tone="warning" quiet title={notes[0]}>
+            {notes.length > 1 ? notes.slice(1).join(" ") : undefined}
+          </Alert>
+        )}
+        {length !== null && <p className="m-0 text-label text-text-muted">{length}</p>}
+      </div>
+      {change.isError && (
+        <Alert
+          tone="error"
+          title={issueWords(change.error, "itemId") ?? issueWords(change.error, "") ?? errorWords(change.error)}
+        />
+      )}
+      <p className="m-0 text-label text-text-muted">{SWAP_SAYING}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={change.isPending || change.isSuccess}>
+          {swapWords(change.isPending)}
+        </Button>
+        <Button disabled={change.isPending} onClick={onDone}>
+          Leave it as it is
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -131,6 +131,26 @@ export const readScheduleDay = (
 export const generateDay = (api: Api, orgId: string, stationId: string, day: string): Promise<Generated> =>
   api.send("POST", `${scheduleOf(orgId, stationId)}/generate`, { from: day, days: 1 }, Generated);
 
+/** What is changed about one entry: another item in its place, or whether it stays when its hour is generated again. */
+export interface EntryChange {
+  itemId?: string;
+  locked?: boolean;
+}
+
+/**
+ * Changes one entry of an hour that has not started. Another item is locked in its place
+ * unless `locked` says otherwise, and the hour is laid out again around its length. Answers
+ * the hour as it is afterwards.
+ */
+export const changeEntry = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  entryId: string,
+  change: EntryChange,
+): Promise<Schedule> =>
+  api.send("PATCH", `${scheduleOf(orgId, stationId)}/entries/${encodeURIComponent(entryId)}`, change, Schedule);
+
 /** Plans one hour again, keeping what is locked in it. Answers the hour as it is afterwards. */
 export const regenerateHour = (api: Api, orgId: string, stationId: string, hourId: string): Promise<Schedule> =>
   api.send("POST", `${scheduleOf(orgId, stationId)}/hours/${encodeURIComponent(hourId)}/regenerate`, {}, Schedule);
