@@ -104,7 +104,8 @@ pub struct Aired {
 pub enum Ending {
     /// It reached its segue point, or the end of its audio before that.
     Complete,
-    /// It was cut: by a fixed start, or (the emergency list) by the log coming back.
+    /// It was cut: by a fixed start, by the engine being stopped, or (the emergency list)
+    /// by the log coming back.
     Trimmed,
     /// Its file broke while it played.
     Failed,
@@ -345,6 +346,27 @@ impl<L: Library> Player<L> {
         self.failures = 0;
         // By the old clock; on the new one that instant may be hours away.
         self.retry_filler = FrameTime(0);
+    }
+
+    /// The engine is stopping: the clip on air ends at `now`, cut, and nothing plays after
+    /// it. `now` is the instant the next block would have had, so the clip's `played` runs
+    /// to there: what was rendered, of which the last half second or so (the frames still
+    /// on their way to the output) is heard by nobody.
+    ///
+    /// What plays out under the clip on air has said its end already. An engine that is
+    /// ended without being asked says nothing: its last clip started and never ended.
+    pub fn stop(&mut self, now: FrameTime) {
+        if let Some(on) = self.on_air.take() {
+            self.emit(Event::Ended {
+                at: now,
+                what: on.what,
+                started: on.started,
+                played: on.voice.played(),
+                how: Ending::Trimmed,
+            });
+        }
+        self.tails.clear();
+        self.queue.clear();
     }
 
     /// Takes the oldest event that has not been taken.

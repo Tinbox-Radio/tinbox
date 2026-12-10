@@ -1,0 +1,81 @@
+# The engine: plays the station's day, around the clock.
+#
+# It waits for nothing but its own disk: not for the network, not for the cloud, not for
+# the agent and not for the clock to be set. A box that comes up without any of them plays
+# what it holds, and follows the clock when that is set later.
+
+[Unit]
+Description=Tinbox engine (plays the station's day)
+RequiresMountsFor=/var/lib/tinbox
+# Never given up on: a station does not stay silent because its player ended five times.
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=tinbox
+Group=tinbox
+# The same three folders as the agent's unit: what the agent writes, the engine plays.
+# The output is nobody until the image brings the sound server.
+ExecStart=/usr/lib/tinbox/tinbox-engine run \
+    --state /var/lib/tinbox/state \
+    --media /var/lib/tinbox/media \
+    --journal /var/lib/tinbox/journal \
+    --output null
+
+# An engine that ended is started again at once, whatever ended it.
+Restart=always
+RestartSec=200ms
+# The engine says it is alive every five seconds while it renders and its output moves.
+# Quiet for ten seconds, it is ended and started again.
+WatchdogSec=10s
+# Told to stop, it says what was on air was cut there and ends within the second; the
+# output gets five seconds to let go.
+TimeoutStopSec=10s
+# The stop is for the engine alone: it closes its output itself, and what is left of
+# that after TimeoutStopSec is ended with it.
+KillMode=mixed
+
+# Sound comes before everything else on the box, and the engine is the last thing to go
+# when memory runs out.
+Nice=-10
+OOMScoreAdjust=-900
+# A leak shows as a restart and an alert, not as a box that grinds to a halt.
+MemoryHigh=384M
+MemoryMax=512M
+# An engine ended by the watchdog leaves no core file on the box.
+LimitCORE=0
+
+# The engine reads its three folders, writes its journal, and talks to nobody: it has no
+# network at all, and who the box is (the agent's folder) is out of its sight.
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/tinbox/journal
+InaccessiblePaths=-/var/lib/tinbox/agent
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

@@ -14,9 +14,11 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
+use tinbox_system::Supervisor;
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::{mpsc, watch},
+    time::{Interval, MissedTickBehavior},
 };
 
 use crate::{
@@ -63,6 +65,10 @@ transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they sa
                 nothing that aired is reported
   --reserve-mb  this much of the disk stays free; old audio that nothing plays makes way
                 for new. Without it 2048
+
+Told to stop (SIGTERM, or SIGINT from a keyboard), it ends; a file is picked up where it
+stopped the next time. Started by systemd as a service of the kind notify, it says when it
+has started and that it is still going, as often as the unit's WatchdogSec asks.
 
 sync does the same once, without looking at the machine: it ends when the box holds
 everything the cloud wants and the cloud has everything the box had to report (0), or
@@ -116,11 +122,23 @@ impl From<IdentityError> for CliError {
 }
 
 /// Runs one command. `args` are the words after the program's name, `input` is where a
-/// code is read from when none is given, and the report goes to `out`.
+/// code is read from when none is given, and the report goes to `out`. Nobody is told how
+/// `run` goes: see [`run_watched`].
 pub fn run(
     args: impl IntoIterator<Item = String>,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
+) -> Result<(), CliError> {
+    run_watched(args, input, out, &Supervisor::none())
+}
+
+/// [`run`] as the program itself does it: `run` tells `supervisor` (the system that
+/// started it, if one did) that it has started, is still going and stops.
+pub fn run_watched(
+    args: impl IntoIterator<Item = String>,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    supervisor: &Supervisor,
 ) -> Result<(), CliError> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
@@ -155,9 +173,44 @@ pub fn run(
             )
             .map_err(CliError::Report)
         }
-        Some(command @ ("run" | "sync")) => keep(command == "sync", args, out),
+        Some(command @ ("run" | "sync")) => keep(command == "sync", args, out, supervisor),
         Some(other) => Err(CliError::Usage(format!("unknown command: {other}"))),
     }
+}
+
+/// The folders `run` and `sync` work in, as their command line names them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folders {
+    /// The agent's own: who this box is, and what waits to be reported.
+    pub data: PathBuf,
+    /// The engine's `--state`.
+    pub state: PathBuf,
+    /// The engine's `--media`.
+    pub media: PathBuf,
+    /// The engine's `--journal`. Without it nothing that aired is reported.
+    pub journal: Option<PathBuf>,
+    /// Bytes of the disk that stay free. `None`: what the agent keeps free by itself.
+    pub reserve_bytes: Option<u64>,
+}
+
+/// What the words after `run` (or `sync`) ask for. Also how the box's own unit is held to
+/// what the agent takes: a unit that asks for something the agent does not know fails a
+/// test, not a start at the station.
+pub fn parse_keep(args: impl IntoIterator<Item = String>) -> Result<Folders, CliError> {
+    let flags = Flags::parse(
+        args.into_iter(),
+        &["data", "state", "media", "journal", "reserve-mb"],
+        &[],
+    )?;
+    Ok(Folders {
+        data: PathBuf::from(flags.need("data")?),
+        state: PathBuf::from(flags.need("state")?),
+        media: PathBuf::from(flags.need("media")?),
+        journal: flags.get("journal").map(PathBuf::from),
+        reserve_bytes: flags
+            .number("reserve-mb", "megabytes")?
+            .map(|megabytes| megabytes.saturating_mul(1024 * 1024)),
+    })
 }
 
 /// `run` and `sync`: keeps the box in step and reports what it played, until stopped or
@@ -166,21 +219,22 @@ fn keep(
     once: bool,
     args: impl Iterator<Item = String>,
     out: &mut dyn Write,
+    supervisor: &Supervisor,
 ) -> Result<(), CliError> {
-    let flags = Flags::parse(
-        args,
-        &["data", "state", "media", "journal", "reserve-mb"],
-        &[],
-    )?;
+    let Folders {
+        data,
+        state,
+        media,
+        journal,
+        reserve_bytes,
+    } = parse_keep(args)?;
     let mut settings = Settings::default();
-    if let Some(megabytes) = flags.number("reserve-mb", "megabytes")? {
-        settings.reserve_bytes = megabytes.saturating_mul(1024 * 1024);
+    if let Some(bytes) = reserve_bytes {
+        settings.reserve_bytes = bytes;
     }
-    let (state, media) = (flags.need("state")?, flags.need("media")?);
-    let data = Path::new(flags.need("data")?);
+    let data = data.as_path();
     let identity = Identity::load(data)?;
     let cloud = HttpCloud::new(&identity.cloud)?;
-    let journal = flags.get("journal").map(PathBuf::from);
     // `run` always has something to report: how the box is doing. `sync` only reports
     // what aired, so without a journal it leaves the outbox alone.
     let reporting = (!once || journal.is_some()).then(|| Reporting {
@@ -188,7 +242,7 @@ fn keep(
         identity: identity.clone(),
         data: data.to_owned(),
         journal,
-        machine: (!once).then(|| LinuxMachine::new(media)),
+        machine: (!once).then(|| LinuxMachine::new(&media)),
     });
     writeln!(
         out,
@@ -229,12 +283,17 @@ fn keep(
         // Asked for before the first step, so no signal is missed.
         let mut ended = signal(SignalKind::terminate()).map_err(CliError::Start)?;
         let mut interrupted = signal(SignalKind::interrupt()).map_err(CliError::Start)?;
-        let stop = async {
+        let told = async {
             tokio::select! {
                 _ = ended.recv() => {}
                 _ = interrupted.recv() => {}
             }
         };
+        if let Some(every) = supervisor.alive_every() {
+            writeln!(out, "watched: a sign of life every {} s", every.as_secs())
+                .map_err(CliError::Report)?;
+        }
+        let stop = until_told(told, supervisor);
         match &reporting {
             // A box that runs and reports also reads the station's devices.
             Some(reporting) => {
@@ -245,6 +304,44 @@ fn keep(
         }
         .map_err(CliError::Report)
     })
+}
+
+/// What `run` goes on until: being `told` to stop. On the way it tells the supervisor that
+/// the agent has started, then that it is still going as often as the supervisor asks,
+/// and at the end that it stops.
+///
+/// The agent is one thread, and this waits on it next to the work: a sign of life says
+/// that the thread turns. It stops coming when the thread hangs in something that has no
+/// end (a disk that does not answer), which is when starting the agent again helps.
+pub async fn until_told(told: impl Future<Output = ()>, supervisor: &Supervisor) {
+    let mut told = pin!(told);
+    let mut pulse = supervisor.alive_every().map(|every| {
+        let mut pulse = tokio::time::interval(every);
+        // A thread that was held up owes one sign of life, not one for every turn missed.
+        pulse.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        pulse
+    });
+    supervisor.ready();
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut told => break,
+            () = beat(pulse.as_mut()) => {
+                supervisor.alive();
+            }
+        }
+    }
+    supervisor.stopping();
+}
+
+/// The next time a sign of life is due; never, without a pulse.
+async fn beat(pulse: Option<&mut Interval>) {
+    match pulse {
+        Some(pulse) => {
+            pulse.tick().await;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 /// One thread: the agent waits for the network and the disk, and does little else.
@@ -651,6 +748,7 @@ mod tests {
 
     use std::{cell::Cell, rc::Rc};
 
+    use tinbox_system::Listener;
     use tinbox_testkit::Scratch;
 
     use tinbox_control::{encode, journal::file_name};
@@ -905,6 +1003,66 @@ mod tests {
             .filter(|call| call.starts_with("manifest"))
             .count();
         assert_eq!(looks, 181);
+    }
+
+    /// What a supervisor was told, in order.
+    fn heard(listener: &Listener) -> Vec<String> {
+        let mut heard = Vec::new();
+        while let Some(message) = listener.next(Duration::from_millis(20)).unwrap() {
+            heard.push(message);
+        }
+        heard
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn run_tells_the_system_that_runs_it_that_it_started_is_going_and_stops() {
+        let (scratch, _cloud, mut sync) = rig("run-watched");
+        let listener = Listener::at(scratch.join("notify")).unwrap();
+        // Asked for a sign of life within two minutes: one is due every minute.
+        let supervisor = Supervisor::new(Some(listener.name()), Some("120000000"), None, 1);
+        assert_eq!(supervisor.alive_every(), Some(Duration::from_mins(1)));
+        let mut out = Vec::new();
+        // Stopped after two and a half minutes: alive at once, after one and after two.
+        let told = tokio::time::sleep(Duration::from_secs(150));
+        keep_in_step(&mut sync, &t0, &mut out, until_told(told, &supervisor))
+            .await
+            .unwrap();
+        assert_eq!(lines(&out).last(), Some(&"stopped"));
+        assert_eq!(
+            heard(&listener),
+            [
+                "READY=1",
+                "WATCHDOG=1",
+                "WATCHDOG=1",
+                "WATCHDOG=1",
+                "STOPPING=1"
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_system_that_asks_for_no_sign_of_life_hears_the_start_and_the_stop() {
+        let (scratch, _cloud, mut sync) = rig("run-unwatched");
+        let listener = Listener::at(scratch.join("notify")).unwrap();
+        let supervisor = Supervisor::new(Some(listener.name()), None, None, 1);
+        let mut out = Vec::new();
+        let told = tokio::time::sleep(Duration::from_hours(1));
+        keep_in_step(&mut sync, &t0, &mut out, until_told(told, &supervisor))
+            .await
+            .unwrap();
+        assert_eq!(heard(&listener), ["READY=1", "STOPPING=1"]);
+
+        // And a program started by hand runs and stops the same, telling nobody.
+        let told = tokio::time::sleep(Duration::from_mins(1));
+        keep_in_step(
+            &mut sync,
+            &t0,
+            &mut out,
+            until_told(told, &Supervisor::none()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(heard(&listener), [] as [&str; 0]);
     }
 
     #[tokio::test(start_paused = true)]

@@ -180,12 +180,7 @@ impl<L: Library> Feeder<L> {
     /// in and render. Time to give the player its log.
     #[must_use]
     pub fn settled(&self) -> bool {
-        self.discipline.locked()
-            || self
-                .progress
-                .writes()
-                .saturating_add(self.progress.failures())
-                >= self.settings.settle
+        self.discipline.locked() || self.offered() >= self.settings.settle
     }
 
     /// The instant the next block gets, as things stand at `now`.
@@ -269,6 +264,25 @@ impl<L: Library> Feeder<L> {
             blocks += 1;
         }
         blocks
+    }
+
+    /// The engine is stopping: what is on air ends here, and that is said. Nothing is
+    /// rendered after this. See [`Player::stop`].
+    pub fn stop(&mut self, now: Reading, mut say: impl FnMut(Note)) {
+        let at = self.instant(now);
+        self.player.stop(at);
+        while let Some(event) = self.player.pop_event() {
+            say(Note::Played(event));
+        }
+    }
+
+    /// Chunks the output was offered, taken or refused: while this number moves, the
+    /// output side of the engine does.
+    #[must_use]
+    pub fn offered(&self) -> u64 {
+        self.progress
+            .writes()
+            .saturating_add(self.progress.failures())
     }
 
     fn watch_the_output(&mut self, say: &mut impl FnMut(Note)) {

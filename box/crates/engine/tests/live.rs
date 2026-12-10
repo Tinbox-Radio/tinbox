@@ -10,87 +10,18 @@
 )]
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::AtomicBool,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use chrono::DateTime;
-use serde_json::{Value, json};
 use tinbox_contract::box_v1::{AirEnding, AirPart};
 use tinbox_control::journal::{Aired, Line, Started, file_name};
 use tinbox_engine::live::{Live, Sink, run};
 
-const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../audio/tests/fixtures");
+mod common;
 
-/// A scratch folder with `media/` and `state/` in it, emptied before the test.
-fn scratch(name: &str) -> PathBuf {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("live-{name}"));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(path.join("media")).unwrap();
-    std::fs::create_dir_all(path.join("state/days")).unwrap();
-    path
-}
-
-/// Puts a fixture in the media folder under a made-up SHA-256.
-fn shelve(root: &Path, fixture: &str, letter: char) -> String {
-    let sha = letter.to_string().repeat(64);
-    let folder = root.join("media").join(&sha[..2]);
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::copy(Path::new(FIXTURES).join(fixture), folder.join(&sha)).unwrap();
-    sha
-}
-
-/// The fixtures are two seconds long with 1.6 s of tone in the middle. This clip plays
-/// the tone; the next entry starts 0.1 s before its end.
-fn tone(item: &str, sha: &str) -> Value {
-    json!({
-        "itemId": item, "sha256": sha, "cueInMs": 200, "segueMs": 1_700, "cueOutMs": 1_800,
-        "gainDb": 0.0, "flipRight": false,
-    })
-}
-
-/// A day log that started an hour ago and goes on for a day: forty minutes of tones in
-/// turn, so that whenever the engine starts, something follows at once.
-fn write_day(root: &Path, shas: &[String]) -> String {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let secs = i64::try_from(now.as_secs()).unwrap();
-    let at = |secs: i64| {
-        DateTime::from_timestamp(secs, 0)
-            .unwrap()
-            .format("%Y-%m-%dT%H:%M:%SZ")
-            .to_string()
-    };
-    let date = DateTime::from_timestamp(secs, 0)
-        .unwrap()
-        .format("%Y-%m-%d")
-        .to_string();
-    let entries: Vec<Value> = (0..4_000)
-        .map(|n| {
-            json!({
-                "kind": "clip",
-                "id": format!("ent_{n}"),
-                "start": { "kind": "follow" },
-                "reserve": false,
-                "clip": tone(&format!("itm_{}", n % shas.len()), &shas[n % shas.len()]),
-            })
-        })
-        .collect();
-    let day = json!({
-        "stationId": "stn_test",
-        "date": date,
-        "version": 7,
-        "startsAt": at(secs - 3_600),
-        "endsAt": at(secs + 82_800),
-        "entries": entries,
-    });
-    // Whole, under another name, then moved into place: as the agent does.
-    let path = root.join(format!("state/days/{date}.json"));
-    let new = path.with_extension("new");
-    std::fs::write(&new, serde_json::to_string(&day).unwrap()).unwrap();
-    std::fs::rename(&new, &path).unwrap();
-    date
-}
+use common::{scratch, shelve, write_day};
 
 fn rms(samples: &[f32]) -> f32 {
     let count = samples.len() as f32;
@@ -130,8 +61,11 @@ fn in_the_journal(folder: &Path, lines: &[&str], began: u64) {
             .count(),
         "{report}"
     );
-    // The one on air when the engine stopped started and did not end.
-    assert_eq!(started.len(), aired.len() + 1, "{report}");
+    // Every clip that started has its end: the one on air when the engine stopped was
+    // cut there, and the journal was told before it closed.
+    assert_eq!(started.len(), aired.len(), "{report}");
+    assert_eq!(aired.last().unwrap().ending, AirEnding::Trimmed, "{report}");
+    assert!(lines[lines.len() - 2].contains(" was cut "), "{report}");
     // A tone ends after it started, and is the one that started then.
     for (n, line) in aired.iter().enumerate() {
         let before = written
@@ -168,9 +102,9 @@ fn in_the_journal(folder: &Path, lines: &[&str], began: u64) {
         assert!(line.item_id == "itm_0" || line.item_id == "itm_1");
         assert!(line.entry_id.as_deref().unwrap().starts_with("ent_"));
         assert_eq!(line.edition_id, None);
-        // The first one may be joined under way; the others play their 1.5 s up to
-        // where the next one starts.
-        assert!((1..=1_500).contains(&line.played_ms), "{line:?}");
+        // The first one may be joined under way and the last one was cut by the stop;
+        // the others play their 1.5 s up to where the next one starts.
+        assert!(line.played_ms <= 1_500, "{line:?}");
         // On air while the engine ran, give or take the 200 ms to the ear.
         assert!(
             (began..=began + 4_000).contains(&line.at_ms),

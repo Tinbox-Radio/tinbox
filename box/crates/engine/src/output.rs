@@ -223,11 +223,16 @@ impl CommandOutput {
         self.taken = 0;
         // `exec`, so that the command takes the shell's place: ending the child ends the
         // command itself and not a shell around it.
-        let mut child = Command::new("sh")
+        let mut command = Command::new("sh");
+        command
             .arg("-c")
             .arg(format!("exec {}", self.command))
-            .stdin(Stdio::piped())
-            .spawn()?;
+            .stdin(Stdio::piped());
+        // What systemd says to its service is for the engine alone, not for the command.
+        for name in tinbox_system::ENVIRONMENT {
+            command.env_remove(name);
+        }
+        let mut child = command.spawn()?;
         self.pipe = child.stdin.take();
         self.child = Some(child);
         Ok(())

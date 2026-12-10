@@ -1,0 +1,54 @@
+#!/bin/sh
+# Makes this machine a station's box. Run once, as root, at the box itself:
+#
+#   tinbox-enrol https://<where the station's Tinbox is>
+#
+# It asks for the code the web app shows when a box is added to a station (Settings,
+# Boxes). A code is good for one use. The box makes its own key, which never leaves it;
+# from then on it signs in with that key, and the agent is started.
+#
+# A machine that is a box already stays what it is, unless --replace is given: then what
+# it was is gone, and what it had to report with it.
+
+set -eu
+
+agent=/usr/lib/tinbox/tinbox-agent
+data=/var/lib/tinbox/agent
+
+usage() {
+  echo "usage: tinbox-enrol <https://address of the station's Tinbox> [--replace]" >&2
+  exit 2
+}
+
+[ "$#" -ge 1 ] || usage
+url=$1
+shift
+replace=no
+if [ "${1:-}" = "--replace" ]; then
+  replace=yes
+  shift
+fi
+[ "$#" -eq 0 ] || usage
+case "$url" in
+  https://?*) ;;
+  *) usage ;;
+esac
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "tinbox-enrol: run this as root: sudo tinbox-enrol $url" >&2
+  exit 1
+fi
+
+printf 'The code the web app shows for this box: ' >&2
+IFS= read -r code
+
+set -- enrol --url "$url" --data "$data"
+[ "$replace" = no ] || set -- "$@" --replace
+
+# The code goes to the agent on its standard input, never on a command line, which every
+# program on the machine can read. The agent runs as the player's user, so the key it
+# makes is that user's alone.
+printf '%s\n' "$code" | runuser -u tinbox -- "$agent" "$@"
+
+systemctl restart tinbox-agent.service
+echo "The agent is started. What it does: journalctl -u tinbox-agent -f"

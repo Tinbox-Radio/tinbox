@@ -524,9 +524,12 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       expect(played.out.filter((line) => line.includes("failed") || line.startsWith("journal:"))).toEqual([]);
       const leftTheAir = played.out.filter((line) => / (ended|was cut|broke) .* after \d+ ms$/.test(line));
       expect(leftTheAir.length).toBeGreaterThan(0);
-      // The clip on air when the engine stopped went on air and did not leave it.
+      // Every clip that went on air left it: the one on air when the engine stopped was cut there,
+      // which is the last thing the engine said before it said it stopped.
       const wentOnAir = played.out.filter((line) => line.includes(" started "));
-      expect(wentOnAir.length).toBe(leftTheAir.length + 1);
+      expect(wentOnAir.length).toBe(leftTheAir.length);
+      expect(played.out.at(-2)).toMatch(/ was cut .* after \d+ ms$/);
+      expect(played.out.at(-1)).toMatch(/^stopped: /);
       expect((await readdir(folder("journal"))).toSorted()).toEqual(["0000000001.jsonl"]);
 
       const after = await syncAndReport();
@@ -562,7 +565,8 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       const started = api.now().getTime();
       for (const entry of entries) {
         expect(Math.abs(new Date(entry.at).getTime() - started)).toBeLessThan(120_000);
-        expect(entry.playedMs).toBeGreaterThan(0);
+        // The clip the engine's stop cut may have only just begun.
+        expect(entry.playedMs).toBeGreaterThanOrEqual(0);
         expect(entry.playedMs).toBeLessThanOrEqual(2000);
         // It was told when it went on air: the same clip at the same instant, in an entry before.
         const { kind: _kind, seq, playedMs: _playedMs, ending: _ending, ...same } = entry;
@@ -570,9 +574,10 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
         expect(start).toMatchObject(same);
         expect(start?.seq).toBeLessThan(seq);
       }
-      // The newest thing the cloud knows is the clip that was on air when the engine stopped.
-      expect(told.at(-1)?.kind).toBe("on_air");
-      expect(entries.some((entry) => entry.at === told.at(-1)?.at)).toBe(false);
+      // The newest thing the cloud knows is that the clip on air when the engine stopped was cut:
+      // nothing is left on air, and every clip that went on air is a play.
+      expect(told.at(-1)).toMatchObject({ kind: "as_run", ending: "trimmed" });
+      expect(starts.length).toBe(entries.length);
 
       // And every one of them is a play at this station, from when it went on air to when the
       // next clip took over: a song of its item, a bulletin of its feed.

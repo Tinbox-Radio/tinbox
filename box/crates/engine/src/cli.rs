@@ -12,6 +12,7 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use tinbox_contract::box_v1;
+use tinbox_system::Supervisor;
 
 use crate::{
     CONTROL_PROTOCOL_VERSION, ENGINE_VERSION,
@@ -43,6 +44,9 @@ run plays what the state folder holds, in real time, and prints what happens.
   --latency-ms  from the output taking a frame to the ear; without it 200 for a command
   --buffer-ms   rendered ahead of the output; without it 500
   --seconds     stop after this long; without it, run until stopped
+Told to stop (SIGTERM, or SIGINT from a keyboard), it says the clip on air was cut there
+and ends. Started by systemd as a service of the kind notify, it says when it has started
+and that it is still going, as often as the unit's WatchdogSec asks.
 
 render plays a stretch of a day log into a WAV file, as fast as the machine goes.
   --media     as above
@@ -95,7 +99,21 @@ impl From<RenderError> for CliError {
 }
 
 /// Runs one command. `args` are the words after the program's name; the report goes to `out`.
+/// Nothing stops `run` but its own `--seconds`, and nobody is told how it goes: see
+/// [`run_watched`].
 pub fn run(args: impl IntoIterator<Item = String>, out: &mut dyn Write) -> Result<(), CliError> {
+    run_watched(args, out, &AtomicBool::new(false), &Supervisor::none())
+}
+
+/// [`run`] as the program itself does it: `run` plays until `stop` is set, which the
+/// program does when it is told to end by a signal, and tells `supervisor` (the system
+/// that started it, if one did) that it has started, is still going and stops.
+pub fn run_watched(
+    args: impl IntoIterator<Item = String>,
+    out: &mut dyn Write,
+    stop: &AtomicBool,
+    supervisor: &Supervisor,
+) -> Result<(), CliError> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
         None | Some("version" | "--version") => writeln!(
@@ -105,14 +123,9 @@ pub fn run(args: impl IntoIterator<Item = String>, out: &mut dyn Write) -> Resul
         .map_err(CliError::Report),
         Some("help" | "--help") => writeln!(out, "{USAGE}").map_err(CliError::Report),
         Some("render") => render(&Flags::parse(args, &RENDER_FLAGS)?, out),
-        Some("run") => {
-            let live = live(&Flags::parse(args, &RUN_FLAGS)?)?;
-            // Nothing sets this: the engine runs until its process is ended.
-            let stop = AtomicBool::new(false);
-            live::run(&live, &stop, out)
-                .map(|_| ())
-                .map_err(CliError::Run)
-        }
+        Some("run") => live::run_watched(&parse_run(args)?, stop, supervisor, out)
+            .map(|_| ())
+            .map_err(CliError::Run),
         Some(other) => Err(CliError::Usage(format!("unknown command: {other}"))),
     }
 }
@@ -174,6 +187,13 @@ impl Flags {
             })
             .transpose()
     }
+}
+
+/// What the words after `run` ask for. Also how the box's own unit is held to what the
+/// engine takes: a unit that asks for something the engine does not know fails a test,
+/// not a start at the station.
+pub fn parse_run(args: impl IntoIterator<Item = String>) -> Result<Live, CliError> {
+    live(&Flags::parse(args.into_iter(), &RUN_FLAGS)?)
 }
 
 /// What `run` was asked for.

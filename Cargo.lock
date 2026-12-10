@@ -2027,6 +2027,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49f7447afd772ca79ad17ae0a3972a6b0df0cb4b80990fd82707593e9e012a74"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2344,6 +2354,7 @@ dependencies = [
  "tinbox-contract",
  "tinbox-control",
  "tinbox-engine",
+ "tinbox-system",
  "tinbox-testkit",
  "tokio",
 ]
@@ -2402,9 +2413,18 @@ dependencies = [
  "rubato",
  "serde",
  "serde_json",
+ "signal-hook",
  "tinbox-audio",
  "tinbox-contract",
  "tinbox-control",
+ "tinbox-system",
+ "tinbox-testkit",
+]
+
+[[package]]
+name = "tinbox-system"
+version = "0.0.0"
+dependencies = [
  "tinbox-testkit",
 ]
 
