@@ -1,0 +1,1 @@
+ALTER TABLE "schedule_entry" ALTER COLUMN "element" DROP NOT NULL;

@@ -231,19 +231,29 @@ async function generateRun(
   const start = new Date(first.hour.startsAt);
   const replacedIds = run.flatMap((target) => (target.existing ? [target.existing.id] : []));
 
-  // What a person locked stays: by the clock element it fills.
+  // What a person locked stays: an entry of the clock by the element it fills, an entry a person
+  // added after the entry of the clock it stood after. So every entry is read, in its order.
   const locked = new Map<string, Map<number, EntryRow>>();
+  const added = new Map<string, { after: number; row: EntryRow; itemId: string }[]>();
   if (replacedIds.length > 0) {
     const rows = await tx
       .select()
       .from(scheduleEntry)
-      .where(
-        and(eq(scheduleEntry.orgId, orgId), inArray(scheduleEntry.hourId, replacedIds), eq(scheduleEntry.locked, true)),
-      );
+      .where(and(eq(scheduleEntry.orgId, orgId), inArray(scheduleEntry.hourId, replacedIds)))
+      .orderBy(asc(scheduleEntry.hourId), asc(scheduleEntry.position));
+    const stoodAfter = new Map<string, number>();
     for (const row of rows) {
-      const ofHour = locked.get(row.hourId) ?? new Map<number, EntryRow>();
-      ofHour.set(row.element, row);
-      locked.set(row.hourId, ofHour);
+      if (row.element !== null) {
+        stoodAfter.set(row.hourId, row.element);
+        if (!row.locked) continue;
+        const ofHour = locked.get(row.hourId) ?? new Map<number, EntryRow>();
+        ofHour.set(row.element, row);
+        locked.set(row.hourId, ofHour);
+      } else if (row.locked && row.itemId !== null) {
+        const ofHour = added.get(row.hourId) ?? [];
+        ofHour.push({ after: stoodAfter.get(row.hourId) ?? -1, row, itemId: row.itemId });
+        added.set(row.hourId, ofHour);
+      }
     }
   }
 
@@ -265,18 +275,25 @@ async function generateRun(
       if (row.itemId !== null) pins.set(element, row.itemId);
     }
     const planned = clockFor(programme, target.hour);
+    const more = target.existing ? (added.get(target.existing.id) ?? []) : [];
     return {
       startsAt: target.hour.startsAt,
       weekHour: target.hour.weekHour,
       clock: planned ? withBreakLengths(planned, target.hour, lengths) : null,
       endsWith: endOf(programme, target.next),
       pins: pins.size > 0 ? pins : null,
+      added: more.length > 0 ? more.map((one) => ({ after: one.after, itemId: one.itemId })) : null,
     };
   });
   // What a person put in an hour stays there, also when its audio is not stored yet. It joins
   // no category, so no slot picks it.
   const known = new Set(library.items.map((entry) => entry.id));
-  const pinned = new Set(requests.flatMap((request) => [...(request.pins?.values() ?? [])]));
+  const pinned = new Set(
+    requests.flatMap((request) => [
+      ...(request.pins?.values() ?? []),
+      ...(request.added ?? []).map((one) => one.itemId),
+    ]),
+  );
   const chosen = await loadItems(
     tx,
     orgId,
@@ -355,9 +372,15 @@ async function generateRun(
       });
     }
     const kept = target.existing ? locked.get(target.existing.id) : undefined;
+    const keptAdded = target.existing ? added.get(target.existing.id) : undefined;
     for (const [position, entry] of plan.entries.entries()) {
       // A locked entry keeps what it was: a pick someone held on to still shows why it was picked.
-      const old = entry.origin === "pinned" ? kept?.get(entry.element) : undefined;
+      const old =
+        entry.added !== null
+          ? keptAdded?.[entry.added]?.row
+          : entry.origin === "pinned" && entry.element !== null
+            ? kept?.get(entry.element)
+            : undefined;
       const origin: EntryOrigin = entry.origin === "pinned" ? (old?.origin ?? "manual") : entry.origin;
       entryRows.push({
         id: old?.id ?? newId("scheduleEntry"),
@@ -855,7 +878,8 @@ export async function regenerateHour(
 export interface EntryJson {
   id: string;
   position: number;
-  element: number;
+  /** The place of the clock the entry fills; null for an entry a person added to the hour. */
+  element: number | null;
   kind: EntryRow["kind"];
   origin: EntryOrigin;
   itemId: string | null;
@@ -1126,21 +1150,64 @@ export async function readHour(tx: Tx, orgId: string, stationId: string, hourId:
 
 export type EntryChange =
   | { outcome: "done"; hourId: string; before: EntryJson; after: EntryJson }
-  | { outcome: "not_found" | "started" | "not_an_item" | "item_unavailable" };
+  | { outcome: "not_found" | "started" | "not_an_item" | "item_unavailable" | "no_such_place" | "fixed_start" };
+
+/** The most entries an hour holds: several times what a clock asks for, and a day's log stays small. */
+export const MAX_HOUR_ENTRIES = 200;
+
+/** Far above any place in an hour: where its entries wait while they are put in another order. */
+const ASIDE = 1_000_000;
 
 /**
- * Puts another item in an entry, or locks and unlocks it. A swapped entry is locked unless the
- * caller says otherwise, and the hour is laid out again around its new length.
+ * Gives the entries of an hour their places, in the order of these ids. No two entries may share
+ * a place, not even on the way, so they all step aside first. An id that is no entry of the
+ * hour yet keeps its place free: the entry that is added next takes it.
  */
-export async function changeEntry(
-  tx: Tx,
-  orgId: string,
-  stationId: string,
-  entryId: string,
-  change: { itemId?: string | undefined; locked?: boolean | undefined },
-  now: Date,
-): Promise<EntryChange> {
-  await lockSchedule(tx, stationId);
+async function putInOrder(tx: Tx, orgId: string, hourId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .update(scheduleEntry)
+    .set({ position: sql`${scheduleEntry.position} + ${ASIDE}` })
+    .where(and(eq(scheduleEntry.orgId, orgId), eq(scheduleEntry.hourId, hourId)));
+  const places = sql.join(
+    ids.map((id, position) => sql`(${id}, ${position}::integer)`),
+    sql`, `,
+  );
+  await tx.execute(
+    sql`update schedule_entry e set position = v.position
+          from (values ${places}) as v(id, position)
+         where e.org_id = ${orgId} and e.hour_id = ${hourId} and e.id = v.id`,
+  );
+}
+
+/** An hour's entries in the order they stand in. */
+const entriesOf = (tx: Tx, orgId: string, hourId: string): Promise<EntryRow[]> =>
+  tx
+    .select()
+    .from(scheduleEntry)
+    .where(and(eq(scheduleEntry.orgId, orgId), eq(scheduleEntry.hourId, hourId)))
+    .orderBy(asc(scheduleEntry.position));
+
+/**
+ * The ids in the order they have once `id` stands after `after` (null: first). Null when `after`
+ * is no entry of the hour, or the entry itself.
+ */
+function orderWith(ids: readonly string[], id: string, after: string | null): string[] | null {
+  if (after === id) return null;
+  const others = ids.filter((one) => one !== id);
+  const at = after === null ? 0 : others.indexOf(after) + 1;
+  if (after !== null && at === 0) return null;
+  return [...others.slice(0, at), id, ...others.slice(at)];
+}
+
+/** Lays an hour out again after its entries changed, and the hours after it when it ends elsewhere. */
+async function layOutOn(tx: Tx, orgId: string, stationId: string, hour: HourRow): Promise<void> {
+  const carryOutMs = await layOut(tx, orgId, hour, hour.carryInMs);
+  if (carryOutMs !== hour.carryOutMs) await flowOn(tx, orgId, stationId, hour.startsAt.getTime(), carryOutMs);
+}
+
+/** An entry with the hour it is in, for a station; undefined when the station has no such entry. */
+async function entryAt(tx: Tx, orgId: string, stationId: string, entryId: string) {
   const [found] = await tx
     .select({ entry: scheduleEntry, hour: scheduleHour })
     .from(scheduleEntry)
@@ -1149,16 +1216,47 @@ export async function changeEntry(
       and(eq(scheduleHour.orgId, scheduleEntry.orgId), eq(scheduleHour.id, scheduleEntry.hourId)),
     )
     .where(and(eq(scheduleEntry.orgId, orgId), eq(scheduleHour.stationId, stationId), eq(scheduleEntry.id, entryId)));
+  return found;
+}
+
+/**
+ * Puts another item in an entry, locks and unlocks it, or moves it to another place in its hour
+ * (`after`: the entry it comes after, null to stand first). A swapped entry is locked unless the
+ * caller says otherwise, and the hour is laid out again around what changed. An entry that starts
+ * at a time the clock sets stays where it is: only what follows on is moved.
+ */
+export async function changeEntry(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  entryId: string,
+  change: { itemId?: string | undefined; locked?: boolean | undefined; after?: string | null | undefined },
+  now: Date,
+): Promise<EntryChange> {
+  await lockSchedule(tx, stationId);
+  const found = await entryAt(tx, orgId, stationId, entryId);
   if (!found) return { outcome: "not_found" };
   if (found.hour.startsAt.getTime() <= now.getTime()) return { outcome: "started" };
   const before = entryJson(found.entry);
 
   // A bulletin or a break is filled by its own module; only an item's place is a person's to change.
   if (found.entry.kind !== "item") return { outcome: "not_an_item" };
+  let order: string[] | null = null;
+  if (change.after !== undefined) {
+    if (found.entry.startKind !== "follow") return { outcome: "fixed_start" };
+    const ids = (await entriesOf(tx, orgId, found.hour.id)).map((row) => row.id);
+    const next = orderWith(ids, entryId, change.after);
+    if (next === null) return { outcome: "no_such_place" };
+    if (next.some((id, at) => id !== ids[at])) order = next;
+  }
+  let chosen: LibraryItem | undefined;
   if (change.itemId !== undefined && change.itemId !== found.entry.itemId) {
     // Without audio is fine here: a person chose it, and the hour is checked before it goes to a box.
-    const [chosen] = await loadItems(tx, orgId, true, [change.itemId]);
+    [chosen] = await loadItems(tx, orgId, true, [change.itemId]);
     if (!chosen) return { outcome: "item_unavailable" };
+  }
+
+  if (chosen) {
     await tx
       .update(scheduleEntry)
       .set({
@@ -1169,14 +1267,106 @@ export async function changeEntry(
         locked: change.locked ?? true,
       })
       .where(eq(scheduleEntry.id, entryId));
-    const carryOutMs = await layOut(tx, orgId, found.hour, found.hour.carryInMs);
-    if (carryOutMs !== found.hour.carryOutMs) {
-      await flowOn(tx, orgId, stationId, found.hour.startsAt.getTime(), carryOutMs);
-    }
   } else if (change.locked !== undefined) {
     await tx.update(scheduleEntry).set({ locked: change.locked }).where(eq(scheduleEntry.id, entryId));
   }
+  if (order) await putInOrder(tx, orgId, found.hour.id, order);
+  if (chosen || order) await layOutOn(tx, orgId, stationId, found.hour);
   const [after] = await tx.select().from(scheduleEntry).where(eq(scheduleEntry.id, entryId));
   if (!after) return { outcome: "not_found" };
   return { outcome: "done", hourId: found.hour.id, before, after: entryJson(after) };
+}
+
+export type EntryAdded =
+  | { outcome: "done"; hourId: string; after: EntryJson }
+  | { outcome: "not_found" | "started" | "item_unavailable" | "no_such_place" | "hour_full" };
+
+/**
+ * Adds an item to an hour, after one of its entries (`after`; null to stand first). It fills no
+ * place of the clock: it follows what stands before it, is a person's own and so is locked, and
+ * the hour is laid out again around it.
+ */
+export async function addEntry(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  hourId: string,
+  add: { itemId: string; after: string | null },
+  now: Date,
+): Promise<EntryAdded> {
+  await lockSchedule(tx, stationId);
+  const [hour] = await tx
+    .select()
+    .from(scheduleHour)
+    .where(and(eq(scheduleHour.orgId, orgId), eq(scheduleHour.stationId, stationId), eq(scheduleHour.id, hourId)));
+  if (!hour) return { outcome: "not_found" };
+  if (hour.startsAt.getTime() <= now.getTime()) return { outcome: "started" };
+  const ids = (await entriesOf(tx, orgId, hourId)).map((row) => row.id);
+  if (ids.length >= MAX_HOUR_ENTRIES) return { outcome: "hour_full" };
+  const id = newId("scheduleEntry");
+  const order = orderWith(ids, id, add.after);
+  if (order === null) return { outcome: "no_such_place" };
+  // Without audio is fine here, as for an item put in an entry's place.
+  const [chosen] = await loadItems(tx, orgId, true, [add.itemId]);
+  if (!chosen) return { outcome: "item_unavailable" };
+
+  await putInOrder(tx, orgId, hourId, order);
+  await tx.insert(scheduleEntry).values({
+    id,
+    orgId,
+    hourId,
+    position: order.indexOf(id),
+    element: null,
+    kind: "item",
+    origin: "manual",
+    itemId: chosen.id,
+    feedId: null,
+    breakTypeId: null,
+    categoryIds: null,
+    startKind: "follow",
+    startOffsetMs: null,
+    // Its time is the laying out's to say; until then it stands in reserve.
+    offsetMs: null,
+    durationMs: chosen.durationMs,
+    reserve: true,
+    locked: true,
+    why: null,
+  });
+  await layOutOn(tx, orgId, stationId, hour);
+  const [after] = await tx.select().from(scheduleEntry).where(eq(scheduleEntry.id, id));
+  if (!after) return { outcome: "not_found" };
+  return { outcome: "done", hourId, after: entryJson(after) };
+}
+
+export type EntryRemoved =
+  | { outcome: "done"; hourId: string; before: EntryJson }
+  | { outcome: "not_found" | "started" | "not_an_item" | "fixed_start" };
+
+/**
+ * Takes an item out of an hour; what stood after it moves up. A bulletin and a break belong to
+ * the clock, and so does an item that starts at a time the clock sets: those stay.
+ */
+export async function removeEntry(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  entryId: string,
+  now: Date,
+): Promise<EntryRemoved> {
+  await lockSchedule(tx, stationId);
+  const found = await entryAt(tx, orgId, stationId, entryId);
+  if (!found) return { outcome: "not_found" };
+  if (found.hour.startsAt.getTime() <= now.getTime()) return { outcome: "started" };
+  if (found.entry.kind !== "item") return { outcome: "not_an_item" };
+  if (found.entry.startKind !== "follow") return { outcome: "fixed_start" };
+  const ids = (await entriesOf(tx, orgId, found.hour.id)).map((row) => row.id);
+  await tx.delete(scheduleEntry).where(and(eq(scheduleEntry.orgId, orgId), eq(scheduleEntry.id, entryId)));
+  await putInOrder(
+    tx,
+    orgId,
+    found.hour.id,
+    ids.filter((id) => id !== entryId),
+  );
+  await layOutOn(tx, orgId, stationId, found.hour);
+  return { outcome: "done", hourId: found.hour.id, before: entryJson(found.entry) };
 }

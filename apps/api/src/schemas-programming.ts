@@ -258,5 +258,16 @@ export const EntryPatch = z
     /** Another item in this place. The entry is locked with it. */
     itemId: idOf("item").optional(),
     locked: z.boolean().optional(),
+    /** Another place in its hour: after this entry, or first (null). */
+    after: idOf("scheduleEntry").nullable().optional(),
   })
-  .refine((body) => body.itemId !== undefined || body.locked !== undefined, "Nothing to change.");
+  .refine(
+    (body) => body.itemId !== undefined || body.locked !== undefined || body.after !== undefined,
+    "Nothing to change.",
+  );
+
+export const EntryAdd = z.strictObject({
+  itemId: idOf("item"),
+  /** The entry of the hour it comes after; null to stand first. */
+  after: idOf("scheduleEntry").nullable(),
+});

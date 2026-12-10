@@ -24,8 +24,8 @@ export type Start = z.infer<typeof Start>;
 export const ScheduleEntry = z.object({
   id: z.string(),
   position: z.number(),
-  /** Which element of the hour's clock it fills. */
-  element: z.number(),
+  /** Which element of the hour's clock it fills; null for an entry a person added to the hour. */
+  element: z.number().nullable(),
   kind: z.enum(["item", "bulletin", "break"]),
   /** `category`: picked for a slot. `fixed`: the clock names it. `manual`: a person put it there. */
   origin: z.enum(["category", "fixed", "manual"]),

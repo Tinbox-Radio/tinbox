@@ -8,7 +8,7 @@ const Id = z.object({ id: z.string() });
 const Entry = z.object({
   id: z.string(),
   position: z.number(),
-  element: z.number(),
+  element: z.number().nullable(),
   kind: z.enum(["item", "bulletin", "break"]),
   origin: z.string(),
   itemId: z.string().nullable(),
@@ -93,6 +93,14 @@ const airedSongs = (hour: HourOf): string[] =>
     entry.origin === "category" && !entry.reserve && entry.itemId !== null ? [entry.itemId] : [],
   );
 
+/** The one hour a change answers with. */
+const hourIn = (reply: Reply, status = 200): HourOf => {
+  if (reply.status !== status) throw new Error(`answered ${reply.status}: ${JSON.stringify(reply.body)}`);
+  const [hour] = Schedule.parse(reply.body).hours;
+  if (!hour) throw new Error("no hour in the reply");
+  return hour;
+};
+
 /** The last Sunday of a month: when the clocks change in Europe. */
 function lastSunday(year: number, month: number): string {
   const end = new Date(Date.UTC(year, month, 0));
@@ -143,6 +151,11 @@ describe("a station's schedule", () => {
     ok(Schedule, await at(main, programmer).get(`/schedule?from=${from}&days=${days}`));
 
   const patch = (id: string, body: unknown) => at(main, programmer).send("PATCH", `/schedule/entries/${id}`, body);
+  const add = (hourId: string, body: unknown) =>
+    at(main, programmer).send("POST", `/schedule/hours/${hourId}/entries`, body);
+  const takeOut = (id: string) => at(main, programmer).send("DELETE", `/schedule/entries/${id}`);
+  const generateAgain = (hourId: string) =>
+    at(main, programmer).send("POST", `/schedule/hours/${hourId}/regenerate`, {});
 
   const hourOf = async (from: string, hour: number): Promise<HourOf> => {
     const found = (await scheduleOf(from)).hours.find((entry) => entry.hour === hour);
@@ -531,6 +544,236 @@ describe("a station's schedule", () => {
       const unlocked = ok(Schedule, await patch(pick.id, { locked: false }));
       expect(unlocked.hours[0]?.entries[3]).toEqual(pick);
     });
+
+    test("an item is added to an hour after one of its entries, and what follows it moves on", async () => {
+      const before = await hourOf(day(3), 14);
+      const third = before.entries[5];
+      const fourth = before.entries[6];
+      if (!third || !fourth) throw new Error("no entries");
+      const after = hourIn(await add(before.id, { itemId: timeSignal, after: third.id }), 201);
+      expect(after.revision).toBe(before.revision + 1);
+      expect(after.entries.map((entry) => entry.position)).toEqual(Array.from({ length: 26 }, (_, index) => index));
+      // It fills no place of the clock, follows what stands before it and is a person's own.
+      expect(after.entries[6]).toMatchObject({
+        element: null,
+        kind: "item",
+        origin: "manual",
+        itemId: timeSignal,
+        start: { kind: "follow" },
+        offsetMs: (third.offsetMs ?? 0) + SONG_MS,
+        durationMs: SIGNAL_MS,
+        reserve: false,
+        locked: true,
+        why: null,
+      });
+      expect(after.entries.filter((entry) => entry.element !== null)).toEqual(
+        before.entries.map((entry, index) =>
+          index < 6
+            ? entry
+            : { ...entry, position: index + 1, offsetMs: entry.offsetMs === null ? null : entry.offsetMs + SIGNAL_MS },
+        ),
+      );
+
+      // First in the hour it stands before the time signal, which starts on the hour: it has no
+      // time to play and stands in reserve. An item without stored audio may be added, and is named.
+      const first = await add(before.id, { itemId: noAudio, after: null });
+      expect(hourIn(first, 201).entries.slice(0, 2)).toMatchObject([
+        { position: 0, element: null, itemId: noAudio, reserve: true, offsetMs: null, locked: true },
+        { position: 1, itemId: timeSignal, offsetMs: 0 },
+      ]);
+      expect(Schedule.parse(first.body).problems).toEqual({ [noAudio]: "no_audio" });
+      expect(hourIn(first, 201).entries.slice(2)).toEqual(
+        after.entries.slice(1).map((entry) => ({ ...entry, position: entry.position + 1 })),
+      );
+    });
+
+    test("what cannot be added to an hour is refused, and the hour stays as it was", async () => {
+      const hour = await hourOf(day(3), 15);
+      const other = await hourOf(day(3), 16);
+      const pick = hour.entries[4];
+      const elsewhereInTheDay = other.entries[4];
+      if (!pick || !elsewhereInTheDay) throw new Error("no entries");
+      const itemIssue = { status: 400, body: { error: { code: "invalid_request", issues: [{ path: "itemId" }] } } };
+      expect(await add(hour.id, { itemId: "itm_00000000000000000000000000", after: pick.id })).toMatchObject(itemIssue);
+      expect(await add(hour.id, { itemId: broken, after: pick.id })).toMatchObject(itemIssue);
+      expect(await add(hour.id, { itemId: hits, after: pick.id })).toMatchObject(itemIssue);
+      // The place it comes after is an entry of this hour.
+      const placeIssue = { status: 400, body: { error: { code: "invalid_request", issues: [{ path: "after" }] } } };
+      expect(await add(hour.id, { itemId: timeSignal, after: elsewhereInTheDay.id })).toMatchObject(placeIssue);
+      expect(await add(hour.id, { itemId: timeSignal, after: "sen_00000000000000000000000000" })).toMatchObject(
+        placeIssue,
+      );
+      expect((await add(hour.id, { itemId: timeSignal })).status).toBe(400);
+      expect((await add(hour.id, { itemId: timeSignal, after: pick.id, locked: false })).status).toBe(400);
+      expect((await add("shr_00000000000000000000000000", { itemId: timeSignal, after: null })).status).toBe(404);
+      expect((await add("nonsense", { itemId: timeSignal, after: null })).status).toBe(404);
+      expect(await hourOf(day(3), 15)).toEqual(hour);
+    });
+
+    test("an entry moves to another place in its hour: the order changes, the entry stays what it was", async () => {
+      const before = await hourOf(day(3), 15);
+      const [signal, bulletin, emptyBreak, one, two, three] = before.entries;
+      if (!signal || !bulletin || !emptyBreak || !one || !two || !three) throw new Error("no entries");
+      const moved = hourIn(await patch(one.id, { after: three.id }));
+      expect(moved.revision).toBe(before.revision + 1);
+      expect(moved.entries.map((entry) => entry.position)).toEqual(Array.from({ length: 25 }, (_, index) => index));
+      expect(moved.entries.slice(3, 6).map((entry) => entry.id)).toEqual([two.id, three.id, one.id]);
+      // Every song takes three minutes, so the three share the same times in another order.
+      expect(moved.entries.slice(3, 6)).toEqual([
+        { ...two, position: 3, offsetMs: one.offsetMs },
+        { ...three, position: 4, offsetMs: two.offsetMs },
+        { ...one, position: 5, offsetMs: three.offsetMs },
+      ]);
+      expect(moved.entries.slice(6)).toEqual(before.entries.slice(6));
+
+      // Where it stands already: nothing is done, and no box fetches the hour again.
+      expect(hourIn(await patch(one.id, { after: three.id }))).toEqual(moved);
+      // Back to where it was, with another item in the same call.
+      const back = hourIn(await patch(one.id, { after: bulletin.id, itemId: longMix }));
+      expect(back.entries.slice(1, 4).map((entry) => entry.id)).toEqual([bulletin.id, one.id, emptyBreak.id]);
+      expect(back.entries[2]).toMatchObject({ itemId: longMix, origin: "manual", locked: true, element: one.element });
+
+      // An entry does not come after itself, nor after an entry of another hour.
+      const placeIssue = { status: 400, body: { error: { code: "invalid_request", issues: [{ path: "after" }] } } };
+      const elsewhereInTheDay = (await hourOf(day(3), 16)).entries[4];
+      expect(await patch(two.id, { after: two.id })).toMatchObject(placeIssue);
+      expect(await patch(two.id, { after: elsewhereInTheDay?.id })).toMatchObject(placeIssue);
+      // What starts at a time the clock sets stays where it is, and a bulletin is not a person's to move.
+      expect(await patch(signal.id, { after: two.id })).toMatchObject({
+        status: 409,
+        body: { error: { code: "fixed_start" } },
+      });
+      expect((await patch(bulletin.id, { after: two.id })).status).toBe(400);
+      expect(await hourOf(day(3), 15)).toEqual(back);
+    });
+
+    test("an item is taken out of an hour, and what stood after it moves up", async () => {
+      const before = await hourOf(day(3), 16);
+      const [signal, bulletin, adBreakEntry, , pick] = before.entries;
+      if (!signal || !bulletin || !adBreakEntry || !pick) throw new Error("no entries");
+      const after = hourIn(await takeOut(pick.id));
+      expect(after.revision).toBe(before.revision + 1);
+      expect(after.entries.map((entry) => entry.id)).toEqual(
+        before.entries.filter((entry) => entry.id !== pick.id).map((entry) => entry.id),
+      );
+      expect(after.entries.map((entry) => entry.position)).toEqual(Array.from({ length: 24 }, (_, index) => index));
+      // Every song after it starts three minutes earlier, so the first of the three in reserve
+      // now plays: nineteen songs go on air, as before.
+      expect(before.entries.slice(22).map((entry) => entry.offsetMs)).toEqual([null, null, null]);
+      expect(after.entries.slice(4).map((entry) => entry.offsetMs)).toEqual([
+        ...before.entries.slice(4, 22).map((entry) => entry.offsetMs),
+        null,
+        null,
+      ]);
+      expect(airedSongs(after)).toHaveLength(19);
+      expect((await takeOut(pick.id)).status).toBe(404);
+
+      // What the clock gives a time, and what other pages fill, stays.
+      expect(await takeOut(signal.id)).toMatchObject({ status: 409, body: { error: { code: "fixed_start" } } });
+      expect(await takeOut(bulletin.id)).toMatchObject({ status: 409, body: { error: { code: "not_an_item" } } });
+      expect(await takeOut(adBreakEntry.id)).toMatchObject({ status: 409, body: { error: { code: "not_an_item" } } });
+      expect((await takeOut("sen_00000000000000000000000000")).status).toBe(404);
+      expect(await hourOf(day(3), 16)).toEqual(after);
+    });
+
+    test("generated again, an hour goes by its clock and keeps what is locked, also what a person added", async () => {
+      const before = await hourOf(day(3), 17);
+      const at4 = before.entries[4];
+      const at6 = before.entries[6];
+      const at8 = before.entries[8];
+      const at10 = before.entries[10];
+      const at12 = before.entries[12];
+      if (!at4 || !at6 || !at8 || !at10 || !at12) throw new Error("no entries");
+      // One added and held, one added and let go, one taken out, one moved and held.
+      const held = hourIn(await add(before.id, { itemId: timeSignal, after: at4.id }), 201).entries[5];
+      const loose = hourIn(await add(before.id, { itemId: timeSignal, after: at6.id }), 201).entries[8];
+      if (!held || !loose) throw new Error("nothing added");
+      expect(loose).toMatchObject({ element: null, itemId: timeSignal });
+      expect(hourIn(await patch(loose.id, { locked: false })).entries[8]).toMatchObject({
+        id: loose.id,
+        locked: false,
+      });
+      expect((await takeOut(at8.id)).status).toBe(200);
+      const moved = hourIn(await patch(at10.id, { after: at12.id, locked: true }));
+      const was = (...places: number[]): string[] => places.map((place) => before.entries[place]?.id ?? "nothing");
+      expect(moved.entries.map((entry) => entry.id)).toEqual([
+        ...was(0, 1, 2, 3, 4),
+        held.id,
+        ...was(5, 6),
+        loose.id,
+        ...was(7, 9, 11, 12, 10),
+        ...before.entries.slice(13).map((entry) => entry.id),
+      ]);
+
+      const after = hourIn(await generateAgain(before.id));
+      // Every place of the clock has its entry again, in the clock's order, and the one that was
+      // added and held stands after the entry it stood after.
+      expect(after.entries.map((entry) => entry.element)).toEqual([
+        0,
+        1,
+        2,
+        3,
+        4,
+        null,
+        ...Array.from({ length: 20 }, (_, index) => index + 5),
+      ]);
+      expect(after.entries[5]).toMatchObject({
+        id: held.id,
+        itemId: timeSignal,
+        origin: "manual",
+        locked: true,
+        why: null,
+        offsetMs: (after.entries[4]?.offsetMs ?? 0) + SONG_MS,
+      });
+      expect(after.entries.some((entry) => entry.id === loose.id)).toBe(false);
+      // What was taken out is picked anew; what was moved and held is back in its place, with its song.
+      expect(after.entries[9]).toMatchObject({ element: 8, kind: "item", origin: "category", locked: false });
+      expect(after.entries[9]?.id).not.toBe(at8.id);
+      expect(after.entries[11]).toMatchObject({ id: at10.id, element: 10, itemId: at10.itemId, locked: true });
+      expect(after.entries.filter((entry) => entry.locked).map((entry) => entry.id)).toEqual([held.id, at10.id]);
+    });
+
+    test("an hour without a clock takes what a person adds, and keeps it when it is generated again", async () => {
+      const empty = await hourOf(day(9), 13);
+      expect(empty.entries).toEqual([]);
+      const songId = songs[0] ?? "no song";
+      const first = hourIn(await add(empty.id, { itemId: songId, after: null }), 201);
+      const [song] = first.entries;
+      if (!song) throw new Error("nothing added");
+      expect(first.entries).toMatchObject([{ position: 0, element: null, itemId: songId, offsetMs: 0, locked: true }]);
+      const both = hourIn(await add(empty.id, { itemId: timeSignal, after: song.id }), 201);
+      expect(both.entries.map((entry) => [entry.itemId, entry.offsetMs])).toEqual([
+        [songId, 0],
+        [timeSignal, SONG_MS],
+      ]);
+      const again = hourIn(await generateAgain(empty.id));
+      expect(again).toMatchObject({ clockId: null, revision: both.revision + 1 });
+      expect(again.warnings).toContainEqual({ kind: "no_clock" });
+      expect(again.entries).toEqual(both.entries);
+    });
+
+    test("an hour takes two hundred entries and no more", async () => {
+      const hour = await hourOf(day(9), 14);
+      // Filled the short way: one row short of what an hour takes.
+      await api.t.admin(
+        `insert into schedule_entry (id, org_id, hour_id, position, element, kind, origin, item_id, start_kind,
+                                     offset_ms, duration_ms, reserve, locked)
+         select 'sen_' || lpad(n::text, 26, '0'), $1, $2, n, null, 'item', 'manual', $3, 'follow', null, $4, true, true
+           from generate_series(0, 198) as n`,
+        [org.orgId, hour.id, timeSignal, SIGNAL_MS],
+      );
+      const last = hourIn(await add(hour.id, { itemId: timeSignal, after: null }), 201);
+      expect(last.entries).toHaveLength(200);
+      expect(last.entries.map((entry) => entry.position)).toEqual(Array.from({ length: 200 }, (_, index) => index));
+      // Laid out with the rest: two hundred signals of ten seconds fill thirty-three minutes.
+      expect(last.entries.at(-1)).toMatchObject({ offsetMs: 199 * SIGNAL_MS, reserve: false });
+      const full = await add(hour.id, { itemId: timeSignal, after: null });
+      expect(full).toMatchObject({ status: 409, body: { error: { code: "hour_full" } } });
+      // Taking one out makes room again.
+      const [first] = last.entries;
+      expect((await takeOut(first?.id ?? "")).status).toBe(200);
+      expect((await add(hour.id, { itemId: timeSignal, after: null })).status).toBe(201);
+    });
   });
 
   describe("who may", () => {
@@ -544,6 +787,9 @@ describe("a station's schedule", () => {
       expect((await at(main, viewer).send("PATCH", `/schedule/entries/${entry?.id}`, { locked: true })).status).toBe(
         403,
       );
+      const more = { itemId: timeSignal, after: null };
+      expect((await at(main, viewer).send("POST", `/schedule/hours/${hour.id}/entries`, more)).status).toBe(403);
+      expect((await at(main, viewer).send("DELETE", `/schedule/entries/${entry?.id}`)).status).toBe(403);
       expect((await at(main, viewer).get(`/schedule/hours/${hour.id}`)).status).toBe(200);
       expect((await scheduleOf(day(20))).hours).toEqual([]);
     });
@@ -559,6 +805,9 @@ describe("a station's schedule", () => {
       expect(
         (await at(second, elsewhere).send("PATCH", `/schedule/entries/${entry?.id}`, { locked: true })).status,
       ).toBe(404);
+      const more = { itemId: timeSignal, after: null };
+      expect((await at(second, elsewhere).send("POST", `/schedule/hours/${hour.id}/entries`, more)).status).toBe(404);
+      expect((await at(second, elsewhere).send("DELETE", `/schedule/entries/${entry?.id}`)).status).toBe(404);
       // A station with no week set gets hours without a clock, not another station's.
       const reply = await at(second, elsewhere).send("POST", "/schedule/generate", { from: day(2) });
       expect(ok(Generated, reply)).toMatchObject({ generated: 24, entries: 0, hoursWithWarnings: 24 });
@@ -568,7 +817,13 @@ describe("a station's schedule", () => {
     test("every change is in the audit trail", async () => {
       const rows = await api.t.admin("select distinct action from audit_log where action like 'schedule%'");
       expect(new Set(rows.map((row) => row["action"]))).toEqual(
-        new Set(["schedule.generate", "schedule_entry.update", "schedule_hour.regenerate"]),
+        new Set([
+          "schedule.generate",
+          "schedule_entry.create",
+          "schedule_entry.delete",
+          "schedule_entry.update",
+          "schedule_hour.regenerate",
+        ]),
       );
     });
   });
@@ -592,6 +847,10 @@ describe("a station's schedule", () => {
       expect(regenerate).toMatchObject({ status: 409, body: { error: { code: "hour_started" } } });
       const swap = await patch(pick.id, { itemId: longMix });
       expect(swap).toMatchObject({ status: 409, body: { error: { code: "hour_started" } } });
+      const startedAlready = { status: 409, body: { error: { code: "hour_started" } } };
+      expect(await add(onAir.id, { itemId: timeSignal, after: pick.id })).toMatchObject(startedAlready);
+      expect(await patch(pick.id, { after: null })).toMatchObject(startedAlready);
+      expect(await takeOut(pick.id)).toMatchObject(startedAlready);
 
       const stored = (await scheduleOf(today)).hours.length;
       expect(await generateDays({ from: today, replace: true })).toMatchObject({

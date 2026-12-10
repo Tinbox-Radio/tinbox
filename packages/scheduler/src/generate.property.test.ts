@@ -122,6 +122,7 @@ const input: fc.Arbitrary<GenerateInput> = fc
         clock: made.clocks[index % made.clocks.length] ?? null,
         endsWith: made.endsWith,
         pins: null,
+        added: null,
       });
       n += made.gapAfter === index ? 3 : 1;
     }
@@ -167,9 +168,12 @@ test("every hour is laid out in order, inside the hour, with reserves marked", (
         let end = hour.carryInMs;
         const elements = request?.clock?.elements ?? [];
         for (const entry of hour.entries) {
+          // Nobody added anything: every entry fills a place of the clock.
+          expect(entry.added).toBeNull();
+          const place = entry.element ?? -1;
           // One entry at most for an element, in the clock's order.
-          expect(entry.element).toBeGreaterThan(previousElement);
-          previousElement = entry.element;
+          expect(place).toBeGreaterThan(previousElement);
+          previousElement = place;
           expect(entry.reserve).toBe(entry.offsetMs === null);
           expect(entry.durationMs).toBeGreaterThanOrEqual(0);
           if (entry.offsetMs === null) continue;
@@ -178,9 +182,9 @@ test("every hour is laid out in order, inside the hour, with reserves marked", (
           // Only a fixed element cuts what is on air, and it keeps its time even when it has
           // nothing to play itself.
           const from = previousAired;
-          const cut = elements.some((listed, at) => at > from && at <= entry.element && listed.start.kind === "fixed");
+          const cut = elements.some((listed, at) => at > from && at <= place && listed.start.kind === "fixed");
           if (!cut) expect(entry.offsetMs).toBeGreaterThanOrEqual(end);
-          previousAired = entry.element;
+          previousAired = place;
           previousOffset = entry.offsetMs;
           end = entry.offsetMs + entry.durationMs;
         }

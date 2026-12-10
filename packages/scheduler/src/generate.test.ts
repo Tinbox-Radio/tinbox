@@ -423,6 +423,105 @@ describe("what a person fixed and what is missing", () => {
   });
 });
 
+/** Each entry by the place of the clock it fills, or by which added item it is. */
+const placed = (hour: ReturnType<typeof generate>[number] | undefined): string[] =>
+  (hour?.entries ?? []).map((entry) => (entry.element === null ? `added ${entry.added}` : `place ${entry.element}`));
+
+describe("what a person added to an hour", () => {
+  const promo = song("promo", { kind: "promo", categoryIds: [], durationMs: MINUTE });
+  const tune = song("tune", { kind: "jingle", categoryIds: [], durationMs: MINUTE / 2 });
+  const withExtras = [...five, promo, tune];
+  test("an added item stands after the place of the clock it followed, as a person's own", () => {
+    const added = [{ after: 0, itemId: "promo" }];
+    const hours = generate(
+      inputOf(withExtras, [hourAt(0, threeSlots, { added }), hourAt(1, threeSlots)], { lastPlayed: restedInOrder }),
+    );
+    expect(aired(hours[0])).toEqual(["a", "promo", "b", "c"]);
+    expect(placed(hours[0])).toEqual(["place 0", "added 0", "place 1", "place 2"]);
+    expect(offsets(hours[0])).toEqual([0, 3, 4, 7]);
+    expect(hours[0]?.entries[1]).toMatchObject({ origin: "pinned", why: null, categoryIds: null, start: follow });
+    // The picks around it are the ones the rotation makes without it.
+    expect(aired(hours[1])).toEqual(["d", "e", "a"]);
+  });
+
+  test("added items keep their order: first in the hour, several after one place, and past the clock's end", () => {
+    const added = [
+      { after: 1, itemId: "promo" },
+      { after: -1, itemId: "tune" },
+      { after: 1, itemId: "tune" },
+      { after: 7, itemId: "promo" },
+    ];
+    const [hour] = generate(inputOf(withExtras, [hourAt(0, threeSlots, { added })], { lastPlayed: restedInOrder }));
+    expect(aired(hour)).toEqual(["tune", "a", "b", "promo", "tune", "c", "promo"]);
+    expect(placed(hour)).toEqual(["added 1", "place 0", "place 1", "added 0", "added 2", "place 2", "added 3"]);
+  });
+
+  test("an added item counts as a play: the rotation and the rules see it", () => {
+    const added = [{ after: 0, itemId: "b" }];
+    const [hour] = generate(inputOf(five, [hourAt(0, threeSlots, { added })], { lastPlayed: restedInOrder }));
+    // "b" plays as the added item, so the slots go on with the songs that have not played this hour.
+    expect(aired(hour)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  test("a fixed start takes over from an added item as from any other", () => {
+    const clock = clockOf(slot(), bulletin(3, fixedAt(3)), slot());
+    const added = [
+      { after: 0, itemId: "promo" },
+      { after: 1, itemId: "tune" },
+    ];
+    const [hour] = generate(inputOf(withExtras, [hourAt(0, clock, { added })], { lastPlayed: restedInOrder }));
+    // The song fills the three minutes, so the promo has no time left before the news.
+    expect(aired(hour)).toEqual(["a", "bulletin", "tune", "b"]);
+    expect(reserves(hour)).toEqual(["promo"]);
+    expect(offsets(hour)).toEqual([0, null, 3, 6, 6.5]);
+  });
+
+  test("a pick before an added item leaves it its time before a fixed start", () => {
+    // Seven minutes before the news, and a promo of one minute after the second song: three for
+    // the first song leave three for the second, not four.
+    const clock = clockOf(slot(), slot(), bulletin(3, fixedAt(7)));
+    const added = [{ after: 1, itemId: "promo" }];
+    const songs = [...songsOf({ 1: 4, ...SOME_OF_FOUR }), promo];
+    const [hour] = generate(inputOf(songs, [hourAt(0, clock, { added })], { lastPlayed: inTurn }));
+    expect(aired(hour)).toEqual(["s0", "s2", "promo", "bulletin"]);
+    expect(offsets(hour)).toEqual([0, 3, 6, 7]);
+  });
+
+  test("an hour without a clock holds what was added to it, and still says it has no clock", () => {
+    const added = [
+      { after: 3, itemId: "a" },
+      { after: -1, itemId: "promo" },
+    ];
+    const [hour] = generate(inputOf(withExtras, [hourAt(0, null, { added })]));
+    expect(hour?.clockId).toBeNull();
+    expect(aired(hour)).toEqual(["a", "promo"]);
+    expect(placed(hour)).toEqual(["added 0", "added 1"]);
+    expect(hour?.warnings).toContainEqual({ kind: "no_clock" });
+  });
+
+  test("an added item that is gone is left out, and a warning still names the clock's own place", () => {
+    const clock = clockOf(slot(), slot("empty"), slot());
+    const added = [
+      { after: 0, itemId: "gone" },
+      { after: 0, itemId: "promo" },
+    ];
+    const [hour] = generate(inputOf(withExtras, [hourAt(0, clock, { added })], { lastPlayed: restedInOrder }));
+    expect(aired(hour)).toEqual(["a", "promo", "b"]);
+    expect(placed(hour)).toEqual(["place 0", "added 1", "place 2"]);
+    expect(hour?.warnings.filter((warning) => warning.kind !== "short")).toEqual([{ kind: "empty_pool", element: 1 }]);
+  });
+
+  test("what was added moves no pick's dice: the same seed picks the same songs", () => {
+    const spread = { ...NO_RULES, rotationSpreadPct: 50 };
+    const plain = generate(inputOf(songsOf(), [hourAt(0, threeSlots)], { rules: spread, seed: 7 }));
+    const added = [{ after: -1, itemId: "promo" }];
+    const more = generate(
+      inputOf([...songsOf(), promo], [hourAt(0, threeSlots, { added })], { rules: spread, seed: 7 }),
+    );
+    expect(aired(more[0]).slice(1)).toEqual(aired(plain[0]));
+  });
+});
+
 /**
  * Forty songs of three minutes that rested in the order of their numbers, some with another
  * length (in minutes). A pick may come from the first tenth of its pool for its length: four here.

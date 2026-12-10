@@ -81,6 +81,18 @@ export interface HourRequest {
   endsWith: "cut" | "overrun";
   /** Items a person fixed in place, by the index of the clock element they fill. */
   pins: ReadonlyMap<number, string> | null;
+  /** Items a person added to the hour and holds on to, in the order they stand in. */
+  added: readonly Added[] | null;
+}
+
+/**
+ * An item a person added to an hour. It fills no place of the clock: it stands after one, and
+ * follows it. Such an item is planned like one a person fixed in a place of the clock.
+ */
+export interface Added {
+  /** The index of the clock element it stands after. -1 stands first; past the clock's end is last. */
+  after: number;
+  itemId: string;
 }
 
 export interface Play {
@@ -131,8 +143,10 @@ export interface Why {
 }
 
 export interface PlannedEntry {
-  /** Index of the clock element this entry fills. */
-  element: number;
+  /** Index of the clock element this entry fills. Null for an item a person added to the hour. */
+  element: number | null;
+  /** For an item a person added: its index in the request's `added`. Null for a place of the clock. */
+  added: number | null;
   kind: "item" | "bulletin" | "break";
   /** `category`: picked for a slot. `fixed`: the clock names the item. `pinned`: a person did. */
   origin: "category" | "fixed" | "pinned";

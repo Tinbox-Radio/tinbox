@@ -96,8 +96,11 @@ export const scheduleEntry = pgTable(
     hourId: text("hour_id").notNull(),
     /** From 0: the order in the hour. */
     position: integer("position").notNull(),
-    /** Index of the clock element the entry fills; what generating the hour again matches on. */
-    element: integer("element").notNull(),
+    /**
+     * Index of the clock element the entry fills; what generating the hour again matches on.
+     * Empty for an entry a person added to the hour: it fills no place of the clock.
+     */
+    element: integer("element"),
     kind: entryKind("kind").notNull(),
     origin: entryOrigin("origin").notNull(),
     itemId: text("item_id"),

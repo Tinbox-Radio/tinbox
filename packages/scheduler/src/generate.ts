@@ -1,5 +1,6 @@
 import {
   HOUR_MS,
+  type ClockElement,
   type GenerateInput,
   type HourRequest,
   type LibraryItem,
@@ -352,7 +353,67 @@ function takeovers(elements: readonly { start: Start }[], empty: (index: number)
   return out;
 }
 
+/** A place in an hour: an element of its clock, or an item a person added, which follows one. */
+interface Place {
+  element: ClockElement;
+  /** The index of the clock element; null for an added item. */
+  of: number | null;
+  /** The index in the request's `added`; null for a place of the clock. */
+  added: number | null;
+}
+
+/** The hour's places in the order they play: its clock's, with what a person added among them. */
+function placesOf(hour: HourRequest): Place[] {
+  const own = hour.clock?.elements ?? [];
+  const added = (hour.added ?? []).map((one, index) => ({
+    index,
+    itemId: one.itemId,
+    after: Math.min(Math.max(one.after, -1), own.length - 1),
+  }));
+  const places: Place[] = [];
+  for (let at = -1; at < own.length; at++) {
+    const element = own[at];
+    if (element !== undefined) places.push({ element, of: at, added: null });
+    for (const one of added) {
+      if (one.after !== at) continue;
+      places.push({
+        element: { kind: "item", itemId: one.itemId, start: { kind: "follow" } },
+        of: null,
+        added: one.index,
+      });
+    }
+  }
+  return places;
+}
+
+/** A warning about a place of the hour, said by the index of the clock's own element. */
+function ofClock(warning: Warning, places: readonly Place[]): Warning[] {
+  if (warning.kind === "no_clock") return [warning];
+  if (warning.kind === "short") {
+    if (warning.before === "hour_end") return [warning];
+    const before = places[warning.before]?.of ?? null;
+    return before === null ? [] : [{ ...warning, before }];
+  }
+  // What a person added is no place of the clock: an added item that is gone is left out, no more.
+  const element = places[warning.element]?.of ?? null;
+  return element === null ? [] : [{ ...warning, element }];
+}
+
 function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rules, seed: number): PlannedHour {
+  const places = placesOf(hour);
+  const plan = planPlaces(hour, places, carryInMs, state, rules, seed);
+  return { ...plan, warnings: plan.warnings.flatMap((warning) => ofClock(warning, places)) };
+}
+
+/** Plans an hour place by place. Its warnings name a place by its index among `places`. */
+function planPlaces(
+  hour: HourRequest,
+  places: readonly Place[],
+  carryInMs: number,
+  state: State,
+  rules: Rules,
+  seed: number,
+): PlannedHour {
   const entries: PlannedEntry[] = [];
   const warnings: Warning[] = [];
   const plan: PlannedHour = {
@@ -365,9 +426,17 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
   };
   if (!hour.clock) {
     warnings.push({ kind: "no_clock" });
-    return plan;
+    // Without a clock an hour holds only what a person added to it.
+    if (places.length === 0) return plan;
   }
-  const elements = hour.clock.elements;
+  const elements = places.map((place) => place.element);
+  /** The item a person holds in a place: fixed in a place of the clock, or added. */
+  const pinOf = (index: number): string | undefined => {
+    const place = places[index];
+    if (place === undefined) return undefined;
+    if (place.of !== null) return hour.pins?.get(place.of);
+    return place.element.kind === "item" ? place.element.itemId : undefined;
+  };
   /** A break or bulletin with no length: nothing of it plays, so it holds no place in the hour. */
   const empty = (index: number): boolean => {
     const element = elements[index];
@@ -378,15 +447,14 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
   /** An element with nothing to put in the hour: its item cannot be scheduled, or its categories hold nothing. */
   const absent = elements.map((element, index): boolean => {
     if (element.kind === "bulletin" || element.kind === "break") return false;
-    const named = hour.pins?.get(index) ?? (element.kind === "item" ? element.itemId : undefined);
+    const named = pinOf(index) ?? (element.kind === "item" ? element.itemId : undefined);
     if (named !== undefined && state.items.has(named)) return false;
     return element.kind !== "category" || !anyIn(state, element.categoryIds);
   });
   // Neither takes anything over: a fixed element that is not there does not cut the song on air.
   const takeover = takeovers(elements, (index) => empty(index) || absent[index] === true);
   /** How long the named item of an element is; 0 for one that is not in the library. */
-  const namedMs = (index: number, itemId: string): number =>
-    state.items.get(hour.pins?.get(index) ?? itemId)?.durationMs ?? 0;
+  const namedMs = (index: number, itemId: string): number => state.items.get(pinOf(index) ?? itemId)?.durationMs ?? 0;
   /**
    * What a pick at this place should fit into. What follows it directly and is no pick (a jingle,
    * a break, a bulletin) is meant to play before the next start too, so its time is kept free.
@@ -418,12 +486,14 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
   let listed = carryInMs;
   let anchored = 0;
 
-  for (const [index, element] of elements.entries()) {
+  for (const [index, place] of places.entries()) {
+    const element = place.element;
     const start = element.start;
     if ((element.kind === "bulletin" || element.kind === "break") && empty(index)) {
       // It keeps its entry, so that it can be filled later, and stands aside until then.
       entries.push({
-        element: index,
+        element: place.of,
+        added: place.added,
         kind: element.kind,
         origin: "fixed",
         itemId: null,
@@ -439,7 +509,7 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
       continue;
     }
     if (absent[index] === true) {
-      const named = hour.pins?.get(index) ?? (element.kind === "item" ? element.itemId : undefined);
+      const named = pinOf(index) ?? (element.kind === "item" ? element.itemId : undefined);
       if (named !== undefined) warnings.push({ kind: "item_unavailable", element: index, itemId: named });
       if (element.kind === "category") warnings.push({ kind: "empty_pool", element: index });
       continue;
@@ -467,7 +537,8 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
     let item: LibraryItem | null = null;
     if (element.kind === "bulletin" || element.kind === "break") {
       entry = {
-        element: index,
+        element: place.of,
+        added: place.added,
         kind: element.kind,
         origin: "fixed",
         itemId: null,
@@ -481,7 +552,7 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
         why: null,
       };
     } else {
-      const pinned = hour.pins?.get(index);
+      const pinned = pinOf(index);
       const named = pinned ?? (element.kind === "item" ? element.itemId : undefined);
       let why: Why | null = null;
       if (named !== undefined) {
@@ -489,7 +560,8 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
         if (!item) warnings.push({ kind: "item_unavailable", element: index, itemId: named });
       }
       if (!item && element.kind === "category") {
-        const random = createRng(hash32(`${seed}:${hour.startsAt}:${index}`));
+        // By the clock's own index, so that what a person added moves no pick's dice.
+        const random = createRng(hash32(`${seed}:${hour.startsAt}:${place.of ?? index}`));
         const fit = reserve ? null : fitAt(index, clock);
         const choice = choose(state, rules, poolFor(state, element.categoryIds), moment, reserve, random, fit);
         if (!choice) {
@@ -504,7 +576,8 @@ function planHour(hour: HourRequest, carryInMs: number, state: State, rules: Rul
       }
       if (!item) continue;
       entry = {
-        element: index,
+        element: place.of,
+        added: place.added,
         kind: "item",
         origin: why ? "category" : pinned === item.id ? "pinned" : "fixed",
         itemId: item.id,
