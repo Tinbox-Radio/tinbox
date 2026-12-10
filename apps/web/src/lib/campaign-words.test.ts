@@ -12,6 +12,7 @@ import {
   dateWords,
   daysFromTo,
   elsewhereWords,
+  endsSoonWords,
   hourList,
   hoursOf,
   hoursWords,
@@ -202,6 +203,8 @@ describe("whose a campaign is and how it stands", () => {
     });
     expect(stateOf(campaign("a", { status: "finished", endsOn: "2026-11-30" }), TODAY).word).toBe("Ended 30 Nov");
     expect(stateOf(campaign("a", { status: "cancelled" }), TODAY).word).toBe("Cancelled");
+    expect(endsSoonWords("2026-12-31", TODAY)).toBe("Ends in 17 days");
+    expect(endsSoonWords("2027-01-14", TODAY)).toBeNull();
   });
 });
 
@@ -549,6 +552,10 @@ describe("what to look at, and the list as a whole", () => {
     });
     expect(elsewhereWords(three, "dune", stations)).toBe("Also plays at Radio Polder and 1 station you do not see");
     expect(elsewhereWords(three, "dune", [])).toBe("Also plays at 2 stations you do not see");
+    // Seen from a station it asks nothing of, it plays there and not "also" there.
+    const away = campaign("away", { rules: [rule({ stationId: "polder" })] });
+    expect(elsewhereWords(away, "dune", stations)).toBe("Plays at Radio Polder");
+    expect(elsewhereWords(campaign("none", { rules: [] }), "dune", stations)).toBeNull();
   });
 
   test("a line of the list, and the figures above it", () => {
@@ -579,7 +586,12 @@ describe("what to look at, and the list as a whole", () => {
       rules: [{ id: "rule", asks: "4 a day · After the news", hours: "10 13 15 18" }],
       runs: "1 Jan 2026 – 30 Jun 2027",
       state: { word: "Running", tone: "ok", ends: null },
+      // Nobody said which stations the reader has, so nothing is said of other stations.
+      elsewhere: null,
     });
+    const stations = [{ id: "polder", name: "Radio Polder" }];
+    const told = campaignRows(all, "live", { stationId: "dune", today: TODAY, names, breakTypes, plays, stations });
+    expect(told.map((row) => row.elsewhere)).toEqual([null, "Also plays at Radio Polder", null]);
     expect(campaignRows(all, "over", { stationId: "dune", today: TODAY, names, breakTypes, plays })).toHaveLength(1);
 
     expect(bookStats(all, names, plays, TODAY)).toEqual({

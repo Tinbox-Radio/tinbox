@@ -118,6 +118,22 @@
   breaks that carry its id (`playCounts`, `weekGrid`): a play leads to its break on the
   Breaks page, and one that gave up a wish (`dropped`) is hollow. Plays that found no place
   are not stored, so they are not shown; that comes with planning from the screen.
+- Who a station sells to (`src/routes/ads-advertisers.tsx`): `.../ads/advertisers?show=`
+  lists the organisation's clients, `.../ads/advertisers/$advertiserId` shows one with how to
+  reach them, their campaigns and their spots; both only for who holds `ads.view`, reading
+  only, from the same book and week of breaks (`src/lib/advertiser-words.ts`). A client is the
+  organisation's: every station lists the same ones, and how a client stands is told from all
+  its campaigns wherever they play (`standingOf`); only the plays of the week are the
+  station's. `show` is `booked` (something runs or is to come, the default), `ending`
+  (something runs and nothing is booked beyond thirty days, `endsSoon`), `idle` (nothing
+  booked, and not put away) or `all`; who is on air comes first, whose booking ends soonest
+  on top, then who was booked before, who never was, and last who is put away
+  (`shownClients`). A line names one campaign (`leadOf`: the first that runs or is to come,
+  else the last that ran) and the last day the client is or was on air. One client's
+  campaigns are the campaigns list's own lines (`CampaignLine` with `ofOne`), and a campaign
+  that asks nothing of this station says where it plays (`elsewhereWords`). The paths of the
+  Ads pages are constants of `ads.tsx` (`CAMPAIGN`, `ADVERTISER`), so that the pages can
+  link to each other without importing each other.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -148,8 +164,9 @@
   without the box; `programme` makes the library and the schedule alone and answers the hour
   that starts next, `now` the API's time; `ads` gives the station clients, campaigns and a
   second break in its clock, `addAds`, and answers the first day without a schedule; its
-  campaigns beyond the first five play on no weekday of the story's week, so the days the
-  breaks tests count stay as they are); nothing deployed has those paths. The API's clock is the
+  campaigns beyond the first five play on no weekday of the story's week, and its last four
+  clients are heard at the second station or nowhere, so the days the breaks tests count
+  stay as they are); nothing deployed has those paths. The API's clock is the
   tests' own: `makeScene` moves it to the next Monday at nine in the morning at the first
   station (`untilTheStory`), so the story never crosses a midnight at whatever hour the tests
   run, a week that differs by weekday reads the same on every run, and it stands still until a

@@ -96,6 +96,13 @@ export interface CampaignState {
   ends: string | null;
 }
 
+/** That a last day is near: "Ends in 17 days", "Ends tomorrow", "Ends today"; null when it lies further off. */
+export function endsSoonWords(endsOn: string, today: string): string | null {
+  const left = daysFromTo(today, endsOn);
+  if (left > ENDING_SOON_DAYS) return null;
+  return left <= 0 ? "Ends today" : left === 1 ? "Ends tomorrow" : `Ends in ${left} days`;
+}
+
 /** How a campaign stands today. The API says which of the four; this adds the dates in words. */
 export function stateOf(campaign: Pick<Campaign, "status" | "startsOn" | "endsOn">, today: string): CampaignState {
   if (campaign.status === "cancelled") return { word: "Cancelled", tone: "neutral", ends: null };
@@ -105,10 +112,7 @@ export function stateOf(campaign: Pick<Campaign, "status" | "startsOn" | "endsOn
   if (campaign.status === "planned") {
     return { word: `Starts ${dateWords(campaign.startsOn, today)}`, tone: "neutral", ends: null };
   }
-  const left = daysFromTo(today, campaign.endsOn);
-  if (left > ENDING_SOON_DAYS) return { word: "Running", tone: "ok", ends: null };
-  const ends = left <= 0 ? "Ends today" : left === 1 ? "Ends tomorrow" : `Ends in ${left} days`;
-  return { word: "Running", tone: "ok", ends };
+  return { word: "Running", tone: "ok", ends: endsSoonWords(campaign.endsOn, today) };
 }
 
 // ---------- The list ----------
@@ -552,11 +556,18 @@ export function campaignNotes(
 export const rulesAt = (campaign: Pick<Campaign, "rules">, stationId: string): CampaignRule[] =>
   campaign.rules.filter((rule) => rule.stationId === stationId);
 
-/** Where else a campaign asks for plays: "Also plays at Radio Polder"; null when it is this station's alone. */
+/** The stations a reader has a part in, by their names. */
+export type StationNames = readonly { id: string; name: string }[];
+
+/**
+ * Where else a campaign asks for plays: "Also plays at Radio Polder", or "Plays at Radio Polder"
+ * when it asks nothing of this station; null when it asks nothing of any other. A station the
+ * reader has no part in is counted, not named.
+ */
 export function elsewhereWords(
   campaign: Pick<Campaign, "rules">,
   stationId: string,
-  stations: readonly { id: string; name: string }[],
+  stations: StationNames,
 ): string | null {
   const others = [...new Set(campaign.rules.map((rule) => rule.stationId))].filter((id) => id !== stationId);
   if (others.length === 0) return null;
@@ -567,7 +578,8 @@ export function elsewhereWords(
     ...(unnamed === 0 ? [] : [counted(unnamed, "station you do not see", "stations you do not see")]),
   ];
   const last = all.pop() ?? "";
-  return `Also plays at ${all.length === 0 ? last : `${all.join(", ")} and ${last}`}`;
+  const here = campaign.rules.some((rule) => rule.stationId === stationId);
+  return `${here ? "Also plays" : "Plays"} at ${all.length === 0 ? last : `${all.join(", ")} and ${last}`}`;
 }
 
 export interface CampaignRow {
@@ -578,6 +590,8 @@ export interface CampaignRow {
   spots: string;
   /** What it asks of this station, rule by rule: "11 a day · After the news" and "08–18". */
   rules: { id: string; asks: string; hours: string }[];
+  /** Where else it plays (`elsewhereWords`); null when nowhere else, or when the stations were not given. */
+  elsewhere: string | null;
   /** Its spots in the breaks of the week; null for a campaign that does not run and has none there. */
   plays: number | null;
   /** "14 Dec 2026 – 12 Feb 2027". */
@@ -597,6 +611,8 @@ export function campaignRows(
     breakTypes: BreakTypeNames;
     /** The spots each campaign has in the week's breaks (`playCounts`). */
     plays: ReadonlyMap<string, number>;
+    /** The reader's stations, for a list that also holds campaigns of other stations. */
+    stations?: StationNames;
   },
 ): CampaignRow[] {
   return shownCampaigns(campaigns, show, at.today).map((campaign) => {
@@ -611,6 +627,7 @@ export function campaignRows(
         asks: ruleWords(rule, at.breakTypes),
         hours: hoursWords(rule),
       })),
+      elsewhere: at.stations === undefined ? null : elsewhereWords(campaign, at.stationId, at.stations),
       plays: plays > 0 || campaign.status === "running" ? plays : null,
       runs: runsWords(campaign.startsOn, campaign.endsOn),
       state: stateOf(campaign, at.today),

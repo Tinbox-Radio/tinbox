@@ -29,6 +29,15 @@ import {
   standingWords,
 } from "../lib/ad-words.ts";
 import {
+  clientLine,
+  clientRows,
+  clientShowCounts,
+  clientSpotRows,
+  clientState,
+  clientStats,
+  clientsOf,
+} from "../lib/advertiser-words.ts";
+import {
   apartWords,
   bookStats,
   campaignLine,
@@ -1146,13 +1155,13 @@ describe("the web app and the API", () => {
     const fromTo = (first: number, last: number): string => runsWords(dayFrom(today, first), dayFrom(today, last));
 
     // The campaign of the second station alone is not this station's; the one nobody finished is everybody's.
-    expect(book.campaigns).toHaveLength(11);
+    expect(book.campaigns).toHaveLength(13);
     expect(showCounts(here, today)).toEqual({ live: 8, ending: 1, over: 2, all: 10 });
     expect(
       campaignsAt(book.campaigns, polder.id)
         .map((campaign) => campaign.name)
         .toSorted(),
-    ).toEqual(["Back to school", "Polder mornings", "Spring collection"]);
+    ).toEqual(["Back to school", "Polder mornings", "Reading week", "Spring collection", "Summer season"]);
 
     // What runs first, the soonest to end on top; then what is to come; then what is over.
     const rows = campaignRows(here, "all", at);
@@ -1302,6 +1311,137 @@ describe("the web app and the API", () => {
     const viewer = browser(app).api;
     await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
     expect((await failure(readAdsBook(viewer, scene.orgId))).status).toBe(403);
+  });
+
+  test("the organisation's clients: what each has booked and until when, and who has nothing booked", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    const owner = browser(app, scene.owner).api;
+    const today = todayAt(app.now(), dune.timezone);
+    const on = (days: number): string => dateWords(dayFrom(today, days), today);
+
+    // Again nothing of its own is asked: the book, and the station's week for the plays.
+    const book = await readAdsBook(owner, scene.orgId);
+    const week = await readBreaksFrom(owner, scene.orgId, dune.id, mondayOf(today), 7);
+    const { breakTypes } = await readProgramme(owner, scene.orgId, dune.id);
+    const names = namesOf(book);
+    const plays = playCounts(week);
+    const clients = clientsOf(book, today);
+
+    // The book holds the client that is put away too: a campaign that is over still says whose it was.
+    expect(book.advertisers).toHaveLength(9);
+    expect(clientShowCounts(clients, today)).toEqual({ booked: 6, ending: 1, idle: 2, all: 9 });
+    const rows = clientRows(clients, "all", { today, names, plays });
+    // On air first, whose booking ends soonest on top; then who was booked before, who never was, who is put away.
+    expect(rows.map((row) => [row.name, row.state.word, row.state.ends, row.until])).toEqual([
+      ["Tidewater Books", "Running", "Ends in 12 days", on(12)],
+      ["Café Luna", "Running", null, on(60)],
+      ["Crumb and Crust", "Running", null, on(60)],
+      // Its weekend campaign ends on Sunday, but the other one runs on: nobody needs calling.
+      ["Spoke and Saddle", "Running", null, on(60)],
+      ["Wheelhouse Cycles", "Running", null, on(75)],
+      ["Clearview Opticians", "Running", null, on(80)],
+      ["Seaside Minigolf", "Nothing booked", null, on(-100)],
+      ["Petal and Stem", "Nothing booked", null, null],
+      ["Harbour Lights Hotel", "Nothing booked", null, null],
+    ]);
+    const row = (name: string) => {
+      const found = rows.find((one) => one.name === name);
+      if (found === undefined) throw new Error(`no client ${name}`);
+      return found;
+    };
+    const client = (name: string) => {
+      const found = clients.find((one) => one.one.name === name);
+      if (found === undefined) throw new Error(`no client ${name}`);
+      return found;
+    };
+    // It plays at the other station alone: it runs, and has no play here.
+    expect(row("Tidewater Books")).toMatchObject({
+      sector: "Bookshops",
+      contact: { name: "Ilse Maes", reach: "059 55 01 77" },
+      lead: { name: "Reading week", over: false },
+      more: 0,
+      plays: 0,
+      toLookAt: 0,
+    });
+    expect(row("Crumb and Crust")).toMatchObject({
+      sector: "Bakeries",
+      contact: { name: "Mila Claes", reach: "059 55 01 23" },
+      lead: { name: "Fresh every morning", over: false },
+      more: 1,
+    });
+    // Both its campaigns play here this week: a play a day at noon and one, and the weekend's six.
+    expect(row("Spoke and Saddle")).toMatchObject({ lead: { name: "Weekend rides" }, more: 1, plays: 20 });
+    expect(row("Wheelhouse Cycles")).toMatchObject({ lead: { name: "Open day" }, more: 1, toLookAt: 1 });
+    expect(row("Clearview Opticians")).toMatchObject({ sector: null, contact: null, more: 1, toLookAt: 2 });
+    expect(row("Seaside Minigolf")).toMatchObject({ lead: { name: "Summer season", over: true }, plays: null });
+    expect(row("Petal and Stem")).toMatchObject({
+      sector: "Florists",
+      contact: { name: "Ada Vos", reach: "ada@petalandstem.test" },
+      lead: null,
+      plays: null,
+    });
+    expect(row("Harbour Lights Hotel")).toMatchObject({ archived: true, lead: null });
+    // Every play of the week is some client's.
+    expect(rows.reduce((sum, one) => sum + (one.plays ?? 0), 0)).toBe(
+      [...plays.values()].reduce((sum, count) => sum + count, 0),
+    );
+    expect(clientRows(clients, "ending", { today, names, plays }).map((one) => one.name)).toEqual(["Tidewater Books"]);
+    expect(clientRows(clients, "idle", { today, names, plays }).map((one) => one.name)).toEqual([
+      "Seaside Minigolf",
+      "Petal and Stem",
+    ]);
+    expect(clientStats(clients, today)).toEqual({
+      clients: 8,
+      sectors: 5,
+      booked: 6,
+      onAir: 6,
+      endingSoon: 1,
+      firstEnds: dayFrom(today, 12),
+      idle: 2,
+      neverBooked: 1,
+      putAway: 1,
+    });
+
+    // One client: everything known of them, their campaigns wherever they play, and their spots.
+    const bakery = client("Crumb and Crust");
+    expect(bakery.one).toMatchObject({
+      reference: "C-1001",
+      email: "mila@crumbandcrust.test",
+      address: "Havenstraat 12\n8400 Duinstad",
+      vatNumber: "BE 0000.000.097",
+      accountManager: "Jonas",
+      notes: "Bakes through the night: call after ten.",
+      archived: false,
+    });
+    expect(clientState(bakery.standing, today)).toEqual({ word: "Running", tone: "ok", ends: null });
+    const theirSpots = clientSpotRows(bakery.one.id, book, bakery.standing);
+    expect(theirSpots.map((spot) => [spot.used, spot.problem])).toEqual([["In 2 campaigns", null]]);
+    expect(clientLine("Bakeries", bakery.standing, theirSpots.length)).toBe("Bakeries · 2 running · 1 over · 1 spot");
+    const theirs = campaignRows([...bakery.standing.live, ...bakery.standing.over], "all", {
+      stationId: dune.id,
+      today,
+      names,
+      breakTypes,
+      plays,
+      stations: scene.stations,
+    });
+    // The campaign of the other station is theirs too, and says where it plays.
+    expect(theirs.map((one) => [one.name, one.rules.length, one.elsewhere, one.state.word])).toEqual([
+      ["Fresh every morning", 1, null, "Running"],
+      ["Polder mornings", 0, "Plays at Radio Polder", "Running"],
+      ["Harvest loaf", 1, null, "Cancelled"],
+    ]);
+    const optician = client("Clearview Opticians");
+    expect(
+      clientSpotRows(optician.one.id, book, optician.standing).map((spot) => [spot.title, spot.used, spot.problem]),
+    ).toEqual([
+      ["New frames", "In 1 campaign", null],
+      ["Two for one", "In 2 campaigns", "No audio"],
+    ]);
+    const minigolf = client("Seaside Minigolf");
+    expect(clientLine(null, minigolf.standing, 0)).toBe("1 over · 0 spots");
+    expect(clientSpotRows(minigolf.one.id, book, minigolf.standing)).toEqual([]);
   });
 
   test("nothing became a 500", () => {
