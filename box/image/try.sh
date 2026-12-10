@@ -221,7 +221,7 @@ say "A start from the disk with nothing on its data partition"
 # All of the partition: a file system that only lost its beginning is mended from its copies.
 at=$("$sfdisk" --dump "$disk" | sed -n 's/.*start= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
 size=$("$sfdisk" --dump "$disk" | sed -n 's/.*size= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
-[ -n "$at" ] && [ -n "$size" ] || fail "the disk has no partition called tinbox-data"
+if [ -z "$at" ] || [ -z "$size" ]; then fail "the disk has no partition called tinbox-data"; fi
 fallocate --punch-hole --offset "$((at * 512))" --length "$((size * 512))" "$disk" 2>/dev/null ||
   dd if=/dev/zero of="$disk" bs=1M seek="$((at * 512))" count="$((size * 512))" \
     oflag=seek_bytes iflag=count_bytes conv=notrunc status=none
