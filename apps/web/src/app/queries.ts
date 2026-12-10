@@ -4,7 +4,15 @@ import { readAdsBook, readBreaks, readBreaksFrom } from "../api/ads.ts";
 import { readBulletins, readEditions } from "../api/bulletins.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
-import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } from "../api/library.ts";
+import {
+  readAttributes,
+  readAudioCheck,
+  readCategories,
+  readDayParts,
+  readItem,
+  readItems,
+  type ItemsAsked,
+} from "../api/library.ts";
 import { readAlert, readAlertHistory, readMonitoring, readRecipients } from "../api/monitoring.ts";
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
@@ -331,6 +339,22 @@ export const categoriesQuery = (api: Api, orgId: string) =>
   queryOptions({
     queryKey: [...libraryKey(orgId), "categories"] as const,
     queryFn: ({ signal }) => readCategories(api, orgId, { signal }),
+    staleTime: 30 * SECOND,
+  });
+
+/** The day parts an item can keep to: asked by a form that changes an item. */
+export const dayPartsQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: [...libraryKey(orgId), "day-parts"] as const,
+    queryFn: ({ signal }) => readDayParts(api, orgId, { signal }),
+    staleTime: 30 * SECOND,
+  });
+
+/** The organisation's own attributes with their values: asked by a form that changes an item. */
+export const attributesQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: [...libraryKey(orgId), "attributes"] as const,
+    queryFn: ({ signal }) => readAttributes(api, orgId, { signal }),
     staleTime: 30 * SECOND,
   });
 

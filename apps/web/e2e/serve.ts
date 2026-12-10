@@ -5,8 +5,9 @@
  *
  * `/__test/...` lets a test do what a person cannot: read a mail, read the API's clock, let time
  * pass, have a box play an hour, have a machine enrol with a code, say what the streams sound
- * like and what a feed's source has, give the station break types more, have the watch look
- * at the bulletins, and have the box play again after an hour off the air. Those paths exist in
+ * like and what a feed's source has, give the station break types more and the library a day
+ * part and an attribute, have the watch look at the bulletins, and have the box play again
+ * after an hour off the air. Those paths exist in
  * this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
@@ -15,6 +16,7 @@ import {
   addAds,
   addBreakSetup,
   addBulletins,
+  addLibraryChoices,
   addProgramme,
   addStudio,
   boxComesBack,
@@ -60,6 +62,7 @@ let ads: Ads | null = null;
 
 /** Whether the first station has its two break types more, which a test asks for. */
 let setUp = false;
+let choices = false;
 
 /** The weather feed of the first station, once a test has asked for it. */
 let feeds: Feeds | null = null;
@@ -139,6 +142,14 @@ async function control(request: Request, url: URL): Promise<Response> {
     programme ??= await addProgramme(app, scene);
     ads ??= await addAds(app, scene, programme);
     return json({ now: app.now().toISOString(), day: ads.day });
+  }
+  if (what === "POST /__test/library") {
+    // The library gets a day part and an attribute for a form to choose from, after `programme`.
+    // No item has either, so nothing that is planned changes.
+    programme ??= await addProgramme(app, scene);
+    if (!choices) await addLibraryChoices(app, scene);
+    choices = true;
+    return told();
   }
   if (what === "POST /__test/setup") {
     // The first station gets a break type another planner fills and one that is put away, after

@@ -606,6 +606,8 @@ test("library: before anything is brought in, it says so", async ({ page }) => {
   await expect(heading(page, "Library")).toBeVisible();
   await expect(page.getByText("The library is empty")).toBeVisible();
   await expect(page.getByRole("searchbox")).toHaveCount(0);
+  // Who may change the library adds its first item from here.
+  await expect(page.getByRole("link", { name: "New item" })).toBeVisible();
   await shot(page, "library-empty-light");
 });
 
@@ -914,6 +916,223 @@ test("library: one item with its file, what is wrong with it and its cue points"
   // An address that names no item of this library.
   await page.goto(`/o/${scene.org.slug}/s/dune/library/itm_00000000000000000000000000`);
   await expect(page.getByText("This item does not exist")).toBeVisible();
+});
+
+/** What an item's page says of it: a fact by its label. */
+const factOf = (page: Page, item: string, label: string) =>
+  page
+    .getByRole("region", { name: item, exact: true })
+    .locator("dt")
+    .filter({ hasText: new RegExp(`^${label}$`) })
+    .locator("+ dd");
+
+test("library: an item is added, changed, given cue points and put away, by who programmes a station", async ({
+  page,
+}) => {
+  const arranged = await programmeIsMade(page);
+  await happens(page, "library");
+  await page.goto(`/o/${scene.org.slug}/s/dune/library`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(itemRows(page)).toHaveCount(30);
+
+  // A new item: what shows to be wrong is said before anything is sent.
+  await page.getByRole("link", { name: "New item" }).click();
+  await expect(heading(page, "New item")).toBeVisible();
+  const form = page.getByRole("form", { name: "New item" });
+  await form.getByRole("button", { name: "Add the item" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Give it a title.");
+  await form.getByLabel("Title").fill("Lantern Street");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await expect(form.getByLabel("Kind")).toHaveValue("song");
+  // Each artist has a field of their own, first-named first. Another spelling of an artist the
+  // library has is that artist; a name it does not have becomes a new one.
+  await form.getByLabel("Artist", { exact: true }).fill("the tidelines");
+  await form.getByRole("button", { name: "Add an artist" }).click();
+  await form.getByRole("textbox", { name: "Artist 2" }).fill("Nora Quay");
+  await form.getByRole("button", { name: "Add an artist" }).click();
+  await form.getByRole("textbox", { name: "Artist 3" }).fill("Somebody else");
+  await form.getByRole("button", { name: "Remove artist 3" }).click();
+  await expect(form.getByRole("textbox", { name: "Artist 3" })).toHaveCount(0);
+  await form.getByLabel("Year").fill("87");
+  await form.getByLabel("Album").fill("Night Ferry");
+  await form.getByRole("checkbox", { name: "Gold" }).check();
+  await form.getByLabel("Plays in").selectOption({ label: "Evenings" });
+  await form.getByLabel("Mood").selectOption({ label: "Calm" });
+  await form.getByRole("button", { name: "Add the item" }).click();
+  await expect(form.getByRole("alert")).toHaveText("A year is four digits, such as 1987.");
+  await form.getByLabel("Year").fill("1987");
+  await shot(page, "library-new-light");
+  await form.getByRole("button", { name: "Add the item" }).click();
+
+  // It opens as the item it became, without audio: it cannot go on air yet.
+  await expect(heading(page, "Lantern Street")).toBeVisible();
+  await expect(page).toHaveURL(/\/s\/dune\/library\/itm_/);
+  await expect(factOf(page, "Lantern Street", "Artists")).toHaveText("The Tidelines, Nora Quay");
+  await expect(factOf(page, "Lantern Street", "Category")).toHaveText("Gold");
+  await expect(factOf(page, "Lantern Street", "Year")).toHaveText("1987");
+  await expect(factOf(page, "Lantern Street", "Album")).toHaveText("Night Ferry");
+  await expect(factOf(page, "Lantern Street", "Plays in")).toHaveText("Evenings");
+  await expect(factOf(page, "Lantern Street", "Mood")).toHaveText("Calm");
+  await expect(page.getByText("This item cannot go on air")).toBeVisible();
+  await expect(page.getByText("No audio is stored for this item")).toBeVisible();
+
+  // Changing it: the form starts from the item, and one thing is open at a time.
+  const about = page.getByRole("region", { name: "Lantern Street", exact: true });
+  await about.getByRole("button", { name: "Change" }).click();
+  await expect(page.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change the cue points" })).toHaveCount(0);
+  const change = page.getByRole("form", { name: "Change Lantern Street" });
+  await expect(change.getByLabel("Title")).toHaveValue("Lantern Street");
+  await expect(change.getByRole("textbox", { name: "Artist 1" })).toHaveValue("The Tidelines");
+  await expect(change.getByRole("textbox", { name: "Artist 2" })).toHaveValue("Nora Quay");
+  await expect(change.getByRole("checkbox", { name: "Gold" })).toBeChecked();
+  await expect(change.getByLabel("Plays in")).toHaveValue(/^dpt_/);
+  await shot(page, "library-item-change-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "library-item-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "library-item-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Left as it is, nothing changes.
+  await change.getByLabel("Title").fill("Something else");
+  await change.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(heading(page, "Lantern Street")).toBeVisible();
+
+  await about.getByRole("button", { name: "Change" }).click();
+  await change.getByLabel("Title").fill("Lantern Row");
+  await change.getByRole("button", { name: "Remove artist 2" }).click();
+  await change.getByLabel("Kind").selectOption({ label: "Promo" });
+  await change.getByLabel("Code").fill("LS-1");
+  await change.getByRole("checkbox", { name: "Gold" }).uncheck();
+  await change.getByRole("checkbox", { name: "Hits" }).check();
+  await change.getByLabel("Plays in").selectOption({ label: "Any hour" });
+  await change.getByLabel("Mood").selectOption({ label: "Bright" });
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(heading(page, "Lantern Row")).toBeVisible();
+  const row = page.getByRole("region", { name: "Lantern Row", exact: true });
+  await expect(row.getByText("Promo", { exact: true })).toBeVisible();
+  await expect(factOf(page, "Lantern Row", "Artist")).toHaveText("The Tidelines");
+  await expect(factOf(page, "Lantern Row", "Category")).toHaveText("Hits");
+  await expect(factOf(page, "Lantern Row", "Code")).toHaveText("LS-1");
+  await expect(factOf(page, "Lantern Row", "Mood")).toHaveText("Bright");
+  await expect(factOf(page, "Lantern Row", "Plays in")).toHaveCount(0);
+  // What was not touched stays.
+  await expect(factOf(page, "Lantern Row", "Album")).toHaveText("Night Ferry");
+
+  // Cue points are places in the file, typed as minutes and seconds.
+  await page.getByRole("button", { name: "Change the cue points" }).click();
+  const cues = page.getByRole("form", { name: "Cue points of Lantern Row" });
+  await expect(cues).toContainText("How long the file is, is not known.");
+  await cues.getByLabel("Start", { exact: true }).fill("0:01");
+  await cues.getByLabel("Intro ends").fill("soon");
+  await cues.getByLabel("Next starts").fill("3:45");
+  await cues.getByLabel("End", { exact: true }).fill("3:40");
+  await cues.getByRole("button", { name: "Save" }).click();
+  await expect(cues.getByRole("alert")).toHaveText([
+    "Write a place in the file, such as 3:25 or 3:25.4.",
+    "This lies after the end.",
+  ]);
+  await shot(page, "library-item-cues-light");
+  await cues.getByLabel("Intro ends").fill("0:12,5");
+  await cues.getByLabel("Next starts").fill("3:38");
+  await cues.getByRole("button", { name: "Save" }).click();
+  const points = page.getByRole("table", { name: "Cue points" });
+  await expect(points.locator("tbody").getByRole("row")).toHaveText([
+    /^0:01\.0Start/,
+    /^0:12\.5Intro ends/,
+    /^3:38\.0Next starts/,
+    /^3:40\.0End/,
+  ]);
+  await expect(page.getByText("Somebody set them by hand.")).toBeVisible();
+  // From where it starts to where the next item takes over.
+  await expect(factOf(page, "Lantern Row", "On air for")).toHaveText("3:37");
+
+  // Put away, it plays nowhere and leaves the list; it is brought back from the same page.
+  await row.getByRole("button", { name: "Put away" }).click();
+  const asked = page.getByRole("region", { name: 'Put "Lantern Row" away?' });
+  await expect(asked).toContainText("It keeps its file and can be brought back.");
+  await asked.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(asked).toHaveCount(0);
+  await row.getByRole("button", { name: "Put away" }).click();
+  await asked.getByRole("button", { name: "Put it away" }).click();
+  await expect(page.getByText("This item is put away")).toBeVisible();
+  await expect(row.getByRole("button", { name: "Bring back" })).toBeVisible();
+  await page.getByRole("navigation", { name: "You are here" }).getByRole("link", { name: "Library" }).click();
+  await expect(itemRows(page)).toHaveCount(30);
+  await page.getByRole("searchbox", { name: "Search the library" }).fill("lantern");
+  await expect(page.getByText("No item is like that")).toBeVisible();
+
+  // A file's length is the limit of its cue points, where it is known.
+  await page.getByRole("searchbox", { name: "Search the library" }).fill("harbour wall");
+  await itemRow(page, "Harbour Wall").getByRole("link", { name: "Harbour Wall" }).click();
+  await page.getByRole("button", { name: "Change the cue points" }).click();
+  const wall = page.getByRole("form", { name: "Cue points of Harbour Wall" });
+  await expect(wall).toContainText("The file is 4:17.3 long.");
+  await expect(wall.getByLabel("Intro ends")).toHaveValue("0:12.3");
+  await wall.getByLabel("End", { exact: true }).fill("5:00");
+  await wall.getByRole("button", { name: "Save" }).click();
+  await expect(wall.getByRole("alert")).toHaveText("The file ends at 4:17.3.");
+  await wall.getByRole("button", { name: "Leave them as they are" }).click();
+  await expect(
+    page.getByRole("table", { name: "Cue points" }).getByRole("row", { name: /^4:17\.3 End/ }),
+  ).toBeVisible();
+
+  // A song that an hour has planned is put away: the hour says it will not play, and has it
+  // again once the song is brought back.
+  const next = inBrussels(arranged);
+  const hourOfTheSong = `/o/${scene.org.slug}/s/dune/schedule?day=${next.day}&hour=${next.hour}`;
+  const itsPage = page.url();
+  const song = page.getByRole("region", { name: "Harbour Wall", exact: true });
+  await song.getByRole("button", { name: "Put away" }).click();
+  const away = page.getByRole("region", { name: 'Put "Harbour Wall" away?' });
+  await expect(away).toContainText("an hour or a break that already has it goes on without it");
+  await away.getByRole("button", { name: "Put it away" }).click();
+  await expect(page.getByText("This item is put away")).toBeVisible();
+  await page.goto(hourOfTheSong);
+  await expect(planRow(page, "Harbour Wall").getByText("Put away", { exact: true })).toBeVisible();
+  await expect(
+    openHour(page)
+      .getByRole("list", { name: "To look at in this hour" })
+      .getByRole("listitem")
+      .filter({ hasText: "Harbour Wall" }),
+  ).toHaveText(
+    `“Harbour Wall” at ${next.hh}:20:34 will not play: it is put away in the library. The box goes on with what follows.`,
+  );
+  await shot(page, "schedule-put-away-light");
+  await page.goto(itsPage);
+  await song.getByRole("button", { name: "Bring back" }).click();
+  await page
+    .getByRole("region", { name: 'Bring "Harbour Wall" back?' })
+    .getByRole("button", { name: "Bring it back" })
+    .click();
+  await expect(page.getByText("This item is put away")).toHaveCount(0);
+  await expect(song.getByRole("button", { name: "Put away" })).toBeVisible();
+  await page.goto(hourOfTheSong);
+  await expect(planRow(page, "Harbour Wall")).toContainText(`${next.hh}:20:34`);
+  await expect(openHour(page).getByText("Put away", { exact: true })).toHaveCount(0);
+});
+
+test("library: who does not programme a station reads the library and changes nothing", async ({ page }) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/library?q=harbour`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(itemRows(page)).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "New item" })).toHaveCount(0);
+  await itemRow(page, "Harbour Wall").getByRole("link", { name: "Harbour Wall" }).click();
+  await expect(heading(page, "Harbour Wall")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Cue points" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Change/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  // The address of the form says whose it is.
+  await page.goto(`/o/${scene.org.slug}/s/dune/library/new`);
+  await expect(heading(page, "New item")).toBeVisible();
+  await expect(page.getByText("Adding to the library is not yours")).toBeVisible();
+  await expect(page.getByRole("form")).toHaveCount(0);
+  await shot(page, "library-new-viewer-light");
+  await page.getByRole("link", { name: "Open the library" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/library`);
 });
 
 /** The rows of a table by its name, without the row of headings. */

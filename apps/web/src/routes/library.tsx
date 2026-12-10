@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, Outlet, createRoute, useNavigate } from "@tanstack/react-router";
 import {
   Alert,
@@ -24,13 +24,21 @@ import {
   Table,
   TextField,
 } from "@tinbox/ui";
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { isApiError } from "../api/client.ts";
-import type { AudioCheck, Category, LibraryItem, LibraryItems } from "../api/library.ts";
+import { changeItem, type AudioCheck, type Category, type LibraryItem, type LibraryItems } from "../api/library.ts";
 import { useApi } from "../app/context.tsx";
-import { audioCheckQuery, categoriesQuery, itemQuery, itemsQuery } from "../app/queries.ts";
+import {
+  attributesQuery,
+  audioCheckQuery,
+  categoriesQuery,
+  dayPartsQuery,
+  itemQuery,
+  itemsQuery,
+} from "../app/queries.ts";
 import { whenWords } from "../lib/clock.ts";
+import { awayWords, saidOf } from "../lib/item-form-words.ts";
 import {
   KIND_ORDER,
   SHOWS,
@@ -64,8 +72,10 @@ import { lengthWords } from "../lib/on-air-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { useTyped } from "../lib/use-typed.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { AddItem, ChangeCues, ChangeItem, EDIT_LIBRARY, useLibraryChanged } from "./library-item-form.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { Ask } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
@@ -73,10 +83,13 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  * and what is wrong with it.
  *
  *   .../library            the items, fifty at a time: searched, by kind, by category, by what is wrong
+ *   .../library/new        a new item, for who may change the library
  *   .../library/$itemId    one item: what it is, its file and its cue points
  *
- * The library belongs to the organisation, so every station's screen shows the same one. This
- * screen reads; changing an item comes with the next step.
+ * The library belongs to the organisation, so every station's screen shows the same one. Anyone
+ * who sees a station reads it; who holds `library.edit` changes an item, puts it away, sets its
+ * cue points and adds one (the forms are in `library-item-form.tsx`). Its audio is not sent in
+ * from here yet.
  */
 export const libraryRoute = createRoute({
   getParentRoute: () => stationRoute,
@@ -107,8 +120,16 @@ export const libraryItemRoute = createRoute({
   component: OneItem,
 });
 
+/** A name of its own goes before an item's id: no item is called "new". */
+export const libraryNewRoute = createRoute({
+  getParentRoute: () => libraryRoute,
+  path: "new",
+  component: NewItemScreen,
+});
+
 const LIBRARY = "/o/$org/s/$station/library";
 const ITEM = "/o/$org/s/$station/library/$itemId";
+const NEW_ITEM = "/o/$org/s/$station/library/new";
 
 function ItemsScreen() {
   const api = useApi();
@@ -123,18 +144,31 @@ function ItemsScreen() {
 
   // Nothing at all, not even put away: there is nothing to search or sort yet.
   const empty = !isNarrowed(asked) && items.data?.total === 0 && check.data?.items === 0;
+  const edits = home.permissions.includes(EDIT_LIBRARY);
   return (
     <StationScreen station={station} steps={["Library"]}>
       {check.data !== undefined && check.data.items > 0 && <AudioStats check={check.data} />}
       {empty ? (
         <Panel>
-          <EmptyState title="The library is empty">
-            Songs, jingles and spots show here once they are brought in from the system the station ran on.
+          <EmptyState
+            title="The library is empty"
+            action={
+              edits ? (
+                <Button asChild variant="primary">
+                  <Link to={NEW_ITEM} params={{ org: home.org.slug, station: station.slug }}>
+                    New item
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          >
+            Songs, jingles and spots show here once they are brought in from the system the station ran on
+            {edits ? ", or added one by one." : "."}
           </EmptyState>
         </Panel>
       ) : (
         <>
-          <Filters asked={asked} />
+          <Filters asked={asked} edits={edits} />
           <div
             className={
               (categories.data?.length ?? 0) > 0
@@ -196,8 +230,8 @@ const SHOW_OPTIONS = [
   ...SHOWS.map((show) => ({ value: show, label: showWords(show) })),
 ] as const;
 
-/** What narrows the list: words, a kind, and what is wrong or put away. */
-function Filters({ asked }: { asked: Asked }) {
+/** What narrows the list: words, a kind, and what is wrong or put away; and the way to a new item for who may add one. */
+function Filters({ asked, edits }: { asked: Asked; edits: boolean }) {
   const params = stationRoute.useParams();
   const navigate = useNavigate();
   const ask = useCallback(
@@ -251,6 +285,13 @@ function Filters({ asked }: { asked: Asked }) {
         <Button asChild variant="ghost">
           <Link to={LIBRARY} params={params} search={{}}>
             Show everything
+          </Link>
+        </Button>
+      )}
+      {edits && (
+        <Button asChild className="sm:ml-auto">
+          <Link to={NEW_ITEM} params={params}>
+            New item
           </Link>
         </Button>
       )}
@@ -488,6 +529,9 @@ function ItemLine({ item, categories }: { item: LibraryItem; categories: readonl
   );
 }
 
+/** What is open on an item's page: one thing at a time. */
+type Open = "change" | "away" | "cues";
+
 function OneItem() {
   const api = useApi();
   const home = useOrgHome();
@@ -497,6 +541,17 @@ function OneItem() {
   const on = { enabled: station !== null };
   const found = useQuery({ ...itemQuery(api, home.org.id, params.itemId), ...on });
   const categories = useQuery({ ...categoriesQuery(api, home.org.id), ...on });
+  const dayParts = useQuery({ ...dayPartsQuery(api, home.org.id), ...on });
+  const attributes = useQuery({ ...attributesQuery(api, home.org.id), ...on });
+  const changed = useLibraryChanged();
+  const [open, setOpen] = useState<Open | null>(null);
+  const away = useMutation({
+    mutationFn: (archived: boolean) => changeItem(api, home.org.id, params.itemId, { archived }),
+    onSuccess: async () => {
+      await changed();
+      setOpen(null);
+    },
+  });
   if (station === null) return <NotFound />;
 
   const all = (
@@ -526,76 +581,162 @@ function OneItem() {
   const artists = artistsWords(item);
   const zone = station.timezone;
   const inCategories = (categories.data ?? []).filter((category) => item.categoryIds.includes(category.id));
+  const dayPart = (dayParts.data ?? []).find((part) => part.id === item.dayPartId);
+  const said = saidOf(item, attributes.data ?? []);
+  const edits = home.permissions.includes(EDIT_LIBRARY);
+  const start = (what: Open | null) => {
+    away.reset();
+    setOpen(what);
+  };
   return (
     <StationScreen station={station} steps={[all, item.title]}>
       <Panel
         title={item.title}
         aria-label={item.title}
         actions={
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center justify-end gap-2">
             {item.archived && <Badge>Put away</Badge>}
             <Badge>{kindWords(item.kind)}</Badge>
+            {edits && open === null && (
+              <>
+                <Button size="sm" onClick={() => start("change")}>
+                  Change
+                </Button>
+                <Button size="sm" onClick={() => start("away")}>
+                  {item.archived ? "Bring back" : "Put away"}
+                </Button>
+              </>
+            )}
           </span>
         }
       >
-        <div className="flex flex-col gap-4">
-          {item.archived ? (
-            <Alert tone="warning" quiet title="This item is put away">
-              It plays nowhere, and shows in the library only when asked for.
-            </Alert>
-          ) : (
-            offAir !== null && (
-              <Alert tone="warning" quiet title="This item cannot go on air">
-                {offAir} A box is not given it, and an hour that has it planned plays on without it.
+        {open === "change" ? (
+          <ChangeItem item={item} onDone={() => start(null)} />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {open === "away" && (
+              <Ask
+                asked={awayWords(item)}
+                busy={away.isPending}
+                onYes={() => away.mutate(!item.archived)}
+                onNo={() => start(null)}
+              />
+            )}
+            {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+            {item.archived ? (
+              <Alert tone="warning" quiet title="This item is put away">
+                It plays nowhere, also where an hour or a break still has it, and shows in the library only when asked
+                for.
               </Alert>
-            )
-          )}
-          <Facts>
-            {artists !== null && <Fact label={item.artists.length === 1 ? "Artist" : "Artists"}>{artists}</Fact>}
-            <Fact label={inCategories.length === 1 ? "Category" : "Categories"}>
-              {inCategories.length === 0 ? (
-                <span className="text-text-muted">None</span>
-              ) : (
-                <span className="flex flex-wrap gap-x-3">
-                  {inCategories.map((category) => (
-                    <Link
-                      key={category.id}
-                      to={LIBRARY}
-                      params={{ org: params.org, station: params.station }}
-                      search={{ category: category.id }}
-                    >
-                      {category.name}
-                    </Link>
-                  ))}
-                </span>
-              )}
-            </Fact>
-            {item.year !== null && (
-              <Fact label="Year">
-                <Mono>{item.year}</Mono>
-              </Fact>
+            ) : (
+              offAir !== null && (
+                <Alert tone="warning" quiet title="This item cannot go on air">
+                  {offAir} A box is not given it, and an hour that has it planned plays on without it.
+                </Alert>
+              )
             )}
-            {item.album !== null && <Fact label="Album">{item.album}</Fact>}
-            {item.code !== null && (
-              <Fact label="Code">
-                <Mono>{item.code}</Mono>
+            <Facts>
+              {artists !== null && <Fact label={item.artists.length === 1 ? "Artist" : "Artists"}>{artists}</Fact>}
+              <Fact label={inCategories.length === 1 ? "Category" : "Categories"}>
+                {inCategories.length === 0 ? (
+                  <span className="text-text-muted">None</span>
+                ) : (
+                  <span className="flex flex-wrap gap-x-3">
+                    {inCategories.map((category) => (
+                      <Link
+                        key={category.id}
+                        to={LIBRARY}
+                        params={{ org: params.org, station: params.station }}
+                        search={{ category: category.id }}
+                      >
+                        {category.name}
+                      </Link>
+                    ))}
+                  </span>
+                )}
               </Fact>
-            )}
-            <Fact label="On air for">
-              {item.lengthMs === null ? (
-                <span className="text-text-muted">Not known</span>
-              ) : (
-                <Mono>{lengthWords(item.lengthMs)}</Mono>
+              {item.year !== null && (
+                <Fact label="Year">
+                  <Mono>{item.year}</Mono>
+                </Fact>
               )}
-            </Fact>
-            <Fact label="In the library since">
-              <Mono>{whenWords(new Date(item.createdAt), zone, now)}</Mono>
-            </Fact>
-          </Facts>
-        </div>
+              {item.album !== null && <Fact label="Album">{item.album}</Fact>}
+              {item.code !== null && (
+                <Fact label="Code">
+                  <Mono>{item.code}</Mono>
+                </Fact>
+              )}
+              {dayPart !== undefined && <Fact label="Plays in">{dayPart.name}</Fact>}
+              {said.map(({ attribute, value }) => (
+                <Fact key={attribute} label={attribute}>
+                  {value}
+                </Fact>
+              ))}
+              <Fact label="On air for">
+                {item.lengthMs === null ? (
+                  <span className="text-text-muted">Not known</span>
+                ) : (
+                  <Mono>{lengthWords(item.lengthMs)}</Mono>
+                )}
+              </Fact>
+              <Fact label="In the library since">
+                <Mono>{whenWords(new Date(item.createdAt), zone, now)}</Mono>
+              </Fact>
+            </Facts>
+          </div>
+        )}
       </Panel>
       <AudioFile item={item} />
-      <CuePoints item={item} />
+      <CuePoints
+        item={item}
+        // One thing is open at a time, so the button shows only while nothing is.
+        onChange={edits && open === null ? () => start("cues") : null}
+        form={open === "cues" ? <ChangeCues item={item} onDone={() => start(null)} /> : null}
+      />
+    </StationScreen>
+  );
+}
+
+/** A new item, for who may change the library; anybody else is told whose that is. */
+function NewItemScreen() {
+  const home = useOrgHome();
+  const station = useStation();
+  const navigate = useNavigate();
+  const params = libraryNewRoute.useParams();
+  if (station === null) return <NotFound />;
+  const all = (
+    <Link to={LIBRARY} params={params}>
+      Library
+    </Link>
+  );
+  return (
+    <StationScreen station={station} steps={[all, "New item"]}>
+      {home.permissions.includes(EDIT_LIBRARY) ? (
+        <Panel title="New item" aria-label="New item">
+          <div className="flex flex-col gap-4">
+            <p className="m-0 text-text-secondary">
+              An item is something the stations can play: a song, a jingle, a spot. It is added without audio, and
+              cannot go on air until a file is stored for it.
+            </p>
+            <AddItem onMade={(made) => void navigate({ to: ITEM, params: { ...params, itemId: made.id } })} />
+          </div>
+        </Panel>
+      ) : (
+        <Panel title="New item" padded={false}>
+          <EmptyState
+            title="Adding to the library is not yours"
+            action={
+              <Button asChild>
+                <Link to={LIBRARY} params={params}>
+                  Open the library
+                </Link>
+              </Button>
+            }
+          >
+            An admin or a programmer of one of the organisation's stations adds items.
+          </EmptyState>
+        </Panel>
+      )}
     </StationScreen>
   );
 }
@@ -684,11 +825,27 @@ function AudioFile({ item }: { item: LibraryItem }) {
   );
 }
 
-/** Where the item starts and ends on air, as places in its file. */
-function CuePoints({ item }: { item: LibraryItem }) {
+/**
+ * Where the item starts and ends on air, as places in its file. Who may change them gets
+ * `onChange`; while they are being changed the `form` stands in the panel.
+ */
+function CuePoints({ item, onChange, form }: { item: LibraryItem; onChange: (() => void) | null; form: ReactNode }) {
+  const change =
+    onChange === null ? undefined : (
+      <Button size="sm" aria-label="Change the cue points" onClick={onChange}>
+        Change
+      </Button>
+    );
+  if (form !== null) {
+    return (
+      <Panel title="Cue points" aria-label="Cue points" padded={false}>
+        {form}
+      </Panel>
+    );
+  }
   if (item.cues === null) {
     return (
-      <Panel title="Cue points" padded={false}>
+      <Panel title="Cue points" aria-label="Cue points" actions={change} padded={false}>
         <EmptyState title="No cue points">
           {item.audio === null ? "They come with the audio." : "The file plays from its first second to its last."}
         </EmptyState>
@@ -697,7 +854,7 @@ function CuePoints({ item }: { item: LibraryItem }) {
   }
   const source = cueSourceWords(item.cues);
   return (
-    <Panel title="Cue points" padded={false}>
+    <Panel title="Cue points" aria-label="Cue points" actions={change} padded={false}>
       <div className="overflow-x-auto">
         <Table aria-label="Cue points">
           <thead>

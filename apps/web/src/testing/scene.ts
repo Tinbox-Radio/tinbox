@@ -942,6 +942,22 @@ export async function addBreakSetup(app: TestApp, scene: Scene): Promise<void> {
   await send("putting the late break away", "PATCH", `${station}/break-types/${late}`, { archived: true }, 200);
 }
 
+/**
+ * The organisation's library gets what a form for an item chooses from besides the categories:
+ * a day part ("Evenings", from six to midnight on every day) and an attribute ("Mood": Calm or
+ * Bright). No item keeps to the one or has the other, so nothing that is planned changes.
+ */
+export async function addLibraryChoices(app: TestApp, scene: Scene): Promise<void> {
+  const library = `/api/orgs/${scene.orgId}/library`;
+  const make = async (what: string, path: string, body: unknown): Promise<void> => {
+    const reply = await app.call("POST", `${library}${path}`, { cookie: scene.owner.cookie, body });
+    if (reply.status !== 201) throw new Error(`${what} answered ${reply.status}`);
+  };
+  const evening = `${"0".repeat(18)}${"1".repeat(6)}`;
+  await make("making the day part", "/day-parts", { name: "Evenings", hours: evening.repeat(7) });
+  await make("making the attribute", "/attributes", { name: "Mood", values: ["Calm", "Bright"] });
+}
+
 /** What `addBulletins` made at the first station, for a test to look at. */
 export interface Feeds {
   /** The news, which people send in: made by `addProgramme`, with one bulletin in. */

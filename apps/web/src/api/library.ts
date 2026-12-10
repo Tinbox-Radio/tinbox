@@ -68,10 +68,14 @@ export const LibraryItem = z.object({
   /** First-named artist first. */
   artists: z.array(z.object({ id: z.string(), name: z.string() })),
   categoryIds: z.array(z.string()),
+  /** What the organisation's own attributes say of it: attribute id to value id. */
+  attributes: z.record(z.string(), z.string()),
   year: z.number().nullable(),
   album: z.string().nullable(),
   /** The station's own number for it, such as a spot's. */
   code: z.string().nullable(),
+  /** The day part it keeps to: it plays only in that part's hours. Null plays at any hour. */
+  dayPartId: z.string().nullable(),
   cues: Cues.nullable(),
   /** Its time on air: by its cue points, else the length of its file; null when neither says. */
   lengthMs: z.number().nullable(),
@@ -102,6 +106,23 @@ export const Category = z.object({
 export type Category = z.infer<typeof Category>;
 
 const Categories = z.object({ categories: z.array(Category) });
+
+/** Hours of the week, named: an item that keeps to a day part plays only in them. */
+export const DayPart = z.object({ id: z.string(), name: z.string() });
+export type DayPart = z.infer<typeof DayPart>;
+
+const DayParts = z.object({ dayParts: z.array(DayPart) });
+
+/** Something the organisation says of its items, such as a mood, with the values it can have. */
+export const Attribute = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** In the order lists show them. */
+  values: z.array(z.object({ id: z.string(), name: z.string() })),
+});
+export type Attribute = z.infer<typeof Attribute>;
+
+const Attributes = z.object({ attributes: z.array(Attribute) });
 
 /** How the audio of the live items stands. */
 export const AudioCheck = z.object({
@@ -149,3 +170,58 @@ export const readCategories = async (api: Api, orgId: string, options?: CallOpti
 
 export const readAudioCheck = (api: Api, orgId: string, options?: CallOptions): Promise<AudioCheck> =>
   api.get(`${library(orgId)}/audio-check`, AudioCheck, options);
+
+export const readDayParts = async (api: Api, orgId: string, options?: CallOptions): Promise<DayPart[]> =>
+  (await api.get(`${library(orgId)}/day-parts`, DayParts, options)).dayParts;
+
+export const readAttributes = async (api: Api, orgId: string, options?: CallOptions): Promise<Attribute[]> =>
+  (await api.get(`${library(orgId)}/attributes`, Attributes, options)).attributes;
+
+/** Cue points as they are sent: every point, null where there is none. */
+export interface SentCues {
+  inMs: number | null;
+  introMs: number | null;
+  outroMs: number | null;
+  segueMs: number | null;
+  outMs: number | null;
+}
+
+/** A new item, as it is sent. Its audio comes after it. */
+export interface NewItem {
+  kind: ItemKind;
+  title: string;
+  /** Names, first-named first. A name the library does not know becomes a new artist. */
+  artists: string[];
+  categoryIds: string[];
+  /** Attribute id to value id. */
+  attributes: Record<string, string>;
+  year: number | null;
+  album: string | null;
+  code: string | null;
+  dayPartId: string | null;
+}
+
+/**
+ * What changes of an item: only what is named. `artists` and `categoryIds` replace the whole
+ * list, an attribute set to null is taken off the item, and `cues: null` takes every cue point
+ * away, so that the file plays from its first second to its last.
+ */
+export interface ItemChange {
+  kind?: ItemKind;
+  title?: string;
+  artists?: string[];
+  categoryIds?: string[];
+  attributes?: Record<string, string | null>;
+  year?: number | null;
+  album?: string | null;
+  code?: string | null;
+  dayPartId?: string | null;
+  cues?: SentCues | null;
+  archived?: boolean;
+}
+
+export const makeItem = (api: Api, orgId: string, item: NewItem): Promise<LibraryItem> =>
+  api.send("POST", `${library(orgId)}/items`, item, LibraryItem);
+
+export const changeItem = (api: Api, orgId: string, itemId: string, change: ItemChange): Promise<LibraryItem> =>
+  api.send("PATCH", `${library(orgId)}/items/${encodeURIComponent(itemId)}`, change, LibraryItem);
