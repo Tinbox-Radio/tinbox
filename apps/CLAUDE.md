@@ -19,8 +19,9 @@
   what the screens add is in `src/lib/alert-words.ts`, on the station's clock.
 - A station's devices (`src/routes/devices.tsx`, `.../devices`): its boxes with what they
   measure about themselves, the public streams as they were last heard and the studio devices
-  with what the box read, for anyone who sees the station; changing them comes with the
-  settings. The screen holds no limit: a box's light is the worst open alert about it
+  with what the box read, for anyone who sees the station; changing them belongs to the
+  settings (boxes are there; streams and devices come next), which a station without a box
+  points to for who may add one. The screen holds no limit: a box's light is the worst open alert about it
   (`standingOf`; unknown when the watch is late), a stream's and a device's are the API's
   `state`, a reading carries the driver's level, and each thing links to the alerts about it
   (`alertsAbout` by the alert's `subject`). Its words are in `src/lib/system-words.ts`; sizes
@@ -134,6 +135,22 @@
   that asks nothing of this station says where it plays (`elsewhereWords`). The paths of the
   Ads pages are constants of `ads.tsx` (`CAMPAIGN`, `ADVERTISER`), so that the pages can
   link to each other without importing each other.
+- A station's settings (`src/routes/settings.tsx`, `.../settings`, in the menu only for who
+  holds `boxes.manage`; everybody else is told so and led to the devices). Its first page is
+  the boxes: add one, rename it, say which one is on air, give a new code, take its access
+  away. The API decides what a change does; the words around it are in
+  `src/lib/box-words.ts`: where a box stands between being made and playing (`setupWords`),
+  what may be done to it (`actsOf`; nothing to one that is shut out, which is listed last),
+  and what is asked before each change the station counts on (`askWords`: putting a box on
+  air names who stands by, taking access away says it is for good). There is no dialog in
+  Grid: a question opens inside the box's own entry, one at a time. An enrolment code is in
+  the answer that made it and nowhere after. The mutation hands it to the screen from inside
+  `mutationFn` and returns only the box, so nothing TanStack Query keeps ever holds a code;
+  the screen keeps it in `useState` until it is closed, and never in the browser's storage.
+  While it shows, the panel follows its box (`codeStanding`): once a machine has enrolled it
+  says so instead of the code, which is how the person at the machine knows it worked, and a
+  code that ran out or was replaced is not shown as if it were good. The command to type on
+  the machine names this site's own address (`enrolCommand(window.location.origin)`).
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -158,8 +175,9 @@
 - Browser tests: `bun run e2e` builds the app and runs `e2e/*.e2e.ts` with Playwright in
   Chromium against `e2e/serve.ts`: the built app and the real API behind one address, on a test
   database. `/__test/...` there lets a test read a mail, let the box fall silent, give the first
-  station a stream and a UPS (`studio`), cut its power (`power?is=out|back`), or have its box
-  play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
+  station a stream and a UPS (`studio`), cut its power (`power?is=out|back`), have a machine
+  enrol with a code read off the settings (`enrol?code=`, `machineEnrols` of the scene), or
+  have its box play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
   without the box; `programme` makes the library and the schedule alone and answers the hour
   that starts next, `now` the API's time; `ads` gives the station clients, campaigns and a
@@ -180,7 +198,8 @@
   under `e2e/shots/` (CI uploads them as `screens`). The files are named
   `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for
-  its own trouble and calls none silent.
+  its own trouble and calls none silent. Only boxes with a machine that are not shut out
+  count; the settings tests come last, enrol one more and take its access away again.
 - `bun run dev:web` (port 5173; `/api` is passed on to `bun run dev:api` on port 8080, whose
   `PUBLIC_URL` must be `http://localhost:5173`), `bun run --filter @tinbox/web build`. Locally
   Chromium comes with `bun run --filter @tinbox/web e2e:browser`.

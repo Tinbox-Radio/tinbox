@@ -29,6 +29,17 @@ export interface Scene {
   outbox: { id: string; seq: number };
 }
 
+/**
+ * A machine enrols with a code, as `tinbox-agent enrol` does with what a person types into it.
+ * True when the code worked: it then is the box the code was made for.
+ */
+export async function machineEnrols(app: TestApp, code: string): Promise<boolean> {
+  const reply = await app.box("POST", "/enrol", {
+    body: { code, publicKey: newBoxKey().publicKey, agentVersion: AGENT },
+  });
+  return reply.status === 200;
+}
+
 /** What stands around the box of the first station, once `addStudio` has put it there. */
 export interface Studio {
   streamId: string;

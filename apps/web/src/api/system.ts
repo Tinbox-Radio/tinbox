@@ -29,6 +29,10 @@ export const Box = z.object({
   role: z.enum(["on_air", "standby"]),
   /** `pending`: made, and waiting for the machine to enrol with its code. `revoked`: its access is taken away. */
   state: z.enum(["pending", "enrolled", "revoked"]),
+  /** Until when the code that is out for it works; null when none is, or it ran out. The code itself is never told again. */
+  codeExpiresAt: When.nullable(),
+  enrolledAt: When.nullable(),
+  revokedAt: When.nullable(),
   lastSeenAt: When.nullable(),
   agentVersion: z.string().nullable(),
   health: BoxHealth.nullable(),
@@ -100,6 +104,34 @@ const stationOf = (orgId: string, stationId: string): string => `/api/orgs/${org
 /** The station's boxes, in the order they were made. */
 export const readBoxes = async (api: Api, orgId: string, stationId: string, options?: CallOptions): Promise<Box[]> =>
   (await api.get(`${stationOf(orgId, stationId)}/boxes`, Boxes, options)).boxes;
+
+/** A box with the code that enrols a machine as it. The code is in this answer and nowhere after. */
+export const BoxWithCode = z.object({ box: Box, code: z.string() });
+export type BoxWithCode = z.infer<typeof BoxWithCode>;
+
+const boxOf = (orgId: string, stationId: string, boxId: string): string =>
+  `${stationOf(orgId, stationId)}/boxes/${encodeURIComponent(boxId)}`;
+
+/** Makes a box: the station's first is on air, a later one stands by. Answers its code, once. */
+export const makeBox = (api: Api, orgId: string, stationId: string, name: string): Promise<BoxWithCode> =>
+  api.send("POST", `${stationOf(orgId, stationId)}/boxes`, { name }, BoxWithCode);
+
+/** Renames a box or changes what it is for. Putting one on air makes the box on air stand by. */
+export const changeBox = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  boxId: string,
+  change: { name: string } | { role: Box["role"] },
+): Promise<Box> => api.send("PATCH", boxOf(orgId, stationId, boxId), change, Box);
+
+/** A new code for a box, for a machine that must enrol (again). The one before it stops working. */
+export const newBoxCode = (api: Api, orgId: string, stationId: string, boxId: string): Promise<BoxWithCode> =>
+  api.send("POST", `${boxOf(orgId, stationId, boxId)}/code`, undefined, BoxWithCode);
+
+/** Takes a box's access away, for good. */
+export const revokeBox = (api: Api, orgId: string, stationId: string, boxId: string): Promise<Box> =>
+  api.send("DELETE", boxOf(orgId, stationId, boxId), undefined, Box);
 
 /** The public streams of the station that Tinbox listens to. */
 export const readStreams = async (

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, createRoute } from "@tanstack/react-router";
-import { Alert, Badge, EmptyState, Mono, Panel } from "@tinbox/ui";
+import { Alert, Badge, Button, EmptyState, Mono, Panel } from "@tinbox/ui";
 import type { ReactNode } from "react";
 import type { Alert as StationAlert, Monitoring } from "../api/monitoring.ts";
 import type { Box, Device, DeviceReading, Stream } from "../api/system.ts";
@@ -26,12 +26,14 @@ import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords, levelWords, type LevelWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { MANAGE_BOXES, SETTINGS } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
  * What a station runs on: its boxes with what they measure about themselves, the public streams
  * Tinbox listens to and the studio devices the box reads. To read, not to change: adding and
- * changing them belongs to the station's settings.
+ * changing them belongs to the station's settings, which a station without a box points to for
+ * who may set one up.
  *
  * The screen judges nothing. A light is what the API says (a stream's last look, whether a
  * device answers) or what the open alerts about the thing say; a number is shown as it was told.
@@ -60,6 +62,7 @@ function Devices() {
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
+  const params = stationRoute.useParams();
   const now = useNow(30_000);
   const asked = { enabled: station !== null };
   const stand = useQuery({ ...monitoringQuery(api, home.org.id, station?.id ?? ""), ...asked });
@@ -87,7 +90,18 @@ function Devices() {
         many="boxes"
         reading="Reading the boxes…"
         empty={
-          <EmptyState title="No box yet">
+          <EmptyState
+            title="No box yet"
+            action={
+              station.permissions.includes(MANAGE_BOXES) ? (
+                <Button asChild>
+                  <Link to={SETTINGS} params={params}>
+                    Add a box
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          >
             The box that plays this station shows here once it is added, with what it measures about itself.
           </EmptyState>
         }
