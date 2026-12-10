@@ -1339,6 +1339,11 @@ test("clocks: the station's clocks, and one clock place by place as it lies in t
   await expect(rowsOf(page, "The days a week is made of")).toHaveCount(2);
   await expect(page.getByRole("region", { name: "Days" }).getByText("2", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Change|Remove|Take|New day|Add a special day)/ })).toHaveCount(0);
+
+  // So are the rules: nothing offers to change them.
+  await menu(page).getByRole("link", { name: "Rules" }).click();
+  await expect(rowsOf(page, "The rules Radio Dune picks its songs by")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Change the rules" })).toHaveCount(0);
 });
 
 test("clocks: the week hour by hour, the days it is made of and the special days", async ({ page }) => {
@@ -1889,6 +1894,92 @@ test("rules: what a station's rotation goes by, and what is always so", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await noOverflow(page);
   await shot(page, "rules-phone-light");
+});
+
+test("rules: the rotation's rules are changed by who programmes the station, and the table shows them before they are saved", async ({
+  page,
+}) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/polder/rules`);
+  await signIn(page, scene.owner, scene.password);
+  const rules = rowsOf(page, "The rules Radio Polder picks its songs by");
+  await expect(rules.nth(0)).toContainText("1 hour apart");
+  await page.getByRole("button", { name: "Change the rules" }).click();
+  const form = page.getByRole("form", { name: "Change the rules" });
+  const artist = form.getByLabel("Same artist, minutes apart");
+  const title = form.getByLabel("Same title, minutes apart");
+  const spread = form.getByLabel("Rotation spread, percent");
+  const dayParts = form.getByLabel("Keep the day parts");
+  // The form opens with what is set, and says what the minutes come to.
+  await expect(artist).toHaveValue("60");
+  await expect(title).toHaveValue("120");
+  await expect(spread).toHaveValue("10");
+  await expect(dayParts).toBeChecked();
+  await expect(form).toContainText("1 hour. 0 switches the rule off.");
+  await expect(form).toContainText("Hours that are planned already keep their songs");
+
+  // What is typed shows in the table at once, with what it does to what plays.
+  await artist.fill("180");
+  await expect(form).toContainText("3 hours. 0 switches the rule off.");
+  await expect(rules.nth(0)).toContainText("3 hours apart");
+  await expect(rules.nth(0)).toContainText("Two songs that share an artist start at least 3 hours apart.");
+  await dayParts.uncheck();
+  await expect(rules.nth(2)).toContainText("Not looked at");
+  await spread.fill("0");
+  await expect(rules.nth(3)).toContainText("Longest rested first");
+
+  // What is not whole minutes is said at its field, and nothing is sent; the table keeps what is set there.
+  await title.fill("two hours");
+  await expect(rules.nth(1)).toContainText("2 hours apart");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(title).toHaveAttribute("aria-invalid", "true");
+  await expect(form.getByRole("alert")).toHaveText(
+    "Give whole minutes, from 0 to 10,080 (a week). 0 switches the rule off.",
+  );
+  await shot(page, "rules-change-light");
+  await title.fill("0");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await expect(form).toContainText("Off.");
+  await expect(rules.nth(1)).toContainText("Two versions of the same song may follow each other.");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "rules-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "rules-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // Saved: the form closes and the rules stand, also for who opens the page anew.
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(rules.nth(0)).toContainText("3 hours apart");
+  await expect(rules.nth(1)).toContainText("Off");
+  await page.reload();
+  await expect(rules.nth(0)).toContainText("3 hours apart");
+  await expect(rules.nth(2)).toContainText("Not looked at");
+  await expect(rules.nth(3)).toContainText("Longest rested first");
+
+  // Leaving the form keeps what is set, whatever was typed.
+  await page.getByRole("button", { name: "Change the rules" }).click();
+  await artist.fill("5");
+  await expect(rules.nth(0)).toContainText("5 minutes apart");
+  await form.getByRole("button", { name: "Leave them as they are" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(rules.nth(0)).toContainText("3 hours apart");
+
+  // The station gets back the rules it started with.
+  await page.getByRole("button", { name: "Change the rules" }).click();
+  await artist.fill("60");
+  await title.fill("120");
+  await spread.fill("10");
+  await dayParts.check();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(rules.nth(0)).toContainText("1 hour apart");
+  await expect(rules.nth(1)).toContainText("2 hours apart");
+  await expect(rules.nth(2)).toContainText("Kept");
+  await expect(rules.nth(3)).toContainText("Among the first 10 %");
 });
 
 test("on air at a station with no box and nothing planned says so", async ({ page }) => {

@@ -39,6 +39,7 @@ import {
   removeSpecialDay,
   saveClock,
   saveDay,
+  saveRules,
   saveSpecialDay,
   saveWeek,
 } from "./programme.ts";
@@ -183,6 +184,7 @@ import {
 import { pickerAsked, resultLine } from "../lib/item-picker-words.ts";
 import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import { chosenOf, choicesOf, defaultWords, savingWords, toldWords, withChoice } from "../lib/recipient-words.ts";
+import { isRulesChanged, rulesOf, rulesProblems, shownRules, typedRulesOf } from "../lib/rules-form-words.ts";
 import {
   clockWords as hourClockWords,
   dayFrom,
@@ -1524,6 +1526,57 @@ describe("the web app and the API", () => {
     expect(last.week).toEqual(before.week);
     expect(last.specialDays).toEqual(before.specialDays);
     expect([hoursAWeek(daytime.id, last), hoursAWeek(night.id, last)]).toEqual([144, 24]);
+  });
+
+  test("the rules of the rotation said anew by who programmes the station, and only by them", async () => {
+    const [, polder] = scene.stations;
+    if (!polder) throw new Error("the scene has two stations");
+    programme ??= await addProgramme(app, scene);
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const owner = browser(app, scene.owner).api;
+    const at = [owner, scene.orgId, polder.id] as const;
+
+    // The form opens with what is set, and a form nobody touched says the same back.
+    const before = (await readProgramme(...at)).rules;
+    const typed = typedRulesOf(before);
+    expect(typed).toEqual({ artist: "60", title: "120", spread: "10", dayParts: true });
+    expect(isRulesChanged(before, typed)).toBe(false);
+    expect(rulesOf(typed)).toEqual(before);
+
+    // The most the form lets through is the most the API takes; one more is refused by both.
+    const widest = { artist: "10080", title: "0", spread: "50", dayParts: false };
+    expect(rulesProblems(widest)).toEqual({});
+    const most = rulesOf(widest);
+    if (most === null) throw new Error("the form can be read");
+    expect(await saveRules(...at, most)).toEqual(most);
+    const set = (await readProgramme(...at)).rules;
+    expect(set).toEqual(most);
+    expect(ruleRows(set).map((rule) => [rule.value, rule.on])).toEqual([
+      ["168 hours apart", true],
+      ["Off", false],
+      ["Not looked at", false],
+      ["Among the first 50 %", true],
+    ]);
+    expect(rulesOf({ ...widest, artist: "10081" })).toBeNull();
+    expect((await failure(saveRules(...at, { ...most, artistSeparationMin: 10_081 }))).status).toBe(400);
+    expect(rulesOf({ ...widest, spread: "51" })).toBeNull();
+    expect((await failure(saveRules(...at, { ...most, rotationSpreadPct: 51 }))).status).toBe(400);
+    expect((await failure(saveRules(...at, { ...most, titleSeparationMin: 1.5 }))).status).toBe(400);
+    // What was refused changed nothing, and the table of a form that cannot be read shows what is set.
+    expect((await readProgramme(...at)).rules).toEqual(most);
+    expect(shownRules(most, { ...widest, artist: "soon", title: "45" })).toEqual({ ...most, titleSeparationMin: 45 });
+
+    // Who only looks reads the rules and changes none; at a station they have no role at, it does not exist.
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    expect((await readProgramme(viewer, scene.orgId, dune.id)).rules.enforceDayParts).toBe(false);
+    expect((await failure(saveRules(viewer, scene.orgId, dune.id, before))).status).toBe(403);
+    expect((await failure(saveRules(viewer, scene.orgId, polder.id, before))).status).toBe(404);
+
+    // The station gets back the rules every station starts with.
+    expect(await saveRules(...at, before)).toEqual(before);
+    expect((await readProgramme(...at)).rules).toEqual(before);
   });
 
   test("what a station plays now: nothing without a plan or a box, then an hour as its box tells it", async () => {
