@@ -8,6 +8,9 @@
 #
 # TINBOX_TEST_DATABASE_URL names a superuser connection, as for the tests (default: the compose
 # file's database). The containers use the machine's own network, so that address is theirs too.
+# The superuser only sets the scene: the release itself runs as an owner like the one a managed
+# Postgres hands out (Cloud SQL: no superuser, may make roles, a member of the group that owns the
+# database), so that a migration which needs more than that fails here and not in a deployment.
 set -euo pipefail
 
 image=${1:?"usage: scripts/try-image.sh <image>"}
@@ -19,13 +22,17 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 run=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 database="tinbox_image_${run}"
 role="tinbox_image_login_${run}"
+owner="tinbox_image_owner_${run}"
+admins="tinbox_image_admins_${run}"
 api="tinbox-try-api-${run}"
 loops="tinbox-try-loops-${run}"
 password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+owner_password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 
 with_database() { printf '%s' "$1" | sed -E "s#/[^/?]*(\?.*)?\$#/${database}\1#"; }
-owner_url=$(with_database "$admin_url")
-login_url=$(printf '%s' "$owner_url" | sed -E "s#://[^@]*@#://${role}:${password}@#")
+as_role() { printf '%s' "$1" | sed -E "s#://[^@]*@#://$2:$3@#"; }
+owner_url=$(as_role "$(with_database "$admin_url")" "$owner" "$owner_password")
+login_url=$(as_role "$owner_url" "$role" "$password")
 
 psql_admin() { docker run --rm --network host postgres:18 psql "$admin_url" -v ON_ERROR_STOP=1 -qtA "$@"; }
 say() { printf '\n== %s\n' "$1"; }
@@ -36,7 +43,8 @@ fail() {
 
 cleanup() {
   docker rm -f "$api" "$loops" >/dev/null 2>&1 || true
-  psql_admin -c "drop database if exists ${database} with (force)" -c "drop role if exists ${role}" >/dev/null 2>&1 || true
+  psql_admin -c "drop database if exists ${database} with (force)" -c "drop role if exists ${role}" \
+    -c "drop role if exists ${owner}" -c "drop role if exists ${admins}" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -55,7 +63,17 @@ say "The image runs as somebody who is not root"
 [ "$(docker run --rm "$image" id -u)" != "0" ] || fail "the image runs as root"
 
 say "A release: migrations and the login role, and once more to see that it can be repeated"
-psql_admin -c "create database ${database}"
+psql_admin -c "create role ${admins} nologin createrole createdb" \
+  -c "create role ${owner} login createrole createdb password '${owner_password}' in role ${admins}" \
+  -c "create database ${database} owner ${admins}"
+# Tinbox's two roles belong to the whole server. Where a superuser's run made them before (a
+# machine the tests ran on), this owner gets the say over them that it has where it makes them
+# itself (a new server, as in CI and in a deployment).
+for shared in tinbox_app tinbox_system; do
+  if [ "$(psql_admin -c "select count(*) from pg_roles where rolname = '${shared}'")" = "1" ]; then
+    psql_admin -c "grant ${shared} to ${owner} with admin true, inherit false, set false"
+  fi
+done
 for _ in first second; do
   docker run --rm --network host -e "DATABASE_OWNER_URL=${owner_url}" -e "DATABASE_URL=${login_url}" "$image" \
     bun packages/db/scripts/release.ts

@@ -1,0 +1,42 @@
+# Tinbox's TEST environment: small, cheap, and nothing in it is kept from being deleted. It is
+# applied by GitHub alone (.github/workflows/deploy-test.yml), never from somebody's machine.
+
+terraform {
+  required_version = "~> 1.13.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "8.10.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "3.9.1"
+    }
+  }
+
+  # The bucket is named when OpenTofu starts (settings.auto.tfvars.json's state_bucket): the
+  # bootstrap made it.
+  backend "gcs" {
+    prefix = "test"
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+
+module "environment" {
+  source = "../../modules/environment"
+
+  project_id     = var.project_id
+  project_number = var.project_number
+  region         = var.region
+  image          = var.image
+
+  protected     = false
+  database_tier = "db-f1-micro"
+  # The largest part of what this environment costs. false: nothing is watched, read or listened to.
+  loops_running = true
+}

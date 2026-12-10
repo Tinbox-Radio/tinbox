@@ -1,0 +1,135 @@
+name: Deploy to test
+
+# What is on main runs in the TEST environment on Google Cloud (infra/envs/test): after every
+# merge, or by hand. It deploys nothing until that environment's settings are filled in, which
+# follows the one-time bootstrap by a person (infra/README.md). There is no key of Google Cloud
+# in this repository or its settings: Google takes GitHub's word that this is a run of this
+# repository's main branch, and nothing else is let in.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deployment at a time, and each one finishes: a half-applied environment helps nobody.
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  settings:
+    name: Settings (is the test environment set up?)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.read.outputs.ready }}
+      project_id: ${{ steps.read.outputs.project_id }}
+      region: ${{ steps.read.outputs.region }}
+      state_bucket: ${{ steps.read.outputs.state_bucket }}
+      deployer: ${{ steps.read.outputs.deployer }}
+      identity_provider: ${{ steps.read.outputs.identity_provider }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read infra/envs/test/settings.auto.tfvars.json
+        id: read
+        run: |
+          infra/envs/settings.sh infra/envs/test/settings.auto.tfvars.json | tee -a "$GITHUB_OUTPUT"
+          if grep -qx 'ready=false' "$GITHUB_OUTPUT"; then
+            echo "::notice::The test environment is not set up yet (infra/README.md): nothing is deployed."
+          fi
+
+  deploy:
+    name: Deploy (image, database step, services, and a look that it answers)
+    needs: settings
+    if: needs.settings.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    # The first deployment makes the database, which alone can take a quarter of an hour.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Lets this job ask GitHub for the token Google takes instead of a key.
+      id-token: write
+    env:
+      PROJECT_ID: ${{ needs.settings.outputs.project_id }}
+      REGION: ${{ needs.settings.outputs.region }}
+      STATE_BUCKET: ${{ needs.settings.outputs.state_bucket }}
+      REGISTRY: ${{ needs.settings.outputs.region }}-docker.pkg.dev
+      # One tag per commit. Must be the module's image_repository, plus a name and the commit.
+      IMAGE: ${{ needs.settings.outputs.region }}-docker.pkg.dev/${{ needs.settings.outputs.project_id }}/tinbox/tinbox:${{ github.sha }}
+      TF_VAR_image: ${{ needs.settings.outputs.region }}-docker.pkg.dev/${{ needs.settings.outputs.project_id }}/tinbox/tinbox:${{ github.sha }}
+      # The module's release_job. Named here because the job is run before the whole is applied.
+      RELEASE_JOB: tinbox-release
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "0"
+    defaults:
+      run:
+        working-directory: infra/envs/test
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Be the deployer on Google Cloud (no key, GitHub's word for this run)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ needs.settings.outputs.identity_provider }}
+          service_account: ${{ needs.settings.outputs.deployer }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+
+      - name: OpenTofu's state and providers
+        run: tofu init -backend-config="bucket=${STATE_BUCKET}" -lockfile=readonly
+
+      # The registry has to be there before an image can be pushed, and the image before anything
+      # can run it: so the environment is applied in three steps, each a part of the same code.
+      - name: The registry
+        run: tofu apply -auto-approve -target=module.environment.google_artifact_registry_repository.images
+
+      - name: Sign Docker in to the registry
+        run: gcloud auth configure-docker "${REGISTRY}" --quiet
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image and push it
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          # One plain image per tag, so that the registry's clean-up counts images and nothing else.
+          provenance: false
+          tags: ${{ env.IMAGE }}
+          build-args: TINBOX_REVISION=${{ github.sha }}
+          cache-from: type=gha
+
+      - name: The release job, and what it needs (the database, the secrets)
+        run: tofu apply -auto-approve -target=module.environment.google_cloud_run_v2_job.release
+
+      # Before the new version of anything starts: the migrations, and the role the services log in as.
+      - name: What a release does to the database
+        run: gcloud run jobs execute "${RELEASE_JOB}" --project "${PROJECT_ID}" --region "${REGION}" --wait
+
+      - name: Everything else (the API with the web app, the loops)
+        run: tofu apply -auto-approve
+
+      - name: The new version answers
+        run: |
+          url=$(tofu output -raw url)
+          for attempt in $(seq 1 30); do
+            health=$(curl -fsS --max-time 10 "${url}/health" || true)
+            case "${health}" in
+              *"\"revision\":\"${GITHUB_SHA}\""*)
+                echo "${url} runs ${GITHUB_SHA}"
+                # A screen's address answers with the web app, and the API with its own refusal.
+                curl -fsS --max-time 10 "${url}/sign-in" | grep -q '<div id="root">'
+                [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${url}/api/me")" = "401" ]
+                echo "### Test environment: ${url}" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+            esac
+            echo "attempt ${attempt}: not yet (${health:-no answer})"
+            sleep 5
+          done
+          echo "::error::${url}/health does not name commit ${GITHUB_SHA}"
+          exit 1
