@@ -84,6 +84,12 @@
 .pv-frame .tb-sidebar {
   height: 100%;
 }
+/* In a narrow window the sidebar lies on top, as high as what it shows. */
+@media (max-width: 760px) {
+  .pv-frame .tb-sidebar {
+    height: auto;
+  }
+}
 .pv-stage .tb-stage {
   min-height: 0;
 }
