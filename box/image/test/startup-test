@@ -372,6 +372,12 @@ if [ "$failed" -gt 0 ]; then
     journalctl --no-pager --boot --output short-precise \
         --unit tinbox-engine.service --unit tinbox-sound.service \
         --unit tinbox-sound-session.service --unit tinbox-agent.service | tail -n 150
+    # And what failed of the system's own, in its own words.
+    printf '%s\n' "$broken" | while read -r unit _; do
+        [ -n "$unit" ] || continue
+        printf '\n%s said:\n' "$unit"
+        journalctl --no-pager --boot --output short-precise --unit "$unit" | tail -n 12
+    done
     last_word "$failed of $looked did not hold"
     # The machine goes off when this ends: what was said above is given the time to be read.
     journalctl --sync

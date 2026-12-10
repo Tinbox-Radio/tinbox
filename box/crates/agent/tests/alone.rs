@@ -175,6 +175,14 @@ fn the_clock_is_kept_right_and_never_set_under_what_is_on_air() {
     let said = lines(&text);
     assert!(starts(&preset(), "chrony.service"));
     assert!(packages().iter().any(|package| package == "chrony"));
+    // Debian's package brings a second service for the same program, with fewer rights
+    // and fewer abilities. A system that starts whatever it is not told to leave off
+    // starts that one, and the two do not run together.
+    assert!(
+        preset()
+            .iter()
+            .any(|line| line == "disable chronyd-restricted.service")
+    );
 
     // Time servers are named, and this file is all chrony reads: nothing a distribution
     // lays beside it changes how a box keeps time.

@@ -352,7 +352,10 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   - A system partition is mounted read-only and is the same on every box. So nothing can be
     made in `/etc` at a start: a user (`sysusers.d`) and a unit that is to run (the preset)
     are in the system because mkosi applies both while it builds. And `/var` is empty on a
-    new box: whatever must be there is made at every start (`tmpfiles.d`).
+    new box: whatever must be there is made at every start (`tmpfiles.d`). One folder is on
+    the system partition under where `/var` is mounted: `/var/tmp` (`MakeDirectories=` of
+    system A). systemd starts a few services before `/var` is there and gives them a
+    `/var/tmp` of their own, which it cannot make then (Debian 13's resolver did not start).
   - `/var` is the data partition (`etc/fstab`): checked and mended before it is used, without
     a question (`fsck.repair=yes`), read-only when the kernel finds it damaged in use (what
     is on air stays on air). At every start `systemd-repart` gives it what the disk has
@@ -388,6 +391,8 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
     never after: a clock that drifted is made to run faster or slower, and what is on air is
     not cut. `rtcsync` keeps the machine's own clock right for a start without a network.
     What chrony learns is in `/var/lib/chrony`, made at every start (`tinbox-clock.conf`).
+    Debian's second service for chrony (`chronyd-restricted`) is left off by the preset:
+    mkosi enables every unit a preset does not name, and the two do not run together.
   - `usr/lib/systemd/system.conf.d/50-tinbox.conf`: systemd tells the machine's own watchdog
     that the system runs, and after 30 s without that the hardware starts the machine again.
     That is for a kernel or a systemd that hangs; the engine's own 10 s (`WatchdogSec`) must

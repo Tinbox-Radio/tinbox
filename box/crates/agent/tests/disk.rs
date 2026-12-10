@@ -111,6 +111,10 @@ fn the_disk_has_a_place_for_grub_two_systems_and_what_the_box_keeps() {
     assert_eq!(one(a, "Format"), "ext4");
     assert_eq!(one(a, "CopyFiles"), "/");
     assert_eq!(one(a, "ExcludeFiles"), "/var/");
+    // What systemd starts before /var is mounted still finds a /var/tmp to give a service
+    // a place of its own over (the resolver is such a service), and the system partition
+    // is never written to: the folder is made with the partition.
+    assert_eq!(one(a, "MakeDirectories"), "/var/tmp");
     for system in [a, b] {
         assert_eq!(
             one(system, "SizeMinBytes"),
