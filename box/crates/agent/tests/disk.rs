@@ -16,6 +16,8 @@
     reason = "tests report problems by panicking"
 )]
 
+mod image;
+
 use std::{
     collections::BTreeMap,
     fs,
@@ -23,80 +25,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The image's folder: its recipe, and the tree it is given on top of Debian.
-const IMAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../image");
+use image::{image, in_tree, lines, one, read, settings};
 
 /// Where the box's name for itself is kept, as the running system sees it.
 const KEPT_NAME: &str = "/var/lib/tinbox/system/machine-id";
 /// Where a system partition keeps what starts it.
 const BOOT: &str = "/usr/lib/tinbox/boot";
-
-fn image(path: &str) -> PathBuf {
-    Path::new(IMAGE).join(path)
-}
-
-fn in_tree(path: &str) -> PathBuf {
-    image("mkosi.extra").join(path.trim_start_matches('/'))
-}
-
-fn read(path: &Path) -> String {
-    fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
-/// The lines of a file that say something: no comments, nothing empty.
-fn lines(text: &str) -> Vec<&str> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
-}
-
-/// A settings file of the `Key=value` kind under one heading: every key with its values,
-/// in the order they stand. A value that goes on over indented lines is one value per line.
-fn settings(path: &Path, heading: &str) -> BTreeMap<String, Vec<String>> {
-    let text = read(path);
-    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut inside = false;
-    let mut going_on: Option<String> = None;
-    for line in text.lines() {
-        if line.starts_with([' ', '\t']) && !line.trim().is_empty() {
-            if let Some(key) = &going_on {
-                found
-                    .entry(key.clone())
-                    .or_default()
-                    .push(line.trim().to_owned());
-            }
-            continue;
-        }
-        going_on = None;
-        let line = line.trim();
-        if line.starts_with('[') {
-            inside = line == format!("[{heading}]");
-        } else if inside
-            && !line.starts_with('#')
-            && let Some((key, value)) = line.split_once('=')
-        {
-            if value.is_empty() {
-                going_on = Some(key.to_owned());
-                found.entry(key.to_owned()).or_default();
-            } else {
-                found
-                    .entry(key.to_owned())
-                    .or_default()
-                    .push(value.to_owned());
-            }
-        }
-    }
-    found
-}
-
-/// One setting that is there exactly once.
-fn one<'a>(settings: &'a BTreeMap<String, Vec<String>>, key: &str) -> &'a str {
-    match settings.get(key).map(Vec::as_slice) {
-        Some([value]) => value,
-        other => panic!("{key} is {other:?}, not one value"),
-    }
-}
 
 /// A size as systemd-repart reads it ("512M", "4G"), in mebibytes.
 fn mebibytes(size: &str) -> u64 {
@@ -177,6 +111,10 @@ fn the_disk_has_a_place_for_grub_two_systems_and_what_the_box_keeps() {
     assert_eq!(one(a, "Format"), "ext4");
     assert_eq!(one(a, "CopyFiles"), "/");
     assert_eq!(one(a, "ExcludeFiles"), "/var/");
+    // What systemd starts before /var is mounted still finds a /var/tmp to give a service
+    // a place of its own over (the resolver is such a service), and the system partition
+    // is never written to: the folder is made with the partition.
+    assert_eq!(one(a, "MakeDirectories"), "/var/tmp");
     for system in [a, b] {
         assert_eq!(
             one(system, "SizeMinBytes"),

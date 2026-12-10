@@ -6,10 +6,12 @@
 # own and ends with 0 only when all of them held. The audio it plays is tone.flac beside
 # it: two seconds, with 1.6 s of tone in the middle.
 #
-# It is run twice on the same disk (box/image/try.sh). The first time it ends by saying
-# that the power may be cut and waits for exactly that, with everything running. The
-# second time it finds what it left on the data partition and also looks at what a box
-# must still have after a power cut.
+# It is run three times on the same disk (box/image/try.sh). The first time it ends by
+# saying that the power may be cut and waits for exactly that, with everything running.
+# The second time it finds what it left on the data partition, also looks at what a box
+# must still have after a power cut, and ends by making the whole system hang: only the
+# machine's own watchdog can start it again. The third time it finds that this happened,
+# and the system switches itself off.
 
 set -u
 
@@ -19,6 +21,8 @@ looked=0
 # What the first start leaves for the second, on the data partition: the box's name and
 # how many lines the engine had written down.
 left=/var/lib/tinbox-test/first-start
+# What the second start leaves for the third: which start it was that hung.
+hung=/var/lib/tinbox-test/second-start
 sha=$(printf 'a%.0s' $(seq 64))
 
 ok() {
@@ -34,6 +38,8 @@ bad() {
 # the kernel's own log, which is on the machine's console at once. The journal can still
 # hold the test's last lines when the machine goes off, and then the console never has them.
 # Said as urgent (<2>): a system may keep what is less than an error off its console.
+# And the kernel's line is whole, where a line that comes through the journal can have a
+# line of the kernel's in the middle of it.
 last_word() {
     printf '%s\n' "$1"
     printf '<2>tinbox-startup-test: %s\n' "$1" >/dev/kmsg
@@ -120,6 +126,32 @@ grub_remembers() {
     umount "$at"
     [ "$kept" = "$1" ]
 }
+# The station's network, as a machine sees it from the inside: an address it was given, a
+# way out, a name server to ask.
+has_an_address() { ip -4 -o address show scope global 2>/dev/null | grep -q .; }
+has_a_way_out() { ip -4 route show default 2>/dev/null | grep -q .; }
+was_given_a_name_server() { grep -q '^nameserver' /run/systemd/resolve/resolv.conf 2>/dev/null; }
+asks_its_own_resolver() {
+    [ "$(readlink /etc/resolv.conf)" = ../run/systemd/resolve/stub-resolv.conf ] &&
+        grep -q '^nameserver 127\.0\.0\.53$' /etc/resolv.conf
+}
+nothing_waits_for() { ! systemctl is-enabled --quiet "$1" 2>/dev/null && is "$1" ActiveState inactive; }
+# Whatever asks for it, this is never started.
+never_started() { is "$1" LoadState masked; }
+# The clock's keeper, asked over its own socket: the time servers it was told to ask are
+# there by name, also while no name server has said where they are.
+asks_the_pool() { [ "$(chronyc -N sources -a 2>/dev/null | grep -c 'pool\.ntp\.org')" -ge 1 ]; }
+no_door_for_the_clock() { ! ss --listening --udp --numeric 2>/dev/null | grep -q ':323 '; }
+# The machine's own watchdog: systemd found it at its start, and tells it again and again
+# that the system runs.
+watchdog_found() { journalctl --boot --no-pager --output cat | grep -q 'Using hardware watchdog'; }
+last_told() { systemctl show --property WatchdogLastPingTimestampMonotonic --value; }
+told_since() { [ "$(last_told)" -gt "$1" ]; }
+another_start() { [ "$(cat /proc/sys/kernel/random/boot_id)" != "$(cat "$hung")" ]; }
+said_before_the_hang() {
+    journalctl --boot -1 --unit tinbox-startup-test.service --output cat --no-pager |
+        grep -q 'the system hangs now'
+}
 root_has_no_password() {
     entry=$(getent shadow root) || entry=$(getent passwd root) || return 1
     case $(printf '%s' "$entry" | cut -d: -f2) in
@@ -183,7 +215,7 @@ held "the box has a name of its own, kept on the data partition" has_a_kept_name
 held "its log is kept on the data partition" [ -d "/var/log/journal/$(cat /etc/machine-id)" ]
 
 if [ -e "$left" ]; then
-    printf '== after a power cut\n'
+    last_word '== after a power cut'
     held "the data partition was not closed in order, and was mended before it was used" mended
     held "the box has the name it had" [ "$(cat /etc/machine-id)" = "$(sed -n 1p "$left")" ]
     held "what it logged before the cut can be read" logged_before
@@ -191,6 +223,36 @@ if [ -e "$left" ]; then
         [ "$(written_down)" -ge "$(sed -n 2p "$left")" ]
     held "the audio it had is whole" cmp --silent "$here/tone.flac" "/var/lib/tinbox/media/aa/$sha"
 fi
+
+if [ -e "$hung" ]; then
+    last_word '== after a hang'
+    held "the machine was started again, and nobody did it" another_start
+    held "what the box said up to the hang can be read" said_before_the_hang
+fi
+
+printf '== the station'"'"'s network and the clock\n'
+held "the box was given an address by the network it is on" within 30 has_an_address
+held "and the way out" has_a_way_out
+held "and a name server to ask" within 10 was_given_a_name_server
+held "what runs on the box asks the box's own resolver, which asks that name server" asks_its_own_resolver
+held "nothing waits for the network, whoever asks" never_started systemd-networkd-wait-online.service
+held "the clock's keeper runs" within 10 is chrony.service ActiveState active
+held "it answers root on the box" within 10 chronyc -n tracking
+held "it asks the time servers the box's settings name" asks_the_pool
+held "it remembers this machine's clock on the data partition" \
+    [ "$(stat --format '%U' /var/lib/chrony 2>&1)" = _chrony ]
+held "it has no door to the network" no_door_for_the_clock
+held "nothing waited for the right time" nothing_waits_for chrony-wait.service
+
+printf '== who starts the box again when all of it hangs\n'
+held "the driver of the machine's own watchdog was asked for" is tinbox-watchdog.service ActiveState active
+held "systemd found the watchdog" within 20 watchdog_found
+held "the watchdog is given half a minute" \
+    [ "$(systemctl show --property RuntimeWatchdogUSec --value)" = 30s ]
+told=$(last_told)
+held "and is told again and again that the system runs" within 20 told_since "$told"
+held "a start that cannot go on starts the box again and asks nobody for a password" \
+    [ "$(of emergency.service ExecStart | grep -c /usr/lib/tinbox/start-again)" = 1 ]
 
 printf '== what a box starts by itself\n'
 for unit in tinbox-sound tinbox-sound-session tinbox-engine; do
@@ -296,6 +358,9 @@ cat /proc/cmdline
 lsblk --output NAME,SIZE,PARTLABEL,FSTYPE,MOUNTPOINT
 df --human-readable --output=source,size,used,target / /var
 journalctl --disk-usage
+ip -brief address
+chronyc -n tracking 2>&1 | head -n 3
+journalctl --boot --no-pager --output cat | grep -i 'hardware watchdog' | head -n 3
 # shellcheck disable=SC2009  # the threads' names are what is looked for, not processes
 ps -eLo cls,rtprio,ni,comm | grep -E 'pipewire|data-loop|wireplumber|tinbox|pw-cat' | sort | uniq -c
 for unit in tinbox-sound tinbox-sound-session tinbox-engine; do
@@ -307,6 +372,12 @@ if [ "$failed" -gt 0 ]; then
     journalctl --no-pager --boot --output short-precise \
         --unit tinbox-engine.service --unit tinbox-sound.service \
         --unit tinbox-sound-session.service --unit tinbox-agent.service | tail -n 150
+    # And what failed of the system's own, in its own words.
+    printf '%s\n' "$broken" | while read -r unit _; do
+        [ -n "$unit" ] || continue
+        printf '\n%s said:\n' "$unit"
+        journalctl --no-pager --boot --output short-precise --unit "$unit" | tail -n 12
+    done
     last_word "$failed of $looked did not hold"
     # The machine goes off when this ends: what was said above is given the time to be read.
     journalctl --sync
@@ -329,5 +400,19 @@ if [ ! -e "$left" ]; then
     last_word '== the first start is over: the power may be cut now'
     sleep 120
     printf 'FAIL  nobody cut the power\n'
+    exit 1
+elif [ ! -e "$hung" ]; then
+    # The second start. Which start this is, for the third to tell itself from.
+    cat /proc/sys/kernel/random/boot_id >"$hung.new"
+    mv "$hung.new" "$hung"
+    last_word '== the second start is over: the system hangs now, and only the machine itself can start it again'
+    journalctl --sync
+    sync
+    # The kernel gives up and, told not to start the machine again by itself (panic=30
+    # would), stands still: no program runs, and nothing tells the watchdog otherwise.
+    echo 0 >/proc/sys/kernel/panic
+    echo c >/proc/sysrq-trigger
+    sleep 120
+    printf 'FAIL  the system did not hang\n'
     exit 1
 fi

@@ -5,6 +5,22 @@ enable tinbox-sound-session.service
 enable tinbox-engine.service
 enable tinbox-agent.service
 
+# The station's network, the name servers it gave, and the clock.
+enable systemd-networkd.service
+enable systemd-resolved.service
+enable chrony.service
+# Debian's chrony comes with a second service for the same program, which a system that
+# starts whatever it is not told to leave off would start in the first one's place.
+disable chronyd-restricted.service
+# Nothing waits for the right time, nor for the network: the box plays at once, on the
+# machine's own clock, and takes a network when one is there. (The network service brings
+# its own waiting along when it is enabled, whatever is said here; that one is masked,
+# etc/systemd/system/systemd-networkd-wait-online.service.)
+disable chrony-wait.service
+
+# The driver of the machine's own watchdog.
+enable tinbox-watchdog.service
+
 # What Debian starts for a system that renews itself package by package. A box is renewed
 # as a whole, and its system partition is never written to.
 disable apt-daily.timer

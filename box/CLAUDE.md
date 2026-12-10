@@ -352,7 +352,10 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   - A system partition is mounted read-only and is the same on every box. So nothing can be
     made in `/etc` at a start: a user (`sysusers.d`) and a unit that is to run (the preset)
     are in the system because mkosi applies both while it builds. And `/var` is empty on a
-    new box: whatever must be there is made at every start (`tmpfiles.d`).
+    new box: whatever must be there is made at every start (`tmpfiles.d`). One folder is on
+    the system partition under where `/var` is mounted: `/var/tmp` (`MakeDirectories=` of
+    system A). systemd starts a few services before `/var` is there and gives them a
+    `/var/tmp` of their own, which it cannot make then (Debian 13's resolver did not start).
   - `/var` is the data partition (`etc/fstab`): checked and mended before it is used, without
     a question (`fsck.repair=yes`), read-only when the kernel finds it damaged in use (what
     is on air stays on air). At every start `systemd-repart` gives it what the disk has
@@ -372,6 +375,35 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   - `crates/agent/tests/disk.rs` holds these files to each other: the partitions and their
     order, GRUB's entries against them, the kernel where `start.cfg` says, GRUB's modules
     against the commands used, `/var`, where the name is kept, the log's end.
+- A box left alone takes the network it is on, keeps its clock right, and never waits for a
+  person:
+  - `usr/lib/systemd/network/80-tinbox-wired.network`: every wired card asks for an address
+    (DHCP) under the card's own number, so the station's router knows the box as it knows any
+    device. Names are asked of the name servers that network gave and of nobody else
+    (`resolved.conf.d/50-tinbox.conf`: no name servers of the box's own, no DNSSEC because a
+    station's router may not pass signed answers on). `etc/resolv.conf` is in the image as a
+    link, because nothing can make it at a start.
+  - Nothing waits for the network or for the right time. `systemd-networkd-wait-online` comes
+    along whenever the network service is enabled, whatever a preset says, so it is masked
+    (`etc/systemd/system/...` links to `/dev/null`).
+  - `etc/chrony/chrony.conf` is all chrony reads. `makestep 1 3`: a clock over a second off is
+    set in the first three answers after a start (the engine takes that as a new start), and
+    never after: a clock that drifted is made to run faster or slower, and what is on air is
+    not cut. `rtcsync` keeps the machine's own clock right for a start without a network.
+    What chrony learns is in `/var/lib/chrony`, made at every start (`tinbox-clock.conf`).
+    Debian's second service for chrony (`chronyd-restricted`) is left off by the preset:
+    mkosi enables every unit a preset does not name, and the two do not run together.
+  - `usr/lib/systemd/system.conf.d/50-tinbox.conf`: systemd tells the machine's own watchdog
+    that the system runs, and after 30 s without that the hardware starts the machine again.
+    That is for a kernel or a systemd that hangs; the engine's own 10 s (`WatchdogSec`) must
+    stay well under it, or a hung engine would cost a whole start. `tinbox-watchdog.service`
+    asks for the driver by name (`modprobe iTCO_wdt`, `wdat_wdt`): a kernel's package may
+    keep watchdog drivers from loading by themselves (Ubuntu's does), and that list also
+    stops the initrd and `modules-load.d`. systemd takes the watchdog up when it appears.
+  - `emergency.service.d/50-tinbox.conf` and `usr/lib/tinbox/start-again`: a start that
+    cannot go on does not ask for root's password. It says which units failed, waits 30 s
+    and starts the machine again, every time.
+  - `crates/agent/tests/alone.rs` holds these files to each other and to the trial.
 - `crates/agent/tests/system.rs` holds these files to the two programs and to each other: each
   unit's command is read by the program's own parser (`parse_run`, `parse_keep`), the engine's
   output is `pw-cat` at the engine's own rate and finds the server where its socket listens,
@@ -386,13 +418,18 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   rules, the engine's sound arrives at the sink (it records what the sink is given), a killed
   engine is back within three seconds, a sound server that hangs is started again with the
   engine, an orderly stop leaves nothing on air, nothing of the system failed, the player's
-  files are root's and root has no password. `image/try.sh` builds the disk with the two
-  programs in it and starts a virtual machine (QEMU with UEFI firmware, an NVMe disk) from
-  it three times. The first start is from a disk a gibibyte larger than the one built, and
-  ends with the power cut while the engine is on air. The second runs the test again on
-  what the cut left, with what a box must still have then: its name, its log, what went on
-  air, a data partition that was mended. The third is from a copy with nothing on its
-  system partition, which must start again by itself. CI's job "Box" does that for every
+  files are root's and root has no password; the network gave an address, a way out and a
+  name server, the clock asks its time servers, systemd tells the machine's watchdog.
+  `image/try.sh` builds the disk with the two programs in it and switches a virtual machine
+  (QEMU with UEFI firmware, an NVMe disk, a network of its own, the chipset's watchdog) on
+  four times. The first start is from a disk a gibibyte larger than the one built, and ends
+  with the power cut while the engine is on air. The second runs the test again on what the
+  cut left, with what a box must still have then: its name, its log, what went on air, a
+  data partition that was mended. At its end the test makes the kernel stop for good; the
+  watchdog starts the machine again, and the test's third run must find that the start
+  before it ended in a hang. The third start is from a copy with nothing on its system
+  partition, the fourth from the disk with nothing on its data partition: each must say so
+  and start the machine again by itself. CI's job "Box" does that for every
   change. The test is what a tried system starts for (`test/tinbox-startup-test.target` as
   its `default.target`); it and its units are given to a system that is being tried, never
   to a box (`system.rs` holds that too). A new rule for what a box does by itself starts
@@ -406,15 +443,15 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   they get, whatever the manual page of 1.4 says; PipeWire 1.0 and older took them as they were
   and do not know `--raw`. The start-up test finds a wrong command out: the sound server
   refuses the engine, and nothing arrives at the sink.
-- Not there yet: a disk for a real box (only the trial lays the two programs in), the network,
-  the clock (chrony) and the hardware watchdog, who logs in at the console to run
-  `tinbox-enrol`, WireGuard and SSH, the sound card by name with HDMI off and real-time
-  priority tried on it, RAUC (which writes the next system to `system-b`; GRUB counting the
-  tries of a new system comes with it, and so does starting system B at all, which nothing
-  tries yet), Secure Boot and a seal on the system partition (it is not checked for damage
-  when it is started), a start that cannot go on starting the machine again instead of
-  waiting at systemd's emergency prompt, the audio on a second disk, and the player in
-  versioned folders that the agent updates at a hard cut.
+- Not there yet: a disk for a real box (only the trial lays the two programs in), who logs in
+  at the console to run `tinbox-enrol`, WireGuard and SSH, an address set by hand for a
+  station without DHCP, the sound card by name with HDMI off and real-time priority tried on
+  it, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
+  system comes with it, and so does starting system B at all, which nothing tries yet),
+  Secure Boot and a seal on the system partition (it is not checked for damage when it is
+  started), a data partition that is lost for good made new (today the box starts again once
+  a minute and says why), the audio on a second disk, and the player in versioned folders
+  that the agent updates at a hard cut.
 
 ## The sound card
 

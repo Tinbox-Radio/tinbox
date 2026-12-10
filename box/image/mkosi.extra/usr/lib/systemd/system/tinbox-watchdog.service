@@ -1,0 +1,29 @@
+# The driver of the machine's own watchdog, asked for by name.
+#
+# The watchdog is a timer in the machine's hardware that starts the machine again unless
+# systemd tells it every few seconds that the system runs (system.conf.d/50-tinbox.conf).
+# On a PC it is Intel's in the chipset (iTCO_wdt), or the one the firmware describes in
+# ACPI's WDAT table (wdat_wdt).
+#
+# A kernel's package may come with a list that keeps watchdog drivers from being loaded
+# by themselves when their hardware is found (Ubuntu's does). Whoever loads drivers
+# through that list is refused these two: udev, the initrd, systemd's modules-load.d.
+# Asked for by name, as here, the list does not stand in the way. A driver that finds no
+# such hardware does nothing, and systemd takes a watchdog into use as soon as there is one.
+
+[Unit]
+Description=Tinbox: the driver of the machine's own watchdog
+DefaultDependencies=no
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+# A container has no hardware of its own.
+ConditionVirtualization=!container
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/sbin/modprobe iTCO_wdt
+ExecStart=-/usr/sbin/modprobe wdat_wdt
+
+[Install]
+WantedBy=sysinit.target

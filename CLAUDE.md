@@ -26,7 +26,7 @@ packages/monitoring Pure: what a check found made into alerts, who is told, the 
 box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), system (what a service says to systemd), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 drivers/          One YAML file per model of studio device: what the box reads over SNMP and what it means
-box/image         The box as a disk: Debian 13 by mkosi, GRUB and two system partitions, a data partition, a sound server, the player's services, tinbox-enrol; its start-up test
+box/image         The box as a disk: Debian 13 by mkosi, GRUB and two system partitions, a data partition, a sound server, the player's services, network, clock and watchdog, tinbox-enrol; its start-up test
 infra/            Google Cloud as code (OpenTofu): the TEST environment, the one-time bootstrap, their tests
 Dockerfile        The cloud's one image: the API with the web app, the loops, a release's database step
 ```
