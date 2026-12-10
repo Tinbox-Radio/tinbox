@@ -12,9 +12,14 @@ import {
   EmptyState,
   HeadCell,
   HourBar,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
   Mono,
   Panel,
   Row,
+  SelectField,
   Stat,
   Stats,
   Table,
@@ -24,9 +29,12 @@ import { z } from "zod";
 import type { LibraryItem } from "../api/library.ts";
 import type { Station } from "../api/orgs.ts";
 import {
+  addEntry,
   changeEntry,
   generateDay,
   regenerateHour,
+  takeOutEntry,
+  type EntryAdd,
   type EntryChange,
   type Schedule,
   type ScheduleEntry,
@@ -51,6 +59,24 @@ import {
   type EntryActs,
   type SwapItem,
 } from "../lib/entry-change-words.ts";
+import {
+  ADD_SAYING,
+  addNotes,
+  addOf,
+  addProblems,
+  addSaid,
+  addWords,
+  blankAdd,
+  moveOf,
+  moveProblem,
+  moveSaid,
+  moveSaying,
+  moveWords,
+  placeChoices,
+  standsAfter,
+  takeOutAsked,
+  type TypedAdd,
+} from "../lib/entry-place-words.ts";
 import { lengthWords, markOf } from "../lib/on-air-words.ts";
 import {
   chosenHour,
@@ -78,6 +104,7 @@ import { DayBar, dayInAddress } from "./day-bar.tsx";
 import { ItemPicker } from "./item-picker.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { Ask } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
@@ -86,8 +113,9 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *
  * The API plans and this screen shows it. Who may programme the station can have a day without
  * a schedule generated, and in an hour that has not started have every pick made again, put
- * another item of the library in an entry's place, and say which entries stay when the hour is
- * generated again (`src/lib/entry-change-words.ts`).
+ * another item of the library in an entry's place, say which entries stay when the hour is
+ * generated again (`src/lib/entry-change-words.ts`), add an item of the library to the hour,
+ * move an entry to another place in it and take one out (`src/lib/entry-place-words.ts`).
  */
 
 /** The address names the day and the hour: `?day=2026-12-08&hour=14`. Anything else in it is not asked for. */
@@ -168,16 +196,23 @@ function useChange<T>(station: Station, work: () => Promise<T>) {
   });
 }
 
-/** One entry of an hour is changed; everything read about the station is asked again. */
-function useEntryChange(station: Station) {
-  const api = useApi();
+/** The same, for a change that is told what to change. */
+function useSent<S>(station: Station, send: (sent: S) => Promise<unknown>) {
   const home = useOrgHome();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (sent: { id: string; change: EntryChange }) =>
-      changeEntry(api, home.org.id, station.id, sent.id, sent.change),
+    mutationFn: send,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: stationKey(home.org.id, station.id) }),
   });
+}
+
+/** One entry of an hour is changed. */
+function useEntryChange(station: Station) {
+  const api = useApi();
+  const home = useOrgHome();
+  return useSent(station, (sent: { id: string; change: EntryChange }) =>
+    changeEntry(api, home.org.id, station.id, sent.id, sent.change),
+  );
 }
 
 /** A day without a schedule, and the way to give it one. */
@@ -329,8 +364,13 @@ function Hours({
 /** A moment on the station's clock, to the second. */
 const toTheSecond = (at: number, timeZone: string): string => wallClock(new Date(at), timeZone).time;
 
-/** What is open in an hour's panel: the question before it is generated again, or the form that replaces an entry. */
-type Open = { what: "again" } | { what: "swap"; id: string } | null;
+/**
+ * What is open in an hour's panel: the question before it is generated again, the form that
+ * adds an item, or under one of its entries the form that replaces it, the form that moves it
+ * or the question before it is taken out.
+ */
+type Open = { what: "again" } | { what: "add" } | { what: OfEntry; id: string } | null;
+type OfEntry = "swap" | "move" | "out";
 
 /** The table's columns, for a row that takes its whole width. */
 const COLUMNS = 7;
@@ -365,13 +405,16 @@ function Hour({
   const [open, setOpen] = useState<Open>(null);
   const again = useChange(station, () => regenerateHour(api, home.org.id, station.id, hour.id));
   const hold = useEntryChange(station);
+  const out = useSent(station, (id: string) => takeOutEntry(api, home.org.id, station.id, id));
   const entries = new Map(hour.entries.map((entry) => [entry.id, entry]));
   const start = (next: Open) => {
     // What the API said to the last change is about that change.
     if (again.isError) again.reset();
     if (hold.isError) hold.reset();
+    if (out.isError) out.reset();
     setOpen(next);
   };
+  const busy = again.isPending || hold.isPending || out.isPending;
   const timeZone = station.timezone;
   const span = hourSpanWords(hour, timeZone);
   const standing = hourStanding(hour, now.getTime());
@@ -383,7 +426,9 @@ function Hour({
   // An hour that went on air while a question or a form was open takes it along, and so does
   // an entry that somebody else took out of the hour meanwhile.
   const asking = may && open?.what === "again";
-  const swapped = may && open?.what === "swap" ? (entries.get(open.id) ?? null) : null;
+  const adding = may && open?.what === "add";
+  const held = may && open !== null && "id" in open ? (entries.get(open.id) ?? null) : null;
+  const heldFor = held !== null && open !== null && "id" in open ? open.what : null;
   return (
     <Panel
       title={
@@ -392,11 +437,19 @@ function Hour({
         </>
       }
       actions={
-        may &&
-        !asking && (
-          <Button size="sm" disabled={again.isPending || hold.isPending} onClick={() => start({ what: "again" })}>
-            Regenerate hour
-          </Button>
+        may && (
+          <span className="flex flex-wrap justify-end gap-2">
+            {!adding && (
+              <Button size="sm" disabled={busy} onClick={() => start({ what: "add" })}>
+                Add item
+              </Button>
+            )}
+            {!asking && (
+              <Button size="sm" disabled={busy} onClick={() => start({ what: "again" })}>
+                Regenerate hour
+              </Button>
+            )}
+          </span>
         )
       }
       padded={false}
@@ -421,6 +474,11 @@ function Hour({
               Keep it as it is
             </Button>
           </div>
+        </div>
+      )}
+      {adding && (
+        <div className="border-b border-line">
+          <AddEntry station={station} hour={hour} rows={rows} onDone={() => setOpen(null)} />
         </div>
       )}
       {again.isError && (
@@ -511,20 +569,23 @@ function Hour({
                 {rows.map((row) => {
                   const entry = entries.get(row.id);
                   const said = entrySaid(row, rows, timeZone);
+                  const mine = held !== null && held.id === row.id ? heldFor : null;
                   return (
                     <Fragment key={row.id}>
                       <PlanLine
                         row={row}
                         over={standing === "over"}
                         timeZone={timeZone}
-                        chosen={swapped?.id === row.id}
+                        open={mine}
                         does={
                           may && entry !== undefined
                             ? {
-                                acts: entryActsOf(entry),
+                                acts: entryActsOf(entry, hour.entries.length - 1),
                                 said,
-                                busy: hold.isPending || again.isPending,
+                                busy,
                                 onSwap: () => start({ what: "swap", id: row.id }),
+                                onMove: () => start({ what: "move", id: row.id }),
+                                onOut: () => start({ what: "out", id: row.id }),
                                 onLock: (locked) => {
                                   start(null);
                                   hold.mutate({ id: row.id, change: { locked } });
@@ -533,18 +594,39 @@ function Hour({
                             : undefined
                         }
                       />
-                      {swapped !== null && swapped.id === row.id && (
+                      {held !== null && mine !== null && (
                         <Row>
                           <Cell colSpan={COLUMNS} className="bg-subtle p-0">
                             {/* A table wider than its box scrolls sideways; the form stays as wide as the box, in sight. */}
                             <div className="sticky left-0 max-w-[100cqw]">
-                              <SwapEntry
-                                station={station}
-                                hour={hour}
-                                entry={swapped}
-                                said={said}
-                                onDone={() => setOpen(null)}
-                              />
+                              {mine === "swap" ? (
+                                <SwapEntry
+                                  station={station}
+                                  hour={hour}
+                                  entry={held}
+                                  said={said}
+                                  onDone={() => setOpen(null)}
+                                />
+                              ) : mine === "move" ? (
+                                <MoveEntry
+                                  station={station}
+                                  hour={hour}
+                                  rows={rows}
+                                  entry={held}
+                                  said={said}
+                                  onDone={() => setOpen(null)}
+                                />
+                              ) : (
+                                <div className="flex max-w-170 flex-col gap-3 p-4">
+                                  {out.isError && <Alert tone="error" title={errorWords(out.error)} />}
+                                  <Ask
+                                    asked={takeOutAsked(said, held, hour)}
+                                    busy={out.isPending}
+                                    onYes={() => out.mutate(held.id, { onSuccess: () => setOpen(null) })}
+                                    onNo={() => start(null)}
+                                  />
+                                </div>
+                              )}
                             </div>
                           </Cell>
                         </Row>
@@ -577,6 +659,8 @@ interface EntryDoes {
   said: string;
   busy: boolean;
   onSwap: () => void;
+  onMove: () => void;
+  onOut: () => void;
   onLock: (locked: boolean) => void;
 }
 
@@ -584,19 +668,20 @@ function PlanLine({
   row,
   over,
   timeZone,
-  chosen = false,
+  open = null,
   does,
 }: {
   row: PlanRow;
   over: boolean;
   timeZone: string;
-  /** Its form is open under it. */
-  chosen?: boolean;
+  /** What is open under it: a form, or the question before it is taken out. */
+  open?: OfEntry | null;
   does?: EntryDoes | undefined;
 }) {
   const mark = markOf(row.content);
+  const swapping = open === "swap";
   return (
-    <Row state={chosen ? "selected" : over || row.startsAt === null ? "past" : undefined}>
+    <Row state={open !== null ? "selected" : over || row.startsAt === null ? "past" : undefined}>
       <Cell>{row.startsAt !== null && <Mono>{toTheSecond(row.startsAt, timeZone)}</Mono>}</Cell>
       <Cell>
         <span className="flex items-center gap-2">
@@ -607,7 +692,7 @@ function PlanLine({
               <span className="text-label font-normal text-text-muted @2xl:hidden">{row.artists}</span>
             )}
             {/* A narrow box has no room for a column of buttons: there they stand under the title. */}
-            {does !== undefined && <EntryButtons does={does} chosen={chosen} className="pt-1 pb-2 @2xl:hidden" />}
+            {does !== undefined && <EntryButtons does={does} swapping={swapping} className="pt-1 pb-2 @2xl:hidden" />}
           </span>
         </span>
       </Cell>
@@ -627,18 +712,23 @@ function PlanLine({
       </Cell>
       {does !== undefined && (
         <Cell align="right" className={WIDE}>
-          <EntryButtons does={does} chosen={chosen} className="justify-end" />
+          <EntryButtons does={does} swapping={swapping} className="justify-end" />
         </Cell>
       )}
     </Row>
   );
 }
 
-/** The buttons of one entry, side by side. An entry whose form is open has no button to open it. */
-function EntryButtons({ does, chosen, className }: { does: EntryDoes; chosen: boolean; className: string }) {
-  const lock = does.acts.lock;
-  const replace = does.acts.replace && !chosen;
-  if (!replace && lock === null) return null;
+/**
+ * What may be done to one entry: "Replace" as a button, the rest in a menu beside it. An entry
+ * whose replacing form is open has no button to open it.
+ */
+function EntryButtons({ does, swapping, className }: { does: EntryDoes; swapping: boolean; className: string }) {
+  const { acts } = does;
+  const lock = acts.lock;
+  const replace = acts.replace && !swapping;
+  const more = acts.move || lock !== null || acts.out;
+  if (!replace && !more) return null;
   return (
     <span className={`flex gap-2 ${className}`}>
       {replace && (
@@ -646,17 +736,205 @@ function EntryButtons({ does, chosen, className }: { does: EntryDoes; chosen: bo
           Replace
         </Button>
       )}
-      {lock !== null && (
-        <Button
-          size="sm"
-          disabled={does.busy}
-          aria-label={`${lockWord(lock)} ${does.said}`}
-          onClick={() => does.onLock(lock === "lock")}
-        >
-          {lockWord(lock)}
-        </Button>
+      {more && (
+        <Menu>
+          <MenuTrigger asChild>
+            <Button size="sm" disabled={does.busy} aria-label={`More for ${does.said}`}>
+              More
+            </Button>
+          </MenuTrigger>
+          <MenuContent align="end" aria-label={`More for ${does.said}`}>
+            {acts.move && <MenuItem onSelect={does.onMove}>Move</MenuItem>}
+            {lock !== null && <MenuItem onSelect={() => does.onLock(lock === "lock")}>{lockWord(lock)}</MenuItem>}
+            {acts.out && <MenuItem onSelect={does.onOut}>Take out</MenuItem>}
+          </MenuContent>
+        </Menu>
       )}
     </span>
+  );
+}
+
+/** What of an hour the forms that place an item in it read. */
+type PlaceRows = readonly Pick<PlanRow, "id" | "title" | "startsAt">[];
+
+/** The form that adds an item of the library to an hour, after one of its entries. */
+function AddEntry({
+  station,
+  hour,
+  rows,
+  onDone,
+}: {
+  station: Station;
+  hour: ScheduleHour;
+  rows: PlaceRows;
+  onDone: () => void;
+}) {
+  const api = useApi();
+  const home = useOrgHome();
+  const add = useSent(station, (body: EntryAdd) => addEntry(api, home.org.id, station.id, hour.id, body));
+  const timeZone = station.timezone;
+  const places = placeChoices(hour, rows, timeZone);
+  const [typed, setTyped] = useState<TypedAdd>(() => blankAdd(places));
+  const [tried, setTried] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  // What is typed next is the search.
+  useEffect(() => {
+    form.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+  }, []);
+  const problems = addProblems(typed, places);
+  const notes = addNotes(typed, hour, timeZone);
+  const comes = addSaid(typed, hour, timeZone);
+  const span = hourSpanWords(hour, timeZone);
+  const set = (next: TypedAdd) => {
+    // What the API said to the last try is about that try.
+    if (add.isError) add.reset();
+    setTyped(next);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    const body = addOf(typed, places);
+    if (body === null) return;
+    add.mutate(body, { onSuccess: onDone });
+  };
+  const item = typed.item;
+  return (
+    <form
+      ref={form}
+      className="flex max-w-170 flex-col gap-4 p-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={`Add an item to ${span}`}
+    >
+      <p className="m-0 font-semibold">Add an item to {span}</p>
+      <div className="flex flex-col gap-2">
+        <ItemPicker
+          label="Item"
+          hint="Type a few letters of its title, an artist or its code. Any item of the library can be added."
+          picked={
+            item === null
+              ? null
+              : { title: item.title, artists: item.artists, kind: item.kind, lengthMs: item.lengthMs }
+          }
+          // Before the form is sent only what is wrong with the chosen item shows, as soon as it is chosen.
+          error={tried || item !== null ? problems.item : undefined}
+          onPick={(found) => set({ ...typed, item: swapItemOf(found) })}
+        />
+        {notes.length > 0 && (
+          <Alert tone="warning" quiet title={notes[0]}>
+            {notes.length > 1 ? notes.slice(1).join(" ") : undefined}
+          </Alert>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        {/* An hour with one place has nothing to choose. */}
+        {places.length > 1 && (
+          <SelectField
+            label="Comes after"
+            hint="The entry of this hour it follows. What stands after it starts later, up to the next fixed start."
+            error={tried || typed.place !== "" ? problems.place : undefined}
+            value={typed.place}
+            onChange={(event) => set({ ...typed, place: event.target.value })}
+          >
+            <option value="">Choose an entry</option>
+            {places.map((place) => (
+              <option key={place.value} value={place.value}>
+                {place.label}
+              </option>
+            ))}
+          </SelectField>
+        )}
+        {comes.length > 0 && <p className="m-0 text-text-secondary">{comes.join(" ")}</p>}
+      </div>
+      {add.isError && (
+        <Alert
+          tone="error"
+          title={issueWords(add.error, "itemId") ?? issueWords(add.error, "after") ?? errorWords(add.error)}
+        />
+      )}
+      <p className="m-0 text-label text-text-muted">{ADD_SAYING}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={add.isPending || add.isSuccess}>
+          {addWords(add.isPending)}
+        </Button>
+        <Button disabled={add.isPending} onClick={onDone}>
+          Leave it as it is
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** The form that moves an entry to another place in its hour. */
+function MoveEntry({
+  station,
+  hour,
+  rows,
+  entry,
+  said,
+  onDone,
+}: {
+  station: Station;
+  hour: ScheduleHour;
+  rows: PlaceRows;
+  entry: ScheduleEntry;
+  said: string;
+  onDone: () => void;
+}) {
+  const change = useEntryChange(station);
+  const timeZone = station.timezone;
+  const places = placeChoices(hour, rows, timeZone, entry.id);
+  // It opens on the place the entry has: nothing moves until another is chosen.
+  const [place, setPlace] = useState(() => standsAfter(hour, entry.id));
+  const problem = moveProblem(place, places);
+  const comes = moveSaid(place, entry, hour, timeZone);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (problem !== null) return;
+    const body = moveOf(place, entry, hour, places);
+    // The place it has is no move: nothing is sent.
+    if (body === null) onDone();
+    else change.mutate({ id: entry.id, change: body }, { onSuccess: onDone });
+  };
+  return (
+    <form className="flex max-w-170 flex-col gap-4 p-4" onSubmit={submit} noValidate aria-label={`Move ${said}`}>
+      <p className="m-0 font-semibold">Move {said}</p>
+      <div className="flex flex-col gap-2">
+        <SelectField
+          label="Comes after"
+          hint="The entry of this hour it follows. An entry with a fixed start keeps its time, whatever stands before it."
+          error={problem ?? undefined}
+          value={place}
+          onChange={(event) => {
+            // What the API said to the last try is about that try.
+            if (change.isError) change.reset();
+            setPlace(event.target.value);
+          }}
+        >
+          {places.map((one) => (
+            <option key={one.value} value={one.value}>
+              {one.label}
+            </option>
+          ))}
+        </SelectField>
+        {comes.length > 0 && <p className="m-0 text-text-secondary">{comes.join(" ")}</p>}
+      </div>
+      {change.isError && (
+        <Alert
+          tone="error"
+          title={issueWords(change.error, "after") ?? issueWords(change.error, "") ?? errorWords(change.error)}
+        />
+      )}
+      <p className="m-0 text-label text-text-muted">{moveSaying(entry)}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={change.isPending || change.isSuccess}>
+          {moveWords(change.isPending)}
+        </Button>
+        <Button disabled={change.isPending} onClick={onDone}>
+          Leave it where it is
+        </Button>
+      </div>
+    </form>
   );
 }
 

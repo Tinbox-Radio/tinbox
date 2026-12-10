@@ -764,6 +764,28 @@ test("schedule: an hour that has not started is generated again by who may, afte
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+/** Opens the "More" menu of an entry of the open hour's plan, and chooses from it. */
+const fromMore = async (page: Page, said: string, what: string): Promise<void> => {
+  await openHour(page)
+    .getByRole("button", { name: `More for ${said}`, exact: true })
+    .click();
+  await page.getByRole("menu").getByRole("menuitem", { name: what, exact: true }).click();
+};
+
+/** Has the open hour generated again, after the question. */
+const regenerateOpenHour = async (page: Page): Promise<void> => {
+  const hour = openHour(page);
+  await hour.getByRole("button", { name: "Regenerate hour" }).click();
+  await expect(hour).toContainText("every pick is made anew");
+  await expect(hour).toContainText("What is locked stays.");
+  const [answer] = await Promise.all([
+    page.waitForResponse((reply) => reply.url().endsWith("/regenerate")),
+    hour.getByRole("button", { name: "Regenerate", exact: true }).click(),
+  ]);
+  expect(answer.status()).toBe(200);
+  await expect(hour.getByRole("button", { name: "Regenerate hour" })).toBeVisible();
+};
+
 test("schedule: another item of the library is put in an entry's place, locked and let go, by who programmes the station", async ({
   page,
 }) => {
@@ -783,12 +805,17 @@ test("schedule: another item of the library is put in an entry's place, locked a
   await expect(hour).toContainText("An entry that is locked stays when its hour is generated again.");
   // The first song of the hour, whichever the generator picked: after the signal, the news and the break.
   const song = hour.getByRole("row").nth(4);
-  await expect(song.getByRole("button")).toHaveText(["Replace", "Lock"]);
+  // "Replace" is a button of its own; the rest is behind "More".
+  await expect(song.getByRole("button")).toHaveText(["Replace", "More"]);
   const title = ((await song.getByRole("button", { name: /^Replace / }).getAttribute("aria-label")) ?? "").slice(
     "Replace ".length,
   );
   expect(title).not.toBe("");
   await expect(planRow(page, "Paper Boats")).toHaveCount(0);
+  await song.getByRole("button", { name: `More for ${title}`, exact: true }).click();
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Move", "Lock", "Take out"]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
 
   // The form opens under the entry it is about, and nothing is sent before an item is chosen.
   await song.getByRole("button", { name: `Replace ${title}` }).click();
@@ -839,17 +866,16 @@ test("schedule: another item of the library is put in an entry's place, locked a
   await expect(boats.getByText("No audio", { exact: true })).toBeVisible();
   await expect(boats.getByText("Placed by hand", { exact: true })).toBeVisible();
   await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
-  await expect(boats.getByRole("button")).toHaveText(["Replace", "Unlock"]);
+  await expect(boats.getByRole("button")).toHaveText(["Replace", "More"]);
   await expect(hour.getByRole("list", { name: "To look at in this hour" })).toContainText(
     "will not play: no audio is stored for it. The box goes on with what follows.",
   );
 
   // Let go and held again, at once.
-  await boats.getByRole("button", { name: "Unlock Paper Boats" }).click();
-  await expect(boats.getByRole("button")).toHaveText(["Replace", "Lock"]);
+  await fromMore(page, "Paper Boats", "Unlock");
   await expect(boats.getByText("Locked", { exact: true })).toHaveCount(0);
   await expect(boats.getByText("Placed by hand", { exact: true })).toBeVisible();
-  await boats.getByRole("button", { name: "Lock Paper Boats" }).click();
+  await fromMore(page, "Paper Boats", "Lock");
   await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
@@ -858,23 +884,160 @@ test("schedule: another item of the library is put in an entry's place, locked a
   await page.emulateMedia({ colorScheme: "light" });
 
   // What is locked stays when the hour is generated again.
-  const regenerate = async (): Promise<void> => {
-    await hour.getByRole("button", { name: "Regenerate hour" }).click();
-    await expect(hour).toContainText("Every pick of this hour is made again. What is locked stays.");
-    const [answer] = await Promise.all([
-      page.waitForResponse((reply) => reply.url().endsWith("/regenerate")),
-      hour.getByRole("button", { name: "Regenerate", exact: true }).click(),
-    ]);
-    expect(answer.status()).toBe(200);
-    await expect(hour.getByRole("button", { name: "Regenerate hour" })).toBeVisible();
-  };
-  await regenerate();
+  await regenerateOpenHour(page);
   await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
   // Let go, the generator picks for its place again: the hour is as the story found it.
-  await boats.getByRole("button", { name: "Unlock Paper Boats" }).click();
-  await expect(boats.getByRole("button", { name: "Lock Paper Boats" })).toBeVisible();
-  await regenerate();
+  await fromMore(page, "Paper Boats", "Unlock");
+  await expect(boats.getByText("Locked", { exact: true })).toHaveCount(0);
+  await regenerateOpenHour(page);
   await expect(boats).toHaveCount(0);
+  await expect(hour.getByText("Placed by hand", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+test("schedule: an item of the library is added to an hour, moved in it and taken out, by who programmes the station", async ({
+  page,
+}) => {
+  const arranged = await programmeIsMade(page);
+  // The hour the test before this one left as the generator made it.
+  const later = inBrussels(new Date(arranged.getTime() + 3 * 60 * 60 * 1000));
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=${later.day}&hour=${later.hour}`);
+  await signIn(page, scene.owner, scene.password);
+  const hour = openHour(page);
+  await expect(hour).toContainText(`${later.hh}:00–`);
+  // The head of the table, and the clock's twenty-one entries.
+  const rows = hour.getByRole("table").getByRole("row");
+  await expect(rows).toHaveCount(22);
+  // The first song of the hour, whichever the generator picked: after the signal, the news and the break.
+  const title = (
+    (await rows
+      .nth(4)
+      .getByRole("button", { name: /^Replace / })
+      .getAttribute("aria-label")) ?? ""
+  ).slice("Replace ".length);
+  expect(title).not.toBe("");
+  const boats = planRow(page, "Paper Boats");
+  await expect(boats).toHaveCount(0);
+
+  // The form opens at the top of the hour, and nothing is sent before an item and its place are chosen.
+  await hour.getByRole("button", { name: "Add item" }).click();
+  const form = hour.getByRole("form", { name: /^Add an item to \d\d:00–\d\d:00$/ });
+  await expect(hour.getByRole("button", { name: "Add item" })).toHaveCount(0);
+  // What is typed next is the search.
+  await expect(search(form, "Item")).toBeFocused();
+  const add = form.getByRole("button", { name: "Add it" });
+  await add.click();
+  await expect(form.getByRole("alert")).toHaveText(["Choose the item to add.", "Choose what it comes after."]);
+  await search(form, "Item").fill("paper boats");
+  const found = form.getByRole("list", { name: "Item: what the search found" }).getByRole("button");
+  await expect(found).toHaveCount(1);
+  await found.click();
+  await expect(form).toContainText("Juno Hale · Song · 3:20");
+  await expect(form).toContainText(
+    "It will not play as it is: no audio is stored for it. It keeps its place in the hour until it can.",
+  );
+  // A place is the entry the item comes after: every entry of the hour, by its title and its
+  // time. The hour opens on the time signal, so nothing can stand before that.
+  const place = form.getByLabel("Comes after", { exact: true });
+  await expect(place.getByRole("option")).toHaveCount(22);
+  await expect(place.getByRole("option").nth(0)).toHaveText("Choose an entry");
+  await expect(place.getByRole("option").nth(1)).toHaveText(`Time signal (${later.hh}:00:00)`);
+  await expect(place.getByRole("option").nth(3)).toHaveText("After the news (empty)");
+  await expect(place.getByRole("option").nth(4)).toHaveText(`${title} (${later.hh}:03:10)`);
+  await place.selectOption({ index: 4 });
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  // The form says what the place comes to before anything is sent.
+  await expect(form).toContainText(new RegExp(`It would start at ${later.hh}:0\\d:\\d\\d\\.`));
+  await expect(form).toContainText("It is locked: it stays when the hour is generated again");
+  await page.setViewportSize({ width: 1440, height: 1640 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "schedule-add-light");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await form.scrollIntoViewIfNeeded();
+  await shot(page, "schedule-add-phone-light");
+  await page.setViewportSize({ width: 1440, height: 1640 });
+
+  const [added] = await Promise.all([
+    page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith("/entries")),
+    add.click(),
+  ]);
+  expect(added.status()).toBe(201);
+  await expect(form).toHaveCount(0);
+  await expect(hour.getByRole("button", { name: "Add item" })).toBeVisible();
+  // One entry more, after the song that was chosen, held by who added it.
+  await expect(rows).toHaveCount(23);
+  await expect(rows.nth(5)).toContainText("Paper Boats");
+  await expect(boats.getByText("No audio", { exact: true })).toBeVisible();
+  await expect(boats.getByText("Placed by hand", { exact: true })).toBeVisible();
+  await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
+  await expect(boats.getByRole("button")).toHaveText(["Replace", "More"]);
+
+  // A move opens on the place the entry has, which is no move: nothing is sent.
+  await fromMore(page, "Paper Boats", "Move");
+  const move = hour.getByRole("form", { name: "Move Paper Boats" });
+  const to = move.getByLabel("Comes after", { exact: true });
+  // The places among the other entries of the hour: twenty-one, now that it has twenty-two.
+  await expect(to.getByRole("option")).toHaveCount(21);
+  await expect(to.locator("option:checked")).toHaveText(new RegExp(` \\(${later.hh}:03:10\\) · where it stands now$`));
+  await move.getByRole("button", { name: "Move it" }).click();
+  await expect(move).toHaveCount(0);
+  await expect(rows.nth(5)).toContainText("Paper Boats");
+  // To right after the news: three minutes and ten seconds into the hour.
+  await fromMore(page, "Paper Boats", "Move");
+  await to.selectOption({ index: 1 });
+  await expect(to.locator("option:checked")).toHaveText(`News (${later.hh}:00:05)`);
+  await expect(move).toContainText(`It would start at ${later.hh}:03:10.`);
+  await expect(move).toContainText("Only its place changes, and the hour is laid out again.");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "schedule-move-light");
+  const [moved] = await Promise.all([
+    page.waitForResponse((reply) => reply.request().method() === "PATCH" && reply.url().includes("/schedule/entries/")),
+    move.getByRole("button", { name: "Move it" }).click(),
+  ]);
+  expect(moved.status()).toBe(200);
+  await expect(move).toHaveCount(0);
+  await expect(rows.nth(3)).toContainText("Paper Boats");
+  await expect(rows.nth(3)).toContainText(`${later.hh}:03:10`);
+  await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
+
+  // Taken out after a question that says what it does.
+  await fromMore(page, "Paper Boats", "Take out");
+  const asked = hour.getByRole("region", { name: "Take Paper Boats out of this hour?" });
+  await expect(asked).toContainText("A person added it to the hour, so nothing brings it back.");
+  await expect(asked).toContainText("What follows it moves up, to the next fixed start.");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "schedule-out-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await asked.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(asked).toHaveCount(0);
+  await expect(boats).toBeVisible();
+  await fromMore(page, "Paper Boats", "Take out");
+  const [out] = await Promise.all([
+    page.waitForResponse(
+      (reply) => reply.request().method() === "DELETE" && reply.url().includes("/schedule/entries/"),
+    ),
+    asked.getByRole("button", { name: "Take it out" }).click(),
+  ]);
+  expect(out.status()).toBe(200);
+  await expect(boats).toHaveCount(0);
+  await expect(rows).toHaveCount(22);
+  await expect(rows.nth(4)).toContainText(title);
+  await expect(rows.nth(4)).toContainText(`${later.hh}:03:10`);
+
+  // An entry of the clock: its place stays empty until the hour is generated again.
+  await fromMore(page, title, "Take out");
+  const gone = hour.getByRole("region", { name: `Take ${title} out of this hour?` });
+  await expect(gone).toContainText("Its place in the clock stays empty until the hour is generated again.");
+  await gone.getByRole("button", { name: "Take it out" }).click();
+  await expect(rows).toHaveCount(21);
+  await regenerateOpenHour(page);
+  await expect(rows).toHaveCount(22);
   await expect(hour.getByText("Placed by hand", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });

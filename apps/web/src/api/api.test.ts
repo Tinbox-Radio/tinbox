@@ -61,7 +61,15 @@ import {
   saveSpecialDay,
   saveWeek,
 } from "./programme.ts";
-import { changeEntry, generateDay, readScheduleDay, regenerateHour, type Schedule } from "./schedule.ts";
+import {
+  addEntry,
+  changeEntry,
+  generateDay,
+  readScheduleDay,
+  regenerateHour,
+  takeOutEntry,
+  type Schedule,
+} from "./schedule.ts";
 import {
   NEW_SECTOR,
   advertiserBodyOf,
@@ -269,6 +277,20 @@ import {
   qualityOf,
 } from "../lib/library-words.ts";
 import { entryActsOf, swapItemOf, swapNotes, swapOf, swapProblem } from "../lib/entry-change-words.ts";
+import {
+  addNotes,
+  addOf,
+  addOutcome,
+  addProblems,
+  addSaid,
+  moveOf as entryMoveOf,
+  moveOutcome,
+  moveSaid,
+  outOutcome,
+  placeChoices as hourPlaces,
+  standsAfter,
+  takeOutAsked,
+} from "../lib/entry-place-words.ts";
 import { pickerAsked, resultLine } from "../lib/item-picker-words.ts";
 import {
   LAST,
@@ -884,14 +906,14 @@ describe("the web app and the API", () => {
     ]);
     const words = (row: (typeof rows)[number]): string[] => row.checks.map((check) => check.word);
     expect(rows.slice(0, 3).map(words)).toEqual([["Fixed start"], ["From clock"], ["From clock"]]);
-    // A song says a person put it there; one the generator had picked for that very place still
-    // says how the rules stand, since nothing was changed about it.
+    // Every song says a person put it there, whatever the generator had picked for its place;
+    // the one that waits in reserve says that first.
     const songs = rows.filter((row) => row.content === "song");
     expect(songs).toHaveLength(17);
     // The one song without audio says so before anything else.
     const standing = (row: (typeof rows)[number]): string => words(row).find((word) => word !== "No audio") ?? "";
-    expect(songs.every((row) => ["Placed by hand", "Rules met", "Reserve"].includes(standing(row)))).toBe(true);
-    expect(songs.some((row) => standing(row) === "Placed by hand")).toBe(true);
+    expect(songs.map(standing).filter((word) => word !== "Placed by hand")).toEqual(["Reserve"]);
+    expect(songs.every((row) => words(row).includes("Locked"))).toBe(true);
     expect(songs.filter((row) => words(row)[0] === "No audio").map((row) => row.title)).toEqual(["Paper Boats"]);
     expect(rows.flatMap((row) => row.checks).find((check) => check.word === "No audio")?.tone).toBe("warning");
     // The ident keeps its time: the song before it is cut, and the one after that waits in
@@ -982,10 +1004,13 @@ describe("the web app and the API", () => {
     const next = hour.entries[pickAt + 1];
     if (!signal || !news || !adBreak || !pick || !next) throw new Error("the hour has its clock's entries");
     expect([signal.kind, news.kind, adBreak.kind]).toEqual(["item", "bulletin", "break"]);
-    expect(entryActsOf(signal)).toEqual({ replace: true, lock: null });
-    expect(entryActsOf(news)).toEqual({ replace: false, lock: null });
-    expect(entryActsOf(adBreak)).toEqual({ replace: false, lock: null });
-    expect(entryActsOf(pick)).toEqual({ replace: true, lock: "lock" });
+    const others = hour.entries.length - 1;
+    const nothing = { replace: false, lock: null, move: false, out: false };
+    // The signal starts on the hour, as the clock sets it: it keeps its place.
+    expect(entryActsOf(signal, others)).toEqual({ replace: true, lock: null, move: false, out: false });
+    expect(entryActsOf(news, others)).toEqual(nothing);
+    expect(entryActsOf(adBreak, others)).toEqual(nothing);
+    expect(entryActsOf(pick, others)).toEqual({ replace: true, lock: "lock", move: true, out: true });
 
     // Paper Boats has no audio stored, so the generator never picks it: no hour of the day has it.
     const [boats] = (await readItems(owner, scene.orgId, pickerAsked("paper boats"))).items;
@@ -1035,7 +1060,7 @@ describe("the web app and the API", () => {
     expect(hourNotes(after, swapped, zone)).toContainEqual(
       expect.stringMatching(/^“Paper Boats” at \d\d:\d\d:\d\d will not play: no audio is stored for it\./),
     );
-    expect(entryActsOf(held)).toEqual({ replace: true, lock: "unlock" });
+    expect(entryActsOf(held, others)).toMatchObject({ replace: true, lock: "unlock" });
 
     // The item that stands there is not sent again; what the API refuses, it says in words for people.
     expect(swapProblem(chosen, held)).toBe("This is the item that stands here already.");
@@ -1059,7 +1084,7 @@ describe("the web app and the API", () => {
     if (!freed) throw new Error("the hour kept the entry");
     expect([freed.itemId, freed.origin, freed.locked]).toEqual([boats.id, "manual", false]);
     expect(checksIn(freed, loose)).toEqual(["No audio", "Placed by hand"]);
-    expect(entryActsOf(freed)).toEqual({ replace: true, lock: "lock" });
+    expect(entryActsOf(freed, others)).toMatchObject({ replace: true, lock: "lock" });
 
     // Locked, it stays when the hour is generated again, as the same entry.
     await changeEntry(owner, scene.orgId, dune.id, pick.id, { locked: true });
@@ -1079,6 +1104,171 @@ describe("the web app and the API", () => {
     if (onAir === undefined) throw new Error("the hour on air has an item");
     const started = await failure(changeEntry(owner, scene.orgId, dune.id, onAir.id, { locked: true }));
     expect([started.status, started.code]).toEqual([409, "hour_started"]);
+  });
+
+  test("an hour to come: an item added after an entry, moved and taken out, by who programmes the station", async () => {
+    const [dune] = scene.stations;
+    if (!dune || programme === null) throw new Error("the scene has a station with a programme");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const zone = dune.timezone;
+    // The Thursday again, another of its hours: none has started.
+    const far = dayFrom(todayAt(new Date(programme.hourStartsAt), zone), 3);
+    const view = await readScheduleDay(owner, scene.orgId, dune.id, far);
+    const hour = view.hours[6];
+    const other = view.hours[7]?.entries[0];
+    if (hour === undefined || other === undefined) throw new Error("the day has a seventh and an eighth hour");
+    const [signal, news, adBreak] = hour.entries;
+    const [first, second] = hour.entries.filter((entry) => entry.origin === "category" && !entry.reserve);
+    if (!signal || !news || !adBreak || !first || !second) throw new Error("the hour has its clock's entries");
+
+    // A place is the entry an item comes after. The hour opens on the time signal, on the hour,
+    // so nothing can stand before that.
+    const rows = planRows(hour, view);
+    const places = hourPlaces(hour, rows, zone);
+    expect(places.map((place) => place.value)).toEqual(hour.entries.map((entry) => entry.id));
+    expect(places[0]?.label).toMatch(/^Time signal \(\d\d:00:00\)$/);
+    // Nothing is booked in the break of this hour, so it has no time.
+    expect(places[2]).toEqual({ value: adBreak.id, label: "After the news (empty)" });
+
+    // Paper Boats again: three minutes and twenty seconds that no hour of the day has.
+    const [boats] = (await readItems(owner, scene.orgId, pickerAsked("paper boats"))).items;
+    if (boats === undefined) throw new Error("the library has Paper Boats");
+    const typed = { item: swapItemOf(boats), place: first.id };
+    expect(addProblems(typed, places)).toEqual({});
+    expect(addNotes(typed, hour, zone)).toEqual([
+      "It will not play as it is: no audio is stored for it. It keeps its place in the hour until it can.",
+    ]);
+    const body = addOf(typed, places);
+    if (body === null) throw new Error("the form can be sent");
+    expect(body).toEqual({ itemId: boats.id, after: first.id });
+    // What the page says it comes to, by the scheduler's own laying out.
+    const foreseen = addOutcome(hour, 200_000, first.id);
+    if (foreseen === null) throw new Error("the place is in the hour");
+    expect(foreseen.offsetMs).toBe((first.offsetMs ?? 0) + first.durationMs);
+    expect(addSaid(typed, hour, zone)[0]).toMatch(/^It would start at \d\d:0\d:\d\d\.$/);
+
+    // Only who programmes the station changes its hours.
+    expect((await failure(addEntry(viewer, scene.orgId, dune.id, hour.id, body))).status).toBe(403);
+    expect((await failure(changeEntry(viewer, scene.orgId, dune.id, first.id, { after: second.id }))).status).toBe(403);
+    expect((await failure(takeOutEntry(viewer, scene.orgId, dune.id, first.id))).status).toBe(403);
+
+    // The answer is the hour as it is afterwards: one entry more, after the one that was chosen,
+    // locked, with no place of the clock, and the hour laid out as the page said it would be.
+    const withIt = await addEntry(owner, scene.orgId, dune.id, hour.id, body);
+    const [added] = withIt.hours;
+    if (added === undefined) throw new Error("the answer has the hour");
+    expect(added.entries).toHaveLength(hour.entries.length + 1);
+    expect(added.revision).toBe(hour.revision + 1);
+    const at = added.entries.findIndex((entry) => entry.id === first.id);
+    const extra = added.entries[at + 1];
+    if (extra === undefined) throw new Error("the item stands after the entry that was chosen");
+    expect([extra.itemId, extra.element, extra.origin, extra.locked, extra.start.kind, extra.offsetMs]).toEqual([
+      boats.id,
+      null,
+      "manual",
+      true,
+      "follow",
+      foreseen.offsetMs,
+    ]);
+    const reserveOf = (of: typeof hour): string[] =>
+      of.entries.filter((entry) => entry.durationMs > 0 && entry.offsetMs === null).map((entry) => entry.id);
+    const wasReserve = reserveOf(hour);
+    expect(reserveOf(added).filter((id) => !wasReserve.includes(id))).toHaveLength(foreseen.toReserve);
+    expect(checksIn(extra, withIt)).toEqual(["No audio", "Placed by hand", "Locked"]);
+    expect(entryActsOf(extra, added.entries.length - 1)).toEqual({
+      replace: true,
+      lock: "unlock",
+      move: true,
+      out: true,
+    });
+    expect(standsAfter(added, extra.id)).toBe(first.id);
+
+    // A move: among the other entries, and the place it has is no move.
+    const among = hourPlaces(added, planRows(added, withIt), zone, extra.id);
+    expect(among.map((place) => place.value)).toEqual(
+      added.entries.filter((entry) => entry.id !== extra.id).map((entry) => entry.id),
+    );
+    expect(among.find((place) => place.value === first.id)?.label).toEndWith(" · where it stands now");
+    expect(entryMoveOf(first.id, extra, added, among)).toBeNull();
+    // To right after the news: three minutes and ten seconds into the hour.
+    const move = entryMoveOf(news.id, extra, added, among);
+    expect(move).toEqual({ after: news.id });
+    const landing = moveOutcome(added, extra, news.id);
+    if (move === null || landing === null) throw new Error("the move can be sent");
+    expect(landing).toEqual({ offsetMs: 190_000, airMs: 200_000, toReserve: 0, fromReserve: 0 });
+    expect(moveSaid(news.id, extra, added, zone)).toEqual([expect.stringMatching(/^It would start at \d\d:03:10\.$/)]);
+    const movedTo = await changeEntry(owner, scene.orgId, dune.id, extra.id, move);
+    const [after] = movedTo.hours;
+    const moved = after?.entries.find((entry) => entry.id === extra.id);
+    if (!after || !moved) throw new Error("the hour kept the entry");
+    expect(standsAfter(after, extra.id)).toBe(news.id);
+    // Only its place changed: it is the same entry, still locked, where the page said it would start.
+    expect([moved.itemId, moved.origin, moved.locked, moved.offsetMs]).toEqual([
+      boats.id,
+      "manual",
+      true,
+      landing.offsetMs,
+    ]);
+    expect(after.revision).toBe(added.revision + 1);
+    // The songs after it now start as much later as it is long.
+    const offsetIn = (id: string): number | null => after.entries.find((entry) => entry.id === id)?.offsetMs ?? null;
+    expect([offsetIn(first.id), offsetIn(second.id)]).toEqual([
+      (first.offsetMs ?? 0) + 200_000,
+      (second.offsetMs ?? 0) + 200_000,
+    ]);
+
+    // What the API refuses, it says in words for people.
+    const fixed = await failure(changeEntry(owner, scene.orgId, dune.id, signal.id, { after: first.id }));
+    expect([fixed.status, fixed.code, errorWords(fixed)]).toEqual([
+      409,
+      "fixed_start",
+      "This entry starts at a time the clock sets, so it stays where it is. Another item can be put in its place.",
+    ]);
+    const elsewhere = await failure(changeEntry(owner, scene.orgId, dune.id, extra.id, { after: other.id }));
+    expect([elsewhere.status, issueWords(elsewhere, "after")]).toEqual([400, "That is no other entry of this hour."]);
+    const notAnItem = await failure(takeOutEntry(owner, scene.orgId, dune.id, news.id));
+    expect([notAnItem.status, notAnItem.code, errorWords(notAnItem)]).toEqual([
+      409,
+      "not_an_item",
+      "Only an item can be taken out of an hour. A bulletin and a break are filled by their own pages.",
+    ]);
+
+    // Taken out: the hour without it, and what followed it where the page said.
+    const asked = takeOutAsked("Paper Boats", moved, after);
+    expect(asked.question).toBe("Take Paper Boats out of this hour?");
+    expect(asked.said).toStartWith("A person added it to the hour, so nothing brings it back.");
+    const without = await takeOutEntry(owner, scene.orgId, dune.id, extra.id);
+    const [left] = without.hours;
+    if (left === undefined) throw new Error("the answer has the hour");
+    expect(left.entries.map((entry) => entry.id)).toEqual(hour.entries.map((entry) => entry.id));
+    expect(left.entries.map((entry) => entry.offsetMs)).toEqual(hour.entries.map((entry) => entry.offsetMs));
+    expect(left.revision).toBe(after.revision + 1);
+
+    // An entry of the clock taken out leaves its place empty, until the hour is generated again.
+    const gone = outOutcome(left, first.id);
+    const fewer = await takeOutEntry(owner, scene.orgId, dune.id, first.id);
+    expect(fewer.hours[0]?.entries).toHaveLength(hour.entries.length - 1);
+    expect(fewer.hours[0]?.entries.some((entry) => entry.id === first.id)).toBe(false);
+    const [short] = fewer.hours;
+    if (short === undefined) throw new Error("the answer has the hour");
+    const stillWaiting = reserveOf(short);
+    expect(reserveOf(left).filter((id) => !stillWaiting.includes(id))).toHaveLength(gone.fromReserve);
+    const again = await regenerateHour(owner, scene.orgId, dune.id, hour.id);
+    expect(again.hours[0]?.entries.map((entry) => entry.element)).toEqual(hour.entries.map((entry) => entry.element));
+    expect(again.hours[0]?.entries.every((entry) => entry.origin !== "manual")).toBe(true);
+
+    // The hour on air stays as it is.
+    const today = await readScheduleDay(owner, scene.orgId, dune.id, todayAt(app.now(), zone));
+    const running = today.hours.find((one) => Date.parse(one.startsAt) <= app.now().getTime());
+    const onAir = running?.entries.find((entry) => entry.kind === "item" && entry.start.kind === "follow");
+    if (running === undefined || onAir === undefined) throw new Error("the hour on air has an item that follows on");
+    const started = await failure(
+      addEntry(owner, scene.orgId, dune.id, running.id, { itemId: boats.id, after: onAir.id }),
+    );
+    expect([started.status, started.code]).toEqual([409, "hour_started"]);
+    expect((await failure(takeOutEntry(owner, scene.orgId, dune.id, onAir.id))).code).toBe("hour_started");
   });
 
   test("the library: its items with the file behind each, by words, kind, category and what is wrong", async () => {

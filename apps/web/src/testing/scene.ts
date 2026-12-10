@@ -415,7 +415,9 @@ const Planned = z.object({
   hours: z.array(
     z.object({
       startsAt: z.string(),
-      entries: z.array(z.object({ id: z.string(), kind: z.enum(["item", "bulletin", "break"]) })),
+      entries: z.array(
+        z.object({ id: z.string(), kind: z.enum(["item", "bulletin", "break"]), itemId: z.string().nullable() }),
+      ),
     }),
   ),
 });
@@ -570,21 +572,24 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
   if (read.status !== 200) throw new Error(`reading the schedule answered ${read.status}`);
   const hour = Planned.parse(read.body).hours.find((one) => Date.parse(one.startsAt) === hourStartsAt);
   if (hour === undefined) throw new Error("the schedule has no hour to play");
-  const entry = (index: number): string => {
+  const entryAt = (index: number): (typeof hour.entries)[number] => {
     const found = hour.entries[index];
     if (found === undefined) throw new Error(`the hour has no entry ${index}`);
-    return found.id;
+    return found;
   };
-  /** The entry of the nth song: after the time signal, the news and the break, and around the ident. */
-  const songEntry = (index: number): string => entry(index + (index < SONGS_BEFORE_IDENT ? 3 : 4));
+  const entry = (index: number): string => entryAt(index).id;
+  /** The place of the nth song: after the time signal, the news and the break, and around the ident. */
+  const songPlace = (index: number): number => index + (index < SONGS_BEFORE_IDENT ? 3 : 4);
+  const songEntry = (index: number): string => entry(songPlace(index));
+  const put = (entryId: string, itemId: string): Promise<string> =>
+    made("putting a song in the hour", "PATCH", `${station}/schedule/entries/${entryId}`, { itemId }, 200);
   for (const [index, itemId] of songs.entries()) {
-    await made(
-      "putting a song in the hour",
-      "PATCH",
-      `${station}/schedule/entries/${songEntry(index)}`,
-      { itemId },
-      200,
-    );
+    // The generator may have picked this very song for this very place, and putting an item
+    // where it stands already changes nothing: the entry would stay the generator's, unlocked.
+    // Every song of this hour is put there by hand, so such a place takes another song first.
+    const other = songs[(index + 1) % songs.length];
+    if (entryAt(songPlace(index)).itemId === itemId && other !== undefined) await put(songEntry(index), other);
+    await put(songEntry(index), itemId);
   }
   const placements: string[] = [];
   for (const itemId of spots) {

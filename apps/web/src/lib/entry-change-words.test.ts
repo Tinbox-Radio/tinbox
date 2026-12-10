@@ -58,32 +58,38 @@ const kites = (over: Partial<SwapItem> = {}): SwapItem => ({
 
 describe("what may be done to an entry", () => {
   test("an item's place is a person's to change; a bulletin's and a break's are not", () => {
-    expect(entryActsOf(entry())).toEqual({ replace: true, lock: "lock" });
-    expect(entryActsOf(entry({ kind: "bulletin", itemId: null, feedId: "feed_news" }))).toEqual({
-      replace: false,
-      lock: null,
-    });
-    expect(entryActsOf(entry({ kind: "break", itemId: null, breakTypeId: "break_news" }))).toEqual({
-      replace: false,
-      lock: null,
-    });
+    expect(entryActsOf(entry(), 3)).toEqual({ replace: true, lock: "lock", move: true, out: true });
+    const nothing = { replace: false, lock: null, move: false, out: false };
+    expect(entryActsOf(entry({ kind: "bulletin", itemId: null, feedId: "feed_news" }), 3)).toEqual(nothing);
+    expect(entryActsOf(entry({ kind: "break", itemId: null, breakTypeId: "break_news" }), 3)).toEqual(nothing);
   });
 
   test("what is locked can be let go, whoever put it there", () => {
-    expect(entryActsOf(entry({ locked: true }))).toEqual({ replace: true, lock: "unlock" });
-    expect(entryActsOf(entry({ origin: "manual", locked: true, why: null }))).toEqual({
-      replace: true,
-      lock: "unlock",
-    });
-    expect(entryActsOf(entry({ origin: "manual", locked: false, why: null }))).toEqual({ replace: true, lock: "lock" });
+    expect(entryActsOf(entry({ locked: true }), 3)).toMatchObject({ replace: true, lock: "unlock" });
+    expect(entryActsOf(entry({ origin: "manual", locked: true, why: null }), 3)).toMatchObject({ lock: "unlock" });
+    expect(entryActsOf(entry({ origin: "manual", locked: false, why: null }), 3)).toMatchObject({ lock: "lock" });
     expect(lockWord("lock")).toBe("Lock");
     expect(lockWord("unlock")).toBe("Unlock");
   });
 
   test("an item the clock names has no lock: it comes back with every generating", () => {
-    expect(entryActsOf(entry({ origin: "fixed", why: null }))).toEqual({ replace: true, lock: null });
+    expect(entryActsOf(entry({ origin: "fixed", why: null }), 3)).toMatchObject({ replace: true, lock: null });
     // Somebody locked it all the same, through the API: it can be let go.
-    expect(entryActsOf(entry({ origin: "fixed", why: null, locked: true }))).toEqual({ replace: true, lock: "unlock" });
+    expect(entryActsOf(entry({ origin: "fixed", why: null, locked: true }), 3)).toMatchObject({ lock: "unlock" });
+  });
+
+  test("an item that starts at a time the clock sets keeps its place: it is only replaced", () => {
+    const signal = entry({ origin: "fixed", why: null, start: { kind: "fixed", offsetMs: 0 } });
+    expect(entryActsOf(signal, 3)).toEqual({ replace: true, lock: null, move: false, out: false });
+    const soft = entry({ start: { kind: "soft", offsetMs: 30 * MINUTE } });
+    expect(entryActsOf(soft, 3)).toEqual({ replace: true, lock: "lock", move: false, out: false });
+    // An entry a person added follows on like any other.
+    const added = entry({ element: null, origin: "manual", locked: true, why: null });
+    expect(entryActsOf(added, 3)).toEqual({ replace: true, lock: "unlock", move: true, out: true });
+  });
+
+  test("the only entry of an hour has nowhere to move to", () => {
+    expect(entryActsOf(entry(), 0)).toEqual({ replace: true, lock: "lock", move: false, out: true });
   });
 });
 
@@ -218,6 +224,6 @@ describe("another item in an entry's place", () => {
   test("the words around the buttons", () => {
     expect(swapWords(false)).toBe("Put it there");
     expect(swapWords(true)).toBe("Putting it there…");
-    expect(AGAIN_SAYING).toBe("Every pick of this hour is made again. What is locked stays.");
+    expect(AGAIN_SAYING).toContain("What is locked stays.");
   });
 });

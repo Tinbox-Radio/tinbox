@@ -131,15 +131,20 @@ export const readScheduleDay = (
 export const generateDay = (api: Api, orgId: string, stationId: string, day: string): Promise<Generated> =>
   api.send("POST", `${scheduleOf(orgId, stationId)}/generate`, { from: day, days: 1 }, Generated);
 
-/** What is changed about one entry: another item in its place, or whether it stays when its hour is generated again. */
+/**
+ * What is changed about one entry: another item in its place, whether it stays when its hour is
+ * generated again, or another place in its hour (`after`: the entry it comes after, null to
+ * stand first).
+ */
 export interface EntryChange {
   itemId?: string;
   locked?: boolean;
+  after?: string | null;
 }
 
 /**
  * Changes one entry of an hour that has not started. Another item is locked in its place
- * unless `locked` says otherwise, and the hour is laid out again around its length. Answers
+ * unless `locked` says otherwise, and the hour is laid out again around what changed. Answers
  * the hour as it is afterwards.
  */
 export const changeEntry = (
@@ -150,6 +155,30 @@ export const changeEntry = (
   change: EntryChange,
 ): Promise<Schedule> =>
   api.send("PATCH", `${scheduleOf(orgId, stationId)}/entries/${encodeURIComponent(entryId)}`, change, Schedule);
+
+/** An item added to an hour: after one of its entries, or first (null). */
+export interface EntryAdd {
+  itemId: string;
+  after: string | null;
+}
+
+/**
+ * Adds an item to an hour that has not started. It follows the entry it comes after, is locked
+ * like everything a person puts in an hour, and the hour is laid out again around it. Answers
+ * the hour as it is afterwards.
+ */
+export const addEntry = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  hourId: string,
+  add: EntryAdd,
+): Promise<Schedule> =>
+  api.send("POST", `${scheduleOf(orgId, stationId)}/hours/${encodeURIComponent(hourId)}/entries`, add, Schedule);
+
+/** Takes an item out of an hour that has not started. Answers the hour as it is afterwards. */
+export const takeOutEntry = (api: Api, orgId: string, stationId: string, entryId: string): Promise<Schedule> =>
+  api.send("DELETE", `${scheduleOf(orgId, stationId)}/entries/${encodeURIComponent(entryId)}`, undefined, Schedule);
 
 /** Plans one hour again, keeping what is locked in it. Answers the hour as it is afterwards. */
 export const regenerateHour = (api: Api, orgId: string, stationId: string, hourId: string): Promise<Schedule> =>
