@@ -907,6 +907,19 @@
   read from an hour before the days to an hour after, and the plan of the days as far as the
   log has got. A report looks at `MAX_QUALITY_PLAYS` at most and says `more` when it stopped
   there. It names no client.
+- Looking something up in the log: `GET .../stations/:stationId/log/search` (the same route
+  file, `services/play-search.ts`), for anyone who sees the station: every time something
+  aired there, the newest first, over all the log has (the box's plays and what an importer
+  brought). `q` is words as the Library takes them (`searchWords`, `itemHasWord` of
+  `services/library.ts`): each must be in the item's title, its code or the name of one of
+  its artists, or all of them in the name of the feed a bulletin was of; never in who a spot
+  belongs to. `itemId` is one item's plays (with `q` both must hold); one of the two is
+  required. `from` and `to` are days on the station's clock, both counted in. The reply
+  repeats what was asked (`q`, the `words` it was read as, the `item` asked for by id, also
+  when it never aired; `from`, `to`), says how often it aired in all and when for the first
+  and the last time (`total`, `first`, `newest`), and lists the plays as the play log tells
+  them (`playsJson`), `limit` at a time from `offset`. Things go by the name they have now,
+  and what is put away is still found.
 - Monitoring, for people: `.../stations/:stationId/monitoring` (`routes/monitoring.ts`,
   `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
   `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest

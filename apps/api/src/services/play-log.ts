@@ -60,6 +60,60 @@ export interface PlayLogJson {
   more: boolean;
 }
 
+/** What is read of a play to tell it by its names: the play, and the item or the feed it was. */
+const PLAY_COLUMNS = {
+  id: play.id,
+  startedAt: play.startedAt,
+  endedAt: play.endedAt,
+  itemId: play.itemId,
+  feedId: play.feedId,
+  part: play.part,
+  ending: play.ending,
+  source: play.source,
+  itemKind: item.kind,
+  itemTitle: item.title,
+  feedKind: feed.kind,
+  feedName: feed.name,
+};
+
+/** The plays of an organisation with what each was, for a caller to narrow down and put in order. */
+export const playsWithNames = (tx: Tx) =>
+  tx
+    .select(PLAY_COLUMNS)
+    .from(play)
+    .leftJoin(item, and(eq(item.orgId, play.orgId), eq(item.id, play.itemId)))
+    .leftJoin(feed, and(eq(feed.orgId, play.orgId), eq(feed.id, play.feedId)));
+
+type PlayRow = Awaited<ReturnType<typeof playsWithNames>>[number];
+
+/** Plays as a reply tells them, in the order they came: each with its item's artists. */
+export async function playsJson(tx: Tx, orgId: string, rows: readonly PlayRow[]): Promise<LogPlayJson[]> {
+  const itemIds = [...new Set(rows.flatMap((row) => row.itemId ?? []))];
+  const artists = new Map<string, string[]>();
+  if (itemIds.length > 0) {
+    const names = await tx
+      .select({ itemId: itemArtist.itemId, name: artist.name })
+      .from(itemArtist)
+      .innerJoin(artist, and(eq(artist.orgId, itemArtist.orgId), eq(artist.id, itemArtist.artistId)))
+      .where(and(eq(itemArtist.orgId, orgId), inArray(itemArtist.itemId, itemIds)))
+      .orderBy(asc(itemArtist.itemId), asc(itemArtist.position));
+    for (const row of names) artists.set(row.itemId, [...(artists.get(row.itemId) ?? []), row.name]);
+  }
+  return rows.map((row) => ({
+    id: row.id,
+    startedAt: row.startedAt.toISOString(),
+    playedMs: row.endedAt === null ? null : row.endedAt.getTime() - row.startedAt.getTime(),
+    kind: row.feedId === null ? "item" : "bulletin",
+    content: row.feedId === null ? row.itemKind : row.feedKind,
+    itemId: row.itemId,
+    title: row.feedId === null ? row.itemTitle : row.feedName,
+    artists: row.itemId === null ? [] : (artists.get(row.itemId) ?? []),
+    part: row.part,
+    ending: row.ending,
+    source: row.source,
+  }));
+}
+
 export async function playLog(
   tx: Tx,
   orgId: string,
@@ -72,40 +126,10 @@ export async function playLog(
   const end = (hours.at(-1)?.startsAt ?? first) + HOUR_MS;
   const ofStation = and(eq(play.orgId, orgId), eq(play.stationId, station.id));
 
-  const rows = await tx
-    .select({
-      id: play.id,
-      startedAt: play.startedAt,
-      endedAt: play.endedAt,
-      itemId: play.itemId,
-      feedId: play.feedId,
-      part: play.part,
-      ending: play.ending,
-      source: play.source,
-      itemKind: item.kind,
-      itemTitle: item.title,
-      feedKind: feed.kind,
-      feedName: feed.name,
-    })
-    .from(play)
-    .leftJoin(item, and(eq(item.orgId, play.orgId), eq(item.id, play.itemId)))
-    .leftJoin(feed, and(eq(feed.orgId, play.orgId), eq(feed.id, play.feedId)))
+  const rows = await playsWithNames(tx)
     .where(and(ofStation, gte(play.startedAt, new Date(first)), lt(play.startedAt, new Date(end))))
     .orderBy(asc(play.startedAt), asc(play.id))
     .limit(MAX_DAY_PLAYS + 1);
-  const shown = rows.slice(0, MAX_DAY_PLAYS);
-
-  const itemIds = [...new Set(shown.flatMap((row) => row.itemId ?? []))];
-  const artists = new Map<string, string[]>();
-  if (itemIds.length > 0) {
-    const names = await tx
-      .select({ itemId: itemArtist.itemId, name: artist.name })
-      .from(itemArtist)
-      .innerJoin(artist, and(eq(artist.orgId, itemArtist.orgId), eq(artist.id, itemArtist.artistId)))
-      .where(and(eq(itemArtist.orgId, orgId), inArray(itemArtist.itemId, itemIds)))
-      .orderBy(asc(itemArtist.itemId), asc(itemArtist.position));
-    for (const row of names) artists.set(row.itemId, [...(artists.get(row.itemId) ?? []), row.name]);
-  }
   const [ends] = await tx
     .select({ first: min(play.startedAt), newest: max(play.startedAt) })
     .from(play)
@@ -119,19 +143,7 @@ export async function playLog(
     endsAt: new Date(end).toISOString(),
     first: ends?.first?.toISOString() ?? null,
     newest: ends?.newest?.toISOString() ?? null,
-    plays: shown.map((row) => ({
-      id: row.id,
-      startedAt: row.startedAt.toISOString(),
-      playedMs: row.endedAt === null ? null : row.endedAt.getTime() - row.startedAt.getTime(),
-      kind: row.feedId === null ? "item" : "bulletin",
-      content: row.feedId === null ? row.itemKind : row.feedKind,
-      itemId: row.itemId,
-      title: row.feedId === null ? row.itemTitle : row.feedName,
-      artists: row.itemId === null ? [] : (artists.get(row.itemId) ?? []),
-      part: row.part,
-      ending: row.ending,
-      source: row.source,
-    })),
+    plays: await playsJson(tx, orgId, rows.slice(0, MAX_DAY_PLAYS)),
     more: rows.length > MAX_DAY_PLAYS,
   };
 }

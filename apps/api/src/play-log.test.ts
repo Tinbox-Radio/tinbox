@@ -34,6 +34,28 @@ const Log = z.strictObject({
   more: z.boolean(),
 });
 
+const Found = z.strictObject({
+  q: z.string().nullable(),
+  words: z.array(z.string()),
+  item: z
+    .strictObject({
+      id: z.string(),
+      kind: z.string(),
+      title: z.string(),
+      artists: z.array(z.string()),
+      archived: z.boolean(),
+    })
+    .nullable(),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  timeZone: z.string(),
+  now: z.string(),
+  total: z.number(),
+  first: z.string().nullable(),
+  newest: z.string().nullable(),
+  plays: z.array(Play),
+});
+
 const ZONE = "Europe/Brussels";
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -51,6 +73,9 @@ const said = (play: z.output<typeof Play>) => {
   const { id: _id, ...rest } = play;
   return rest;
 };
+
+/** When the plays that were found started, as they are listed. */
+const times = (found: z.output<typeof Found>): string[] => found.plays.map((play) => play.startedAt);
 
 /**
  * A morning at a station as its box reported it, a song that Caliope played years of before,
@@ -82,6 +107,14 @@ describe("a station's play log", () => {
     });
     expect(reply.status).toBe(200);
     return Log.parse(reply.body);
+  };
+
+  const find = async (query: string, person: Person = viewer, station: string = main) => {
+    const reply = await api.call("GET", `/api/orgs/${org.orgId}/stations/${station}/log/search?${query}`, {
+      cookie: person.cookie,
+    });
+    expect(reply.status).toBe(200);
+    return Found.parse(reply.body);
   };
 
   beforeAll(async () => {
@@ -333,6 +366,118 @@ describe("a station's play log", () => {
     expect(Date.parse(autumn.endsAt) - Date.parse(autumn.hours[0]?.startsAt ?? "")).toBe(25 * HOUR);
   });
 
+  test("looking a song up finds every time it aired, the newest first, with how often and since when", async () => {
+    const found = await find("q=paper%20boats");
+    expect(found).toMatchObject({
+      q: "paper boats",
+      words: ["paper", "boats"],
+      item: null,
+      from: null,
+      to: null,
+      timeZone: ZONE,
+      now: api.now().toISOString(),
+      total: 5,
+      first: new Date(nine - 900 * 24 * HOUR).toISOString(),
+      newest: at(15 * HOUR + 10 * SECOND),
+    });
+    // What the box played and what an importer brought, across the days; never what a standby box told.
+    expect(found.plays.map((play) => [play.startedAt, play.source, play.part])).toEqual([
+      [at(15 * HOUR + 10 * SECOND), "box", "clip"],
+      [at(500 * SECOND), "box", "filler"],
+      [at(205 * SECOND), "box", "clip"],
+      [at(-2 * HOUR - 4 * MINUTE), "caliope", null],
+      [new Date(nine - 900 * 24 * HOUR).toISOString(), "caliope", null],
+    ]);
+    expect(found.plays[1]).toMatchObject({
+      playedMs: 1200,
+      kind: "item",
+      content: "song",
+      itemId: boats,
+      title: "Paper Boats",
+      artists: ["Juno Hale", "The Low Tides"],
+      ending: "failed",
+    });
+    // Capitals and accents are not told apart, as in the library.
+    expect(times(await find("q=P%C3%A1per%20BOATS"))).toEqual(times(found));
+  });
+
+  test("the words may be of the title, an artist and the code, and a bulletin goes by its feed's name", async () => {
+    const boatsAired = times(await find("q=paper%20boats"));
+    expect(times(await find("q=juno%20boats"))).toEqual(boatsAired);
+    expect(times(await find("q=tides%20low%20pap"))).toEqual(boatsAired);
+    // The standby box said it played Glass Kites an hour in: that is not here.
+    expect(times(await find("q=mara"))).toEqual([at(15 * HOUR - 30 * SECOND), at(405 * SECOND), at(-2 * HOUR)]);
+    expect((await find("q=cp1")).plays.map((play) => play.title)).toEqual(["Bakery spring"]);
+    const news = await find("q=news");
+    expect(news.plays.map((play) => [play.startedAt, play.kind, play.content, play.title])).toEqual([
+      [at(0), "bulletin", "news", "News"],
+      [at(-5 * SECOND), "item", "jingle", "News intro"],
+    ]);
+    expect((await find("q=news%20intro")).plays.map((play) => play.title)).toEqual(["News intro"]);
+    // Every word has to be in one and the same thing.
+    expect(await find("q=boats%20kites")).toMatchObject({ total: 0, first: null, newest: null, plays: [] });
+    expect(await find("q=100%25")).toMatchObject({ words: ["100%"], total: 0 });
+    // Accents alone leave nothing to look for.
+    expect(await find("q=%CC%81")).toMatchObject({ words: [], total: 0, plays: [] });
+  });
+
+  test("one item's plays are asked for by its id, and it is named also when it never aired", async () => {
+    const found = await find(`itemId=${boats}`);
+    expect(found).toMatchObject({
+      q: null,
+      words: [],
+      item: { id: boats, kind: "song", title: "Paper Boats", artists: ["Juno Hale", "The Low Tides"], archived: false },
+      total: 5,
+    });
+    expect(times(found)).toEqual(times(await find("q=paper%20boats")));
+    // Words beside it narrow it down further: both have to hold.
+    expect((await find(`itemId=${boats}&q=tides`)).total).toBe(5);
+    expect((await find(`itemId=${boats}&q=mara`)).total).toBe(0);
+    const silent = made(
+      await api.call("POST", `/api/orgs/${org.orgId}/library/items`, {
+        cookie: org.owner.cookie,
+        body: { kind: "song", title: "Never Aired" },
+      }),
+    );
+    expect(await find(`itemId=${silent}`)).toMatchObject({
+      item: { id: silent, title: "Never Aired", artists: [] },
+      total: 0,
+      first: null,
+      newest: null,
+      plays: [],
+    });
+    expect(await find(`itemId=${newId("item")}`)).toMatchObject({ item: null, total: 0, plays: [] });
+  });
+
+  test("days on the station's clock bound what is found, both counted in", async () => {
+    const onTheDay = await find(`q=paper%20boats&from=${day}&to=${day}`);
+    expect(onTheDay).toMatchObject({
+      from: day,
+      to: day,
+      total: 3,
+      first: at(-2 * HOUR - 4 * MINUTE),
+      newest: at(500 * SECOND),
+    });
+    expect(times(onTheDay)).toEqual([at(500 * SECOND), at(205 * SECOND), at(-2 * HOUR - 4 * MINUTE)]);
+    // The play of ten past midnight is the next day's.
+    expect(times(await find(`q=paper%20boats&from=${addDays(day, 1)}`))).toEqual([at(15 * HOUR + 10 * SECOND)]);
+    expect(times(await find(`q=paper%20boats&to=${addDays(day, -1)}`))).toEqual([
+      new Date(nine - 900 * 24 * HOUR).toISOString(),
+    ]);
+    expect((await find(`q=paper%20boats&from=${addDays(day, 2)}`)).total).toBe(0);
+  });
+
+  test("what is found comes a page at a time, and every page says how many there are", async () => {
+    const all = times(await find(`itemId=${boats}`));
+    const pages = [];
+    for (const offset of [0, 2, 4, 6]) {
+      const page = await find(`itemId=${boats}&limit=2&offset=${offset}`);
+      expect(page).toMatchObject({ total: 5, first: all.at(-1), newest: all[0] });
+      pages.push(times(page));
+    }
+    expect(pages).toEqual([all.slice(0, 2), all.slice(2, 4), all.slice(4), []]);
+  });
+
   test("an item goes by the name it has now, also when it is put away", async () => {
     const changed = await api.call("PATCH", `/api/orgs/${org.orgId}/library/items/${spot}`, {
       cookie: org.owner.cookie,
@@ -341,6 +486,10 @@ describe("a station's play log", () => {
     expect(changed.status).toBe(200);
     const log = await read(`?day=${day}`);
     expect(log.plays.find((play) => play.itemId === spot)).toMatchObject({ title: "Bakery summer", content: "spot" });
+    // It is found by that name too, and no longer by the one it had.
+    expect(await find("q=bakery%20summer")).toMatchObject({ total: 1, plays: [{ title: "Bakery summer" }] });
+    expect((await find("q=spring")).total).toBe(0);
+    expect(await find(`itemId=${spot}`)).toMatchObject({ item: { title: "Bakery summer", archived: true }, total: 1 });
   });
 
   test("a day with more plays than one answer holds says so", async () => {
@@ -368,6 +517,44 @@ describe("a station's play log", () => {
     expect((await api.call("GET", path, { cookie: stranger.cookie })).status).toBe(404);
     expect((await api.call("GET", path)).status).toBe(401);
     expect((await api.call("GET", path, { cookie: org.owner.cookie })).status).toBe(200);
+  });
+
+  test("looking something up is the station's own too, for who may see the station", async () => {
+    expect(await find("q=paper%20boats", elsewhere, bare)).toMatchObject({ total: 0, plays: [] });
+    expect(await find(`itemId=${boats}`, elsewhere, bare)).toMatchObject({ item: { id: boats }, total: 0 });
+    const path = `/api/orgs/${org.orgId}/stations/${main}/log/search?q=paper`;
+    expect((await api.call("GET", path, { cookie: elsewhere.cookie })).status).toBe(404);
+    expect((await api.call("GET", path, { cookie: stranger.cookie })).status).toBe(404);
+    expect((await api.call("GET", path)).status).toBe(401);
+    expect((await api.call("GET", path, { cookie: org.owner.cookie })).status).toBe(200);
+  });
+
+  test("a search that names nothing to look for, or no day, is refused", async () => {
+    const refusals = [
+      "",
+      "q=",
+      "q=%20%20",
+      `q=${"a".repeat(101)}`,
+      "itemId=boats",
+      `itemId=${main}`,
+      "from=2026-12-01",
+      "q=boats&from=2026-02-30",
+      "q=boats&to=tomorrow",
+      "q=boats&from=2026-12-02&to=2026-12-01",
+      "q=boats&limit=0",
+      "q=boats&limit=201",
+      "q=boats&offset=-1",
+      "q=boats&offset=1.5",
+      "q=boats&day=2026-12-01",
+    ];
+    for (const query of refusals) {
+      const reply = await api.call("GET", `/api/orgs/${org.orgId}/stations/${main}/log/search?${query}`, {
+        cookie: viewer.cookie,
+      });
+      expect([query, reply.status]).toEqual([query, 400]);
+    }
+    // One day alone is a period too.
+    expect((await find("q=boats&from=2026-12-01&to=2026-12-01")).total).toBe(0);
   });
 
   test("what is no date is refused", async () => {
