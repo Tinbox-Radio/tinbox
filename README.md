@@ -17,7 +17,8 @@ Named after the cookie tin that held Radio Horizon's first transmitter in 1981.
 | Schedule generator     | Pure TypeScript                                          | `packages/scheduler`                       |
 | Playout box            | Rust engine + Rust agent, separate processes             | `box/crates`                               |
 
-Planned folders (`apps/site`, `box/image`, `infra`) hold a README saying what goes there.
+Planned folders (`apps/site`, `box/image`) hold a README saying what goes there. `infra` holds the
+test environment on Google Cloud as code, and how it is set up and deployed.
 
 ## Getting started
 

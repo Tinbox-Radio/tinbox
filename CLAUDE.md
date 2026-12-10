@@ -4,7 +4,7 @@ Radio automation for local stations, sold as a subscription. Stations plan in a 
 a playout box at the station plays the schedule around the clock, also when the internet is down.
 Radio Beach is the first customer.
 
-Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box/`, `importers/`.
+Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box/`, `importers/`, `infra/`.
 
 ## Layout
 
@@ -26,7 +26,8 @@ packages/monitoring Pure: what a check found made into alerts, who is told, the 
 box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 drivers/          One YAML file per model of studio device: what the box reads over SNMP and what it means
-box/image         mkosi + RAUC (planned)    infra/ (OpenTofu)
+box/image         mkosi + RAUC (planned)
+infra/            Google Cloud as code (OpenTofu): the TEST environment, the one-time bootstrap, their tests
 Dockerfile        The cloud's one image: the API with the web app, the loops, a release's database step
 ```
 
@@ -56,6 +57,8 @@ Dockerfile        The cloud's one image: the API with the web app, the loops, a 
 | All three loops as one        | `bun apps/worker/scripts/loops.ts` (the watch, the feeds, the streams; what a deployment runs) |
 | What a release does to the db | `DATABASE_OWNER_URL=... DATABASE_URL=... bun packages/db/scripts/release.ts`                   |
 | The cloud's image             | `docker build -t tinbox .`, then `scripts/try-image.sh tinbox` (needs `bun run db:up`)         |
+| The cloud environment's tests | `bun test infra` (the bootstrap against a stand-in for gcloud, the deploy workflow's rules)    |
+| Deploy to test                | Nobody does by hand: `.github/workflows/deploy-test.yml`, after each merge (see `infra/`)      |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.
 
@@ -84,4 +87,5 @@ Re-run only the failing tests while fixing; run the whole suite before pushing.
 - Names: packages `@tinbox/<name>`, crates `tinbox-<name>`, CSS classes `tb-<component>`.
 - Times on the wire are RFC 3339 UTC; durations are integer milliseconds; files are named by SHA-256.
 - Work on a branch, open a PR; CI (`.github/workflows/ci.yml`) must be green to merge.
-- Do not create cloud resources or deploy without Stijn's explicit go-ahead.
+- Do not create cloud resources or deploy without Stijn's explicit go-ahead. He gave it for a test
+  environment on Google Cloud (10 Dec 2026), and for nothing beyond one.

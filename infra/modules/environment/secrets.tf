@@ -1,0 +1,95 @@
+# Every secret is made here and is never in OpenTofu's state or plan: each is an ephemeral value
+# (made anew with every run, kept nowhere) that is written into a write-only argument, and such an
+# argument is only sent when its version changes. So a value is made once, when its version first
+# appears, and what later runs make is thrown away unseen.
+#
+# The database owner's password is written to two places from one value in one run: the role, and
+# the address a release connects with. Should a run break between the two, raise
+# database_passwords_version by one and run again: both are then written anew.
+
+ephemeral "random_password" "database_owner" {
+  length  = 40
+  special = false
+}
+
+ephemeral "random_password" "database_login" {
+  length  = 40
+  special = false
+}
+
+ephemeral "random_password" "auth" {
+  length  = 64
+  special = false
+}
+
+# 32 characters of ASCII are 32 bytes, which is the size the sealing key must have.
+ephemeral "random_password" "sealing_key" {
+  length  = 32
+  special = false
+}
+
+locals {
+  secrets = toset(["database-owner-url", "database-url", "auth-secret", "secret-key"])
+
+  # Who reads what. The owner's address is the release's alone.
+  app_reads     = toset(["database-url", "auth-secret", "secret-key"])
+  release_reads = toset(["database-owner-url", "database-url"])
+}
+
+resource "google_secret_manager_secret" "this" {
+  for_each = local.secrets
+
+  project   = var.project_id
+  secret_id = "${var.name}-${each.key}"
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+}
+
+resource "google_secret_manager_secret_version" "database_owner_url" {
+  secret                 = google_secret_manager_secret.this["database-owner-url"].id
+  secret_data_wo         = "postgres://${google_sql_user.owner.name}:${ephemeral.random_password.database_owner.result}@${local.database_at}"
+  secret_data_wo_version = tostring(var.database_passwords_version)
+}
+
+# The very string the services start with. The release makes its role, with this password.
+resource "google_secret_manager_secret_version" "database_url" {
+  secret                 = google_secret_manager_secret.this["database-url"].id
+  secret_data_wo         = "postgres://tinbox_login:${ephemeral.random_password.database_login.result}@${local.database_at}"
+  secret_data_wo_version = tostring(var.database_passwords_version)
+}
+
+resource "google_secret_manager_secret_version" "auth_secret" {
+  secret                 = google_secret_manager_secret.this["auth-secret"].id
+  secret_data_wo         = ephemeral.random_password.auth.result
+  secret_data_wo_version = tostring(var.keys_version)
+}
+
+resource "google_secret_manager_secret_version" "secret_key" {
+  secret                 = google_secret_manager_secret.this["secret-key"].id
+  secret_data_wo         = base64encode(ephemeral.random_password.sealing_key.result)
+  secret_data_wo_version = tostring(var.keys_version)
+}
+
+resource "google_secret_manager_secret_iam_member" "app" {
+  for_each = local.app_reads
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.this[each.key].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${local.app_account}"
+}
+
+resource "google_secret_manager_secret_iam_member" "release" {
+  for_each = local.release_reads
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.this[each.key].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${local.release_account}"
+}

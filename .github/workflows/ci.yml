@@ -182,5 +182,27 @@ jobs:
           build-args: TINBOX_REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: A release's database step twice, the API with the web app, every loop, the analyser
+      - name: A release's database step twice (as an owner without superuser rights), the API with the web app, every loop, the analyser
         run: scripts/try-image.sh tinbox:ci
+
+  infra:
+    name: Infra (the cloud environment's code is formatted and valid, its scripts are sound)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+      - name: Format
+        run: tofu fmt -check -diff -recursive infra
+      # Nothing is asked of Google Cloud here: the providers say which resources and arguments exist.
+      - name: The test environment is valid against the pinned providers
+        working-directory: infra/envs/test
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+          cat .terraform.lock.hcl
+      - name: The shell scripts
+        run: shellcheck infra/bootstrap/bootstrap.sh infra/envs/settings.sh scripts/try-image.sh
