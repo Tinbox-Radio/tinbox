@@ -217,8 +217,9 @@ fn the_units_ask_the_two_programs_for_what_they_take_on_the_same_folders() {
     }
 
     // The engine runs until it is stopped, and plays into the sound server: `pw-cat`
-    // is handed the engine's samples as they are (the last word, `-`), in the one form
-    // the engine makes.
+    // is handed the engine's samples on its standard input (the last word, `-`), told
+    // that they are samples and nothing else (`--raw`: without it Debian 13's `pw-cat`
+    // looks for a file's header and refuses them), in the one form the engine makes.
     assert_eq!(live.run_for_ns, None);
     let Sink::Command(output) = &live.sink else {
         panic!("the engine's unit plays to nobody: {:?}", live.sink);
@@ -227,6 +228,7 @@ fn the_units_ask_the_two_programs_for_what_they_take_on_the_same_folders() {
     assert_eq!(output[..2], ["pw-cat", "--playback"], "{output:?}");
     assert_eq!(output.last(), Some(&"-"), "{output:?}");
     for word in [
+        "--raw".to_owned(),
         "--format=f32".to_owned(),
         format!("--rate={SAMPLE_RATE}"),
         format!("--channels={CHANNELS}"),

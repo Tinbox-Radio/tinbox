@@ -50,7 +50,7 @@ had to report, 1 when something is in the way.
 Run the engine as the box does: `tinbox-engine run --state <folder> --media <folder> --output <null |
 command> [--journal <folder>] [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for
 everything that happens. `--output null` plays to nobody at the clock's pace; on a machine with
-PipeWire the command is `"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -"`.
+PipeWire the command is `"pw-cat --playback --raw --format=f32 --rate=48000 --channels=2 --latency=20ms -"`.
 With `--journal` every clip that goes on air and every clip that leaves it is written down for the
 agent to report.
 
@@ -358,9 +358,11 @@ is enough to start it as a container; a disk a box starts from by itself and sys
   only taken away with the reason written next to it. The sound server and its session are not
   kept from the machine's devices yet (`PrivateDevices`, `DeviceAllow`): that needs a real sound
   card to try it with.
-- Debian 13's `pw-cat` (PipeWire 1.4) takes samples on its standard input when the file is `-`.
-  From PipeWire 1.6 on it wants `--raw` as well, so a newer system needs the unit's command
-  changed with it; the start-up test finds that out (the sound server refuses the engine).
+- `pw-cat` must be told that the engine's samples are samples (`--raw`). Without it, PipeWire
+  1.4 (Debian 13) and newer look for a sound file's header on standard input and refuse what
+  they get, whatever the manual page of 1.4 says; PipeWire 1.0 and older took them as they were
+  and do not know `--raw`. The start-up test finds a wrong command out: the sound server
+  refuses the engine, and nothing arrives at the sink.
 - Not there yet: a disk image a machine starts from (partitions, kernel, boot loader, a root
   that is read-only), the network, the clock (chrony) and the hardware watchdog, who logs in at
   the console to run `tinbox-enrol`, WireGuard and SSH, the sound card by name with HDMI off and

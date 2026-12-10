@@ -38,7 +38,7 @@ run plays what the state folder holds, in real time, and prints what happens.
   --media       files named by their SHA-256, under the first two characters of that name
   --output      null (nobody hears it), or a command that plays 32-bit float stereo at
                 48 kHz from its standard input, such as
-                \"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -\"
+                \"pw-cat --playback --raw --format=f32 --rate=48000 --channels=2 --latency=20ms -\"
   --journal     what goes on air and what leaves it is written here, two lines for each
                 clip, for the agent to report; without it nothing is written down
   --latency-ms  from the output taking a frame to the ear; without it 200 for a command

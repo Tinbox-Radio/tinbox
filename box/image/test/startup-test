@@ -72,6 +72,15 @@ printf '== what runs here\n'
 systemctl --version | head -n 1
 sound pipewire --version 2>/dev/null | tail -n 1
 sound wireplumber --version 2>/dev/null | tail -n 1
+# PipeWire up to 1.0 takes samples on standard input as they are; later ones want to be
+# told that they are samples. The engine's unit says so; the recording below follows.
+if sound pw-cat --help 2>&1 | grep -q -- '--raw'; then
+    raw="--raw"
+    printf 'pw-cat is told that samples are samples (--raw)\n'
+else
+    raw=""
+    printf 'pw-cat does not know --raw\n'
+fi
 
 printf '== the player'"'"'s user and folders\n'
 held "the user tinbox is there and cannot log in" \
@@ -138,8 +147,6 @@ held "given a day and its audio, the engine plays it within fifteen seconds" \
 held "what went on air is written down for the agent to report" within 5 wrote_down started
 
 # Two seconds of what arrives at the sink, as samples. Silence is all zeroes; a tone is not.
-raw=""
-if sound pw-cat --help 2>&1 | grep -q -- '--raw'; then raw="--raw"; fi
 # shellcheck disable=SC2086  # $raw is one word or none
 heard=$(sound timeout 2 pw-cat --record $raw --target tinbox-nowhere \
     --properties '{ stream.capture.sink = true }' \

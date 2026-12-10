@@ -23,13 +23,14 @@ Group=tinbox
 # Where the sound server listens (tinbox-sound.service).
 Environment=PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound
 # The same three folders as the agent's unit: what the agent writes, the engine plays.
-# The output is the sound server: `pw-cat` takes the engine's samples as they are (the
-# last word, `-`) and hands them on.
+# The output is the sound server: `pw-cat` takes the engine's samples on its standard
+# input (the last word, `-`) and hands them on. `--raw` says they are samples and nothing
+# else: without it `pw-cat` looks for a sound file's header and refuses them.
 ExecStart=/usr/lib/tinbox/tinbox-engine run \
     --state /var/lib/tinbox/state \
     --media /var/lib/tinbox/media \
     --journal /var/lib/tinbox/journal \
-    --output "pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -"
+    --output "pw-cat --playback --raw --format=f32 --rate=48000 --channels=2 --latency=20ms -"
 
 # An engine that ended is started again at once, whatever ended it.
 Restart=always
