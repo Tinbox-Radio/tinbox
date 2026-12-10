@@ -98,6 +98,19 @@ fn one<'a>(settings: &'a BTreeMap<String, Vec<String>>, key: &str) -> &'a str {
     }
 }
 
+/// A size as systemd-repart reads it ("512M", "4G"), in mebibytes.
+fn mebibytes(size: &str) -> u64 {
+    let (number, unit) = size.split_at(size.len() - 1);
+    let number: u64 = number
+        .parse()
+        .unwrap_or_else(|e| panic!("{size} is not a size: {e}"));
+    match unit {
+        "M" => number,
+        "G" => number * 1024,
+        other => panic!("{size}: sizes are told in M or G here, not in {other}"),
+    }
+}
+
 /// The disk's partitions in the order they lie on it: the files of `repart.d`, by name.
 fn partitions() -> Vec<BTreeMap<String, Vec<String>>> {
     let folder = in_tree("/usr/lib/repart.d");
@@ -144,6 +157,20 @@ fn the_disk_has_a_place_for_grub_two_systems_and_what_the_box_keeps() {
     assert_eq!(one(esp, "Format"), "vfat");
     assert_eq!(one(esp, "CopyFiles"), "/usr/lib/tinbox/esp:/");
     assert!(in_tree("/usr/lib/tinbox/esp/EFI/BOOT/grub.cfg").is_file());
+    // Its file system is FAT32 in sectors of 4096 bytes, for disks that count in those as
+    // well as in 512. With fewer than 65,525 clusters a machine's firmware does not take
+    // it for FAT32 and finds no GRUB on it: under 260 MiB the disk starts nowhere. The
+    // size is said outright, so that it does not depend on which systemd-repart builds.
+    assert_eq!(
+        one(esp, "SizeMinBytes"),
+        one(esp, "SizeMaxBytes"),
+        "the firmware's partition never grows"
+    );
+    let size = mebibytes(one(esp, "SizeMinBytes"));
+    assert!(
+        size >= 260,
+        "{size} MiB is too small for the firmware to read"
+    );
 
     // System A is the whole system but /var, which the data partition lies over. System B
     // is its place for the next one: as large, of a fixed size like A, and empty.

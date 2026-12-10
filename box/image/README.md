@@ -12,7 +12,7 @@ under one name, GRUB as one file.
 
 | Partition     | Size         | What it holds                                                                   |
 | ------------- | ------------ | ------------------------------------------------------------------------------- |
-| `tinbox-esp`  | 256 MiB      | What the firmware starts: GRUB, `grub.cfg`, and what GRUB remembers (`grubenv`) |
+| `tinbox-esp`  | 512 MiB      | What the firmware starts: GRUB, `grub.cfg`, and what GRUB remembers (`grubenv`) |
 | `system-a`    | 4 GiB        | A whole system but `/var`, with its own kernel and initrd. Mounted read-only    |
 | `system-b`    | 4 GiB        | The place of the next system. Empty until an update is written there            |
 | `tinbox-data` | all the rest | `/var`: everything the box keeps from one start, and one system, to the next    |

@@ -118,11 +118,15 @@ start() {
 }
 runs() { [ -n "$machine" ] && [ -d "/proc/$machine" ]; }
 # until_said <words>: 0 once the machine said them, 1 when it ended without, 2 when the
-# time for a start was up.
+# time for a start was up. A machine whose firmware finds nothing on the disk that it can
+# start says so and then waits for a person for ever: that ends the trial at once.
 until_said() {
   ends=$(($(date +%s) + at_most))
   while :; do
     if grep --quiet --text -- "$1" "$said"; then return 0; fi
+    if grep --quiet --text -e 'UEFI Interactive Shell' -e 'No bootable option or device' "$said"; then
+      fail "the machine's firmware found nothing on the disk that it can start"
+    fi
     if ! runs; then
       if grep --quiet --text -- "$1" "$said"; then return 0; else return 1; fi
     fi
