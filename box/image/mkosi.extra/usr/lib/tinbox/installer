@@ -1,0 +1,405 @@
+#!/bin/sh
+# Puts Tinbox on a disk built into this machine. Run in the initrd of a machine that was
+# started from a Tinbox stick (/usr/share/initramfs-tools/scripts/tinbox-install, which
+# the stick's GRUB asks for with boot=tinbox-install), on the screen and the keyboard a
+# person sits at.
+#
+# The stick (box/image/build.sh --stick) is one partition called tinbox-stick. It holds
+# the disk a box starts from, packed (tinbox/disk.zst), and what that disk is
+# (tinbox/disk.txt: its version, its length, its SHA-256). The installer shows the disks
+# built into the machine one after the other. The word tinbox puts the system on the disk
+# shown: the disk is emptied where it can do that, the whole of the system's disk is
+# written over its beginning, and what was written is read back from the disk itself and
+# held to the SHA-256 the stick names. Then the stick is asked for, and when it is out
+# the machine starts again, from its own disk.
+#
+# A person types Enter, the word tinbox or the word off. All three come out the same on a
+# keyboard laid out as QWERTY, AZERTY or QWERTZ: nothing here knows which keyboard the
+# machine has. Nothing is written before the word tinbox.
+#
+# What it calls besides the shell's own words is in every initrd (mkdir, mount, umount,
+# sleep, sync, reboot, poweroff) or laid into /usr/lib/tinbox/tools by the initrd's hook
+# (/usr/share/initramfs-tools/hooks/tinbox-install): dd, sha256sum, zstd, blkdiscard.
+#
+# What it says also goes to the machine's first serial port when the kernel was told to
+# talk there (console=ttyS0): that is how the trial reads it (box/image/try.sh).
+#
+# TINBOX_INSTALL_ROOT (for its tests) is laid before /sys, /dev, /proc and /run.
+# TINBOX_INSTALL_STEP is how many mebibytes are written between two lines of progress.
+set -u
+
+PATH=/usr/lib/tinbox/tools:$PATH
+root=${TINBOX_INSTALL_ROOT:-}
+step=${TINBOX_INSTALL_STEP:-256}
+sys=$root/sys
+dev=$root/dev
+proc=$root/proc
+# Where the stick is mounted, and where what went wrong is kept from one step to the next.
+at=$root/run/tinbox-stick
+notes=$root/run/tinbox-install
+# The stick's partition, as build.sh names it.
+label="tinbox-stick"
+mebibyte=1048576
+
+# The keyboard's own ways of ending a program end nothing here.
+trap '' INT QUIT TSTP
+# The screen, for the lines that are written over while the disk is read back.
+exec 3>&1
+
+also=""
+words=""
+if [ -r "$proc/cmdline" ]; then read -r words <"$proc/cmdline" || :; fi
+case " $words " in
+*" console=ttyS0"*)
+    # A machine without that port has its name and nothing behind it.
+    if (: >>"$dev/ttyS0") 2>/dev/null; then also=$dev/ttyS0; fi
+    ;;
+esac
+
+say() {
+    printf '%s\n' "$1"
+    if [ -n "$also" ]; then printf '%s\r\n' "$1" >>"$also" 2>/dev/null || :; fi
+}
+# What a person typed, without the spaces around it. Nothing more to read (which no
+# keyboard does) ends the installer.
+ask() {
+    printf '> '
+    typed=""
+    read -r typed || exit 0
+}
+
+# The stick's partition, by the name it was given when the stick was made: looked for in
+# what the kernel says of each partition, which waits for nothing else in the initrd.
+find_stick() {
+    stick_disk=""
+    stick_part=""
+    for about in "$sys"/block/*/*/uevent; do
+        [ -r "$about" ] || continue
+        while read -r line; do
+            if [ "$line" = "PARTNAME=$label" ]; then
+                stick_part=${about%/uevent}
+                stick_disk=${stick_part%/*}
+                stick_part=${stick_part##*/}
+                stick_disk=${stick_disk##*/}
+            fi
+        done <"$about"
+    done
+    [ -n "$stick_part" ]
+}
+
+# What the stick holds: which system, how long its disk is and what its SHA-256 must be.
+read_stick() {
+    version=""
+    bytes=""
+    sha256=""
+    cloud=""
+    umount "$at" 2>/dev/null || :
+    mkdir -p "$at" || return 1
+    mount -t vfat -o ro "$dev/$stick_part" "$at" || return 1
+    if [ ! -r "$at/tinbox/disk.txt" ] || [ ! -r "$at/tinbox/disk.zst" ]; then return 1; fi
+    # A last line that does not end is a line all the same.
+    key=""
+    while read -r key value || [ -n "$key" ]; do
+        case $key in
+        version) version=$value ;;
+        bytes) bytes=$value ;;
+        sha256) sha256=$value ;;
+        cloud) cloud=$value ;;
+        esac
+        key=""
+    done <"$at/tinbox/disk.txt"
+    case $bytes in
+    "" | 0 | *[!0-9]*) return 1 ;;
+    esac
+    case $sha256 in
+    *[!0-9a-f]*) return 1 ;;
+    esac
+    [ "${#sha256}" -eq 64 ] && [ -n "$version" ]
+}
+
+# What a disk is, for the person who has to know it from another: its name, its size as
+# its label says it, and what its maker calls it.
+describe() {
+    model=""
+    sectors=0
+    if [ -r "$sys/block/$1/device/model" ]; then read -r model <"$sys/block/$1/device/model" || :; fi
+    if [ -r "$sys/block/$1/size" ]; then read -r sectors <"$sys/block/$1/size" || :; fi
+    case $sectors in
+    "" | *[!0-9]*) sectors=0 ;;
+    esac
+    about="$1, $(((sectors * 512 + 500000000) / 1000000000)) GB"
+    [ -z "$model" ] || about="$about, $model"
+}
+
+# What is on a disk now, as far as its partitions tell.
+on_it() {
+    parts=no
+    tinbox=no
+    for part in "$sys/block/$1/$1"*; do
+        [ -e "$part/partition" ] || continue
+        parts=yes
+        [ -r "$part/uevent" ] || continue
+        while read -r line; do
+            [ "$line" != "PARTNAME=system-a" ] || tinbox=yes
+        done <"$part/uevent"
+    done
+    if [ "$tinbox" = yes ]; then
+        now="Tinbox is on it now."
+    elif [ "$parts" = yes ]; then
+        now="Something else is on it now."
+    else
+        now="It has no partitions now."
+    fi
+}
+
+# The disks Tinbox can go on, and the ones it cannot with the reason. Only what is built
+# into the machine is offered: not the stick, nothing that can be taken out, nothing on
+# USB. A disk somebody plugged in is never the one a box plays from.
+look() {
+    usable=""
+    count=0
+    reasons=""
+    for disk in "$sys"/block/*; do
+        [ -d "$disk" ] || continue
+        name=${disk##*/}
+        case $name in
+        loop* | ram* | zram* | sr* | fd* | dm-* | md* | nbd* | mtd* | mmcblk*boot* | mmcblk*rpmb) continue ;;
+        esac
+        [ "$name" != "$stick_disk" ] || continue
+        describe "$name"
+        # A reader without a card in it.
+        [ "$sectors" -gt 0 ] || continue
+        removable=0
+        locked=0
+        if [ -r "$disk/removable" ]; then read -r removable <"$disk/removable" || :; fi
+        if [ -r "$disk/ro" ]; then read -r locked <"$disk/ro" || :; fi
+        # Where the kernel hangs the disk says what it is plugged into.
+        where=$(cd -P "$disk" 2>/dev/null && pwd -P) || where=""
+        why=""
+        case $where in
+        */usb[0-9]*) why="it is on USB" ;;
+        esac
+        if [ "$removable" = 1 ]; then
+            why="it can be taken out of the machine"
+        elif [ -n "$why" ]; then
+            :
+        elif [ "$locked" = 1 ]; then
+            why="it cannot be written to"
+        elif [ "$((sectors * 512))" -lt "$bytes" ]; then
+            why="it is too small, Tinbox needs $(((bytes + 999999999) / 1000000000)) GB"
+        fi
+        if [ -z "$why" ]; then
+            usable="$usable $name"
+            count=$((count + 1))
+        else
+            reasons="$reasons
+  $about: $why"
+        fi
+    done
+}
+
+top() {
+    # The screen from its first line on, without what the machine said while it started.
+    printf '\033[H\033[2J'
+    say "Tinbox installer${version:+, system $version}"
+    say ""
+}
+
+switch_off() {
+    say "The machine switches off."
+    umount "$at" 2>/dev/null || :
+    poweroff -f
+    sleep 60
+    exit 0
+}
+
+# $1 says what is being done, $2 how many bytes of it are done. On the screen one line
+# that counts up; on the serial port a line for every tenth.
+progress() {
+    if [ "$2" -ge "$bytes" ]; then
+        percent=100
+    else
+        percent=$(($2 * 100 / bytes))
+    fi
+    printf '\r  %s: %s %%' "$1" "$percent" >&3
+    if [ -n "$also" ] && [ "$((percent / 10))" -ne "$tenth" ]; then
+        tenth=$((percent / 10))
+        printf '  %s: %s %%\r\n' "$1" "$percent" >>"$also" 2>/dev/null || :
+    fi
+}
+
+# The system's disk, as it comes unpacked from the stick, over the beginning of disk $1.
+# Each step is on the disk itself before the next is counted.
+write_all() {
+    written=0
+    tenth=-1
+    while [ "$written" -lt "$bytes" ]; do
+        if ! dd of="$1" bs=1M count="$step" seek="$((written / mebibyte))" \
+            iflag=fullblock conv=notrunc,fsync status=none; then
+            echo "the disk could not be written to" >>"$notes/failed"
+            break
+        fi
+        written=$((written + step * mebibyte))
+        progress written "$written"
+    done
+    printf '\n' >&3
+}
+
+# As many bytes as the system's disk is long, read from the beginning of disk $1.
+read_all() {
+    done=0
+    tenth=-1
+    while [ "$done" -lt "$bytes" ]; do
+        left=$((bytes - done))
+        if [ "$left" -ge "$((step * mebibyte))" ]; then
+            dd if="$1" bs=1M skip="$((done / mebibyte))" count="$step" status=none || break
+        else
+            dd if="$1" bs=1M skip="$((done / mebibyte))" count="$left" iflag=count_bytes status=none || break
+        fi
+        done=$((done + step * mebibyte))
+        progress "read back" "$done"
+    done
+    printf '\n' >&3
+}
+
+# Puts the system on disk $1. 0 when what is on the disk is what was built.
+put() {
+    target=$dev/$1
+    say ""
+    say "Tinbox goes on $1 now. Do not switch the machine off."
+    mkdir -p "$notes"
+    : >"$notes/failed"
+    # Emptied first, where the disk can do that: nothing of what it held stays behind the
+    # system, and a disk that keeps count of what is in use starts from nothing.
+    blkdiscard -f "$target" >/dev/null 2>&1 || :
+    {
+        zstd -d -c "$at/tinbox/disk.zst" ||
+            echo "the stick could not be read to its end" >>"$notes/failed"
+    } | write_all "$target"
+    sync
+    failed=""
+    read -r failed <"$notes/failed" || :
+    if [ -n "$failed" ]; then
+        say "It did not work: $failed."
+        say "What is on $1 now is not a system a machine starts from."
+        return 1
+    fi
+    # Read from the disk, not from what the kernel still remembers of the writing.
+    { echo 3 >"$proc/sys/vm/drop_caches"; } 2>/dev/null || :
+    got=$(read_all "$target" | sha256sum)
+    got=${got%% *}
+    if [ "$got" != "$sha256" ]; then
+        say "It did not work: what was read back from $1 is not what was written."
+        say "The disk or the stick is faulty. What is on $1 now is not a system a"
+        say "machine starts from."
+        return 1
+    fi
+    return 0
+}
+
+# The system is on disk $1: the stick comes out, and the machine starts from its own disk.
+finish() {
+    umount "$at" 2>/dev/null || :
+    say ""
+    say "Tinbox is on $1. What was read back from it is what was built:"
+    say "  system $version"
+    say "  sha256 $sha256"
+    if [ -n "$cloud" ]; then
+        say "At its own screen the box asks for the code that $cloud shows."
+    else
+        say "At its own screen the box asks where its Tinbox is, and for the web app's code."
+    fi
+    say ""
+    say "Take the stick out now. The machine then starts by itself, as a Tinbox box."
+    while [ -e "$sys/block/$stick_disk" ]; do sleep 1; done
+    say "The machine starts again."
+    reboot -f
+    sleep 60
+    exit 0
+}
+
+# The kernel keeps what is less than an error to itself: a stick that comes out is not
+# written across the screen.
+{ echo 4 >"$proc/sys/kernel/printk"; } 2>/dev/null || :
+
+while :; do
+    # A stick is not there the moment the kernel starts: half a minute for it to be found.
+    waited=0
+    until find_stick; do
+        [ "$waited" -lt 30 ] || break
+        sleep 1
+        waited=$((waited + 1))
+    done
+    version=""
+    if [ -z "$stick_part" ]; then
+        top
+        say "The stick this machine was started from is not found."
+        say "  To look again: put it in and press Enter."
+        say "  To switch the machine off: type off and press Enter."
+        ask
+        [ "$typed" != off ] || switch_off
+        continue
+    fi
+    if ! read_stick; then
+        version=""
+        top
+        say "The stick holds no Tinbox system that can be read: it was not written whole."
+        say "Make the stick again."
+        say "  To look again: press Enter."
+        say "  To switch the machine off: type off and press Enter."
+        ask
+        [ "$typed" != off ] || switch_off
+        continue
+    fi
+
+    look
+    top
+    say "This puts Tinbox on a disk built into this machine. Everything on that disk is"
+    say "lost. Nothing is written before the word tinbox is typed."
+    if [ -n "$reasons" ]; then
+        say ""
+        say "Not offered:$reasons"
+    fi
+    if [ "$count" -eq 0 ]; then
+        say ""
+        say "This machine has no disk that Tinbox can go on."
+        say "  To look again: press Enter."
+        say "  To switch the machine off: type off and press Enter."
+        ask
+        [ "$typed" != off ] || switch_off
+        continue
+    fi
+
+    # Word by word: the names of disks hold no spaces.
+    # shellcheck disable=SC2086
+    set -- $usable
+    shown=0
+    while [ "$#" -gt 0 ]; do
+        shown=$((count - $# + 1))
+        describe "$1"
+        on_it "$1"
+        say ""
+        say "Disk $shown of $count: $about"
+        say "  $now"
+        say "  To put Tinbox on this disk: type tinbox and press Enter."
+        if [ "$#" -gt 1 ]; then
+            say "  For the next disk: press Enter alone."
+        else
+            say "  To look at the machine's disks again: press Enter alone."
+        fi
+        say "  To switch the machine off: type off and press Enter."
+        ask
+        case $typed in
+        "") shift ;;
+        tinbox | Tinbox | TINBOX)
+            if put "$1"; then finish "$1"; fi
+            say "  To choose again: press Enter."
+            ask
+            [ "$typed" != off ] || switch_off
+            break
+            ;;
+        off) switch_off ;;
+        *) say "Nothing was written: that was neither tinbox nor off." ;;
+        esac
+    done
+done

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Read by mkinitramfs when the system's initrd is made (mkosi.finalize.chroot): what the
+# installer needs beyond what every initrd has. The same initrd starts a box from its own
+# disk and a machine from a Tinbox stick (/usr/share/initramfs-tools/scripts/tinbox-install),
+# so the stick needs no system of its own that could differ from the one it installs.
+#
+# The installer's tools lie in a folder of their own. An initrd has small tools under the
+# same names (a dd that cannot wait for the disk, no sha256sum at all), and which of them
+# is found first is not the same from one distribution to the next.
+
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in
+prereqs)
+    prereqs
+    exit 0
+    ;;
+esac
+
+# shellcheck disable=SC1091  # mkinitramfs's own functions, there when this runs
+. /usr/share/initramfs-tools/hook-functions
+
+# copy_file says 1 for what is in the initrd already.
+copy_file script /usr/lib/tinbox/installer || [ "$?" = 1 ] || {
+    echo "tinbox-install: the installer could not be laid into the initrd" >&2
+    exit 1
+}
+for tool in dd sha256sum zstd blkdiscard; do
+    from=$(command -v "$tool") || {
+        echo "tinbox-install: the system has no $tool for the installer" >&2
+        exit 1
+    }
+    copy_exec "$from" "/usr/lib/tinbox/tools/$tool" || {
+        echo "tinbox-install: $from could not be laid into the initrd" >&2
+        exit 1
+    }
+done
+
+# The stick's one partition is FAT, with whatever the kernel takes for its names' letters.
+# A kernel that has one of these built in, or not at all, is not asked twice.
+manual_add_modules vfat nls_cp437 nls_ascii nls_iso8859-1 nls_utf8
+# A stick, and the keyboard a person answers on, on USB or as a PC had it before USB,
+# whatever MODULES is set to.
+manual_add_modules usb-storage uas sd_mod usbhid hid-generic i8042 atkbd

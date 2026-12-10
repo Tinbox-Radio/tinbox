@@ -4,10 +4,13 @@
 # is written to a box's own disk.
 #
 #   cargo build --release --locked -p tinbox-agent -p tinbox-engine
-#   box/image/build.sh [--output <file>] [--cloud <https://...>] [--version <text>]
-#                      [--trial] [-- <words for mkosi>]
+#   box/image/build.sh [--output <file>] [--stick <file>] [--cloud <https://...>]
+#                      [--version <text>] [--trial] [-- <words for mkosi>]
 #
 #   --output   where the disk is left. Default: box/image/out/tinbox-box-<version>.raw
+#   --stick    also leaves a stick there: a file that is written to a USB stick as it is.
+#              A machine started from that stick offers to put this disk on a disk of its
+#              own (mkosi.extra/usr/lib/tinbox/installer), which is how a box is made.
 #   --cloud    where the station's Tinbox is. A box from such a disk asks at its screen for
 #              the code the web app shows and for nothing else. Without it the screen asks
 #              for the address too.
@@ -24,13 +27,19 @@
 #
 #   box/image/build.sh -- --mirror=http://deb.debian.example/debian
 #
-# Writing the disk to a box (README.md, "A disk for a box"): start the box from any Linux
-# on a USB stick and copy the file over the whole of its own disk. At its first start the
-# box takes the rest of that disk into use.
+# The stick is one partition for a machine's firmware (stick/grub.cfg, with the GRUB, the
+# kernel and the initrd of the system just built, which mkosi.finalize.chroot lays beside
+# the disk) that also holds the disk, packed, and what it is: its version, its length
+# and its SHA-256, which the installer holds what it wrote to.
+#
+# Making a box (README.md, "A stick for a box"): write the stick's file to a USB stick,
+# start the machine from it and type the word the installer asks for. At its first start
+# the box takes the rest of its disk into use.
 #
 # Needs mkosi (26 or newer, with systemd-repart, mtools and the mkfs tools it uses) and
-# root for mkosi: it asks sudo when it is not root. What it builds is in a folder of its
-# own that is removed when it ends; only the disk is left.
+# root for mkosi: it asks sudo when it is not root. A stick also needs zstd. What it
+# builds is in a folder of its own that is removed when it ends; only the disk and the
+# stick are left.
 #
 # TINBOX_PROGRAMS names the folder with tinbox-engine and tinbox-agent (default: target/release).
 set -euo pipefail
@@ -48,21 +57,23 @@ fail() {
 }
 usage() {
   printf 'build.sh: %s\n' "$1" >&2
-  printf 'usage: box/image/build.sh [--output <file>] [--cloud <https://...>] [--version <text>] [--trial] [-- <words for mkosi>]\n' >&2
+  printf 'usage: box/image/build.sh [--output <file>] [--stick <file>] [--cloud <https://...>] [--version <text>] [--trial] [-- <words for mkosi>]\n' >&2
   exit 2
 }
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
 output=""
+stick=""
 cloud=""
 version=""
 trial=no
 while [ "$#" -gt 0 ]; do
   case $1 in
-  --output | --cloud | --version)
+  --output | --stick | --cloud | --version)
     [ "$#" -ge 2 ] || usage "$1 needs a value"
     case $1 in
     --output) output=$2 ;;
+    --stick) stick=$2 ;;
     --cloud) cloud=$2 ;;
     --version) version=$2 ;;
     esac
@@ -104,6 +115,10 @@ case $version in
 esac
 
 mkosi=$(command -v mkosi) || fail "mkosi is not on this machine (https://github.com/systemd/mkosi)"
+if [ -n "$stick" ]; then
+  zstd=$(command -v zstd) || fail "zstd is not on this machine, and a stick holds the disk packed by it"
+  repart=$(command -v systemd-repart) || fail "systemd-repart is not on this machine, and it makes the stick"
+fi
 for program in tinbox-engine tinbox-agent; do
   [ -x "$programs/$program" ] ||
     fail "$programs/$program is not built: cargo build --release --locked -p tinbox-agent -p tinbox-engine"
@@ -111,6 +126,7 @@ done
 
 [ -n "$output" ] || output="$here/out/tinbox-box-$version.raw"
 mkdir -p "$(dirname "$output")"
+[ -z "$stick" ] || mkdir -p "$(dirname "$stick")"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tinbox-disk.XXXXXXXX")
 cleanup() {
@@ -120,6 +136,10 @@ cleanup() {
   esac
 }
 trap cleanup EXIT
+# systemd-repart is told where the stick's files lie in a line that a space or a colon ends.
+case $work in
+*[[:space:]:]*) fail "the folder to build in ($work) has a space or a colon in its name: set TMPDIR to one without" ;;
+esac
 
 say "What the disk is given on top of mkosi.extra/: the two programs as built here"
 extra="$work/extra"
@@ -151,12 +171,70 @@ as_root mv "$work/out/tinbox-box.raw" "$output"
 as_root chown "$(id -u)" "$output"
 printf 'a disk of %s, of which %s are written: %s\n' \
   "$(du --apparent-size --human-readable "$output" | cut -f1)" "$(du --human-readable "$output" | cut -f1)" "$output"
+sum=""
+if [ "$trial" = no ] || [ -n "$stick" ]; then
+  # To know a copy of it by, wherever it is taken, and what an installer holds a box's
+  # disk to.
+  sum=$(sha256sum "$output" | cut -d' ' -f1)
+fi
 if [ "$trial" = no ]; then
-  # To know a copy of it by, wherever it is taken.
-  printf 'sha256 %s\n' "$(sha256sum "$output" | cut -d' ' -f1)"
+  printf 'sha256 %s\n' "$sum"
   if [ -n "$cloud" ]; then
     printf 'A box from this disk asks for the code of %s\n' "$cloud"
   else
     printf "A box from this disk asks where its Tinbox is, and for the web app's code\n"
   fi
+fi
+
+if [ -n "$stick" ]; then
+  say "The stick that puts this disk on a machine"
+  # The system's own GRUB, kernel and initrd, as its build laid them beside the disk.
+  parts="$work/out/stick"
+  for part in BOOTX64.EFI vmlinuz initrd.img; do
+    [ -s "$parts/$part" ] ||
+      fail "mkosi left no $part for the stick (mkosi.finalize.chroot lays it beside the disk)"
+  done
+  tree="$work/stick"
+  install -D -m 0644 "$parts/BOOTX64.EFI" "$tree/EFI/BOOT/BOOTX64.EFI"
+  install -D -m 0644 "$here/stick/grub.cfg" "$tree/EFI/BOOT/grub.cfg"
+  install -D -m 0644 "$here/stick/README.txt" "$tree/README.txt"
+  install -D -m 0644 "$parts/vmlinuz" "$tree/tinbox/vmlinuz"
+  install -D -m 0644 "$parts/initrd.img" "$tree/tinbox/initrd.img"
+  "$zstd" --quiet -T0 -10 "$output" -o "$tree/tinbox/disk.zst"
+  packed=$(stat --format %s "$tree/tinbox/disk.zst")
+  # The stick's file system is FAT: every machine's firmware reads it, and no file on it
+  # is 4 GiB or more.
+  [ "$packed" -lt 4294967295 ] ||
+    fail "the packed disk is $packed bytes, and a stick holds no file of 4 GiB or more"
+  # What the installer reads before it offers anything (mkosi.extra/usr/lib/tinbox/installer).
+  {
+    printf 'version %s\n' "$version"
+    printf 'bytes %s\n' "$(stat --format %s "$output")"
+    printf 'sha256 %s\n' "$sum"
+    [ -z "$cloud" ] || printf 'cloud %s\n' "$cloud"
+  } >"$tree/tinbox/disk.txt"
+  (cd "$tree" && find . ! -type d | sort)
+
+  # One partition for all of it, with room to spare, and never under half a gibibyte: a
+  # smaller one is not FAT32 to every firmware (mkosi.extra/usr/lib/repart.d/10-esp.conf).
+  size=$(($(du --summarize --apparent-size --block-size=1M "$tree" | cut -f1) + 64))
+  [ "$size" -ge 512 ] || size=512
+  mkdir "$work/stick.repart.d"
+  cat >"$work/stick.repart.d/10-stick.conf" <<DEFINITION
+[Partition]
+Type=esp
+Label=tinbox-stick
+Format=vfat
+CopyFiles=$tree:/
+SizeMinBytes=${size}M
+SizeMaxBytes=${size}M
+DEFINITION
+  as_root "$repart" --empty=create --size=auto --dry-run=no --offline=yes \
+    --seed=3b1c6f0a-92d4-4e7b-8a15-6d0e4c2f7b93 --definitions="$work/stick.repart.d" "$work/stick.img"
+  [ -s "$work/stick.img" ] || fail "systemd-repart left no stick at $work/stick.img"
+  as_root mv "$work/stick.img" "$stick"
+  as_root chown "$(id -u)" "$stick"
+  printf 'a stick of %s: %s\n' "$(du --apparent-size --human-readable "$stick" | cut -f1)" "$stick"
+  printf 'sha256 %s\n' "$(sha256sum "$stick" | cut -d' ' -f1)"
+  printf 'Written to a USB stick as it is, it puts system %s on the machine started from it\n' "$version"
 fi

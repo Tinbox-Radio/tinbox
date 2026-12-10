@@ -4,8 +4,10 @@
 //! The script is the one way a disk is made, for a box and for the trial
 //! (`box/image/try.sh` builds through it), so what CI tries is what a box gets, but for
 //! the start-up test, which only the trial's disk may hold: a system with it switches
-//! itself off when the test has run. The real mkosi, and a machine started from what it
-//! built, is the trial itself.
+//! itself off when the test has run. With `--stick` it also leaves the stick that puts
+//! the disk on a machine, made here by stand-ins for zstd and systemd-repart that write
+//! down what they were handed. The real mkosi, a real stick, and a machine started from
+//! what they built, is the trial itself.
 
 #![allow(
     clippy::panic,
@@ -44,7 +46,8 @@ fn said(output: &Output) -> String {
     )
 }
 
-/// A machine that builds: the two programs as if built, and stand-ins for mkosi and sudo.
+/// A machine that builds: the two programs as if built, and stand-ins for mkosi, sudo,
+/// zstd and systemd-repart.
 struct Builder {
     scratch: Scratch,
 }
@@ -69,15 +72,48 @@ impl Builder {
              (cd \"$extra\" && find . ! -type d -printf '%M %P %l\\n' | sort -k 2) > \"$TEST_NOTES/given\"\n\
              cat \"$extra/usr/lib/tinbox/cloud\" > \"$TEST_NOTES/cloud\" 2>/dev/null\n\
              mkdir -p \"$out\" && printf 'a disk' > \"$out/tinbox-box.raw\"\n\
+             mkdir -p \"$out/stick\"\n\
+             for part in ${TEST_MKOSI_LEAVES-BOOTX64.EFI vmlinuz initrd.img}; do\n\
+             printf '%s' \"the system's $part, \" > \"$out/stick/$part\"\n\
+             done\n\
              exit \"${TEST_MKOSI_ENDS:-0}\"",
         );
         // Whoever runs the tests is allowed everything they do here.
         program(&bin.join("sudo"), "exec \"$@\"");
+        // Packs by saying that it did.
+        program(
+            &bin.join("zstd"),
+            "printf '%s\\n' \"$@\" > \"$TEST_NOTES/zstd.words\"\n\
+             { printf 'packed: '; cat \"$4\"; } > \"$6\"",
+        );
+        // Writes down its words, what it was told to make, and every file it was handed
+        // for the stick, then leaves a stick where systemd-repart does.
+        program(
+            &bin.join("systemd-repart"),
+            "printf '%s\\n' \"$@\" > \"$TEST_NOTES/repart.words\"\n\
+             for word; do\n\
+             case $word in --definitions=*) told=${word#--definitions=} ;; esac\n\
+             last=$word\n\
+             done\n\
+             cat \"$told\"/*.conf > \"$TEST_NOTES/repart.told\"\n\
+             tree=$(sed -n 's/^CopyFiles=\\(.*\\):\\/$/\\1/p' \"$told\"/*.conf)\n\
+             (cd \"$tree\" && find . ! -type d -printf '%M %P\\n' | sort -k 2) > \"$TEST_NOTES/stick.holds\"\n\
+             cp \"$tree/tinbox/disk.txt\" \"$TEST_NOTES/stick.disk.txt\"\n\
+             cp \"$tree/EFI/BOOT/grub.cfg\" \"$TEST_NOTES/stick.grub.cfg\"\n\
+             cat \"$tree/EFI/BOOT/BOOTX64.EFI\" \"$tree/tinbox/vmlinuz\" \"$tree/tinbox/initrd.img\" \
+             \"$tree/tinbox/disk.zst\" > \"$TEST_NOTES/stick.parts\"\n\
+             printf 'a stick' > \"$last\"\n\
+             exit \"${TEST_REPART_ENDS:-0}\"",
+        );
         Self { scratch }
     }
 
     fn disk(&self) -> PathBuf {
         self.scratch.join("made/disk.raw")
+    }
+
+    fn stick(&self) -> PathBuf {
+        self.scratch.join("made/stick.img")
     }
 
     fn command(&self, words: &[&str]) -> Command {
@@ -168,6 +204,9 @@ fn a_boxs_disk_is_given_the_two_programs_and_nothing_of_the_trial() {
     let sum = sum.split_whitespace().next().unwrap();
     assert!(shown.contains(&format!("sha256 {sum}\n")), "{shown}");
     assert!(shown.contains("asks where its Tinbox is"));
+    // No stick was asked for, and none was made.
+    assert_eq!(builder.note("repart.words"), None);
+    assert_eq!(builder.note("zstd.words"), None);
 }
 
 #[test]
@@ -225,7 +264,11 @@ fn only_the_trials_disk_holds_the_test_and_the_trial_builds_as_a_box_is_built() 
     // The trial has no way of its own to make a disk: it asks this script, and hands
     // on what it was given for mkosi.
     let trial = read(&image("try.sh"));
-    assert!(trial.contains("\"$here/build.sh\" --trial --output \"$disk\" -- \"$@\""));
+    assert!(
+        trial.contains(
+            "\"$here/build.sh\" --trial --output \"$built\" --stick \"$stick\" -- \"$@\""
+        )
+    );
     assert!(!trial.contains("mkosi\" --directory"));
     assert!(!trial.contains("--extra-tree"));
 }
@@ -311,4 +354,162 @@ fn nothing_is_built_without_the_programs_and_a_build_that_fails_leaves_no_disk()
     // And what it built in is gone all the same.
     let words = builder.note("mkosi.words").unwrap();
     assert!(!Path::new(&words[3]).parent().unwrap().exists());
+}
+
+/// SHA-256 of a file, as `sha256sum` says it.
+fn sum_of(path: &Path) -> String {
+    let sum = Command::new("sha256sum").arg(path).output().unwrap();
+    String::from_utf8_lossy(&sum.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_stick_holds_the_systems_own_start_and_the_disk_with_what_it_is() {
+    let builder = Builder::new("build-stick");
+    let stick = builder.stick();
+    let output = builder.build(&["--stick", stick.to_str().unwrap(), "--cloud", CLOUD]);
+    assert!(output.status.success(), "{}", said(&output));
+    let work = Path::new(&builder.note("mkosi.words").unwrap()[3])
+        .parent()
+        .unwrap()
+        .to_owned();
+
+    // What the firmware starts and what GRUB starts are the system's own, as its build
+    // laid them beside the disk; the stick's GRUB reads the stick's own file; the disk
+    // is there packed; and the stick has nothing GRUB could take it for a Tinbox disk by.
+    assert_eq!(
+        builder.note("stick.holds").unwrap(),
+        [
+            "-rw-r--r-- EFI/BOOT/BOOTX64.EFI",
+            "-rw-r--r-- EFI/BOOT/grub.cfg",
+            "-rw-r--r-- README.txt",
+            "-rw-r--r-- tinbox/disk.txt",
+            "-rw-r--r-- tinbox/disk.zst",
+            "-rw-r--r-- tinbox/initrd.img",
+            "-rw-r--r-- tinbox/vmlinuz",
+        ]
+    );
+    assert_eq!(
+        read(&builder.scratch.join("stick.parts")),
+        "the system's BOOTX64.EFI, the system's vmlinuz, the system's initrd.img, packed: a disk"
+    );
+    assert_eq!(
+        read(&builder.scratch.join("stick.grub.cfg")),
+        read(&image("stick/grub.cfg"))
+    );
+    let disk = builder.disk();
+    assert_eq!(
+        builder.note("zstd.words").unwrap()[3..],
+        [
+            disk.to_str().unwrap(),
+            "-o",
+            work.join("stick/tinbox/disk.zst").to_str().unwrap()
+        ]
+    );
+    // What the installer holds a box's disk to is what the build says of the disk left here.
+    assert_eq!(
+        builder.note("stick.disk.txt").unwrap(),
+        [
+            format!("version {VERSION}"),
+            "bytes 6".to_owned(),
+            format!("sha256 {}", sum_of(&disk)),
+            format!("cloud {CLOUD}"),
+        ]
+    );
+
+    // One partition a machine's firmware starts from, by the name the installer knows
+    // the stick by, never too small for a firmware to read, and made as a file.
+    let told = builder.note("repart.told").unwrap();
+    assert_eq!(
+        told,
+        [
+            "[Partition]".to_owned(),
+            "Type=esp".to_owned(),
+            "Label=tinbox-stick".to_owned(),
+            "Format=vfat".to_owned(),
+            format!("CopyFiles={}:/", work.join("stick").display()),
+            "SizeMinBytes=512M".to_owned(),
+            "SizeMaxBytes=512M".to_owned(),
+        ]
+    );
+    let words = builder.note("repart.words").unwrap();
+    for needed in [
+        "--empty=create",
+        "--size=auto",
+        "--dry-run=no",
+        "--offline=yes",
+    ] {
+        assert!(words.contains(&needed.to_owned()), "{needed}: {words:?}");
+    }
+    assert!(words.contains(&format!(
+        "--definitions={}",
+        work.join("stick.repart.d").display()
+    )));
+
+    // The stick is left where it was asked for, with the disk, and is said with its own
+    // SHA-256; nothing else is left.
+    assert_eq!(read(&stick), "a stick");
+    assert_eq!(read(&disk), "a disk");
+    assert!(!work.exists(), "{} is left", work.display());
+    let shown = said(&output);
+    assert!(
+        shown.contains(&format!("sha256 {}\n", sum_of(&stick))),
+        "{shown}"
+    );
+    assert!(shown.contains(&format!("it puts system {VERSION} on the machine")));
+}
+
+#[test]
+fn the_trial_has_a_stick_too_and_a_stick_that_cannot_be_made_whole_is_not_left() {
+    // The trial's disk goes on its machine the way a box's does. It was built for no
+    // Tinbox, and its stick says none.
+    let builder = Builder::new("build-stick-trial");
+    let stick = builder.stick();
+    let output = builder.build(&["--trial", "--stick", stick.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(read(&stick), "a stick");
+    assert_eq!(builder.note("stick.disk.txt").unwrap().len(), 3);
+
+    // A build that left no kernel for the stick, and a stick that could not be put
+    // together: nothing is left where the stick was asked for.
+    for (leaves, repart_ends, says) in [
+        (
+            "BOOTX64.EFI initrd.img",
+            "0",
+            "mkosi left no vmlinuz for the stick",
+        ),
+        ("", "0", "mkosi left no BOOTX64.EFI for the stick"),
+        ("BOOTX64.EFI vmlinuz initrd.img", "1", ""),
+    ] {
+        let builder = Builder::new("build-stick-not");
+        let stick = builder.stick();
+        let disk = builder.disk();
+        let output = builder
+            .command(&[
+                "--output",
+                disk.to_str().unwrap(),
+                "--version",
+                VERSION,
+                "--stick",
+                stick.to_str().unwrap(),
+            ])
+            .env("TEST_MKOSI_LEAVES", leaves)
+            .env("TEST_REPART_ENDS", repart_ends)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{leaves:?} {repart_ends}");
+        assert!(said(&output).contains(says), "{}", said(&output));
+        assert!(!stick.exists(), "{leaves:?} {repart_ends}");
+        let words = builder.note("mkosi.words").unwrap();
+        assert!(!Path::new(&words[3]).parent().unwrap().exists());
+    }
+
+    // A stick's name is a value like the others.
+    let builder = Builder::new("build-stick-unnamed");
+    let output = builder.command(&["--stick"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(!builder.was_built());
 }

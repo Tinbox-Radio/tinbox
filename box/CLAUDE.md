@@ -57,10 +57,11 @@ With `--journal` every clip that goes on air and every clip that leaves it is wr
 agent to report.
 
 On a box both run as services of systemd, on fixed folders, and the engine plays into the box's
-own sound server: see "The box as a system". Build that system as the disk a box is given:
-`box/image/build.sh [--cloud https://...]` (needs mkosi and root for it). Build it and start a
-virtual machine from it, with its start-up test: `box/image/try.sh` (also needs QEMU with OVMF;
-CI's job "Box" runs it).
+own sound server: see "The box as a system". Build that system as the disk a box is given, and
+the USB stick that puts it on a machine: `box/image/build.sh [--cloud https://...] [--stick
+<file>]` (needs mkosi and root for it, zstd for a stick). Build both, make a virtual machine a
+box from the stick and start it from its disk, with its start-up test: `box/image/try.sh` (also
+needs QEMU with OVMF; CI's job "Box" runs it).
 
 ## The engine
 
@@ -467,22 +468,72 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   `image/build.sh` is the one way a disk is made: it lays the two programs in, tells mkosi
   what the system calls itself (`--image-version`: the day and the commit), and leaves the
   disk as one file. `--cloud https://...` writes `/usr/lib/tinbox/cloud` for the screen;
-  `--trial` adds the start-up test, and never goes with `--cloud`.
-  `crates/agent/tests/build_disk.rs` runs it against a stand-in for mkosi.
-  `image/try.sh` builds the disk through it (`--trial`) and switches a virtual machine
-  (QEMU with UEFI firmware, an NVMe disk, a network of its own, the chipset's watchdog) on
-  four times. The first start is from a disk a gibibyte larger than the one built, and ends
-  with the power cut while the engine is on air. The second runs the test again on what the
-  cut left, with what a box must still have then: its name, its log, what went on air, a
-  data partition that was mended. At its end the test makes the kernel stop for good; the
-  watchdog starts the machine again, and the test's third run must find that the start
-  before it ended in a hang. The third start is from a copy with nothing on its system
+  `--trial` adds the start-up test, and never goes with `--cloud`; `--stick <file>` also
+  leaves the stick (see the installer below).
+  `crates/agent/tests/build_disk.rs` runs it against stand-ins for mkosi, zstd and
+  systemd-repart.
+  `image/try.sh` builds the disk and the stick through it (`--trial`) and switches a virtual
+  machine (QEMU with UEFI firmware, an NVMe disk, a network of its own, the chipset's
+  watchdog, USB and a keyboard) on five times. The first time its disk is empty, a gibibyte
+  larger than the one built, and the machine starts from the stick: the trial reads the
+  installer on the serial port, types the word on the machine's keyboard (`sendkey` through
+  QEMU's monitor), takes the stick out when it is asked for, and the machine must start
+  again. From then on the system is only what the installer wrote. The first start from
+  that disk ends with the power cut while the engine is on air. The second has the stick
+  back in and first in line, and must start from the disk all the same; it runs the test
+  again on what the cut left, with what a box must still have then: its name, its log, what
+  went on air, a data partition that was mended. At its end the test makes the kernel stop
+  for good; the watchdog starts the machine again, past the stick once more, and the test's
+  third run must find that the start before it ended in a hang. The third start is from a copy with nothing on its system
   partition, the fourth from the disk with nothing on its data partition: each must say so
   and start the machine again by itself. CI's job "Box" does that for every
   change. The test is what a tried system starts for (`test/tinbox-startup-test.target` as
   its `default.target`); it and its units are given to a system that is being tried, never
   to a box (`system.rs` holds that too). A new rule for what a box does by itself starts
   with a line there.
+- A machine is made a box from a USB stick, at its own screen and keyboard (`image/README.md`,
+  "A stick for a box"):
+  - The stick (`build.sh --stick`) is one partition named `tinbox-stick`, FAT, made by
+    `systemd-repart`, never under half a gibibyte (a smaller one is not FAT32 to every
+    firmware). It holds the system's own GRUB file, kernel and initrd, which
+    `mkosi.finalize.chroot` lays beside the disk for it (`$OUTPUTDIR/stick`),
+    `image/stick/grub.cfg`, the disk packed by zstd (`tinbox/disk.zst`, under FAT's 4 GiB a
+    file) and `tinbox/disk.txt`: `version`, `bytes`, `sha256` and, for a disk built with
+    `--cloud`, `cloud`. A stick has no system of its own.
+  - The installer (`usr/lib/tinbox/installer`, POSIX sh) runs in the box's own initrd.
+    initramfs-tools reads `scripts/<word>` for the kernel's `boot=<word>`, so
+    `scripts/tinbox-install` is read only when the stick's GRUB says `boot=tinbox-install`:
+    its `mountroot` mounts nothing and hands the screen to the installer for good. The hook
+    `hooks/tinbox-install` lays the installer and its four tools (`dd`, `sha256sum`, `zstd`,
+    `blkdiscard`) into `/usr/lib/tinbox/tools`, a folder of their own: an initrd has small
+    tools under the same names, and which is found first differs from one distribution to
+    the next (Ubuntu's initrd has the small `dd` of klibc, and no `sha256sum` or `zstd`).
+  - It finds the stick by its partition's name in what the kernel says (`/sys/block/*/*/uevent`,
+    half a minute for it to appear), reads `disk.txt`, and offers only disks built into the
+    machine, one after the other: not the stick, nothing that can be taken out, nothing on
+    USB, nothing read-only or too small (those are named with the reason). It takes Enter,
+    `tinbox` and `off`, which every keyboard layout types alike, and writes nothing before
+    `tinbox`. Then: the disk is emptied (`blkdiscard`, where it can), the system written in
+    steps that are each on the disk before the next (`conv=fsync`), the kernel's memory of
+    it dropped, the same bytes read back and held to the stick's SHA-256. Only a disk that
+    held is called a box; then the stick is asked for, and the machine starts again once
+    the kernel no longer has it. What it says goes to the serial port too when the kernel
+    talks there, which is how the trial reads it.
+  - `image/stick/grub.cfg`: a machine with a Tinbox disk (known by `grubenv` on a disk's
+    first partition; the disks are tried by name, because `search` says "error" on a
+    machine without one) is started from that disk when nobody presses a key for ten
+    seconds, so a stick left in a box never keeps it off air; the installer is the second
+    entry there, and the only one, at once, on a machine without. Starting from the disk is
+    reading the disk's own `grub.cfg` with `root` and `prefix` set to it (`configfile`).
+    Handing over to the disk's GRUB file (`chainloader`) came back to the stick's menu for
+    ever on the trial's firmware. It uses no command the box's own two files do not, so the
+    one GRUB file serves both.
+  - `crates/agent/tests/install.rs` runs the installer against a made-up machine
+    (`TINBOX_INSTALL_ROOT` before `/sys`, `/dev`, `/proc` and `/run`; files for disks;
+    stand-ins for `mount`, `zstd`, `reboot`; the real `dd` and `sha256sum`) and holds the
+    hook and the initrd's script to it. `disk.rs` holds the stick's `grub.cfg` to the
+    box's, and `build_disk.rs` what `build.sh` lays on a stick. A change to what the
+    installer does starts with a test in `install.rs`.
 - A line that closes a service in (`ProtectSystem`, `PrivateNetwork`, the system call filter) is
   only taken away with the reason written next to it. The sound server and its session are not
   kept from the machine's devices yet (`PrivateDevices`, `DeviceAllow`): that needs a real sound
@@ -492,8 +543,9 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   they get, whatever the manual page of 1.4 says; PipeWire 1.0 and older took them as they were
   and do not know `--raw`. The start-up test finds a wrong command out: the sound server
   refuses the engine, and nothing arrives at the sink.
-- Not there yet: an installer on a USB stick (the disk is copied to a box by hand,
-  `image/README.md`), WireGuard and SSH, an address set by hand for a station without DHCP,
+- Not there yet: a keyboard other than a US one at the box's own screen (the web app's code
+  and an address come out wrong on a Belgian one; the installer's three words do not),
+  WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), the sound card by name with HDMI off and real-time priority tried on
   it, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
