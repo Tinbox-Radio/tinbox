@@ -3024,6 +3024,107 @@ test("ads: a client is added with a sector of their own, changed, put away and b
   await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveText(/^Advertisers\s*8$/);
 });
 
+test("ads: a client's spot is added from the library, spoken by another voice and taken away, by who sells the ads", async ({
+  page,
+}) => {
+  await adsAreBooked(page);
+  const list = `/o/${scene.org.slug}/s/dune/ads/advertisers`;
+  await page.goto(`${list}?show=idle`);
+  await signIn(page, scene.owner, scene.password);
+  await advertiserNames(page).filter({ hasText: "Petal and Stem" }).click();
+  await expect(heading(page, "Petal and Stem")).toBeVisible();
+  const about = page.getByRole("region", { name: "Petal and Stem", exact: true });
+  await expect(about).toContainText("Florists · No campaign yet · 0 spots");
+  const spots = page.getByRole("region", { name: "Spots", exact: true });
+  await expect(spots).toContainText("No spot yet");
+
+  // Nothing chosen: the form says what it needs, and nothing is sent.
+  await spots.getByRole("button", { name: "Add a spot" }).click();
+  const form = page.getByRole("form", { name: "Add a spot to Petal and Stem" });
+  const add = form.getByRole("button", { name: "Add the spot" });
+  await add.click();
+  await expect(form.getByRole("alert")).toHaveText(["Choose the item of the library that is their spot."]);
+  // The search finds a song too. That music is not sold is said as soon as it is chosen.
+  await search(form, "Spot").fill("paper boats");
+  const found = form.getByRole("list", { name: "Spot: what the search found" }).getByRole("button");
+  await expect(found).toHaveCount(1);
+  await found.click();
+  await expect(form.getByRole("alert")).toHaveText([
+    "Only a spot or a promo of the library can be a client's spot. This is a song.",
+  ]);
+  await form.getByRole("button", { name: "Choose another" }).click();
+  await search(form, "Spot: choose another").fill("flowers for");
+  await expect(found).toHaveCount(1);
+  await found.click();
+  await expect(form).toContainText("Spot · 0:20");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  // No spot of the organisation names who speaks it yet, so the field names nobody.
+  await expect(form).toContainText("Who speaks it. A campaign can keep spots with one voice out of the same break.");
+  await field(form, "Voice").fill("Ada");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "spot-add-light");
+  await add.click();
+  await expect(form).toHaveCount(0);
+
+  // It is theirs, in no campaign yet, and can be changed and taken away.
+  const theirs = rowsOf(page, "The spots of Petal and Stem");
+  await expect(theirs).toHaveText([/Flowers for mum\s*CP8\s*Ada\s*0:20\s*In no campaign\s*Change\s*Take away/]);
+  await expect(about).toContainText("Florists · No campaign yet · 1 spot");
+
+  // The form opens on who speaks it. Saved as it is, it sends nothing and closes.
+  const change = spots.getByRole("button", { name: "Change who speaks Flowers for mum" });
+  await change.click();
+  const voice = page.getByRole("form", { name: "Who speaks Flowers for mum" });
+  await expect(field(voice, "Voice")).toHaveValue("Ada");
+  await expect(voice).toContainText("Who speaks it, spelled as on the other spots (Ada).");
+  // While the form is open nothing else is offered.
+  await expect(spots.getByRole("button", { name: "Add a spot" })).toHaveCount(0);
+  await voice.getByRole("button", { name: "Save" }).click();
+  await expect(voice).toHaveCount(0);
+
+  // Another voice: on a phone and in the dark.
+  await change.click();
+  await field(voice, "Voice").fill("Noor");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "spot-voice-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "spot-voice-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await voice.getByRole("button", { name: "Save" }).click();
+  await expect(voice).toHaveCount(0);
+  await expect(theirs).toHaveText([/Flowers for mum\s*CP8\s*Noor\s*0:20\s*In no campaign/]);
+
+  // Taken away after a question that says what becomes of it.
+  const take = spots.getByRole("button", { name: "Take Flowers for mum away" });
+  await take.click();
+  const away = page.getByRole("region", { name: 'Take "Flowers for mum" away from Petal and Stem?' });
+  await expect(away).toContainText(
+    "It stays in the library and is nobody's spot until it is added to a client again. No campaign names it.",
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "spot-away-light");
+  await away.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(away).toHaveCount(0);
+  await take.click();
+  await away.getByRole("button", { name: "Take it away" }).click();
+  await expect(spots).toContainText("No spot yet");
+  await expect(about).toContainText("Florists · No campaign yet · 0 spots");
+
+  // A spot that a campaign names stays the client's: who speaks it can be said, and that is all.
+  await page.goto(list);
+  await advertiserNames(page).filter({ hasText: "Crumb and Crust" }).click();
+  await expect(heading(page, "Crumb and Crust")).toBeVisible();
+  await expect(spots.getByRole("button", { name: "Change who speaks Bakery spring" })).toBeVisible();
+  await expect(spots.getByRole("button", { name: /^Take / })).toHaveCount(0);
+  await expect(spots).toContainText("A spot that a campaign names stays the client's, also after the campaign is over");
+});
+
 test("ads: who has no part in the ads has the breaks, and no campaigns to read", async ({ page }) => {
   await adsAreBooked(page);
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);

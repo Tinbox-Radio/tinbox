@@ -206,6 +206,9 @@ export const adsRoutes = (deps: AppDeps) =>
         const done = await putSpot(tx, orgId, itemId, body, deps.now());
         if (done.outcome !== "done") {
           if (done.outcome === "not_found") return null;
+          if (done.outcome === "in_a_campaign") {
+            throw conflict("in_use", "A campaign of its advertiser plays this spot, so it stays theirs.");
+          }
           throw conflict("not_a_spot", "Only a spot or a promo from the library can be an advertiser's spot.");
         }
         // Another voice or another advertiser changes which spots it may share a break with.
