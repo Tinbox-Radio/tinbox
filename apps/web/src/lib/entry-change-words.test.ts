@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ScheduleEntry, ScheduleHour } from "../api/schedule.ts";
+import type { ScheduleEntry, ScheduleHour, Why } from "../api/schedule.ts";
 import {
   AGAIN_SAYING,
   entryActsOf,
@@ -22,6 +22,18 @@ const MINUTE = 60 * SECOND;
 const STARTS = "2026-12-08T13:00:00.000Z";
 const startsAt = Date.parse(STARTS);
 
+/** A pick's record as the generator leaves it; the first in line, with no rule in its way. */
+const picked = (over: Partial<Why> = {}): Why => ({
+  pool: 12,
+  rank: 0,
+  lastPlayedAt: null,
+  broken: [],
+  passedOver: [],
+  passedOverMore: 0,
+  nextInLine: [],
+  ...over,
+});
+
 const entry = (over: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   id: "entry_1",
   position: 0,
@@ -37,7 +49,7 @@ const entry = (over: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   durationMs: 4 * MINUTE,
   reserve: false,
   locked: false,
-  why: { broken: [] },
+  why: picked(),
   ...over,
 });
 

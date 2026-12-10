@@ -373,6 +373,7 @@ import {
   todayAt,
 } from "../lib/schedule-words.ts";
 import { addressProblem, streamChange, streamsWords, unheardWords } from "../lib/stream-words.ts";
+import { isPicked, whyTitle, whyWords, type WhyWords } from "../lib/why-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamWords } from "../lib/system-words.ts";
 import {
   blankDay,
@@ -518,6 +519,14 @@ const proofSaid = (report: Proof) =>
     row.code,
     [row.counts.planned, row.counts.aired, row.counts.missed, row.counts.unplanned, row.counts.pending].join(" "),
   ]);
+
+/** The labels of a pick's record, in the order the panel shows them. */
+const whyLabels = (words: WhyWords): string[] => words.facts.map((fact) => fact.label);
+/** What a pick's record says under one label. */
+const whyFact = (words: WhyWords, label: string): string | undefined =>
+  words.facts.find((fact) => fact.label === label)?.text;
+/** The first pick of the one hour a change answers with: its first song. */
+const firstPickOf = (view: Schedule) => view.hours[0]?.entries.find(isPicked);
 
 describe("the web app and the API", () => {
   let app: TestApp;
@@ -1310,6 +1319,87 @@ describe("the web app and the API", () => {
     );
     expect([started.status, started.code]).toEqual([409, "hour_started"]);
     expect((await failure(takeOutEntry(owner, scene.orgId, dune.id, onAir.id))).code).toBe("hour_started");
+  });
+
+  test("why a song was picked: its turn in the rotation, who would have played otherwise, and the song a rule passed over", async () => {
+    const [dune] = scene.stations;
+    if (!dune || programme === null) throw new Error("the scene has a station with a programme");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const zone = dune.timezone;
+    const at = [owner, scene.orgId, dune.id] as const;
+    // The Thursday again, at noon: two hours nobody changed, and none has started.
+    const far = dayFrom(todayAt(new Date(programme.hourStartsAt), zone), 3);
+    const day = await readScheduleDay(...at, far);
+    const [noon, after] = [day.hours[12], day.hours[13]];
+    if (noon === undefined || after === undefined) throw new Error("the day has an hour at noon and one after it");
+
+    // A title stays 65 minutes away from itself. The hour is generated with that rule, so every
+    // pick of it goes by the rotation as it stands now.
+    const rules = (await readProgramme(...at)).rules;
+    expect(rules.titleSeparationMin).toBe(0);
+    await saveRules(...at, { ...rules, titleSeparationMin: 65 });
+    const fresh = await regenerateHour(...at, noon.id);
+    const first = firstPickOf(fresh);
+    if (first === undefined) throw new Error("the hour has a pick");
+    // The first song of the hour had rested the longest of the station's songs that can play:
+    // nothing stood in its way, and the record names who would have played otherwise.
+    const words = whyWords(first, fresh, zone);
+    expect(whyTitle(first, fresh)).toBe("Why this song");
+    expect(words.said).toBe(itemSaid(fresh.items[first.itemId] ?? { title: "", artists: [] }));
+    expect(whyLabels(words)).toEqual(["Picked from", "Its turn", "Before this", "Rules"]);
+    expect(whyFact(words, "Picked from")).toBe("Hits and Gold: 23 items");
+    expect(whyFact(words, "Its turn")).toBe("First in line: it had rested the longest.");
+    expect(whyFact(words, "Before this")).toMatch(
+      /^Its last turn was on (Mon|Tue|Wed|Thu) \d+ \w+ \d{4} at \d\d:\d\d\.$/,
+    );
+    expect(whyFact(words, "Rules")).toBe("It broke none.");
+    expect(words.passedOver).toEqual([]);
+    expect(words.nextInLine).toHaveLength(3);
+    expect(words.nextInLine.every((other) => fresh.items[other.id] !== undefined && other.id !== first.itemId)).toBe(
+      true,
+    );
+    // Every pick of the hour has its record, and every item a record names has its title.
+    const picks = fresh.hours[0]?.entries.filter(isPicked) ?? [];
+    expect(picks.length).toBeGreaterThan(10);
+    const named = picks.flatMap((pick) => {
+      const told = whyWords(pick, fresh, zone);
+      return [told.said, ...told.passedOver.map((other) => other.said), ...told.nextInLine.map((other) => other.said)];
+    });
+    expect(named).not.toContain("An item that is no longer in the library");
+    // What a person put in an hour, the clock's own item, a bulletin and a break have no record.
+    expect(fresh.hours[0]?.entries.filter((entry) => !isPicked(entry)).map((entry) => entry.why)).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+
+    // The same song is put by hand at the start of the hour after: an hour later, so within the
+    // 65 minutes. Generated again, the hour passes it over and says which rule stopped it.
+    const opening = after.entries.find(isPicked);
+    if (opening === undefined) throw new Error("the hour after has a pick");
+    await changeEntry(...at, opening.id, { itemId: first.itemId });
+    const again = await regenerateHour(...at, noon.id);
+    const second = firstPickOf(again);
+    if (second === undefined) throw new Error("the hour has a pick");
+    expect(second.itemId).not.toBe(first.itemId);
+    const told = whyWords(second, again, zone);
+    expect(told.passedOver).toEqual([{ id: first.itemId, said: words.said, stopped: "Too close to the same title" }]);
+    expect(told.passedOverMore).toBeNull();
+    expect(whyFact(told, "Its turn")).toBe("Number 2 in line: 1 item had rested longer.");
+    expect(whyFact(told, "Rules")).toBe("It broke none.");
+    // The plan's badge still says that the pick itself met the rules.
+    const row = planRows(again.hours[0] ?? noon, again).find((line) => line.id === second.id);
+    expect(row?.checks.map((check) => check.word)).toContain("Rules met");
+
+    // Anyone who sees the station reads the same record.
+    const seen = (await readScheduleDay(viewer, scene.orgId, dune.id, far)).hours[12]?.entries.find(isPicked);
+    expect(seen?.why).toEqual(second.why);
+
+    // The station gets back the rules it had: no rule stands in the way of what the story plans next.
+    expect(await saveRules(...at, rules)).toEqual(rules);
   });
 
   test("the library: its items with the file behind each, by words, kind, category and what is wrong", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { retime } from "@tinbox/scheduler";
-import type { ScheduleEntry, ScheduleHour } from "../api/schedule.ts";
+import type { ScheduleEntry, ScheduleHour, Why } from "../api/schedule.ts";
 import type { SwapItem } from "./entry-change-words.ts";
 import {
   ADD_SAYING,
@@ -37,6 +37,18 @@ const STARTS = "2026-12-08T13:00:00.000Z";
 
 type Hour = Pick<ScheduleHour, "startsAt" | "entries" | "carryInMs" | "endsWith">;
 
+/** A pick's record as the generator leaves it; the first in line, with no rule in its way. */
+const picked = (over: Partial<Why> = {}): Why => ({
+  pool: 12,
+  rank: 0,
+  lastPlayedAt: null,
+  broken: [],
+  passedOver: [],
+  passedOverMore: 0,
+  nextInLine: [],
+  ...over,
+});
+
 const entry = (id: string, durationMs: number, over: Partial<ScheduleEntry> = {}): ScheduleEntry => ({
   id,
   position: 0,
@@ -52,7 +64,7 @@ const entry = (id: string, durationMs: number, over: Partial<ScheduleEntry> = {}
   durationMs,
   reserve: false,
   locked: false,
-  why: { broken: [] },
+  why: picked(),
   ...over,
 });
 

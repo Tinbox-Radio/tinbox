@@ -57,6 +57,21 @@
   next start takes over). An item that cannot play says so (`problems` of the reply). What is today
   and which hour is on air come from the browser's clock (`useNow`); the day is read once and
   again after a change (everything under `stationKey` is asked again).
+- Why this song (`WhyPick` of `src/routes/schedule.tsx`, `src/lib/why-words.ts`): every pick
+  of the generator has a "Why" button beside its badges, for anyone who sees the station and
+  in any hour, also one that is on air or over. It opens the pick's record in a row of its own
+  under the entry (one thing is open in an hour at a time, `Open`): what the slot picked from
+  and how many items that was, the pick's turn in the rotation (first in line, or how many
+  had rested longer; a reserve says that it comes from further down the line), its turn
+  before this one on the station's clock, the rules it broke when everything in line broke
+  one, that it was taken for its length (`fitted`), the items that had rested longer with
+  the rule that stopped each ("Passed over"), and who would have played otherwise ("Next in
+  line"). Only a pick for a slot has a record (`isPicked`): what a person placed, what the
+  clock names, a bulletin and a break have no button. The record is the generator's, of the
+  moment it picked: everything is said in the past, and the panel says that what changed in
+  the hour since is not in it (`WHY_NOTE`). The row's badges stay the judgement of the hour
+  as it lies now. The numbers of the rules are not in the record; the panel leads to the
+  Rules page.
 - What a station played (`src/routes/log.tsx`, `.../log?day=&hour=`): a day of the play log,
   its hours at the left and one hour play by play, for anyone who sees the station. It only
   reads (`logDayQuery`, the API's `log`): today is asked again every half minute, a day that
@@ -659,7 +674,9 @@
   the outage leaves, and one for what the quality page makes of it (it holds no count of the
   bulletins that are missing: the silent hour has the weather only when the bulletins tests
   ran before); the search test reads that first hour too, before the ads tests give the
-  station more spots; the ads tests come after the on-air ones, because
+  station more spots; the test of why a song was picked gives the first station a title
+  separation and takes it back, and leaves a song placed by hand in the sixth hour after
+  the one the story arranges; the ads tests come after the on-air ones, because
   from `ads` on every screen of the station's hours shows spots. A date a test reads on a
   screen is told from the story's today (`dayPlus`, `dateSaid`), never written out: the story
   starts on whichever Monday comes next. The tests share one organisation and run in order. Each screen is kept as a picture
@@ -760,6 +777,11 @@
   `breakTypes` and `categories` by id, and `problems`: the planned items that cannot play, by
   the judgement a day log is made with (`notPlayable`). A change by hand lays the hour out
   again but leaves its stored `warnings` as the generator wrote them.
+  A pick's entry says why it is there (`why`, `WhyJson`: the generator's `Why` as it was
+  stored, read through `whyJson`): `pool`, `rank`, `lastPlayedAt` (stored as the generator's
+  number, said as the wire says a moment), `broken`, `passedOver` (each with the `rule` that
+  stopped it), `passedOverMore`, `nextInLine` and `fitted`. The items it names are among the
+  reply's `items`. An entry nobody picked from a rotation says null.
 - Ads. The organisation's sectors, advertisers, spots and campaigns are under
   `/api/orgs/:orgId/ads` (`routes/ads.ts`, `services/ads.ts`); a station's breaks, placements and
   ad sources under `.../stations/:stationId/ads` (`routes/station-ads.ts`): `breaks`, `plan`,

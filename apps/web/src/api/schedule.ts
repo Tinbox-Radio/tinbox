@@ -21,6 +21,30 @@ export const Start = z.discriminatedUnion("kind", [
 ]);
 export type Start = z.infer<typeof Start>;
 
+/**
+ * Why this item: what the generator recorded when it picked it for a slot. It tells how the
+ * pick came about then, not how the hour lies now.
+ */
+export const Why = z.object({
+  /** How many items the slot could draw from. */
+  pool: z.number(),
+  /** Its place in the rotation: 0 had rested longest. */
+  rank: z.number(),
+  /** Its turn before this one, planned or played; null when it had none. */
+  lastPlayedAt: When.nullable(),
+  /** The rules it breaks because everything in line broke at least these. Normally none. */
+  broken: z.array(Rule),
+  /** What had rested longer and was passed over, each with the rule that stopped it. */
+  passedOver: z.array(z.object({ itemId: z.string(), rule: Rule })),
+  /** How many more were passed over than are listed. */
+  passedOverMore: z.number(),
+  /** What would have played otherwise: the next in line that broke no rule. */
+  nextInLine: z.array(z.string()),
+  /** Not the rotation's own pick, but one a little further down whose length fits the time before the next start. */
+  fitted: z.boolean().optional(),
+});
+export type Why = z.infer<typeof Why>;
+
 export const ScheduleEntry = z.object({
   id: z.string(),
   position: z.number(),
@@ -42,9 +66,8 @@ export const ScheduleEntry = z.object({
   reserve: z.boolean(),
   /** It stays when the hour is generated again. */
   locked: z.boolean(),
-  /** Why this item, for a pick: here only the rules it breaks. */
-  /** `fitted`: not the rotation's own pick, but one a little further down whose length fits the time before the next start. */
-  why: z.object({ broken: z.array(Rule), fitted: z.boolean().optional() }).nullable(),
+  /** Why this item, for a pick of the generator; null for what nobody picked from a rotation. */
+  why: Why.nullable(),
 });
 export type ScheduleEntry = z.infer<typeof ScheduleEntry>;
 
@@ -82,7 +105,7 @@ const Named = z.record(z.string(), z.object({ name: z.string() }));
 
 export const Schedule = z.object({
   hours: z.array(ScheduleHour),
-  /** Every item the hours name, by id. */
+  /** Every item the hours name, by id: also the ones a pick's record names. */
   items: z.record(
     z.string(),
     z.object({

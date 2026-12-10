@@ -23,8 +23,12 @@ const Entry = z.object({
     .object({
       pool: z.number(),
       rank: z.number(),
-      lastPlayedAt: z.number().nullable(),
+      lastPlayedAt: z.iso.datetime().nullable(),
       broken: z.array(z.string()),
+      passedOver: z.array(z.object({ itemId: z.string(), rule: z.string() })),
+      passedOverMore: z.number(),
+      nextInLine: z.array(z.string()),
+      fitted: z.literal(true).optional(),
     })
     .nullable(),
 });
@@ -268,8 +272,19 @@ describe("a station's schedule", () => {
         true,
       );
 
-      // Every pick says why, and every item an hour names comes with its title and artists.
-      expect(picks[0]?.why).toMatchObject({ pool: SONGS, rank: 0, lastPlayedAt: null, broken: [] });
+      // Every pick says why, and every item an hour names comes with its title and artists:
+      // also the ones that would have played otherwise.
+      expect(picks[0]?.why).toEqual({
+        pool: SONGS,
+        rank: 0,
+        lastPlayedAt: null,
+        broken: [],
+        passedOver: [],
+        passedOverMore: 0,
+        nextInLine: picks.slice(1, 4).map((entry) => entry.itemId ?? ""),
+      });
+      const others = picks.flatMap((entry) => entry.why?.nextInLine ?? []);
+      expect(others.every((id) => items[id] !== undefined)).toBe(true);
       const firstSong = picks[0]?.itemId ?? "";
       expect(songs).toContain(firstSong);
       const index = songs.indexOf(firstSong);
@@ -319,6 +334,20 @@ describe("a station's schedule", () => {
       // With no rules in the way, the song that rested longest plays: the songs take turns.
       expect(new Set(aired.slice(0, SONGS)).size).toBe(SONGS);
       expect(aired.every((id, index) => index < SONGS || id === aired[index - SONGS])).toBe(true);
+      // A pick says when it played before this, as the wire says a moment: the start of its turn before.
+      const turns = hours.flatMap((hour) =>
+        hour.entries.flatMap((entry) =>
+          entry.origin === "category" && entry.offsetMs !== null
+            ? [{ at: new Date(Date.parse(hour.startsAt) + entry.offsetMs).toISOString(), why: entry.why }]
+            : [],
+        ),
+      );
+      expect(turns).toHaveLength(48 * 19);
+      expect(turns.slice(0, SONGS).every((turn) => turn.why?.lastPlayedAt === null)).toBe(true);
+      expect(turns.slice(SONGS).map((turn) => turn.why?.lastPlayedAt)).toEqual(
+        turns.slice(0, -SONGS).map((turn) => turn.at),
+      );
+      expect(turns.every((turn) => turn.why?.rank === 0 && turn.why.pool === SONGS)).toBe(true);
     });
 
     test("generating again leaves the hours that have a schedule", async () => {

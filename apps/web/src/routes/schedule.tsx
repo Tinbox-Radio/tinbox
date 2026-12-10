@@ -99,6 +99,7 @@ import {
   type PlanRow,
 } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
+import { isPicked, WHY_NOTE, whyTitle, whyWords, type Picked, type WhyOther } from "../lib/why-words.ts";
 import { counted, errorWords, issueWords } from "../lib/words.ts";
 import { DayBar, dayInAddress } from "./day-bar.tsx";
 import { ItemPicker } from "./item-picker.tsx";
@@ -109,7 +110,9 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
  * What the station is planned to play: a day, its hours at the left, and one hour as the
- * generator laid it out, entry by entry, with what to look at before it plays.
+ * generator laid it out, entry by entry, with what to look at before it plays. Every pick of
+ * the generator says why it is there (`src/lib/why-words.ts`): what it was picked from, its
+ * turn in the rotation, what was passed over and what would have played otherwise.
  *
  * The API plans and this screen shows it. Who may programme the station can have a day without
  * a schedule generated, and in an hour that has not started have every pick made again, put
@@ -367,10 +370,11 @@ const toTheSecond = (at: number, timeZone: string): string => wallClock(new Date
 
 /**
  * What is open in an hour's panel: the question before it is generated again, the form that
- * adds an item, or under one of its entries the form that replaces it, the form that moves it
- * or the question before it is taken out.
+ * adds an item, or under one of its entries the form that replaces it, the form that moves it,
+ * the question before it is taken out, or why the generator picked it.
  */
-type Open = { what: "again" } | { what: "add" } | { what: OfEntry; id: string } | null;
+type Open = { what: "again" } | { what: "add" } | { what: OfEntry | "why"; id: string } | null;
+/** What only who may change the hour opens under an entry. */
 type OfEntry = "swap" | "move" | "out";
 
 /** The table's columns, for a row that takes its whole width. */
@@ -431,8 +435,12 @@ function Hour({
   // an entry that somebody else took out of the hour meanwhile.
   const asking = may && open?.what === "again";
   const adding = may && open?.what === "add";
-  const held = may && open !== null && "id" in open ? (entries.get(open.id) ?? null) : null;
-  const heldFor = held !== null && open !== null && "id" in open ? open.what : null;
+  const under = open !== null && "id" in open ? { what: open.what, entry: entries.get(open.id) ?? null } : null;
+  const heldFor = may && under !== null && under.what !== "why" ? under.what : null;
+  const held = heldFor === null ? null : (under?.entry ?? null);
+  // Why a pick is there is for everyone who sees the hour, whenever it plays.
+  const asked =
+    under !== null && under.what === "why" && under.entry !== null && isPicked(under.entry) ? under.entry : null;
   return (
     <Panel
       title={
@@ -580,6 +588,7 @@ function Hour({
                   const entry = entries.get(row.id);
                   const said = entrySaid(row, rows, timeZone);
                   const mine = held !== null && held.id === row.id ? heldFor : null;
+                  const why = asked !== null && asked.id === row.id ? asked : null;
                   return (
                     <Fragment key={row.id}>
                       <PlanLine
@@ -587,6 +596,15 @@ function Hour({
                         over={standing === "over"}
                         timeZone={timeZone}
                         open={mine}
+                        why={
+                          entry !== undefined && isPicked(entry)
+                            ? {
+                                said,
+                                open: why !== null,
+                                onToggle: () => start(why === null ? { what: "why", id: row.id } : null),
+                              }
+                            : undefined
+                        }
                         does={
                           may && entry !== undefined
                             ? {
@@ -641,6 +659,21 @@ function Hour({
                           </Cell>
                         </Row>
                       )}
+                      {why !== null && (
+                        <Row>
+                          <Cell colSpan={COLUMNS} className="bg-subtle p-0">
+                            <div className="sticky left-0 max-w-[100cqw]">
+                              <WhyPick
+                                entry={why}
+                                view={view}
+                                timeZone={timeZone}
+                                said={said}
+                                onClose={() => setOpen(null)}
+                              />
+                            </div>
+                          </Cell>
+                        </Row>
+                      )}
                     </Fragment>
                   );
                 })}
@@ -662,6 +695,14 @@ function Hour({
   );
 }
 
+/** The button of a pick that opens and closes why it is there. */
+interface EntryWhy {
+  /** What the entry goes by on its button. */
+  said: string;
+  open: boolean;
+  onToggle: () => void;
+}
+
 /** What who may change the hour can do to one of its entries. */
 interface EntryDoes {
   acts: EntryActs;
@@ -680,6 +721,7 @@ function PlanLine({
   timeZone,
   open = null,
   does,
+  why,
 }: {
   row: PlanRow;
   over: boolean;
@@ -687,11 +729,14 @@ function PlanLine({
   /** What is open under it: a form, or the question before it is taken out. */
   open?: OfEntry | null;
   does?: EntryDoes | undefined;
+  /** For a pick of the generator: the button that says why it is there. */
+  why?: EntryWhy | undefined;
 }) {
   const mark = markOf(row.content);
   const swapping = open === "swap";
+  const chosen = open !== null || why?.open === true;
   return (
-    <Row state={open !== null ? "selected" : over || row.startsAt === null ? "past" : undefined}>
+    <Row state={chosen ? "selected" : over || row.startsAt === null ? "past" : undefined}>
       <Cell>{row.startsAt !== null && <Mono>{toTheSecond(row.startsAt, timeZone)}</Mono>}</Cell>
       <Cell>
         <span className="flex items-center gap-2">
@@ -712,12 +757,23 @@ function PlanLine({
         {row.lengthMs > 0 && <Mono>{lengthWords(row.lengthMs)}</Mono>}
       </Cell>
       <Cell>
-        <span className="flex flex-wrap gap-1 py-1">
+        <span className="flex flex-wrap items-center gap-1 py-1">
           {row.checks.map((check) => (
             <Badge key={check.word} tone={check.tone}>
               {check.word}
             </Badge>
           ))}
+          {why !== undefined && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-expanded={why.open}
+              aria-label={`Why ${why.said}`}
+              onClick={why.onToggle}
+            >
+              Why
+            </Button>
+          )}
         </span>
       </Cell>
       {does !== undefined && (
@@ -761,6 +817,102 @@ function EntryButtons({ does, swapping, className }: { does: EntryDoes; swapping
         </Menu>
       )}
     </span>
+  );
+}
+
+/**
+ * Why the generator picked this item for its slot, as it recorded it then: what it was picked
+ * from, its turn in the rotation, what was passed over and what would have played otherwise.
+ */
+function WhyPick({
+  entry,
+  view,
+  timeZone,
+  said,
+  onClose,
+}: {
+  entry: Picked;
+  view: Schedule;
+  timeZone: string;
+  /** What the entry goes by on its buttons. */
+  said: string;
+  onClose: () => void;
+}) {
+  const params = stationRoute.useParams();
+  const words = whyWords(entry, view, timeZone);
+  return (
+    <section className="flex max-w-170 flex-col gap-4 p-4" aria-label={`Why ${said}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 className="m-0 text-body font-semibold">{whyTitle(entry, view)}</h3>
+          <p className="m-0 wrap-anywhere text-text-secondary">{words.said}</p>
+        </div>
+        <Button size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
+        {words.facts.map((fact) => (
+          <Fragment key={fact.label}>
+            <dt className="text-text-secondary">{fact.label}</dt>
+            <dd className="m-0 min-w-0 wrap-anywhere">{fact.text}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {words.passedOver.length > 0 && (
+        <WhyOthers
+          title="Passed over"
+          note="These had rested longer. A rule stopped each of them."
+          others={words.passedOver}
+          more={words.passedOverMore}
+        />
+      )}
+      {words.nextInLine.length > 0 && (
+        <WhyOthers
+          title="Next in line"
+          note="These would have played otherwise."
+          others={words.nextInLine}
+          more={null}
+        />
+      )}
+      <p className="m-0 text-label font-normal text-text-muted">
+        {WHY_NOTE} What the generator goes by is on the{" "}
+        <Link to="/o/$org/s/$station/rules" params={params}>
+          Rules
+        </Link>{" "}
+        page.
+      </p>
+    </section>
+  );
+}
+
+/** The other items a pick's record names, in its order. */
+function WhyOthers({
+  title,
+  note,
+  others,
+  more,
+}: {
+  title: string;
+  note: string;
+  others: readonly WhyOther[];
+  /** "and 3 more", when the record lists fewer than there were. */
+  more: string | null;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h4 className="m-0 text-body font-medium">{title}</h4>
+      <p className="m-0 text-text-secondary">{note}</p>
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label={title}>
+        {others.map((other) => (
+          <li key={other.id} className="wrap-anywhere">
+            {other.said}
+            {other.stopped !== null && <span className="text-text-muted"> · {other.stopped}</span>}
+          </li>
+        ))}
+        {more !== null && <li className="text-text-muted">{more}</li>}
+      </ul>
+    </div>
   );
 }
 
