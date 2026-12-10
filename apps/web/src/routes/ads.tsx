@@ -88,6 +88,9 @@ export const adsBreaksRoute = createRoute({
 
 export const ADS = "/o/$org/s/$station/ads";
 export const CAMPAIGNS = "/o/$org/s/$station/ads/campaigns";
+export const CAMPAIGN = "/o/$org/s/$station/ads/campaigns/$campaignId";
+export const ADVERTISERS = "/o/$org/s/$station/ads/advertisers";
+export const ADVERTISER = "/o/$org/s/$station/ads/advertisers/$advertiserId";
 /** Who holds this in the organisation sees whose spots these are, and what is booked for whom. */
 export const SEE_CLIENTS = "ads.view";
 
@@ -112,8 +115,9 @@ export function AdsPages({ station }: { station: Station }) {
     book.data === undefined
       ? null
       : campaignsAt(book.data.campaigns, station.id).filter((campaign) => !isOver(campaign)).length;
+  const clients = book.data === undefined ? null : book.data.advertisers.filter((client) => !client.archived).length;
   return (
-    <Tabs aria-label="Breaks and campaigns">
+    <Tabs aria-label="The pages of Ads">
       <Tab asChild>
         <Link to={ADS} params={params} activeOptions={ANY_BREAK}>
           Breaks
@@ -123,6 +127,12 @@ export function AdsPages({ station }: { station: Station }) {
         <Link to={CAMPAIGNS} params={params}>
           Campaigns
           {live !== null && <Mono className="font-normal text-text-muted">{live}</Mono>}
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={ADVERTISERS} params={params}>
+          Advertisers
+          {clients !== null && <Mono className="font-normal text-text-muted">{clients}</Mono>}
         </Link>
       </Tab>
     </Tabs>

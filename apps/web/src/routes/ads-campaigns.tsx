@@ -66,7 +66,7 @@ import { lengthWords } from "../lib/on-air-words.ts";
 import { dayFrom, hourInAddress, todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
-import { ADS, AdsPages, CAMPAIGNS, LOOK_EVERY_MS, SEE_CLIENTS, adsRoute } from "./ads.tsx";
+import { ADS, ADVERTISER, AdsPages, CAMPAIGN, CAMPAIGNS, LOOK_EVERY_MS, SEE_CLIENTS, adsRoute } from "./ads.tsx";
 import { dayInAddress } from "./day-bar.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
@@ -106,10 +106,8 @@ export const adsCampaignRoute = createRoute({
   component: CampaignScreen,
 });
 
-const CAMPAIGN = "/o/$org/s/$station/ads/campaigns/$campaignId";
-
 /** The way back to the Ads screen, as a step of the trail. */
-function AdsStep() {
+export function AdsStep() {
   const params = stationRoute.useParams();
   return (
     <Link to={ADS} params={params}>
@@ -119,12 +117,12 @@ function AdsStep() {
 }
 
 /** What somebody reads who may not see what is booked: the breaks are theirs, the clients are not. */
-function NotYours() {
+export function NotYours({ what }: { what: "Campaigns" | "Advertisers" }) {
   const params = stationRoute.useParams();
   return (
     <Panel>
       <EmptyState
-        title="Campaigns are not yours to see"
+        title={`${what} are not yours to see`}
         action={
           <Button asChild>
             <Link to={ADS} params={params}>
@@ -160,7 +158,7 @@ function CampaignsScreen() {
     <StationScreen station={station} steps={[<AdsStep key="ads" />, "Campaigns"]}>
       <AdsPages station={station} />
       {!sees ? (
-        <NotYours />
+        <NotYours what="Campaigns" />
       ) : book.data === undefined || programme.data === undefined || week.data === undefined ? (
         failed === null ? (
           <p className="m-0 text-text-muted">Reading the campaigns…</p>
@@ -319,8 +317,8 @@ function Campaigns({
   );
 }
 
-/** How a campaign stands, as badges: its state, and that it ends soon. */
-function State({ state }: { state: CampaignState }) {
+/** How a campaign or a client stands, as badges: the state, and that it ends soon. */
+export function State({ state }: { state: CampaignState }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
       <Badge tone={state.tone}>{state.word}</Badge>
@@ -329,8 +327,11 @@ function State({ state }: { state: CampaignState }) {
   );
 }
 
-/** A campaign in the list. Its name opens it. */
-function CampaignLine({ row }: { row: CampaignRow }) {
+/**
+ * A campaign in a list. Its name opens it. A list of one client's campaigns does not say the
+ * client again (`ofOne`), and says where a campaign plays that asks nothing of this station.
+ */
+export function CampaignLine({ row, ofOne = false }: { row: CampaignRow; ofOne?: boolean }) {
   const params = stationRoute.useParams();
   return (
     <Row>
@@ -339,10 +340,12 @@ function CampaignLine({ row }: { row: CampaignRow }) {
           <Link to={CAMPAIGN} params={{ ...params, campaignId: row.id }} className="wrap-anywhere">
             {row.name}
           </Link>
-          <span className="text-label font-normal wrap-anywhere text-text-muted">
-            <span>{row.client.name}</span>
-            {row.client.sector !== null && <span> · {row.client.sector}</span>}
-          </span>
+          {!ofOne && (
+            <span className="text-label font-normal wrap-anywhere text-text-muted">
+              <span>{row.client.name}</span>
+              {row.client.sector !== null && <span> · {row.client.sector}</span>}
+            </span>
+          )}
           {row.notes.length > 0 && (
             <span className="flex flex-wrap gap-1 pt-0.5">
               {row.notes.map((note) => (
@@ -357,7 +360,7 @@ function CampaignLine({ row }: { row: CampaignRow }) {
       <Cell className="max-lg:hidden">{row.spots}</Cell>
       <Cell className="max-md:hidden">
         {row.rules.length === 0 ? (
-          <span className="text-text-muted">Nothing yet</span>
+          <span className="text-text-muted">{row.elsewhere ?? "Nothing yet"}</span>
         ) : (
           <span className="flex flex-col gap-1 py-1">
             {row.rules.map((rule) => (
@@ -407,7 +410,7 @@ function CampaignScreen() {
     <StationScreen station={station} steps={[<AdsStep key="ads" />, all, campaign?.name ?? "Campaign"]}>
       <AdsPages station={station} />
       {!sees ? (
-        <NotYours />
+        <NotYours what="Campaigns" />
       ) : book.data === undefined || programme.data === undefined ? (
         failed === null ? (
           <p className="m-0 text-text-muted">Reading the campaign…</p>
@@ -445,11 +448,11 @@ function CampaignScreen() {
   );
 }
 
-function Facts({ children }: { children: ReactNode }) {
+export function Facts({ children }: { children: ReactNode }) {
   return <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">{children}</dl>;
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
       <dt className="text-text-secondary">{label}</dt>
@@ -473,6 +476,7 @@ function OneCampaign({
   today: string;
 }) {
   const home = useOrgHome();
+  const params = stationRoute.useParams();
   const client = clientWords(campaign, names);
   const notes = campaignNotes(campaign, names);
   const rules = rulesAt(campaign, station.id);
@@ -499,7 +503,13 @@ function OneCampaign({
           <Facts>
             <Fact label="Client">
               <span className="flex flex-wrap items-center gap-2">
-                <span>{client.name}</span>
+                {names.advertisers.has(campaign.advertiserId) ? (
+                  <Link to={ADVERTISER} params={{ ...params, advertiserId: campaign.advertiserId }}>
+                    {client.name}
+                  </Link>
+                ) : (
+                  <span>{client.name}</span>
+                )}
                 {client.archived && <Badge>Put away</Badge>}
               </span>
             </Fact>

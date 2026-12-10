@@ -1416,7 +1416,7 @@ test("ads: a station whose hours have no break says so", async ({ page }) => {
 });
 
 /** The pages of the Ads screen, for who may see what is booked. */
-const adsPages = (page: Page) => page.getByRole("navigation", { name: "Breaks and campaigns" });
+const adsPages = (page: Page) => page.getByRole("navigation", { name: "The pages of Ads" });
 /** The list of campaigns, and the names in it from top to bottom. */
 const campaignsTable = (page: Page) => page.getByRole("table", { name: /^Campaigns: / });
 const campaignNames = (page: Page) => campaignsTable(page).locator("tbody").getByRole("row").getByRole("link");
@@ -1555,8 +1555,13 @@ test("ads: what is booked: the campaigns with whose they are, what they ask and 
 
   // The other station lists what is asked of it, and what is asked of no station yet.
   await page.goto(`/o/${scene.org.slug}/s/polder/ads/campaigns`);
-  await expect(campaignNames(page)).toHaveText(["Polder mornings", "Spring collection", "Back to school"]);
-  await expect(adsPages(page).getByRole("link", { name: /^Campaigns/ })).toHaveText(/^Campaigns\s*3$/);
+  await expect(campaignNames(page)).toHaveText([
+    "Reading week",
+    "Polder mornings",
+    "Spring collection",
+    "Back to school",
+  ]);
+  await expect(adsPages(page).getByRole("link", { name: /^Campaigns/ })).toHaveText(/^Campaigns\s*4$/);
   await expect(campaignRow(page, "Spring collection")).toContainText("2 a day · Any break");
   await expect(campaignRow(page, "Spring collection")).toContainText("08–17");
 });
@@ -1692,6 +1697,240 @@ test("ads: one campaign: its spots, what it asks hour by hour, and where its pla
   await expect(page.getByText("This campaign does not exist")).toBeVisible();
 });
 
+/** The list of clients, the names in it from top to bottom, and one client's line. */
+const advertisersTable = (page: Page) => page.getByRole("table", { name: /^Advertisers: / });
+const advertiserNames = (page: Page) => advertisersTable(page).locator("tbody tr > td:first-child").getByRole("link");
+const advertiserRow = (page: Page, name: string) =>
+  advertisersTable(page)
+    .getByRole("row")
+    .filter({ has: page.getByRole("link", { name, exact: true }) });
+
+test("ads: who the station sells to: the clients with what they have booked, and who has nothing booked", async ({
+  page,
+}) => {
+  const today = dayPlus(await adsAreBooked(page), -2);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
+  await signIn(page, scene.owner, scene.password);
+  // The page of the advertisers says how many there are, without who is put away.
+  const advertisers = adsPages(page).getByRole("link", { name: /^Advertisers/ });
+  await expect(advertisers).toHaveText(/^Advertisers\s*8$/);
+  await advertisers.click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/advertisers`);
+  await expect(heading(page, "Advertisers")).toBeVisible();
+  await expect(advertisers).toHaveAttribute("aria-current", "page");
+  await expect(adsPages(page).getByRole("link", { name: /^Campaigns/ })).not.toHaveAttribute("aria-current");
+  await expect(menu(page).getByRole("link", { name: "Ads", exact: true })).toHaveAttribute("aria-current", "page");
+
+  const numbers = page.getByRole("region", { name: "The advertisers in figures" });
+  await expect(numbers).toHaveText(/Advertisers\s*8\s*in 5 sectors/);
+  await expect(numbers).toHaveText(/Booked\s*6\s*6 on air now/);
+  const lastDay = dateSaid(dayPlus(today, 12), today);
+  await expect(numbers).toHaveText(new RegExp(`Ending soon\\s*1\\s*the first on ${lastDay}`));
+  await expect(numbers).toHaveText(/Nothing booked\s*2\s*1 never booked/);
+
+  // Who is on air first, whose booking ends soonest on top.
+  await expect(page.getByRole("radio", { name: /^Booked/ })).toBeChecked();
+  await expect(advertiserNames(page)).toHaveText([
+    "Tidewater Books",
+    "Café Luna",
+    "Crumb and Crust",
+    "Spoke and Saddle",
+    "Wheelhouse Cycles",
+    "Clearview Opticians",
+  ]);
+  // A client of the organisation that is heard at the other station alone: it runs, with no play here.
+  const books = advertiserRow(page, "Tidewater Books");
+  await expect(books).toContainText("Bookshops");
+  await expect(books).toContainText("Ilse Maes");
+  await expect(books).toContainText("059 55 01 77");
+  await expect(books.getByRole("link", { name: "Reading week", exact: true })).toBeVisible();
+  await expect(books.getByRole("cell").nth(3)).toHaveText("0");
+  await expect(books.getByRole("cell").nth(4)).toHaveText(lastDay);
+  await expect(books.getByText("Running", { exact: true })).toBeVisible();
+  await expect(books.getByText("Ends in 12 days", { exact: true })).toBeVisible();
+  const bakery = advertiserRow(page, "Crumb and Crust");
+  await expect(bakery).toContainText("Mila Claes");
+  await expect(bakery.getByRole("link", { name: "Fresh every morning", exact: true })).toBeVisible();
+  await expect(bakery).toContainText("and 1 more");
+  // One of its campaigns ends on Sunday, but the other runs on: nobody needs calling.
+  const saddle = advertiserRow(page, "Spoke and Saddle");
+  await expect(saddle).toContainText("Bike shops");
+  await expect(saddle.getByRole("link", { name: "Weekend rides", exact: true })).toBeVisible();
+  await expect(saddle.getByRole("cell").nth(3)).toHaveText("20");
+  await expect(saddle.getByRole("cell").nth(4)).toHaveText(dateSaid(dayPlus(today, 60), today));
+  await expect(saddle.getByText(/^Ends /)).toHaveCount(0);
+  // What stands in the way of a client's campaigns shows in its line.
+  const optician = advertiserRow(page, "Clearview Opticians");
+  await expect(optician).toContainText("No sector");
+  await expect(optician.getByText("2 campaigns to look at", { exact: true })).toBeVisible();
+  await expect(
+    advertiserRow(page, "Wheelhouse Cycles").getByText("1 campaign to look at", { exact: true }),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-advertisers-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-advertisers-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Which clients show is in the address.
+  await page.getByRole("radio", { name: /^Ending soon/ }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/advertisers?show=ending`);
+  await expect(advertiserNames(page)).toHaveText(["Tidewater Books"]);
+  await page.getByRole("radio", { name: /^Nothing booked/ }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/advertisers?show=idle`);
+  // Who was booked before, with the last day they were on air; then who never was.
+  await expect(advertiserNames(page)).toHaveText(["Seaside Minigolf", "Petal and Stem"]);
+  const minigolf = advertiserRow(page, "Seaside Minigolf");
+  await expect(minigolf).toContainText("Last: Summer season");
+  await expect(minigolf.getByRole("cell").nth(4)).toHaveText(dateSaid(dayPlus(today, -100), today));
+  await expect(minigolf.getByText("Nothing booked", { exact: true })).toBeVisible();
+  const florist = advertiserRow(page, "Petal and Stem");
+  await expect(florist).toContainText("Florists");
+  await expect(florist).toContainText("Ada Vos");
+  await expect(florist).toContainText("ada@petalandstem.test");
+  await expect(florist).toContainText("Never booked");
+  await shot(page, "ads-advertisers-idle-light");
+  await page.getByRole("radio", { name: /^All/ }).click();
+  await expect(advertiserNames(page)).toHaveCount(9);
+  // Who is put away comes last, and says so.
+  await expect(advertiserNames(page).last()).toHaveText("Harbour Lights Hotel");
+  await expect(advertiserRow(page, "Harbour Lights Hotel").getByText("Put away", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: /^All/ })).toBeChecked();
+  await expect(advertiserNames(page)).toHaveCount(9);
+  // An address that asks for nothing this page knows shows who has something booked.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers?show=everything`);
+  await expect(page.getByRole("radio", { name: /^Booked/ })).toBeChecked();
+  await expect(advertiserNames(page)).toHaveCount(6);
+
+  // On a phone the list keeps to the screen: a client, this week's plays and how it stands.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(books.getByText("Ends in 12 days", { exact: true })).toBeVisible();
+  await expect(books.getByText("Ilse Maes")).toBeHidden();
+  await noOverflow(page);
+  await shot(page, "ads-advertisers-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A client's campaign opens the campaign, which says where it plays.
+  await books.getByRole("link", { name: "Reading week", exact: true }).click();
+  await expect(heading(page, "Reading week")).toBeVisible();
+  await expect(page.getByText("It asks nothing of this station")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Rules" })).toContainText("Plays at Radio Polder.");
+
+  // The clients are the organisation's: the other station lists the same ones, with its own plays.
+  await page.goto(`/o/${scene.org.slug}/s/polder/ads/advertisers`);
+  await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveText(/^Advertisers\s*8$/);
+  await expect(advertiserNames(page)).toHaveCount(6);
+  await expect(advertiserNames(page).first()).toHaveText("Tidewater Books");
+});
+
+test("ads: one client: how to reach them, their campaigns wherever they play, and their spots", async ({ page }) => {
+  const today = dayPlus(await adsAreBooked(page), -2);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers`);
+  await signIn(page, scene.owner, scene.password);
+  await advertisersTable(page).getByRole("link", { name: "Crumb and Crust", exact: true }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/ads\/advertisers\/[a-z]+_[0-9a-z]+$/);
+  await expect(heading(page, "Crumb and Crust")).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveAttribute("aria-current", "page");
+
+  // Who they are and how to reach them.
+  const about = page.getByRole("region", { name: "Crumb and Crust", exact: true });
+  await expect(about.getByText("Running", { exact: true })).toBeVisible();
+  await expect(about).toContainText("Bakeries · 2 running · 1 over · 1 spot");
+  await expect(about).toContainText("Mila Claes");
+  await expect(about).toContainText("059 55 01 23");
+  await expect(about.getByRole("link", { name: "mila@crumbandcrust.test" })).toHaveAttribute(
+    "href",
+    "mailto:mila@crumbandcrust.test",
+  );
+  await expect(about).toContainText("Havenstraat 12");
+  await expect(about).toContainText("8400 Duinstad");
+  await expect(about).toContainText("BE 0000.000.097");
+  await expect(about).toContainText("C-1001");
+  await expect(about).toContainText("Jonas");
+  await expect(about).toContainText("Bakes through the night: call after ten.");
+
+  // Their campaigns wherever they play: what runs first, then what is over.
+  const theirs = rowsOf(page, "The campaigns of Crumb and Crust");
+  await expect(theirs.getByRole("link")).toHaveText(["Fresh every morning", "Polder mornings", "Harvest loaf"]);
+  await expect(theirs.nth(0)).toContainText("Bakery spring · 0:20");
+  await expect(theirs.nth(0)).toContainText("3 a day · After the news");
+  await expect(theirs.nth(0)).toContainText(runsSaid(today, dayPlus(today, 60)));
+  // A list of one client's campaigns does not say the client again.
+  await expect(theirs.nth(0)).not.toContainText("Crumb and Crust");
+  await expect(theirs.nth(1)).toContainText("Plays at Radio Polder");
+  await expect(theirs.nth(1).getByRole("cell").nth(3)).toHaveText("0");
+  await expect(theirs.nth(2).getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(rowsOf(page, "The spots of Crumb and Crust")).toHaveText([
+    /Bakery spring\s*CP1\s*0:20\s*In 2 campaigns/,
+  ]);
+
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-advertiser-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-advertiser-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A campaign opens from there, and its client's name leads back.
+  await theirs.getByRole("link", { name: "Polder mornings", exact: true }).click();
+  await expect(heading(page, "Polder mornings")).toBeVisible();
+  await expect(page.getByText("It asks nothing of this station")).toBeVisible();
+  await page
+    .getByRole("region", { name: "Polder mornings", exact: true })
+    .getByRole("link", { name: "Crumb and Crust", exact: true })
+    .click();
+  await expect(heading(page, "Crumb and Crust")).toBeVisible();
+
+  // A client of whom little is known, with a spot nobody sent the audio of.
+  await adsPages(page)
+    .getByRole("link", { name: /^Advertisers/ })
+    .click();
+  await advertisersTable(page).getByRole("link", { name: "Clearview Opticians", exact: true }).click();
+  await expect(heading(page, "Clearview Opticians")).toBeVisible();
+  const optician = page.getByRole("region", { name: "Clearview Opticians", exact: true });
+  await expect(optician).toContainText("1 running · 1 to come · 2 spots");
+  await expect(optician).toContainText("None, so it is kept apart from no other client");
+  await expect(optician).toContainText("Nobody is named");
+  const booked = rowsOf(page, "The campaigns of Clearview Opticians");
+  await expect(booked.getByRole("link")).toHaveText(["Two for one", "Spring collection"]);
+  await expect(booked.nth(0).getByText("No audio", { exact: true })).toBeVisible();
+  await expect(booked.nth(1).getByText(`Starts ${dateSaid(dayPlus(today, 21), today)}`, { exact: true })).toBeVisible();
+  // The spots a campaign plays, by their titles.
+  await expect(rowsOf(page, "The spots of Clearview Opticians")).toHaveText([
+    /New frames\s*CP6\s*0:20\s*In 1 campaign/,
+    /Two for one\s*CP5\s*No audio\s*0:35\s*In 2 campaigns/,
+  ]);
+
+  // A client that never had a campaign.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers?show=idle`);
+  await advertisersTable(page).getByRole("link", { name: "Petal and Stem", exact: true }).click();
+  const florist = page.getByRole("region", { name: "Petal and Stem", exact: true });
+  await expect(florist.getByText("Nothing booked", { exact: true })).toBeVisible();
+  await expect(florist).toContainText("Florists · No campaign yet · 0 spots");
+  await expect(florist).toContainText("Ada Vos");
+  await expect(page.getByText("No campaign yet", { exact: true })).toBeVisible();
+  await expect(page.getByText("No spot yet", { exact: true })).toBeVisible();
+
+  // On a phone the lists keep to the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers`);
+  await advertisersTable(page).getByRole("link", { name: "Crumb and Crust", exact: true }).click();
+  await expect(heading(page, "Crumb and Crust")).toBeVisible();
+  await expect(theirs).toHaveCount(3);
+  await noOverflow(page);
+  await shot(page, "ads-advertiser-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A client that is not this organisation's does not exist.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers/adv_00000000000000000000000000`);
+  await expect(page.getByText("This advertiser does not exist")).toBeVisible();
+});
+
 test("ads: who has no part in the ads has the breaks, and no campaigns to read", async ({ page }) => {
   await adsAreBooked(page);
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
@@ -1709,6 +1948,14 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await shot(page, "ads-campaigns-viewer-light");
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns/cmp_00000000000000000000000000`);
   await expect(page.getByText("Campaigns are not yours to see")).toBeVisible();
+  // Nor are the clients, in a list or one by one.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers`);
+  await expect(heading(page, "Advertisers")).toBeVisible();
+  await expect(page.getByText("Advertisers are not yours to see")).toBeVisible();
+  await expect(advertisersTable(page)).toHaveCount(0);
+  await expect(page.getByText(/Wheelhouse Cycles|Crumb and Crust|Tidewater Books|Mila Claes|059 55/)).toHaveCount(0);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers/adv_00000000000000000000000000`);
+  await expect(page.getByText("Advertisers are not yours to see")).toBeVisible();
   await page.getByRole("link", { name: "Open the breaks" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads`);
   await expect(breaksOfDay(page)).toBeVisible();

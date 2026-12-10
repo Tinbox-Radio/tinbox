@@ -673,10 +673,22 @@ export async function addAds(app: TestApp, scene: Scene, programme: Programme): 
     bakeries: await made("naming a sector", `${org}/ads/sectors`, { name: "Bakeries" }),
     bikes: await made("naming a sector", `${org}/ads/sectors`, { name: "Bike shops" }),
     eating: await made("naming a sector", `${org}/ads/sectors`, { name: "Cafés and restaurants" }),
+    books: await made("naming a sector", `${org}/ads/sectors`, { name: "Bookshops" }),
+    flowers: await made("naming a sector", `${org}/ads/sectors`, { name: "Florists" }),
   };
-  const client = (name: string, sectorId: string | null): Promise<string> =>
-    made(`adding the client ${name}`, `${org}/ads/advertisers`, { name, sectorId });
-  const bakery = await client("Crumb and Crust", sectors.bakeries);
+  const client = (name: string, sectorId: string | null, more: Record<string, string> = {}): Promise<string> =>
+    made(`adding the client ${name}`, `${org}/ads/advertisers`, { name, sectorId, ...more });
+  // The one client of whom everything is known.
+  const bakery = await client("Crumb and Crust", sectors.bakeries, {
+    reference: "C-1001",
+    contactName: "Mila Claes",
+    email: "mila@crumbandcrust.test",
+    phone: "059 55 01 23",
+    address: "Havenstraat 12\n8400 Duinstad",
+    vatNumber: "BE 0000.000.097",
+    accountManager: "Jonas",
+    notes: "Bakes through the night: call after ten.",
+  });
   const wheelhouse = await client("Wheelhouse Cycles", sectors.bikes);
   const saddle = await client("Spoke and Saddle", sectors.bikes);
   const cafe = await client("Café Luna", sectors.eating);
@@ -825,6 +837,31 @@ export async function addAds(app: TestApp, scene: Scene, programme: Programme): 
     spots: [{ itemId: bakerySpot }],
     rules: [{ stationId: second.id, spread: "every_hour", hours: everyDayAt(fromTo(7, 9)) }],
   });
+
+  // Four more clients, none of them heard at the first station: one whose only campaign ends
+  // within a fortnight, one whose last campaign is long over, one never booked, one put away.
+  const bookshop = await client("Tidewater Books", sectors.books, { contactName: "Ilse Maes", phone: "059 55 01 77" });
+  const readingSpot = await item("spot", "Reading week", 20 * SECOND, "CP7", true);
+  await send("saying whose spot it is", "PUT", `${org}/ads/spots/${readingSpot}`, { advertiserId: bookshop }, 200);
+  await book({
+    advertiserId: bookshop,
+    name: "Reading week",
+    startsOn: addDays(today, -8),
+    endsOn: addDays(today, 12),
+    spots: [{ itemId: readingSpot }],
+    rules: [{ stationId: second.id, playsPerDay: [3, 3, 3, 3, 3, 3, 3], hours: everyDayAt(fromTo(9, 18)) }],
+  });
+  const minigolf = await client("Seaside Minigolf", null);
+  await book({
+    advertiserId: minigolf,
+    name: "Summer season",
+    startsOn: addDays(today, -200),
+    endsOn: addDays(today, -100),
+    rules: [{ stationId: second.id, playsPerDay: [2, 2, 2, 2, 2, 4, 4], hours: everyDayAt(fromTo(10, 19)) }],
+  });
+  await client("Petal and Stem", sectors.flowers, { contactName: "Ada Vos", email: "ada@petalandstem.test" });
+  const hotel = await client("Harbour Lights Hotel", null);
+  await send("putting a client away", "PATCH", `${org}/ads/advertisers/${hotel}`, { archived: true }, 200);
 
   const day = addDays(today, 2);
   const ten = hoursOfDay(day, first.timezone).find((hour) => hour.hour === 10);
