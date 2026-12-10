@@ -294,6 +294,39 @@
   height: 6px;
 }
 
+/* ---------- Meter ---------- */
+.tb-meter-track {
+  position: relative;
+  height: var(--tb-space-2);
+  /* A shade darker than a progress track: an empty meter still has to read as a meter. */
+  background: var(--tb-hover);
+}
+.tb-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--tb-text);
+}
+.tb-meter-scale {
+  position: relative;
+  height: var(--tb-type-mono-line);
+  margin-top: var(--tb-space-1);
+  color: var(--tb-text-muted);
+  font-family: var(--tb-font-mono);
+  font-size: var(--tb-type-mono-size);
+  line-height: var(--tb-type-mono-line);
+  font-variant-numeric: tabular-nums;
+}
+.tb-meter-scale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.tb-meter-scale span[data-end="first"] {
+  transform: none;
+}
+.tb-meter-scale span[data-end="last"] {
+  transform: translateX(-100%);
+}
+
 /* ---------- Stats ---------- */
 .tb-stats {
   display: flex;
@@ -1069,4 +1102,155 @@
 }
 .tb-empty-action {
   margin-top: var(--tb-space-2);
+}
+
+/* ---------- Wall ---------- */
+/* A screen read from across a room: every size is a part of the screen it hangs on. */
+.tb-wall {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tb-wall-gap);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--tb-wall-pad);
+  background: var(--tb-ground);
+  font-size: var(--tb-wall-text-size);
+  line-height: var(--tb-wall-text-line);
+}
+.tb-wall-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tb-wall-gap);
+}
+.tb-wall-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tb-wall-nudge);
+  min-width: 0;
+}
+.tb-wall-name h1 {
+  font-size: var(--tb-wall-lead-size);
+  line-height: var(--tb-wall-lead-line);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.tb-wall-lights {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tb-wall-nudge);
+}
+.tb-wall-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0 var(--tb-wall-gap);
+  margin-left: auto;
+}
+.tb-wall-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tb-wall-nudge);
+  min-width: 0;
+  padding: var(--tb-wall-gap);
+  background: var(--tb-surface);
+  border: var(--tb-hairline) solid var(--tb-line);
+  border-radius: var(--tb-radius-panel);
+}
+.tb-wall-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--tb-wall-gap);
+  color: var(--tb-text-muted);
+  font-size: var(--tb-wall-label-size);
+  line-height: var(--tb-wall-label-line);
+  font-weight: var(--tb-wall-label-weight);
+}
+.tb-wall-part-title {
+  font-weight: 600;
+}
+.tb-wall-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tb-wall-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--tb-wall-gap);
+  min-width: 0;
+  padding: var(--tb-wall-nudge) 0;
+  border-top: var(--tb-hairline) solid var(--tb-line);
+}
+.tb-wall-list > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.tb-wall-list > li:last-child {
+  padding-bottom: 0;
+}
+/* The way off the wall is for whoever stands at the screen: as small as on any other screen. */
+.tb-wall-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tb-space-2) var(--tb-space-4);
+  color: var(--tb-text-muted);
+  font-size: var(--tb-type-label-size);
+  line-height: var(--tb-type-label-line);
+}
+/* What stands on a wall grows with it. */
+.tb-wall .tb-badge,
+.tb-wall .tb-live {
+  height: auto;
+  padding: 0.15em 0.55em;
+  font-size: var(--tb-wall-label-size);
+  line-height: var(--tb-wall-label-line);
+}
+.tb-wall .tb-live {
+  gap: 0.5em;
+}
+.tb-wall .tb-live::before {
+  width: 0.5em;
+  height: 0.5em;
+}
+.tb-wall .tb-mono {
+  font-size: inherit;
+}
+.tb-wall .tb-content-mark {
+  width: 0.6em;
+  height: 0.6em;
+}
+.tb-wall .tb-progress {
+  height: max(var(--tb-space-1), calc(0.4 * var(--tb-wall-unit)));
+  margin: max(var(--tb-space-1), calc(0.4 * var(--tb-wall-unit))) 0;
+}
+.tb-wall .tb-progress-mark {
+  top: calc(-1 * max(var(--tb-space-1), calc(0.4 * var(--tb-wall-unit))));
+  bottom: calc(-1 * max(var(--tb-space-1), calc(0.4 * var(--tb-wall-unit))));
+  width: max(2px, calc(0.15 * var(--tb-wall-unit)));
+}
+.tb-wall .tb-hour-bar-track {
+  height: max(var(--tb-space-3), calc(1.2 * var(--tb-wall-unit)));
+}
+.tb-wall .tb-hour-bar-now {
+  width: max(2px, calc(0.15 * var(--tb-wall-unit)));
+}
+.tb-wall .tb-meter-track {
+  height: max(var(--tb-space-2), calc(0.6 * var(--tb-wall-unit)));
+}
+.tb-wall .tb-hour-bar-scale,
+.tb-wall .tb-meter-scale {
+  height: calc(var(--tb-wall-label-size) * var(--tb-wall-label-line));
+  font-size: var(--tb-wall-label-size);
+  line-height: var(--tb-wall-label-line);
 }

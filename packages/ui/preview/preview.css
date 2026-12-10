@@ -93,3 +93,6 @@
 .pv-stage .tb-stage {
   min-height: 0;
 }
+.pv-wall .tb-wall {
+  min-height: 0;
+}

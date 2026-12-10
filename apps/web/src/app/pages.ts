@@ -50,6 +50,12 @@ export const STATION_PAGES: readonly StationPage[] = [
   },
 ];
 
+/**
+ * The wall screen: a station's screen for a screen that hangs in a studio. It stands outside
+ * the frame, so the sidebar does not list it: the On air screen leads to it.
+ */
+export const WALL_PAGE = "/o/$org/s/$station/wall";
+
 /** Where a station opens: on what it plays now. */
 export const FIRST_PAGE: StationPage["to"] = "/o/$org/s/$station/on-air";
 

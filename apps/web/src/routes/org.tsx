@@ -33,7 +33,7 @@ import {
 import type { OrgHome, Station } from "../api/orgs.ts";
 import { signOut, type Me, type OrgOfMine } from "../api/session.ts";
 import { useApi } from "../app/context.tsx";
-import { FIRST_PAGE, currentPage, pagesFor } from "../app/pages.ts";
+import { FIRST_PAGE, WALL_PAGE, currentPage, pagesFor } from "../app/pages.ts";
 import { orgQuery } from "../app/queries.ts";
 import { pickOrg, rememberOrg, rememberedOrg } from "../app/remember.ts";
 import { counted } from "../lib/words.ts";
@@ -113,6 +113,9 @@ function OrgFrame() {
   const station = home.stations.find((one) => one.slug === params.station) ?? null;
   // On a phone the menu is folded away, and folds again on the screen a link of it led to.
   const at = useLocation({ select: (location) => location.pathname });
+  // A wall screen is all of its screen: it stands without the frame.
+  const onTheWall = useMatches({ select: (matches) => matches.some((match) => match.fullPath === WALL_PAGE) });
+  if (onTheWall) return <Outlet />;
 
   return (
     <Frame

@@ -60,6 +60,29 @@
   --text-mono--line-height: var(--tb-type-mono-line);
   --text-mono--font-weight: var(--tb-type-mono-weight);
 
+  /* A wall screen's own sizes: text-wall-clock, gap-wall-gap, p-wall-pad. */
+  --text-wall-clock: var(--tb-wall-clock-size);
+  --text-wall-clock--line-height: var(--tb-wall-clock-line);
+  --text-wall-clock--font-weight: var(--tb-wall-clock-weight);
+  --text-wall-count: var(--tb-wall-count-size);
+  --text-wall-count--line-height: var(--tb-wall-count-line);
+  --text-wall-count--font-weight: var(--tb-wall-count-weight);
+  --text-wall-title: var(--tb-wall-title-size);
+  --text-wall-title--line-height: var(--tb-wall-title-line);
+  --text-wall-title--font-weight: var(--tb-wall-title-weight);
+  --text-wall-lead: var(--tb-wall-lead-size);
+  --text-wall-lead--line-height: var(--tb-wall-lead-line);
+  --text-wall-lead--font-weight: var(--tb-wall-lead-weight);
+  --text-wall-text: var(--tb-wall-text-size);
+  --text-wall-text--line-height: var(--tb-wall-text-line);
+  --text-wall-text--font-weight: var(--tb-wall-text-weight);
+  --text-wall-label: var(--tb-wall-label-size);
+  --text-wall-label--line-height: var(--tb-wall-label-line);
+  --text-wall-label--font-weight: var(--tb-wall-label-weight);
+  --spacing-wall-nudge: var(--tb-wall-nudge);
+  --spacing-wall-gap: var(--tb-wall-gap);
+  --spacing-wall-pad: var(--tb-wall-pad);
+
   --radius-badge: var(--tb-radius-badge);
   --radius-control: var(--tb-radius-control);
   --radius-panel: var(--tb-radius-panel);

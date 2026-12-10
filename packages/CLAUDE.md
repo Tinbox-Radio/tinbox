@@ -14,6 +14,14 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   `preview/main.tsx` and a render test in `src/components.test.tsx` when you add it.
 - Grid rules: 13 px body, 12 px labels, 20 px max; 5 px controls, 6 px panels, 4 px badges; 36 px
   rows, 34 px controls; borders, never shadows; one primary button per screen; red only for on air.
+- The one exception to 20 px is a screen that hangs on a wall and is read from across a room
+  (`wall` of `tokens.ts`). Its sizes are parts of the screen, not pixels: a unit is a hundredth
+  of the width of the largest 16:9 picture that fits the window (`--tb-wall-unit`), and every
+  step is so many units with a least size in pixels (`--tb-wall-<step>-size`,
+  `--tb-wall-<space>`; in Tailwind `text-wall-clock|count|title|lead|text|label` and
+  `gap-wall-nudge|gap|pad`, as any spacing). So a wall looks the same on a television in HD
+  and in 4K and is still a page on a phone. Use the wall scale only inside a `Wall`, and
+  never a pixel size there.
 - Apps import `@tinbox/ui/styles.css` once, plus `@tinbox/ui/tailwind.css` after `@import "tailwindcss"`.
   An app that also uses Tailwind classes imports Grid into a layer
   (`@import "@tinbox/ui/styles.css" layer(components);`): CSS outside a layer beats every
@@ -37,7 +45,7 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   warning, so say beside it what the marked hours lack),
   `EmptyState`,
   and `Stage` for a screen that stands alone (sign in). A screen never has an `h1` of its own
-  besides the one of `Trail` or `Stage`. A field whose input is `disabled` stands back (muted
+  besides the one of `Trail`, `Stage` or `Wall`. A field whose input is `disabled` stands back (muted
   text on the subtle ground): it keeps what it holds and is not asked for now.
 - An `Alert` is read out by a screen reader the moment it shows (an error at once). One of a
   list the page is about, such as a station's open alerts, is `quiet`: content, not news.
@@ -45,6 +53,18 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   of parts in their content colours, with a line for now; `compact` in a list) and
   `ContentMark` are decorative (`aria-hidden`): say what they show in words and numbers beside
   them.
+- `Meter` is a level on a scale as a track that fills (`value` from 0 to 1, or null for a
+  level nobody measured: an empty track, never a zero; `ticks` name places along it). It is
+  decorative like `Progress`: the number stands beside it in words.
+- `Wall` is a whole screen for a wall, in place of `Frame`: a head with the title (the page's
+  one `h1`), `lights` (badges that say how things stand) and a `clock`, then its parts, then a
+  `foot` for the small things a person at the screen needs (the way out). `WallPart` is one
+  part, a region named by its `title`, with an `aside` at the right of the title; the title is
+  no heading, so a wall's headings are the station and what the part is about. `WallList` is a
+  list of lines with a rule between them (`ordered` for what comes in an order). Inside a
+  wall the badges, `Mono`, `ContentMark`, `Progress`, `HourBar` and `Meter` take the wall's
+  sizes by themselves (`.tb-wall` in `components.css`); a component that is put on a wall for
+  the first time needs its line there.
 - `Stats` with `Stat` (a label, a figure, a note) are a row of numbers about one thing, a
   `<dl>`. `ChoiceList` with `Choice` is a list to pick one of that leads somewhere (the hours of
   a day): the chosen one carries `aria-current`, and `asChild` takes a router's link.

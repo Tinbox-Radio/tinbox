@@ -5,18 +5,22 @@ import {
   Badge,
   Brand,
   Button,
-  CheckField,
-  FileField,
-  ChoiceList,
-  Choice,
   Cell,
+  CheckField,
+  Choice,
+  ChoiceList,
+  colorNames,
+  colors,
   ContentMark,
+  contrastPairs,
+  contrastRatio,
   EmptyState,
+  FileField,
   FormField,
   Frame,
+  HeadCell,
   HourBar,
   HourPicker,
-  HeadCell,
   Initials,
   LiveBadge,
   Menu,
@@ -26,6 +30,7 @@ import {
   MenuLabel,
   MenuSeparator,
   MenuTrigger,
+  Meter,
   Mono,
   Nav,
   NavGroup,
@@ -33,10 +38,13 @@ import {
   Page,
   Panel,
   Progress,
+  radius,
   Row,
   SegmentedControl,
   SelectField,
   SidebarFoot,
+  size,
+  space,
   Stage,
   Stat,
   Stats,
@@ -49,15 +57,11 @@ import {
   ThemeProvider,
   TopBar,
   Trail,
-  colorNames,
-  colors,
-  contrastPairs,
-  contrastRatio,
-  radius,
-  size,
-  space,
   type,
   useTheme,
+  Wall,
+  WallList,
+  WallPart,
   type ThemePreference,
 } from "../src/index.ts";
 
@@ -274,6 +278,27 @@ function Components() {
             <Mono>2:41</Mono>
             <Mono>4:14</Mono>
           </div>
+        </div>
+      </Panel>
+      <Panel title="Meter">
+        <div className="pv-stack">
+          <div className="pv-row" style={{ justifyContent: "space-between" }}>
+            <span>Main stream</span>
+            <Mono>−12.2 dBFS at 14:22</Mono>
+          </div>
+          <Meter
+            value={0.695}
+            ticks={[
+              { at: 0, label: "-40" },
+              { at: 0.25, label: "-30" },
+              { at: 0.5, label: "-20" },
+              { at: 0.7, label: "-12" },
+              { at: 0.85, label: "-6" },
+              { at: 1, label: "0" },
+            ]}
+          />
+          <span className="pv-label">a level that was not measured leaves the track empty</span>
+          <Meter value={null} />
         </div>
       </Panel>
       <Panel title="Hour bar and stats" padded={false}>
@@ -541,6 +566,69 @@ function Forms() {
   );
 }
 
+/** A wall screen, as small as this page: on a wall it fills the screen, and everything grows with it. */
+function WallExample() {
+  return (
+    <Panel
+      title="A screen for the wall"
+      actions={<span className="pv-label">sized by the screen it hangs on: resize the window</span>}
+      padded={false}
+    >
+      <div className="pv-wall">
+        <Wall
+          title="Radio Dune"
+          lights={
+            <>
+              <LiveBadge>ON AIR</LiveBadge>
+              <Badge tone="ok">No alerts</Badge>
+            </>
+          }
+          clock={<Mono style={{ fontSize: "var(--tb-wall-clock-size)", lineHeight: 1 }}>14:23:07</Mono>}
+          foot="Leave the wall screen"
+        >
+          <WallPart
+            title="Now"
+            aside={
+              <span className="pv-row" style={{ gap: "var(--tb-wall-nudge)" }}>
+                <ContentMark type="music" />
+                Music · Gold
+              </span>
+            }
+          >
+            <div className="pv-row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
+              <div>
+                <div style={{ fontSize: "var(--tb-wall-title-size)", lineHeight: 1.1, fontWeight: 600 }}>Dreams</div>
+                <div style={{ fontSize: "var(--tb-wall-lead-size)", color: "var(--tb-text-secondary)" }}>
+                  Fleetwood Mac
+                </div>
+              </div>
+              <Mono style={{ fontSize: "var(--tb-wall-count-size)", lineHeight: 1 }}>−1:33</Mono>
+            </div>
+            <Progress value={161 / 254} marks={[12 / 254]} />
+          </WallPart>
+          <WallPart title="Coming up">
+            <WallList ordered>
+              <li>
+                <Mono>14:24:40</Mono>
+                <strong>Daar gaat ze</strong>
+                <span style={{ flex: 1, color: "var(--tb-text-secondary)" }}>Clouseau</span>
+                <Mono>4:10</Mono>
+              </li>
+              <li>
+                <Mono>14:28:50</Mono>
+                <strong>Weerbericht</strong>
+                <span style={{ flex: 1, color: "var(--tb-text-secondary)" }}>Weather</span>
+                <Badge>Fixed</Badge>
+                <Mono>0:45</Mono>
+              </li>
+            </WallList>
+          </WallPart>
+        </Wall>
+      </div>
+    </Panel>
+  );
+}
+
 function HourLog() {
   const rows = [
     { start: "14:20:19", title: "Jingles Middag", cat: "Jingles", type: "jingles", state: "past" },
@@ -608,6 +696,7 @@ function App() {
       <Components />
       <Forms />
       <FrameExample />
+      <WallExample />
       <TypeAndShape />
       <ColorTable />
       <ContrastTable />

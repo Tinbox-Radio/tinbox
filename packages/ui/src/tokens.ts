@@ -12,6 +12,7 @@
  * - Colour only for meaning: red only for on air, amber for warnings, five content colours.
  * - Borders, never shadows. 5 px corners on controls, 6 px on panels, 4 px on badges.
  * - 13 px body, 12 px labels, 20 px for the item on air; nothing larger than 20 px in the app.
+ *   The one exception is a screen that hangs on a wall, which has a scale of its own (`wall`).
  * - Every text colour meets 4.5:1 on its background in both modes (enforced by tokens.test.ts).
  */
 
@@ -126,6 +127,31 @@ export const type = {
   body: { size: 13, lineHeight: 20, weight: 400, use: "Body text" },
   label: { size: 12, lineHeight: 16, weight: 500, use: "Labels, table headers, badges" },
   mono: { size: 12, lineHeight: 16, weight: 400, use: "Times, lengths, levels (JetBrains Mono)" },
+} as const;
+
+/**
+ * The wall screen's own scale. A wall screen hangs in a studio and is read from across the room,
+ * on whatever screen is there, so its sizes are parts of that screen and not pixels: one unit is
+ * a hundredth of the screen's width, or of the width a screen of `shape` and of its height would
+ * have where that is less. `least` is the px a step never goes under, on a screen too small to
+ * be a wall. Only what stands on a `Wall` uses this scale; every other screen keeps to `type`.
+ */
+export const wall = {
+  /** The shape a unit is cut from, width over height: a television's. */
+  shape: 16 / 9,
+  type: {
+    clock: { units: 6, least: 40, lineHeight: 1, weight: 500, use: "The station's clock" },
+    count: { units: 6, least: 40, lineHeight: 1, weight: 500, use: "The time the item on air has left" },
+    title: { units: 3.5, least: 24, lineHeight: 1.1, weight: 600, use: "The item on air" },
+    lead: { units: 1.75, least: 16, lineHeight: 1.25, weight: 400, use: "Its artist, the station, the day" },
+    text: { units: 1.2, least: 13, lineHeight: 1.4, weight: 400, use: "Lists and readings" },
+    label: { units: 0.9, least: 12, lineHeight: 1.3, weight: 500, use: "Labels, badges, scales" },
+  },
+  space: {
+    nudge: { units: 0.5, least: 6, use: "Between two things on one line" },
+    gap: { units: 1.25, least: 12, use: "Between the parts of a wall, and inside one" },
+    pad: { units: 1.75, least: 16, use: "Around the wall" },
+  },
 } as const;
 
 /** Corner radii in px. Square-ish: never pills. */
