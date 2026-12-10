@@ -5,8 +5,9 @@
  *
  * `/__test/...` lets a test do what a person cannot: read a mail, read the API's clock, let time
  * pass, have a box play an hour, have a machine enrol with a code, say what the streams sound
- * like and what a feed's source has, give the station break types more, and have the watch look
- * at the bulletins. Those paths exist in this file only; nothing that is deployed has them.
+ * like and what a feed's source has, give the station break types more, have the watch look
+ * at the bulletins, and have the box play again after an hour off the air. Those paths exist in
+ * this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
@@ -17,6 +18,7 @@ import {
   addProgramme,
   addStudio,
   boxComesBack,
+  boxPlaysAfterAnOutage,
   boxFallsSilent,
   boxPlaysTo,
   boxTells,
@@ -61,6 +63,9 @@ let setUp = false;
 
 /** The weather feed of the first station, once a test has asked for it. */
 let feeds: Feeds | null = null;
+
+/** Whether the first station's box has been off the air for an hour, which a test asks for. */
+let wasOff = false;
 
 /** Longer than a reading must stay right before its alert is over (five minutes after the first good look). */
 const SETTLED_AFTER_MS = 7 * 60 * 1000;
@@ -144,6 +149,16 @@ async function control(request: Request, url: URL): Promise<Response> {
     setUp = true;
     return told();
   }
+  if (what === "POST /__test/reports") {
+    // The first station's box was off the air for the hour after the one it played, and plays
+    // again: the spots of that hour were missed. After `ads`. The clock goes two hours on, so
+    // the tests that ask for it come last of all.
+    programme ??= await addProgramme(app, scene);
+    ads ??= await addAds(app, scene, programme);
+    if (!wasOff) await boxPlaysAfterAnOutage(app, scene, programme);
+    wasOff = true;
+    return told();
+  }
   if (what === "POST /__test/quiet") {
     // A minute and a second pass without a word from the box: it is no longer heard.
     app.advance(61 * 1000);
@@ -166,7 +181,7 @@ async function control(request: Request, url: URL): Promise<Response> {
     // The first station gets a weather feed that Tinbox reads itself, with a place in the day's
     // clock; the hours to come are planned anew. Then it is five to the hour: the weather of the
     // next hour had to be in a quarter of an hour ago, and the watch has seen it. The tests that
-    // ask for it come last.
+    // ask for it come late: only `reports` comes after them.
     programme ??= await addProgramme(app, scene);
     feeds ??= await addBulletins(app, scene, programme);
     app.advance(untilMinute(app.now().getTime(), 55));

@@ -51,7 +51,7 @@ import { todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
 import { AdsStep, CampaignLine, Fact, Facts, NotYours, State } from "./ads-campaigns.tsx";
-import { ADVERTISER, ADVERTISERS, AdsPages, CAMPAIGN, LOOK_EVERY_MS, SEE_CLIENTS, adsRoute } from "./ads.tsx";
+import { ADVERTISER, ADVERTISERS, AdsPages, CAMPAIGN, LOOK_EVERY_MS, PROOF, SEE_CLIENTS, adsRoute } from "./ads.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
@@ -384,6 +384,7 @@ function OneAdvertiser({
   today: string;
 }) {
   const home = useOrgHome();
+  const params = stationRoute.useParams();
   const { one, standing } = client;
   const sector = one.sectorId === null ? null : (names.sectors.get(one.sectorId) ?? null);
   const contact = contactWords(one);
@@ -443,6 +444,12 @@ function OneAdvertiser({
               </Fact>
             )}
           </Facts>
+          {/* What of theirs went on air at this station: the report, with only their spots. */}
+          <p className="m-0">
+            <Link to={PROOF} params={{ org: params.org, station: params.station }} search={{ advertiser: one.id }}>
+              Proof of play this month
+            </Link>
+          </p>
         </div>
       </Panel>
       <Panel

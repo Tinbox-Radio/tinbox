@@ -64,6 +64,8 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *   .../ads/advertisers           who the station sells to (`ads-advertisers.tsx`)
  *   .../ads/setup                 the break types, where the breaks lie in the clocks and where
  *                                 their spots come from (`ads-setup.tsx`)
+ *   .../ads/reports               how full the breaks of a week are, and proof of play for a
+ *                                 month (`ads-reports.tsx`)
  *
  * The API plans the spots into the breaks and these screens show where they landed. Who may see
  * the clients reads their names; everybody else reads the spots by their own titles, and has
@@ -95,6 +97,8 @@ export const CAMPAIGN = "/o/$org/s/$station/ads/campaigns/$campaignId";
 export const ADVERTISERS = "/o/$org/s/$station/ads/advertisers";
 export const ADVERTISER = "/o/$org/s/$station/ads/advertisers/$advertiserId";
 export const SETUP = "/o/$org/s/$station/ads/setup";
+export const REPORTS = "/o/$org/s/$station/ads/reports";
+export const PROOF = "/o/$org/s/$station/ads/reports/proof";
 /** Who holds this in the organisation sees whose spots these are, and what is booked for whom. */
 export const SEE_CLIENTS = "ads.view";
 
@@ -105,8 +109,9 @@ export const LOOK_EVERY_MS = 30_000;
 const ANY_BREAK = { exact: true, includeSearch: false } as const;
 
 /**
- * The pages of the Ads screen, side by side. The breaks and how they are set up are for anyone
- * who sees the station; what is booked and for whom only for who may see the clients.
+ * The pages of the Ads screen, side by side. The breaks, how they are set up and how full they
+ * are (the reports' first page) are for anyone who sees the station; what is booked and for whom
+ * only for who may see the clients.
  */
 export function AdsPages({ station }: { station: Station }) {
   const api = useApi();
@@ -145,6 +150,11 @@ export function AdsPages({ station }: { station: Station }) {
       <Tab asChild>
         <Link to={SETUP} params={params}>
           Break setup
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={REPORTS} params={params}>
+          Reports
         </Link>
       </Tab>
     </Tabs>

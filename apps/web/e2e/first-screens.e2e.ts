@@ -2,12 +2,13 @@
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
  * the library, what it has on air, its ad breaks and campaigns, its settings and the
- * organisation's people, its bulletins, the station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
+ * organisation's people, its bulletins, its ads' reports, the station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
  * run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
 /** What `serve.ts` says about the organisation it made. */
@@ -1938,7 +1939,7 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await signIn(page, scene.viewer, viewerPassword);
   await expect(heading(page, "Ads")).toBeVisible();
   // The breaks and how they are set up are theirs to read; what is booked has no page for them.
-  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup"]);
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Reports"]);
 
   // The address of the campaigns says whose they are to see, and leads back to the breaks.
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
@@ -2090,7 +2091,7 @@ test("ads: who has no part in the ads reads how the breaks are set up, without w
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/setup`);
   await signIn(page, scene.viewer, viewerPassword);
   await expect(heading(page, "Break setup")).toBeVisible();
-  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup"]);
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Reports"]);
   await expect(breakTypes(page).locator("tbody").getByRole("row")).toHaveCount(4);
   // The campaigns of a break type are what is booked: not counted for them.
   await expect(breakTypes(page).getByRole("columnheader")).toHaveText([
@@ -3169,6 +3170,346 @@ test("bulletins: who does not edit them reads how the feeds stand, and sends not
   // A feed the station does not have is not found by its address either: the first one shows.
   await page.goto(`/o/${scene.org.slug}/s/dune/bulletins?feed=fed_00000000000000000000000000`);
   await expect(theFeed(page, "News")).toBeVisible();
+});
+
+// From here on Radio Dune's box has been off the air for an hour, and the day is two hours on.
+
+/** Radio Dune's box was off the air for an hour and plays again; answers the story's today. */
+async function boxWasOffTheAir(page: Page): Promise<string> {
+  await adsAreBooked(page);
+  return inBrussels(await happens(page, "reports")).day;
+}
+
+/** A month so many months from a month, and a month as the proof of play heads it: "December 2026". */
+function monthPlus(month: string, months: number): string {
+  const count = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + months;
+  return `${String(Math.floor(count / 12)).padStart(4, "0")}-${String((count % 12) + 1).padStart(2, "0")}`;
+}
+const monthSaid = (month: string): string =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" }).format(
+    new Date(`${month}-01T12:00:00Z`),
+  );
+
+const weekFigures = (page: Page) => page.getByRole("region", { name: "The week's breaks in figures" });
+const fillTable = (page: Page, by: "break type" | "hour of the day" | "day") =>
+  page.getByRole("table", { name: `The week's breaks by ${by}` });
+const fillRow = (page: Page, by: "break type" | "hour of the day" | "day", starts: string) =>
+  fillTable(page, by)
+    .locator("tbody")
+    .getByRole("row")
+    .filter({ hasText: new RegExp(`^${starts}`) });
+/** The week or month a report shows, as the bar above it says it. */
+const period = (page: Page, said: string) => page.getByRole("heading", { level: 2, name: said, exact: true });
+const whichReport = (page: Page, name: "Break fill" | "Proof of play") => page.getByRole("radio", { name });
+const proofFigures = (page: Page) => page.getByRole("region", { name: "Proof of play in figures" });
+const proofTable = (page: Page) => page.getByRole("table", { name: /^Proof of play for / });
+const proofLines = (page: Page) => proofTable(page).locator("tbody").getByRole("row");
+const proofLine = (page: Page, starts: string) => proofLines(page).filter({ hasText: new RegExp(`^${starts}`) });
+/** A count of a line of the proof: its third and fourth cell. */
+const count = (line: Locator, column: "Aired" | "Missed") => line.getByRole("cell").nth(column === "Aired" ? 2 : 3);
+
+test("ads: how full the breaks of a week are: by break type, by hour of the day and by day", async ({ page }) => {
+  const today = await boxWasOffTheAir(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
+  await signIn(page, scene.owner, scene.password);
+  await adsPages(page).getByRole("link", { name: "Reports" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/reports`);
+  await expect(heading(page, "Reports")).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
+  await expect(whichReport(page, "Break fill")).toHaveAttribute("aria-checked", "true");
+
+  // The week of the story: it began on its Monday.
+  await expect(period(page, `Week of ${dateSaid(today, today)}`)).toBeVisible();
+  await expect(page.getByText("This week", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "This week" })).toHaveCount(0);
+  await expect(weekFigures(page)).toContainText("Breaks286142 hold a spot");
+  await expect(weekFigures(page)).toContainText("Spots1901:11:10 of spots");
+  await expect(weekFigures(page)).toContainText("Free places8107:08:50 free");
+  await expect(weekFigures(page)).toContainText("Filled19%of what the breaks may hold");
+
+  // Each break type against its own limits.
+  await expect(fillTable(page, "break type").locator("tbody").getByRole("row")).toHaveCount(2);
+  await expect(fillRow(page, "break type", "After the ident").getByRole("cell")).toHaveText([
+    "After the ident",
+    "142",
+    "61",
+    "82",
+    "26:35",
+    "486",
+    "4:17:25",
+    "14%",
+  ]);
+  await expect(fillRow(page, "break type", "After the news").getByRole("cell")).toHaveText([
+    "After the news",
+    "144",
+    "81",
+    "108",
+    "44:35",
+    "324",
+    "2:51:25",
+    "25%",
+  ]);
+
+  // The hours of the day over the week: where there is room. The night's clock has no break,
+  // but the nights before a schedule was made take theirs from the day's clock.
+  await expect(fillTable(page, "hour of the day").getByRole("columnheader")).toHaveText([
+    "Hour",
+    "After the ident",
+    "After the news",
+  ]);
+  await expect(fillTable(page, "hour of the day").locator("tbody").getByRole("row")).toHaveCount(24);
+  await expect(fillRow(page, "hour of the day", "08:00").getByRole("cell")).toHaveText([
+    "08:00",
+    "0 of 28",
+    "12 of 21",
+  ]);
+  await expect(fillRow(page, "hour of the day", "16:00").getByRole("cell")).toHaveText([
+    "16:00",
+    "14 of 28",
+    "7 of 21",
+  ]);
+
+  // Day by day; today is marked.
+  const days = fillTable(page, "day").locator("tbody").getByRole("row");
+  await expect(days).toHaveCount(7);
+  await expect(days.nth(0).getByRole("cell")).toHaveText([
+    `${weekDaySaid(today)}Today`,
+    "46",
+    "16",
+    "21",
+    "8:00",
+    "139",
+    "1:12:00",
+    "13%",
+  ]);
+  await expect(days.nth(5).getByRole("cell")).toHaveText([
+    weekDaySaid(dayPlus(today, 5)),
+    "24",
+    "21",
+    "30",
+    "11:30",
+    "54",
+    "30:30",
+    "36%",
+  ]);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-reports-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-reports-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // On a phone the tables keep the spots, what is free and how full.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(fillRow(page, "break type", "After the news")).toContainText("324");
+  await expect(days.nth(0)).toContainText("13%");
+  await noOverflow(page);
+  await shot(page, "ads-reports-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The week after is in the address, and the way back to this one shows.
+  await page.getByRole("link", { name: "The week after" }).click();
+  const next = dayPlus(today, 7);
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/reports?week=${next}`);
+  await expect(period(page, `Week of ${dateSaid(next, today)}`)).toBeVisible();
+  await expect(page.getByText("Next week", { exact: true })).toBeVisible();
+  await expect(fillTable(page, "day").locator("tbody").getByRole("row")).toHaveCount(7);
+  await expect(page.getByText("Today", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "This week" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/reports`);
+  await expect(period(page, `Week of ${dateSaid(today, today)}`)).toBeVisible();
+  // An address that names no real date opens this week.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/reports?week=soon`);
+  await expect(period(page, `Week of ${dateSaid(today, today)}`)).toBeVisible();
+
+  // A day leads to its breaks.
+  const wednesday = dayPlus(today, 2);
+  await fillTable(page, "day")
+    .getByRole("link", { name: weekDaySaid(wednesday) })
+    .click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads?day=${wednesday}`);
+  await expect(breaksOfDay(page)).toBeVisible();
+
+  // A station whose hours have no break has nothing to fill.
+  await page.goto(`/o/${scene.org.slug}/s/polder/ads/reports`);
+  await expect(page.getByText("No breaks in this week")).toBeVisible();
+  await expect(weekFigures(page)).toHaveCount(0);
+  await shot(page, "ads-reports-empty-light");
+});
+
+test("ads: proof of play for a month: what aired and what was missed, one client's alone, and as a file", async ({
+  page,
+}) => {
+  const today = await boxWasOffTheAir(page);
+  const month = today.slice(0, 7);
+  const proof = `/o/${scene.org.slug}/s/dune/ads/reports/proof`;
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/reports`);
+  await signIn(page, scene.owner, scene.password);
+  await whichReport(page, "Proof of play").click();
+  await expect(page).toHaveURL(proof);
+  await expect(heading(page, "Reports")).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
+  await expect(whichReport(page, "Proof of play")).toHaveAttribute("aria-checked", "true");
+  await expect(period(page, monthSaid(month))).toBeVisible();
+  await expect(page.getByText("This month", { exact: true })).toBeVisible();
+
+  // The box played the two spots booked by hand into its hour, was off the air for the hour
+  // after it, and has played since: that hour's two spots were missed. How much is planned for
+  // the rest of the month depends on the month.
+  await expect(proofFigures(page)).toContainText(/Planned\d+for 5 advertisers/);
+  await expect(proofFigures(page)).toContainText("Aired250% of what was due");
+  await expect(proofFigures(page)).toContainText("Missed2planned, and not on air");
+  await expect(proofFigures(page)).toContainText("Not planned0on air without a plan");
+  await expect(proofFigures(page)).toContainText(/Still to come\d+the box has not said yet/);
+  await expect(
+    page.getByText("What went on air is known up to 12:10. A spot planned after that is still to come."),
+  ).toBeVisible();
+  // Clients by name, the station's own spots last; a missed spot shows at every level.
+  await expect(proofLines(page).first()).toContainText("Café Luna");
+  await expect(proofLines(page).last()).toContainText("Radio Dune in your pocket");
+  await expect(count(proofLine(page, "Café Luna"), "Missed")).toHaveText("1");
+  await expect(count(proofLine(page, "Brunch at Luna"), "Missed")).toHaveText("1");
+  await expect(count(proofLine(page, "Crumb and Crust"), "Aired")).toHaveText("1");
+  await expect(count(proofLine(page, "Crumb and Crust"), "Missed")).toHaveText("0");
+  await expect(count(proofLine(page, "Wheelhouse Cycles"), "Aired")).toHaveText("1");
+  await expect(count(proofLine(page, "Wheelhouse Cycles"), "Missed")).toHaveText("1");
+  await expect(proofLine(page, "Spots of no advertiser")).toHaveCount(1);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-proof-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-proof-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // On a phone the table keeps what was planned, what aired and what was missed.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(count(proofLine(page, "Café Luna"), "Missed")).toBeVisible();
+  await noOverflow(page);
+  await shot(page, "ads-proof-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // One client's spots alone: in the address, and the figures are theirs.
+  const whose = page.getByLabel("Advertiser");
+  await expect(whose).toHaveValue("");
+  await whose.selectOption({ label: "Wheelhouse Cycles" });
+  await expect(page).toHaveURL(/\/ads\/reports\/proof\?advertiser=adv_[0-9a-z]+$/);
+  const narrowed = page.url();
+  await expect(proofFigures(page)).toContainText(/Planned\d+Wheelhouse Cycles/);
+  await expect(proofFigures(page)).toContainText("Aired150% of what was due");
+  await expect(proofFigures(page)).toContainText("Missed1planned, and not on air");
+  await expect(proofLines(page).locator("td:first-child")).toHaveText([
+    "Wheelhouse Cycles",
+    "Open day",
+    "Bike shop open dayCP2",
+    "Outside a campaign",
+    "Bike shop open dayCP2",
+  ]);
+  // The spot booked by hand stands outside any campaign: planned once, and aired.
+  await expect(proofLine(page, "Outside a campaign").getByRole("cell")).toHaveText([
+    "Outside a campaign",
+    "1",
+    "1",
+    "0",
+    "0",
+    "0",
+  ]);
+  await expect(count(proofLine(page, "Open day"), "Missed")).toHaveText("1");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await shot(page, "ads-proof-one-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The same as a file for a spreadsheet: the month and the client in its name and its lines.
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Download as CSV" }).click(),
+  ]);
+  const lastDay = dayPlus(`${monthPlus(month, 1)}-01`, -1);
+  expect(download.suggestedFilename()).toBe(`proof-of-play-${month}-01-${lastDay}.csv`);
+  const lines = (await readFile(await download.path(), "utf8")).split("\r\n");
+  expect(lines[0]).toContain('"Day","Hour","State","Advertiser","Campaign","Spot","Code","On air at","Seconds on air"');
+  expect(lines.filter((line) => line.includes('"missed"'))).toEqual([
+    `"${today}",11,"missed","Wheelhouse Cycles","Open day","Bike shop open day","CP2",,`,
+  ]);
+  const aired = lines.filter((line) => line.includes('"aired"'));
+  expect(aired).toHaveLength(1);
+  expect(aired[0]).toMatch(
+    new RegExp(`^"${today}",10,"aired","Wheelhouse Cycles",,"Bike shop open day","CP2","${today} 10:0\\d:\\d\\d",25$`),
+  );
+  expect(lines.every((line) => line === "" || line === lines[0] || line.includes('"Wheelhouse Cycles"'))).toBe(true);
+
+  // The month before the story began holds nothing of them, and offers no file. The client stays chosen.
+  await page.getByRole("link", { name: "The month before" }).click();
+  const before = monthPlus(month, -1);
+  await expect(page).toHaveURL(new RegExp(`/ads/reports/proof\\?month=${before}&advertiser=adv_[0-9a-z]+$`));
+  await expect(period(page, monthSaid(before))).toBeVisible();
+  await expect(page.getByText("Last month", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(`Nothing of this advertiser was planned or on air in ${monthSaid(before)}`),
+  ).toBeVisible();
+  await expect(whose).toHaveValue(/^adv_/);
+  await expect(page.getByRole("link", { name: "Download as CSV" })).toHaveCount(0);
+  await expect(proofTable(page)).toHaveCount(0);
+  await shot(page, "ads-proof-empty-light");
+  await page.getByRole("link", { name: "This month" }).click();
+  await expect(page).toHaveURL(narrowed);
+  await expect(period(page, monthSaid(month))).toBeVisible();
+
+  // A campaign leads to its own page; back on the report, everybody shows again when asked.
+  await proofTable(page).getByRole("link", { name: "Open day" }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/ads\/campaigns\/cmp_[0-9a-z]+$/);
+  await expect(heading(page, "Open day")).toBeVisible();
+  await page.goBack();
+  await expect(proofLines(page)).toHaveCount(5);
+  await whose.selectOption({ label: "All advertisers" });
+  await expect(page).toHaveURL(proof);
+  await expect(proofLines(page).first()).toContainText("Café Luna");
+
+  // A client leads to their own page, and that page back to the proof of their spots alone.
+  await proofTable(page).getByRole("link", { name: "Café Luna" }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/ads\/advertisers\/adv_[0-9a-z]+$/);
+  await page.getByRole("link", { name: "Proof of play this month" }).click();
+  await expect(page).toHaveURL(/\/ads\/reports\/proof\?advertiser=adv_[0-9a-z]+$/);
+  await expect(proofFigures(page)).toContainText(/Planned\d+Café Luna/);
+  await expect(proofLines(page).locator("td:first-child")).toHaveText(["Café Luna", "Brunch", "Brunch at LunaCP4"]);
+
+  // Somebody the organisation does not know is nobody: the report is everybody's.
+  await page.goto(`${proof}?advertiser=adv_00000000000000000000000000&month=never`);
+  await expect(period(page, monthSaid(month))).toBeVisible();
+  await expect(whose).toHaveValue("");
+  await expect(proofFigures(page)).toContainText("Aired250% of what was due");
+});
+
+test("ads: who has no part in the ads reads how full the breaks are, and no proof of play", async ({ page }) => {
+  const today = await boxWasOffTheAir(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await adsPages(page).getByRole("link", { name: "Reports" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/reports`);
+  // The break fill names no client: it is theirs as it is the owner's. There is no other report to choose.
+  await expect(period(page, `Week of ${dateSaid(today, today)}`)).toBeVisible();
+  await expect(weekFigures(page)).toContainText("Breaks286142 hold a spot");
+  await expect(fillTable(page, "break type").locator("tbody").getByRole("row")).toHaveCount(2);
+  await expect(fillTable(page, "day").locator("tbody").getByRole("row")).toHaveCount(7);
+  await expect(whichReport(page, "Proof of play")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await shot(page, "ads-reports-viewer-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // By its address the proof of play says whose it is, and asks the API nothing.
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/ads/reports/proof?")) asked.push(request.url());
+  });
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/reports/proof`);
+  await expect(page.getByText("Proof of play is not yours to see")).toBeVisible();
+  await expect(proofFigures(page)).toHaveCount(0);
+  await expect(page.getByLabel("Advertiser")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Download as CSV" })).toHaveCount(0);
+  expect(asked).toEqual([]);
+  await shot(page, "ads-proof-viewer-light");
+  await page.getByRole("link", { name: "Open the break fill" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/reports`);
+  await expect(weekFigures(page)).toBeVisible();
 });
 
 test("nothing became a 500", async ({ request }) => {

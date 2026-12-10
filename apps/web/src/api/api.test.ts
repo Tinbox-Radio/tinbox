@@ -164,6 +164,7 @@ import {
   addStudio,
   boxComesBack,
   boxFallsSilent,
+  boxPlaysAfterAnOutage,
   boxPlaysTo,
   boxTells,
   look,
@@ -197,6 +198,21 @@ import {
   revokeBox,
 } from "./system.ts";
 import { browser } from "../testing/browser.ts";
+import { proofFileAddress, readFill, readProof, type Proof } from "./ad-reports.ts";
+import {
+  airedWords,
+  fillDayRows,
+  fillHours,
+  fillTotals,
+  fillTypeRows,
+  logWords,
+  monthAsked,
+  monthDays,
+  monthFrom,
+  monthOf,
+  proofRows,
+  usedWords,
+} from "../lib/report-words.ts";
 
 /** The second of a list that must have one. */
 function secondOf<T>(list: readonly T[]): T {
@@ -213,6 +229,15 @@ const failure = async (run: Promise<unknown>): Promise<ApiError> => {
   if (!isApiError(error)) throw new Error(`expected an ApiError, got ${String(error)}`);
   return error;
 };
+
+/** A proof of play as its table says it: a row's level, name, code and counts. */
+const proofSaid = (report: Proof) =>
+  proofRows(report).map((row) => [
+    row.level,
+    row.name,
+    row.code,
+    [row.counts.planned, row.counts.aired, row.counts.missed, row.counts.unplanned, row.counts.pending].join(" "),
+  ]);
 
 describe("the web app and the API", () => {
   let app: TestApp;
@@ -2344,6 +2369,189 @@ describe("the web app and the API", () => {
     expect(chosenFeed(quiet.feeds, feeds.newsId)).toBeNull();
     expect((await failure(readBulletins(viewer, ...at(polder.id)))).status).toBe(404);
     expect((await failure(readEditions(owner, ...at(polder.id), feeds.newsId))).status).toBe(404);
+  });
+
+  test("what a station's ads add up to: how full the breaks of a week are, and proof of play before and after its box was off the air", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    programme ??= await addProgramme(app, scene);
+    const owner = browser(app, scene.owner).api;
+    const seen = browser(app);
+    const viewer = seen.api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const zone = dune.timezone;
+    const today = todayAt(app.now(), zone);
+    // The story starts on a Monday: its week is the same seven days on every run, its month is not.
+    const monday = mondayOf(today);
+    expect(monday).toBe(today);
+    const at = (station: string) => [scene.orgId, station] as const;
+
+    // How full the breaks of the week are. The night before the story began had no schedule and
+    // takes its breaks from the clock; the hours planned before the second break came have one.
+    const fill = await readFill(owner, ...at(dune.id), monday, 7);
+    const totals = fillTotals(fill);
+    expect(totals).toMatchObject({
+      breaks: 262,
+      used: 133,
+      spots: 179,
+      spotTime: "1:07:45",
+      free: 725,
+      freeTime: "6:24:15",
+      filled: "20%",
+      full: false,
+    });
+    expect(usedWords(totals)).toBe("133 hold a spot");
+    expect(
+      fillTypeRows(fill).map((row) => [
+        row.name,
+        row.breaks,
+        row.used,
+        row.spots,
+        row.spotTime,
+        row.free,
+        row.freeTime,
+        row.filled,
+        row.full,
+      ]),
+    ).toEqual([
+      ["After the ident", 118, 52, 71, "23:10", 401, "3:32:50", "15%", false],
+      ["After the news", 144, 81, 108, "44:35", 324, "2:51:25", "25%", false],
+    ]);
+    expect(
+      fillDayRows(fill, today).map((row) => [row.day, row.today, row.breaks, row.spots, row.free, row.filled]),
+    ).toEqual([
+      [today, true, 46, 21, 139, "13%"],
+      [dayFrom(today, 1), false, 48, 27, 141, "16%"],
+      [dayFrom(today, 2), false, 48, 28, 140, "17%"],
+      // A day the week plays the other clock on at night: half the breaks.
+      [dayFrom(today, 3), false, 24, 16, 56, "22%"],
+      [dayFrom(today, 4), false, 48, 27, 141, "16%"],
+      [dayFrom(today, 5), false, 24, 30, 54, "36%"],
+      [dayFrom(today, 6), false, 24, 30, 54, "36%"],
+    ]);
+    const hours = fillHours(fill);
+    expect(hours.types.map((type) => type.name)).toEqual(["After the ident", "After the news"]);
+    expect(hours.rows.map((row) => row.hour)).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
+    // Eight in the morning over the week: nothing after the ident yet, twelve of twenty-one after the news.
+    expect(hours.rows[8]).toEqual({
+      hour: 8,
+      label: "08:00",
+      cells: [
+        { spots: 0, room: 24, share: 0, full: false },
+        { spots: 12, room: 21, share: 12 / 21, full: false },
+      ],
+    });
+    // It names no client: who only sees the station reads the same.
+    expect(await readFill(viewer, ...at(dune.id), monday, 7)).toEqual(fill);
+    // A station without a break has nothing to fill.
+    const none = await readFill(owner, ...at(polder.id), monday, 7);
+    expect(fillTotals(none)).toMatchObject({ breaks: 0, spots: 0, free: 0, filled: null, full: false });
+    expect([none.breakTypes, none.hours, none.byDay]).toEqual([[], [], []]);
+
+    // Proof of play for the same week. The box played the two spots booked by hand into its
+    // hour; everything else lies after its last word.
+    const week = { from: monday, to: dayFrom(monday, 6) };
+    const before = await readProof(owner, ...at(dune.id), week);
+    expect(before.totals).toEqual({ planned: 179, aired: 2, missed: 0, unplanned: 0, pending: 177, plays: 2 });
+    // Every spot planned into a break of the week is in the proof, and nothing else.
+    expect(before.totals.planned).toBe(fill.totals.spots);
+    expect(airedWords(before.totals)).toBe("100% of what was due");
+    expect(logWords(before, zone, app.now())).toBe(
+      "What went on air is known up to 10:20. A spot planned after that is still to come.",
+    );
+    expect(proofSaid(before)).toEqual([
+      ["advertiser", "Café Luna", null, "52 0 0 0 52"],
+      ["campaign", "Brunch", null, "52 0 0 0 52"],
+      ["spot", "Brunch at Luna", "CP4", "52 0 0 0 52"],
+      ["advertiser", "Clearview Opticians", null, "12 0 0 0 12"],
+      ["campaign", "Two for one", null, "12 0 0 0 12"],
+      ["spot", "Two for one", "CP5", "12 0 0 0 12"],
+      ["advertiser", "Crumb and Crust", null, "19 1 0 0 18"],
+      ["campaign", "Fresh every morning", null, "18 0 0 0 18"],
+      ["spot", "Bakery spring", "CP1", "18 0 0 0 18"],
+      // Booked by hand into the hour the box played, outside any campaign.
+      ["campaign", "Outside a campaign", null, "1 1 0 0 0"],
+      ["spot", "Bakery spring", "CP1", "1 1 0 0 0"],
+      ["advertiser", "Spoke and Saddle", null, "20 0 0 0 20"],
+      ["campaign", "Weekend rides", null, "6 0 0 0 6"],
+      ["spot", "Winter service", "CP3", "6 0 0 0 6"],
+      ["campaign", "Winter service", null, "14 0 0 0 14"],
+      ["spot", "Winter service", "CP3", "14 0 0 0 14"],
+      ["advertiser", "Wheelhouse Cycles", null, "75 1 0 0 74"],
+      ["campaign", "Open day", null, "74 0 0 0 74"],
+      ["spot", "Bike shop open day", "CP2", "74 0 0 0 74"],
+      ["campaign", "Outside a campaign", null, "1 1 0 0 0"],
+      ["spot", "Bike shop open day", "CP2", "1 1 0 0 0"],
+      // The station's own promo, placed by hand: nobody's.
+      ["advertiser", "Spots of no advertiser", null, "1 0 0 0 1"],
+      ["campaign", "Outside a campaign", null, "1 0 0 0 1"],
+      ["spot", "Radio Dune in your pocket", null, "1 0 0 0 1"],
+    ]);
+
+    // The box is off the air for the hour that follows and plays again after it: the two spots
+    // of that hour are missed, and nothing else changes.
+    await boxPlaysAfterAnOutage(app, scene, programme);
+    const after = await readProof(owner, ...at(dune.id), week);
+    expect(after.totals).toEqual({ planned: 179, aired: 2, missed: 2, unplanned: 0, pending: 175, plays: 2 });
+    expect(airedWords(after.totals)).toBe("50% of what was due");
+    expect(logWords(after, zone, app.now())).toBe(
+      "What went on air is known up to 12:10. A spot planned after that is still to come.",
+    );
+    expect(proofSaid(after).filter(([, , , counts]) => counts?.split(" ")[2] !== "0")).toEqual([
+      ["advertiser", "Café Luna", null, "52 0 1 0 51"],
+      ["campaign", "Brunch", null, "52 0 1 0 51"],
+      ["spot", "Brunch at Luna", "CP4", "52 0 1 0 51"],
+      ["advertiser", "Wheelhouse Cycles", null, "75 1 1 0 73"],
+      ["campaign", "Open day", null, "74 0 1 0 73"],
+      ["spot", "Bike shop open day", "CP2", "74 0 1 0 73"],
+    ]);
+
+    // One client's spots alone, and the same as a file for a spreadsheet: a line for every spot.
+    const luna = after.advertisers.find((one) => one.name === "Café Luna")?.advertiserId ?? undefined;
+    if (luna === undefined) throw new Error("the proof names Café Luna");
+    const ofOne = await readProof(owner, ...at(dune.id), { ...week, advertiserId: luna });
+    expect(ofOne.totals).toEqual({ planned: 52, aired: 0, missed: 1, unplanned: 0, pending: 51, plays: 0 });
+    expect(proofSaid(ofOne).map(([level, name]) => [level, name])).toEqual([
+      ["advertiser", "Café Luna"],
+      ["campaign", "Brunch"],
+      ["spot", "Brunch at Luna"],
+    ]);
+    const file = await app.app.request(proofFileAddress(...at(dune.id), { ...week, advertiserId: luna }), {
+      headers: { cookie: scene.owner.cookie },
+    });
+    expect([file.status, file.headers.get("content-type")]).toEqual([200, "text/csv; charset=utf-8"]);
+    expect(file.headers.get("content-disposition")).toBe(
+      `attachment; filename="proof-of-play-${week.from}-${week.to}.csv"`,
+    );
+    const lines = (await file.text()).split("\r\n");
+    expect(lines).toHaveLength(54);
+    expect(lines[0]).toEndWith(
+      '"Day","Hour","State","Advertiser","Campaign","Spot","Code","On air at","Seconds on air"',
+    );
+    expect(lines.filter((line) => line.includes('"missed"'))).toEqual([
+      `"${today}",11,"missed","Café Luna","Brunch","Brunch at Luna","CP4",,`,
+    ]);
+    expect(lines.filter((line) => line.includes('"pending"'))).toHaveLength(51);
+
+    // The month the page asks for holds the same day: whatever its length, what aired and what
+    // was missed today is in it.
+    const month = monthOf(today);
+    expect(monthAsked(undefined, today)).toBe(month);
+    const ofMonth = await readProof(owner, ...at(dune.id), monthDays(month));
+    expect([ofMonth.from, ofMonth.to]).toEqual([`${month}-01`, monthDays(month).to]);
+    expect(ofMonth.totals).toMatchObject({ aired: 2, missed: 2, unplanned: 0, plays: 2 });
+    expect(ofMonth.totals.planned).toBe(4 + ofMonth.totals.pending);
+    // The month before the story began has nothing.
+    const earlier = await readProof(owner, ...at(dune.id), monthDays(monthFrom(month, -1)));
+    expect(proofRows(earlier)).toEqual([]);
+    expect(earlier.totals.planned + earlier.totals.plays).toBe(0);
+
+    // It names the clients: not for who only sees the station, and the file neither.
+    expect((await failure(readProof(viewer, ...at(dune.id), week))).status).toBe(403);
+    const refused = await app.app.request(proofFileAddress(...at(dune.id), week), {
+      headers: { cookie: seen.cookies() ?? "" },
+    });
+    expect(refused.status).toBe(403);
   });
 
   test("nothing became a 500", () => {

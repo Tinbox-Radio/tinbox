@@ -103,8 +103,8 @@
   lists the campaigns, `.../ads/campaigns/$campaignId?week=` shows one with its spots, its
   rules hour by hour and where its plays stand in a week; both only for who holds `ads.view`
   (everybody else is told so and led back to the breaks), reading only. `adsRoute` is the
-  parent of the Ads pages and `AdsPages` their `Tabs`: the breaks and the break setup for
-  anyone who sees the station, the campaigns and advertisers only with `ads.view`. The pages ask the API nothing of their own: the organisation's book
+  parent of the Ads pages and `AdsPages` their `Tabs`: the breaks, the break setup and the
+  reports for anyone who sees the station, the campaigns and advertisers only with `ads.view`. The pages ask the API nothing of their own: the organisation's book
   (`adsBookQuery`: campaigns, advertisers, sectors and spots in one question), the break
   types of `programmeQuery`, and a week of breaks (`breaksWeekQuery`, seven days from a
   Monday) are put together in `src/lib/campaign-words.ts`. A campaign is the
@@ -153,6 +153,27 @@
   day plays, one put away that the week still has, a tune that will not play, and, for who
   sees the book, campaigns that ask for a type Tinbox does not plan. Who fills what
   (`sourceRows`): Tinbox's planner first, then the station's ad sources by name.
+- What a station's ads add up to (`src/routes/ads-reports.tsx`, the Ads tab "Reports"), two
+  pages that only read. `.../ads/reports?week=` is how full the breaks of a week are (the API's
+  `reports/fill`, seven days from a Monday, `fillWeekQuery`): its figures, then by break type,
+  by hour of the day against the break types, and by day, each day leading to its breaks. It
+  names no client, so it is for anyone who sees the station. `.../ads/reports/proof?month=&advertiser=`
+  is proof of play for a calendar month (`reports/proof`, `proofQuery`, asked again every
+  minute while the month has not ended): planned, aired, missed, not planned and still to
+  come, how far the play log reaches (`logWords`), and a row per client, campaign and spot;
+  only with `ads.view`, and who lacks it is told so and the API is not asked. One client's
+  spots alone are chosen from a `SelectField` and stand in the address; an advertiser the
+  book does not know is nobody, so the report is everybody's. "Download as CSV" is a plain
+  link to the same report with `format=csv` (`proofFileAddress`): the browser fetches the file
+  itself with its session, and nothing of it passes through the page. The API counts; the
+  words are in `src/lib/report-words.ts`. How full a group of breaks is, is its spots against
+  its places, and their time against its time where the places have no limit (`filledShare`);
+  it is full once every break of it has its places or its time taken (`isFull`). How much of
+  what was due aired leaves out what is still to come and what nobody planned, and is never
+  100% with a miss or 0% with an airing (`airedWords`). This week and this month are not
+  written in the address. The two pages are chosen with a `SegmentedControl`, which only who
+  holds `ads.view` gets. The renewals report has no page: the Advertisers page's `ending`
+  shows who to call.
 - A station's bulletins (`src/routes/bulletins.tsx`, `.../bulletins?feed=`): the station's
   feeds with how each stands, and one feed: its next airing, what it goes by, its newest
   bulletin, today's airings and what came in; for anyone who sees the station. Who holds
@@ -278,7 +299,10 @@
   `addBulletins`, plans the hours to come anew and goes to five to the hour, when the watch
   finds the weather late; `source?gives=new|same|down|page` says what every feed's source has
   for who reads it next, eleven seconds later; `watch` has the watch look at the bulletins
-  again); nothing deployed has those paths. The API's clock is the
+  again; `reports` has the box play again after an hour off the air,
+  `boxPlaysAfterAnOutage`: the clock goes to twelve past the hour after that one, where the
+  play log reaches past an hour none of whose spots it has, so they were missed); nothing
+  deployed has those paths. The API's clock is the
   tests' own: `makeScene` moves it to the next Monday at nine in the morning at the first
   station (`untilTheStory`), so the story never crosses a midnight at whatever hour the tests
   run, a week that differs by weekday reads the same on every run, and it stands still until a
@@ -294,8 +318,12 @@
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for
   its own trouble and calls none silent. Only boxes with a machine that are not shut out
   count; the settings tests come late, enrol one more and take its access away again. The
-  bulletins tests come last of all: from `bulletins` on the clock has another place and the
-  station an alert, and the watch has looked at a box that has long been quiet.
+  bulletins tests come late: from `bulletins` on the clock has another place and the
+  station an alert, and the watch has looked at a box that has long been quiet. The reports
+  tests come last of all, since `reports` takes the day two hours on. What a week holds reads
+  the same on every run; what a month holds does not (the story's Monday lies anywhere in
+  it), so a test of the proof of play checks what happened on the story's day, never a
+  month's sums.
 - `bun run dev:web` (port 5173; `/api` is passed on to `bun run dev:api` on port 8080, whose
   `PUBLIC_URL` must be `http://localhost:5173`), `bun run --filter @tinbox/web build`. Locally
   Chromium comes with `bun run --filter @tinbox/web e2e:browser`.

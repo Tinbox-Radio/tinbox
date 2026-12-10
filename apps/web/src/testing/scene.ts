@@ -962,7 +962,8 @@ export const WEATHER_LEAD_MIN = 20;
  * next hour on. Nothing has been read yet; the address is made up, and what is there is what a
  * test says (`sourceGives`).
  *
- * The tests that ask for it come last: every hour from here on is planned anew.
+ * The tests that ask for it come late: every hour from here on is planned anew. Only the tests
+ * of the ads' reports come after them, and count the breaks as they are then.
  */
 export async function addBulletins(app: TestApp, scene: Scene, programme: Programme): Promise<Feeds> {
   const asOwner = { cookie: scene.owner.cookie };
@@ -1091,6 +1092,49 @@ export async function boxPlaysTo(app: TestApp, scene: Scene, programme: Programm
   }
   const token = await boxSignsIn(app, scene);
   if (entries.length === 0) return;
+  const reply = await app.box("POST", "/outbox", {
+    token,
+    body: {
+      boxId: scene.boxId,
+      outboxId: scene.outbox.id,
+      sentAt: new Date(app.now().getTime() + BOX_CLOCK_AHEAD_MS).toISOString(),
+      entries,
+    },
+  });
+  if (reply.status !== 200) throw new Error(`the box telling what it played answered ${reply.status}`);
+}
+
+/**
+ * The box was off the air after what `boxPlaysTo` told of, for more than an hour: nothing of
+ * the hour that follows the programme's played. Time passes to twelve minutes into the hour
+ * after that one, where the box says it has had a song of its emergency list on air since half
+ * past ten past. The station's play log then reaches past a whole hour without one of that
+ * hour's spots in it: they were missed, which is what proof of play is there to show.
+ */
+export async function boxPlaysAfterAnOutage(app: TestApp, scene: Scene, programme: Programme): Promise<void> {
+  const played = programme.clips.findLast((clip) => clip.part === "clip");
+  if (played === undefined) throw new Error("the programme has no song");
+  const startedAt = programme.hourStartsAt + 2 * HOUR + 10 * MINUTE + 30 * SECOND;
+  const playedMs = 90 * SECOND;
+  const ahead = startedAt + playedMs - app.now().getTime();
+  if (ahead < 0) throw new Error("the day is further on than that already");
+  app.advance(ahead);
+  // The emergency list is no entry of a day's log: the clip names none.
+  const moment = {
+    at: new Date(startedAt).toISOString(),
+    entryId: null,
+    part: "clip",
+    itemId: played.itemId,
+    editionId: null,
+  };
+  const entries = [
+    { kind: "on_air", ...moment },
+    { kind: "as_run", ...moment, playedMs, ending: "complete" },
+  ].map((entry) => {
+    scene.outbox.seq += 1;
+    return { ...entry, seq: scene.outbox.seq };
+  });
+  const token = await boxSignsIn(app, scene);
   const reply = await app.box("POST", "/outbox", {
     token,
     body: {
