@@ -1,0 +1,68 @@
+# The sound server: PipeWire, as a service of the box and not of somebody's desktop.
+#
+# The engine plays into it (`pw-cat`), and it plays into the sound card. With no card it
+# plays to nobody at the right pace (the sink "tinbox-nowhere"), so the engine keeps time.
+
+[Unit]
+Description=Tinbox sound (the server the engine plays into)
+# Its socket is systemd's (tinbox-sound.socket), so that it is there before the server.
+Requires=tinbox-sound.socket
+After=tinbox-sound.socket
+# Never given up on, like the engine.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=tinbox
+Group=tinbox
+# The sound card's devices are the group audio's.
+SupplementaryGroups=audio
+# Where the server listens: /run/tinbox-sound/pipewire-0. The session and the engine are
+# told the same folder.
+Environment=PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound
+Environment=XDG_RUNTIME_DIR=/run/tinbox-sound
+ExecStart=/usr/bin/pipewire
+
+Restart=always
+RestartSec=200ms
+# One that hangs when told to stop is not waited for.
+TimeoutStopSec=5s
+
+# The thread that moves the sound may run before everything that is not sound, and its
+# memory stays in memory.
+LimitRTPRIO=95
+LimitNICE=-19
+LimitMEMLOCK=256M
+Nice=-11
+OOMScoreAdjust=-900
+MemoryHigh=192M
+MemoryMax=256M
+LimitCORE=0
+
+# It reads its settings, talks to its clients over its socket and to the sound card, and
+# nothing else. Its devices are not closed off yet: that waits for a real card to try on.
+ProtectSystem=strict
+ReadWritePaths=/run/tinbox-sound
+ProtectHome=yes
+PrivateTmp=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service mincore
+SystemCallErrorNumber=EPERM
+UMask=0027
+
+[Install]
+Also=tinbox-sound.socket
+WantedBy=multi-user.target

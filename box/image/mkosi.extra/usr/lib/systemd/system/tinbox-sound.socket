@@ -1,0 +1,18 @@
+# Where the engine finds the sound server. The socket is there from the box's start,
+# before the server itself: what connects early waits for the server and is not turned
+# away, also while the server is started again.
+
+[Unit]
+Description=Tinbox sound (where the engine finds the sound server)
+
+[Socket]
+# /run/tinbox-sound is made at every start (usr/lib/tmpfiles.d/tinbox.conf).
+ListenStream=/run/tinbox-sound/pipewire-0
+ListenStream=/run/tinbox-sound/pipewire-0-manager
+SocketUser=tinbox
+SocketGroup=tinbox
+SocketMode=0660
+Priority=6
+
+[Install]
+WantedBy=sockets.target

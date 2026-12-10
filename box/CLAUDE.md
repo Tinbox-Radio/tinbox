@@ -54,7 +54,9 @@ PipeWire the command is `"pw-cat --playback --format=f32 --rate=48000 --channels
 With `--journal` every clip that goes on air and every clip that leaves it is written down for the
 agent to report.
 
-On a box both run as services of systemd, on fixed folders: see "The box as a system".
+On a box both run as services of systemd, on fixed folders, and the engine plays into the box's
+own sound server: see "The box as a system". Build that system and start it with its start-up
+test: `box/image/try.sh` (needs mkosi, `systemd-nspawn` and root; CI's job "Box" runs it).
 
 ## The engine
 
@@ -289,43 +291,81 @@ real folder and tokio's paused clock.
 
 ## The box as a system (`image/`)
 
-`image/mkosi.extra/` is what the box's image is given on top of Debian 13, as the box sees it from
-its root. Today it makes the two programs services of systemd. The image itself (mkosi), the sound
-server and system updates (RAUC) are to come; until the image brings the sound server the engine's
-unit plays to nobody (`--output null`).
+`image/mkosi.conf` is the box's system: Debian 13 with a sound server, built by mkosi.
+`image/mkosi.extra/` is what it is given on top, as the box sees it from its root: the two
+programs and the sound server as services of systemd. Today mkosi makes a tree of files, which
+is enough to start it as a container; a disk a box starts from by itself and system updates
+(RAUC) are to come.
 
 - The programs are `/usr/lib/tinbox/tinbox-engine` and `tinbox-agent`. Everything they keep is
   under `/var/lib/tinbox`, on the box's data partition: `agent` (who the box is, its key, the
   outbox), `state` and `media` (the agent writes, the engine plays), `journal` (the engine
   writes, the agent reports). `usr/lib/tmpfiles.d/tinbox.conf` makes them at every start for the
-  user `tinbox` (`usr/lib/sysusers.d/tinbox.conf`), as which both services run.
+  user `tinbox` (`usr/lib/sysusers.d/tinbox.conf`), as which every service here runs.
+- The sound server is PipeWire, run for the system as the user `tinbox` and not for a person who
+  logs in. `tinbox-sound.socket` is systemd's (`/run/tinbox-sound/pipewire-0`), so whoever
+  connects while the server starts, or is started again, waits and is not refused.
+  `tinbox-sound.service` is the server; `tinbox-sound-session.service` is WirePlumber, which finds
+  the sound card and connects what plays to it, and is bound to the server: it ends and starts
+  with it. Every program finds the server by `PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound`.
+  - `usr/share/pipewire/pipewire.conf.d/50-tinbox.conf`: 48 kHz and nothing else (the engine's
+    rate, so nothing resamples), no D-Bus, and a sink that is always there, `tinbox-nowhere`,
+    which takes sound at the right pace and plays it to nobody. With it the engine keeps time on
+    a machine without a sound card (a test, a box whose card was pulled out). Any real card goes
+    before it.
+  - `usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf`: the profile `tinbox` (the unit
+    starts `wireplumber --profile=tinbox`): the main profile without what needs a person's
+    session (D-Bus, portals, logind, Bluetooth, cameras) and without anything remembered from
+    the last start, so a box starts the same every time.
 - `tinbox-engine.service` waits for nothing but its disk: no network, no agent, no clock that
-  is set. It is back 200 ms after it ended, whatever ended it, and is ended and started again
-  when it was quiet for ten seconds (`WatchdogSec`, see `Pulse`). It has no network at all, cannot
-  see the agent's folder, and writes only its journal.
+  is set. It plays into the sound server through `pw-cat` and wants the server without needing
+  it: an output that refuses audio is the engine's own to try again, and it keeps time
+  meanwhile. It is back 200 ms after it ended, whatever ended it, and is ended and started again
+  when it was quiet for ten seconds (`WatchdogSec`, see `Pulse`). An engine that went quiet is
+  most often one whose sound has nowhere to go, so when the watchdog ends it the sound server
+  is started again with it (`ExecStopPost`). It has no network at all, cannot see the agent's
+  folder, and writes only its journal.
 - `tinbox-agent.service` starts only on a machine that is a station's box (`ConditionPathExists`
   of its `identity.json`), does not wait for the network (a line that is down is its own to wait
   out), and is ended and started again when quiet for three minutes. It writes `agent`, `state`
   and `media`, and only reads the journal.
-- Neither is ever given up on (`StartLimitIntervalSec=0`, `Restart=always`). The engine goes
-  before the agent in processor time and when memory runs out; both have a ceiling on memory, so
-  a leak ends a service and not the box.
+- None of the four is ever given up on (`StartLimitIntervalSec=0`, `Restart=always`). In
+  processor time sound goes before the engine and the engine before the agent; when memory
+  runs out the agent goes first. Each has a ceiling on memory, so a leak ends a service and
+  not the box.
 - `usr/bin/tinbox-enrol <https://...> [--replace]` is a person's one step at the box, as root:
   it asks for the code the web app shows, hands it to `tinbox-agent enrol` on its standard input
   (never on a command line) as the user `tinbox`, and starts the agent.
-- `crates/agent/tests/system.rs` holds these files to the two programs: each unit's command is
-  read by the program's own parser (`parse_run`, `parse_keep`), the folders are the same in both
-  units, made by tmpfiles and writable only where they must be, the agent waits for the file
-  enrolling writes, and `tinbox-enrol` runs against stand-ins and then the real agent. systemd
-  reads the units too (`systemd-analyze verify`, and `security` with a ceiling on how exposed each
-  may be); a machine without `systemd-analyze` skips those two, CI must have it.
+- `crates/agent/tests/system.rs` holds these files to the two programs and to each other: each
+  unit's command is read by the program's own parser (`parse_run`, `parse_keep`), the engine's
+  output is `pw-cat` at the engine's own rate and finds the server where its socket listens,
+  the folders are the same in both units, made by tmpfiles and writable only where they must
+  be, the agent waits for the file enrolling writes, the recipe names the packages the services
+  run from, and `tinbox-enrol` runs against stand-ins and then the real agent. systemd reads
+  the units too (`systemd-analyze verify`, and `security` with a ceiling on how exposed each may
+  be); a machine without `systemd-analyze` skips those two, CI must have it.
+- `image/test/startup-test` is what only a started box can show, and it runs on the box itself:
+  the services come up under their rules, the engine's sound arrives at the sink (it records
+  what the sink is given), a killed engine is back within three seconds, a sound server that
+  hangs is started again with the engine, an orderly stop leaves nothing on air, nothing of
+  the system failed, the player's files are root's and root has no password. `image/try.sh`
+  builds the system with the two programs in it, starts it with `systemd-nspawn` with
+  `test/tinbox-startup-test.service` as its goal, and ends with what the test found; CI's job
+  "Box" does that for every change. The test and its unit are given to a system that is being
+  tried, never to a box (`system.rs` holds that too). A new rule for what a box does by itself
+  starts with a line there.
 - A line that closes a service in (`ProtectSystem`, `PrivateNetwork`, the system call filter) is
-  only taken away with the reason written next to it. What only a started box can show, that the
-  services come up under these rules, is for the image's start-up test: these units have not run
-  under systemd yet.
-- Not there yet: the image (mkosi) and its start-up test, PipeWire as a system service and the
-  engine's `--output` into it, the hardware watchdog, chrony, WireGuard and SSH, RAUC, and the
-  player in versioned folders that the agent updates at a hard cut.
+  only taken away with the reason written next to it. The sound server and its session are not
+  kept from the machine's devices yet (`PrivateDevices`, `DeviceAllow`): that needs a real sound
+  card to try it with.
+- Debian 13's `pw-cat` (PipeWire 1.4) takes samples on its standard input when the file is `-`.
+  From PipeWire 1.6 on it wants `--raw` as well, so a newer system needs the unit's command
+  changed with it; the start-up test finds that out (the sound server refuses the engine).
+- Not there yet: a disk image a machine starts from (partitions, kernel, boot loader, a root
+  that is read-only), the network, the clock (chrony) and the hardware watchdog, who logs in at
+  the console to run `tinbox-enrol`, WireGuard and SSH, the sound card by name with HDMI off and
+  real-time priority tried on it, RAUC, and the player in versioned folders that the agent
+  updates at a hard cut.
 
 ## The sound card
 

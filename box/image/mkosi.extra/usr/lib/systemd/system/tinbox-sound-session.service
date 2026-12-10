@@ -1,0 +1,61 @@
+# The sound session: WirePlumber finds the sound card when it is plugged in and connects
+# what the engine plays to it, or to "tinbox-nowhere" while there is no card.
+
+[Unit]
+Description=Tinbox sound session (connects the engine to the sound card)
+# It is the server's: stopped with it, started after it.
+BindsTo=tinbox-sound.service
+After=tinbox-sound.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=tinbox
+Group=tinbox
+SupplementaryGroups=audio
+Environment=PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound
+Environment=XDG_RUNTIME_DIR=/run/tinbox-sound
+# What it would remember goes where a restart of the box forgets it.
+RuntimeDirectory=tinbox-sound-session
+RuntimeDirectoryMode=0750
+Environment=XDG_STATE_HOME=/run/tinbox-sound-session
+Environment=GIO_USE_VFS=local
+# The profile is the box's own: usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf.
+ExecStart=/usr/bin/wireplumber --profile=tinbox
+
+Restart=always
+RestartSec=200ms
+# One that hangs when told to stop is not waited for.
+TimeoutStopSec=5s
+
+Nice=-11
+OOMScoreAdjust=-900
+MemoryHigh=192M
+MemoryMax=256M
+LimitCORE=0
+
+# Like the server. It hears from udev when a card comes or goes, so it keeps the box's
+# own network namespace.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027
+
+[Install]
+WantedBy=tinbox-sound.service

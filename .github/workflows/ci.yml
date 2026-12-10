@@ -185,6 +185,27 @@ jobs:
       - name: A release's database step twice (as an owner without superuser rights), the API with the web app, every loop, the analyser
         run: scripts/try-image.sh tinbox:ci
 
+  box-system:
+    name: Box (the box's system built, started and tried on itself)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+      - uses: Swatinem/rust-cache@v2
+      - name: mkosi, which builds the system
+        uses: systemd/mkosi@v27.1
+      - name: systemd-nspawn, which starts it, and the keys of Debian's archive
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends systemd-container debian-archive-keyring
+      - name: Build the box agent and the engine
+        run: cargo build --release --locked -p tinbox-agent -p tinbox-engine
+      - name: Debian 13 with the sound server and the player; started, it plays, and what ends or hangs comes back
+        run: box/image/try.sh
+
   infra:
     name: Infra (the cloud environment's code is formatted and valid, its scripts are sound)
     runs-on: ubuntu-24.04
@@ -211,4 +232,4 @@ jobs:
       - name: The shell scripts
         run: >-
           shellcheck infra/bootstrap/bootstrap.sh infra/envs/settings.sh scripts/try-image.sh
-          box/image/mkosi.extra/usr/bin/tinbox-enrol
+          box/image/mkosi.extra/usr/bin/tinbox-enrol box/image/try.sh box/image/test/startup-test

@@ -1,3 +1,6 @@
 # What a box runs from its first start.
+enable tinbox-sound.socket
+enable tinbox-sound.service
+enable tinbox-sound-session.service
 enable tinbox-engine.service
 enable tinbox-agent.service

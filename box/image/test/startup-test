@@ -1,0 +1,215 @@
+#!/bin/sh
+# What a box must do by itself once it is switched on, tried on a box that runs.
+#
+# It runs inside the started system, as root, after everything a box starts has been
+# started (tinbox-startup-test.service). It says each thing it looks at on a line of its
+# own and ends with 0 only when all of them held. The audio it plays is tone.flac beside
+# it: two seconds, with 1.6 s of tone in the middle.
+
+set -u
+
+here=$(dirname "$0")
+failed=0
+looked=0
+
+ok() {
+    printf 'ok    %s\n' "$1"
+    looked=$((looked + 1))
+}
+bad() {
+    printf 'FAIL  %s\n' "$1"
+    failed=$((failed + 1))
+    looked=$((looked + 1))
+}
+# held <what it means> <command...>: the command must succeed.
+held() {
+    what=$1
+    shift
+    if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what"; fi
+}
+# within <seconds> <command...>: tries the command every quarter of a second, for that long.
+within() {
+    ends=$(($(date +%s) + $1))
+    shift
+    while :; do
+        if "$@" >/dev/null 2>&1; then return 0; fi
+        [ "$(date +%s)" -lt "$ends" ] || return 1
+        sleep 0.25
+    done
+}
+# A sound tool as the player's user, talking to the box's sound server. A server that
+# hangs answers nobody, so no tool is waited for longer than five seconds.
+sound() { runuser -u tinbox -- env PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound timeout 5 "$@"; }
+of() { systemctl show "$1" --property "$2" --value; }
+is() { [ "$(of "$1" "$2")" = "$3" ]; }
+engine_log() { journalctl --unit tinbox-engine.service --output cat --no-pager --boot; }
+# How often the engine's service said something, and whether it ever did.
+times_said() { engine_log | grep -c -- "$1"; }
+said() { engine_log | grep -q -- "$1"; }
+said_more_than() { [ "$(times_said "$2")" -gt "$1" ]; }
+# What the engine wrote down for the agent: anywhere, and as its last line.
+wrote_down() { cat /var/lib/tinbox/journal/* 2>/dev/null | grep -q -- "$1"; }
+wrote_down_last() { cat /var/lib/tinbox/journal/* 2>/dev/null | tail -n 1 | grep -q -- "$1"; }
+# The engine's two channels are connected to the sink for when there is no sound card.
+linked() {
+    [ "$(sound pw-link --links 2>/dev/null | grep -c 'pw-cat:output_F[LR]$')" -ge 2 ] &&
+        sound pw-link --links 2>/dev/null | grep -q '^tinbox-nowhere:playback_FL$'
+}
+# The engine runs, and has been started again this many times.
+runs_after() { is tinbox-engine.service NRestarts "$1" && is tinbox-engine.service ActiveState active; }
+agent_waits() { is tinbox-agent.service ActiveState inactive && is tinbox-agent.service ConditionResult no; }
+another_server() { ! is tinbox-sound.service MainPID "$1" && is tinbox-sound.service ActiveState active; }
+# Root's password is one that no typed password matches ("*" or locked with "!").
+root_has_no_password() {
+    entry=$(getent shadow root) || entry=$(getent passwd root) || return 1
+    case $(printf '%s' "$entry" | cut -d: -f2) in
+    '*' | '!'*) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
+printf '== what runs here\n'
+systemctl --version | head -n 1
+sound pipewire --version 2>/dev/null | tail -n 1
+sound wireplumber --version 2>/dev/null | tail -n 1
+
+printf '== the player'"'"'s user and folders\n'
+held "the user tinbox is there and cannot log in" \
+    [ "$(getent passwd tinbox | cut -d: -f6-)" = "/var/lib/tinbox:/usr/sbin/nologin" ]
+for folder in "agent 700" "state 750" "media 750" "journal 750"; do
+    name=${folder% *}
+    mode=${folder#* }
+    held "/var/lib/tinbox/$name is the player's alone ($mode)" \
+        [ "$(stat --format '%U:%G %a' "/var/lib/tinbox/$name" 2>&1)" = "tinbox:tinbox $mode" ]
+done
+
+printf '== what only root may change, and who may log in\n'
+loose=$(find /usr/lib/tinbox /usr/bin/tinbox-enrol /usr/lib/systemd/system/tinbox-* \
+    /usr/lib/systemd/system-preset/80-tinbox.preset \
+    /usr/lib/sysusers.d/tinbox.conf /usr/lib/tmpfiles.d/tinbox.conf \
+    /usr/share/pipewire/pipewire.conf.d /usr/share/wireplumber/wireplumber.conf.d \
+    \( ! -user root -o ! -group root -o -perm /022 \) 2>&1)
+if [ -z "$loose" ]; then
+    ok "the player's programs, services and settings are root's, and only root writes them"
+else
+    bad "the player's programs, services and settings are root's, and only root writes them"
+    printf '%s\n' "$loose"
+fi
+held "nobody logs in as root with a password" root_has_no_password
+
+printf '== what a box starts by itself\n'
+for unit in tinbox-sound tinbox-sound-session tinbox-engine; do
+    held "$unit runs" within 30 is "$unit.service" ActiveState active
+done
+held "the agent is to start too, once the machine is a station's box" \
+    systemctl is-enabled tinbox-agent.service
+held "the agent is not started on a machine that is nobody's box yet" agent_waits
+
+printf '== the engine plays into the sound server\n'
+held "what the engine plays is connected to the sink for when there is no sound card" within 20 linked
+
+# A day of tones that started an hour ago: whenever the engine looks, something plays.
+now=$(date --utc +%s)
+day=$(date --utc --date "@$now" +%Y-%m-%d)
+sha=$(printf 'a%.0s' $(seq 64))
+mkdir -p "/var/lib/tinbox/media/aa" /var/lib/tinbox/state/days
+cp "$here/tone.flac" "/var/lib/tinbox/media/aa/$sha"
+{
+    printf '{"stationId":"stn_test","date":"%s","version":1,' "$day"
+    printf '"startsAt":"%s","endsAt":"%s","entries":[' \
+        "$(date --utc --date "@$((now - 3600))" +%Y-%m-%dT%H:%M:%SZ)" \
+        "$(date --utc --date "@$((now + 82800))" +%Y-%m-%dT%H:%M:%SZ)"
+    n=0
+    while [ "$n" -lt 4000 ]; do
+        [ "$n" -gt 0 ] && printf ','
+        printf '{"kind":"clip","id":"ent_%s","start":{"kind":"follow"},"reserve":false,' "$n"
+        printf '"clip":{"itemId":"itm_tone","sha256":"%s","cueInMs":200,"segueMs":1700,' "$sha"
+        printf '"cueOutMs":1800,"gainDb":0.0,"flipRight":false}}'
+        n=$((n + 1))
+    done
+    printf ']}'
+} >"/var/lib/tinbox/state/days/$day.new"
+chown -R tinbox:tinbox /var/lib/tinbox/media/aa "/var/lib/tinbox/state/days"
+# Whole, under another name, then moved into place: as the agent does.
+mv "/var/lib/tinbox/state/days/$day.new" "/var/lib/tinbox/state/days/$day.json"
+
+held "given a day and its audio, the engine plays it within fifteen seconds" \
+    within 15 said " started clip "
+held "what went on air is written down for the agent to report" within 5 wrote_down started
+
+# Two seconds of what arrives at the sink, as samples. Silence is all zeroes; a tone is not.
+raw=""
+if sound pw-cat --help 2>&1 | grep -q -- '--raw'; then raw="--raw"; fi
+# shellcheck disable=SC2086  # $raw is one word or none
+heard=$(sound timeout 2 pw-cat --record $raw --target tinbox-nowhere \
+    --properties '{ stream.capture.sink = true }' \
+    --format=s16 --rate=48000 --channels=2 - 2>/dev/null | tr -d '\000' | wc -c)
+if [ "$heard" -gt 20000 ]; then
+    ok "the tone arrives at the sink ($heard bytes of two seconds are not silence)"
+else
+    bad "the tone arrives at the sink (only $heard bytes of two seconds are not silence)"
+fi
+held "the sound server never refused the engine's sound" [ "$(times_said 'the output refuses audio')" = 0 ]
+held "nothing has been started a second time" runs_after 0
+
+printf '== an engine that ends is back at once\n'
+starts=$(times_said ' started clip ')
+systemctl kill --signal KILL tinbox-engine.service
+held "killed, the engine runs again within three seconds" within 3 runs_after 1
+held "its sound is connected again" within 10 linked
+held "and it plays on" within 15 said_more_than "$starts" ' started clip '
+
+printf '== a sound server that hangs is started again, and the engine with it\n'
+server=$(of tinbox-sound.service MainPID)
+systemctl kill --signal STOP --kill-whom main tinbox-sound.service
+held "with the sound server frozen, the engine goes quiet and is started again within thirty seconds" \
+    within 30 runs_after 2
+held "the watchdog did that" said "Watchdog timeout"
+held "the sound server was started again with it" within 10 another_server "$server"
+# Whatever came of it, nothing stays frozen for what follows.
+systemctl kill --signal CONT --kill-whom main tinbox-sound.service 2>/dev/null
+held "the session runs again" within 10 is tinbox-sound-session.service ActiveState active
+held "the engine's sound is connected again" within 20 linked
+
+printf '== an engine told to stop ends what is on air and says so\n'
+starts=$(times_said ' started clip ')
+held "it plays before it is told" within 15 said_more_than "$starts" ' started clip '
+cuts=$(times_said ' was cut ')
+systemctl stop tinbox-engine.service
+held "it stopped in order" is tinbox-engine.service Result success
+held "it said the clip on air was cut there" within 5 said_more_than "$cuts" ' was cut '
+held "the last thing written down is that the clip left the air, trimmed" wrote_down_last trimmed
+starts=$(times_said ' started clip ')
+systemctl start tinbox-engine.service
+held "started again, it plays" within 15 said_more_than "$starts" ' started clip '
+
+printf '== the command that makes this machine a station'"'"'s box\n'
+tinbox-enrol >/dev/null 2>&1
+held "tinbox-enrol without an address explains itself" [ "$?" = 2 ]
+tinbox-enrol http://tinbox.example >/dev/null 2>&1 </dev/null
+held "tinbox-enrol takes no address without https" [ "$?" = 2 ]
+
+printf '== the system as a whole\n'
+broken=$(systemctl list-units --failed --no-legend --plain | grep -v tinbox-startup-test)
+if [ -z "$broken" ]; then
+    ok "no unit of the system failed"
+else
+    bad "no unit of the system failed"
+    printf '%s\n' "$broken"
+fi
+
+printf '== for the record\n'
+# shellcheck disable=SC2009  # the threads' names are what is looked for, not processes
+ps -eLo cls,rtprio,ni,comm | grep -E 'pipewire|data-loop|wireplumber|tinbox|pw-cat' | sort | uniq -c
+for unit in tinbox-sound tinbox-sound-session tinbox-engine; do
+    printf '%s: %s bytes of memory\n' "$unit" "$(of "$unit.service" MemoryCurrent)"
+done
+
+if [ "$failed" -gt 0 ]; then
+    printf '\n%s of these %s did not hold. What the services said:\n' "$failed" "$looked"
+    journalctl --no-pager --boot --output short-precise \
+        --unit tinbox-engine.service --unit tinbox-sound.service \
+        --unit tinbox-sound-session.service --unit tinbox-agent.service | tail -n 150
+    exit 1
+fi
+printf '\nall of it held: %s of %s\n' "$looked" "$looked"

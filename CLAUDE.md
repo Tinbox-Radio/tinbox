@@ -26,7 +26,7 @@ packages/monitoring Pure: what a check found made into alerts, who is told, the 
 box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), system (what a service says to systemd), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 drivers/          One YAML file per model of studio device: what the box reads over SNMP and what it means
-box/image         The box as a system: what its image is given on top of Debian (services, user, folders, tinbox-enrol); mkosi + RAUC to come
+box/image         The box as a system: Debian 13 by mkosi, a sound server, the player's services, user, folders, tinbox-enrol; its start-up test
 infra/            Google Cloud as code (OpenTofu): the TEST environment, the one-time bootstrap, their tests
 Dockerfile        The cloud's one image: the API with the web app, the loops, a release's database step
 ```
@@ -53,6 +53,7 @@ Dockerfile        The cloud's one image: the API with the web app, the loops, a 
 | Box agent and engine          | `cargo build --release -p tinbox-agent -p tinbox-engine` (`box-agent.test.ts` runs both)        |
 | Make a machine a box          | `tinbox-agent enrol --url https://... --data <folder>`, then `tinbox-agent run ...`             |
 | Make a box a station's box    | On the box, as root: `tinbox-enrol https://...` (asks for the web app's code, starts the agent) |
+| The box's system, tried       | `box/image/try.sh` (mkosi builds it, systemd-nspawn starts it, it runs its start-up test)       |
 | Watch stations, raise alerts  | `bun run --filter @tinbox/api watch` (needs `DATABASE_URL` and `PUBLIC_URL`)                    |
 | Listen to public streams      | `bun run --filter @tinbox/worker streams` (needs `DATABASE_URL` and the analyser)               |
 | All three loops as one        | `bun apps/worker/scripts/loops.ts` (the watch, the feeds, the streams; what a deployment runs)  |

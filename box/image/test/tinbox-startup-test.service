@@ -1,0 +1,19 @@
+# Only in a system that is being tried (box/image/try.sh), never in a box's image.
+#
+# Started as the system's goal (systemd.unit=tinbox-startup-test.service): everything a box
+# starts by itself is started first, then the start-up test runs, and the system ends with
+# what the test found, so that whoever started the system has it as an exit status.
+
+[Unit]
+Description=Tinbox start-up test
+Requires=multi-user.target
+After=multi-user.target
+SuccessAction=exit
+FailureAction=exit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tinbox-test/startup-test
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=5min
