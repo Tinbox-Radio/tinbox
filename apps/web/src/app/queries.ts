@@ -6,6 +6,7 @@ import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } 
 import { readAlert, readAlertHistory, readMonitoring, readRecipients } from "../api/monitoring.ts";
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
+import { readInvitations, readMembers } from "../api/people.ts";
 import { readProgramme } from "../api/programme.ts";
 import { readScheduleDay } from "../api/schedule.ts";
 import { readMe } from "../api/session.ts";
@@ -91,6 +92,23 @@ export const orgQuery = (api: Api, orgId: string) =>
     queryKey: ["org", orgId] as const,
     queryFn: ({ signal }) => readOrg(api, orgId, { signal }),
     staleTime: 30 * SECOND,
+  });
+
+/**
+ * The organisation's people and the invitations that are out, for its owners: asked when their
+ * page opens and after a change. Their keys start with the organisation's own, as everything
+ * read about it does, so a change to who may do what makes all of it stale at once.
+ */
+export const membersQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: ["org", orgId, "members"] as const,
+    queryFn: ({ signal }) => readMembers(api, orgId, { signal }),
+  });
+
+export const invitationsQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: ["org", orgId, "invitations"] as const,
+    queryFn: ({ signal }) => readInvitations(api, orgId, { signal }),
   });
 
 /** Everything read about one station starts with this key: what a change there makes stale. */

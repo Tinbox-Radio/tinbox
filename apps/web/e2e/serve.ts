@@ -141,7 +141,8 @@ async function control(request: Request, url: URL): Promise<Response> {
     return told();
   }
   if (what === "POST /__test/invite") {
-    // What an owner does on the screen for members, which is still to be built.
+    // What an owner does on the People page of the settings, for the test of the invitation
+    // itself, which comes long before that page's own.
     const email = url.searchParams.get("email") ?? "";
     const invited = await app.call("POST", `/api/orgs/${scene.orgId}/invitations`, {
       cookie: scene.owner.cookie,

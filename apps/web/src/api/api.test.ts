@@ -18,6 +18,7 @@ import {
 } from "./monitoring.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
+import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
 import { readProgramme } from "./programme.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
 import {
@@ -68,6 +69,19 @@ import {
   weekWords,
 } from "../lib/campaign-words.ts";
 import { actsOf, askWords, boxesWords, listedBoxes, setupWords } from "../lib/box-words.ts";
+import {
+  againNote,
+  againOf,
+  blankStanding,
+  changeProblem,
+  emailSaid,
+  mayWords,
+  peopleWords,
+  roleLines,
+  sentOf,
+  standingOf,
+  withRole,
+} from "../lib/people-words.ts";
 import {
   addressWords,
   askedWords,
@@ -123,7 +137,7 @@ import {
 } from "../lib/schedule-words.ts";
 import { addressProblem, streamChange, streamsWords, unheardWords } from "../lib/stream-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamWords } from "../lib/system-words.ts";
-import { issueWords } from "../lib/words.ts";
+import { errorWords, issueWords } from "../lib/words.ts";
 import {
   addAds,
   addProgramme,
@@ -1856,6 +1870,142 @@ describe("the web app and the API", () => {
     // A device of another station is not there.
     expect((await failure(changeDevice(...at, theirs.id, { name: "Theirs" }))).status).toBe(404);
     expect((await failure(dropDevice(...at, "../../me"))).status).toBe(404);
+  });
+
+  test("the organisation's people: who is in it and as what, an invitation sent, sent again and taken back, somebody changed and removed; all of it the owners'", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const home = await readOrg(owner, scene.orgId);
+    expect(home.permissions).toContain("org.manage");
+
+    // Who is in it, by name: the owner, the viewer of one station, and who joined without a role.
+    const before = await readMembers(owner, scene.orgId);
+    expect(before.map((member) => [member.name, member.role])).toEqual([
+      ["Noor", "member"],
+      ["owner", "owner"],
+      ["viewer", "member"],
+    ]);
+    expect(peopleWords(before)).toBe("3 people · 1 owner");
+    const [noor, , theViewer] = before;
+    if (!noor || !theViewer) throw new Error("three people are in the scene");
+    expect(theViewer.email).toBe(scene.viewer.email);
+    expect(roleLines(theViewer.stationRoles, home.stations)).toEqual([
+      { stationId: dune.id, station: "Radio Dune", roles: "Viewer" },
+    ]);
+    expect(mayWords(noor)).toBe("No role at any station: sees none of them.");
+    expect(await readInvitations(owner, scene.orgId)).toEqual([]);
+
+    // An invitation: the API judges the address, and nobody is invited who is in already.
+    const email = "ines@horizon.test";
+    const form = withRole(withRole(blankStanding(), polder.id, "bulletin_editor", true), dune.id, "viewer", true);
+    const asked = sentOf(form, home.stations);
+    expect(asked.stationRoles).toEqual([
+      { stationId: dune.id, role: "viewer" },
+      { stationId: polder.id, role: "bulletin_editor" },
+    ]);
+    const noAddress = await failure(invite(owner, scene.orgId, { email: "ines at horizon", ...asked }));
+    expect(noAddress.status).toBe(400);
+    expect(emailSaid(noAddress)).toBe("Tinbox does not take this for a mail address.");
+    const inAlready = await failure(invite(owner, scene.orgId, { email: scene.viewer.email, ...asked }));
+    expect([inAlready.status, inAlready.code]).toEqual([409, "already_member"]);
+    expect(emailSaid(inAlready)).toBe("This person is a member already.");
+
+    // Sent: it is out for a week, as what was asked.
+    const sent = await invite(owner, scene.orgId, { email, ...asked });
+    expect(sent.email).toBe(email);
+    const [out, ...others] = await readInvitations(owner, scene.orgId);
+    if (!out) throw new Error("an invitation is out");
+    expect(others).toEqual([]);
+    expect(out).toMatchObject({ id: sent.id, email, expiresAt: sent.expiresAt, ...asked });
+    expect(Date.parse(out.expiresAt) - Date.parse(out.createdAt)).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(againNote("Ines@Horizon.test", [out])).not.toBeNull();
+
+    // Sent again: one invitation is out per address, and only the newest link works.
+    const stranger = browser(app).api;
+    const firstLink = app.invitationToken(email);
+    const again = await invite(owner, scene.orgId, againOf(out, home.stations));
+    expect(again.id).not.toBe(sent.id);
+    expect((await readInvitations(owner, scene.orgId)).map((invited) => invited.id)).toEqual([again.id]);
+    expect((await failure(readInvitation(stranger, firstLink))).status).toBe(404);
+    const secondLink = app.invitationToken(email);
+    expect((await readInvitation(stranger, secondLink)).email).toBe(email);
+
+    // Taken back: nothing is out, and its link is like one that never was.
+    await takeBackInvitation(owner, scene.orgId, again.id);
+    expect(await readInvitations(owner, scene.orgId)).toEqual([]);
+    expect((await failure(readInvitation(stranger, secondLink))).status).toBe(404);
+    expect((await failure(takeBackInvitation(owner, scene.orgId, again.id))).status).toBe(404);
+
+    // Accepted: who was invited is in, as what the invitation said, and sees those stations.
+    await invite(owner, scene.orgId, { email, ...asked });
+    const tab = browser(app);
+    await acceptInvitation(tab.api, app.invitationToken(email), { name: "Ines", password: "x".repeat(PASSWORD_MIN) });
+    expect(await readInvitations(owner, scene.orgId)).toEqual([]);
+    const joined = (await readMembers(owner, scene.orgId)).find((member) => member.email === email);
+    if (!joined) throw new Error("Ines is a member");
+    expect([joined.name, joined.role, joined.stationRoles]).toEqual(["Ines", "member", asked.stationRoles]);
+    expect((await readOrg(tab.api, scene.orgId)).stations.map((station) => station.name)).toEqual([
+      "Radio Dune",
+      "Radio Polder",
+    ]);
+
+    // A change says anew who somebody is: the roles that stay are sent with the one that is new.
+    const promoted = withRole(withRole(standingOf(joined), dune.id, "viewer", false), dune.id, "programmer", true);
+    await changeMember(owner, scene.orgId, joined.userId, sentOf(promoted, home.stations));
+    const after = (await readMembers(owner, scene.orgId)).find((member) => member.userId === joined.userId);
+    if (!after) throw new Error("Ines is still a member");
+    expect(roleLines(after.stationRoles, home.stations)).toEqual([
+      { stationId: dune.id, station: "Radio Dune", roles: "Programmer" },
+      { stationId: polder.id, station: "Radio Polder", roles: "Bulletin editor" },
+    ]);
+    const theirs = await readOrg(tab.api, scene.orgId);
+    expect(theirs.stations.find((station) => station.id === dune.id)?.permissions).toContain("programming.edit");
+    expect(theirs.permissions).not.toContain("org.manage");
+    // A station that does not exist is said of the roles.
+    const nowhere = await failure(
+      changeMember(owner, scene.orgId, joined.userId, {
+        role: "member",
+        stationRoles: [{ stationId: "stn_00000000000000000000000000", role: "viewer" }],
+      }),
+    );
+    expect([nowhere.status, nowhere.issues.map((issue) => issue.path)]).toEqual([400, ["stationRoles"]]);
+
+    // An owner holds no roles at the stations and may do everything, this included.
+    await changeMember(owner, scene.orgId, joined.userId, sentOf({ ...promoted, role: "owner" }, home.stations));
+    const two = await readMembers(owner, scene.orgId);
+    expect(peopleWords(two)).toBe("4 people · 2 owners");
+    expect(two.find((member) => member.userId === joined.userId)?.stationRoles).toEqual([]);
+    expect((await readOrg(tab.api, scene.orgId)).permissions).toContain("org.manage");
+    expect((await readMembers(tab.api, scene.orgId)).length).toBe(4);
+
+    // An organisation keeps an owner: the screen says so before it is sent, and the API refuses it.
+    await changeMember(owner, scene.orgId, joined.userId, sentOf(promoted, home.stations));
+    const one = await readMembers(owner, scene.orgId);
+    const me = one.find((member) => member.userId === scene.owner.userId);
+    if (!me) throw new Error("the owner is a member");
+    expect(changeProblem(me, blankStanding(), me.userId, one)).toStartWith("You are the only owner");
+    const lastOne = await failure(changeMember(owner, scene.orgId, me.userId, blankStanding()));
+    expect([lastOne.status, lastOne.code]).toEqual([409, "last_owner"]);
+    expect(errorWords(lastOne)).toBe("An organisation keeps at least one owner.");
+    expect((await failure(removeMember(owner, scene.orgId, me.userId))).code).toBe("last_owner");
+
+    // Removed: out of the organisation, with an account that is in none.
+    await removeMember(owner, scene.orgId, joined.userId);
+    expect(await readMembers(owner, scene.orgId)).toEqual(before);
+    expect((await readMe(tab.api)).orgs).toEqual([]);
+    expect((await failure(readOrg(tab.api, scene.orgId))).status).toBe(404);
+    expect((await failure(removeMember(owner, scene.orgId, joined.userId))).status).toBe(404);
+
+    // Who is in the organisation is its owners' to read and to say.
+    expect((await failure(readMembers(viewer, scene.orgId))).status).toBe(403);
+    expect((await failure(readInvitations(viewer, scene.orgId))).status).toBe(403);
+    expect((await failure(invite(viewer, scene.orgId, { email, ...asked }))).status).toBe(403);
+    expect((await failure(changeMember(viewer, scene.orgId, noor.userId, asked))).status).toBe(403);
+    expect((await failure(removeMember(viewer, scene.orgId, noor.userId))).status).toBe(403);
+    expect((await failure(takeBackInvitation(viewer, scene.orgId, again.id))).status).toBe(403);
   });
 
   test("nothing became a 500", () => {

@@ -5,6 +5,7 @@ import {
   Badge,
   Brand,
   Button,
+  CheckField,
   ChoiceList,
   Choice,
   Cell,
@@ -479,6 +480,12 @@ function Forms() {
             <option value="ups">UPS (standard UPS-MIB)</option>
             <option value="other">Any SNMP device</option>
           </SelectField>
+          <fieldset className="pv-row">
+            <legend className="pv-label">Roles at Radio Dune</legend>
+            <CheckField label="Programmer" name="programmer" defaultChecked />
+            <CheckField label="Ad sales" name="ad-sales" />
+            <CheckField label="Viewer" name="viewer" hint="Sees the station and changes nothing." />
+          </fieldset>
           <div className="pv-row">
             <Button variant="primary" type="submit">
               Save

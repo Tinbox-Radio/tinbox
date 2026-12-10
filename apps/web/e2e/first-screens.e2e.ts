@@ -1,8 +1,8 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
- * the library, what it has on air, its ad breaks and campaigns, the settings of its boxes, the
- * station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
+ * the library, what it has on air, its ad breaks and campaigns, its settings and the
+ * organisation's people, the station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
  * run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
@@ -2163,7 +2163,13 @@ test("settings: a stream is added by its address and listened to at once, change
   // The settings have pages; the boxes are the first of them.
   await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
   await signIn(page, scene.owner, scene.password);
-  await expect(settingsPages(page).getByRole("link")).toHaveText(["Boxes", "Streams", "Studio devices", "Who is told"]);
+  await expect(settingsPages(page).getByRole("link")).toHaveText([
+    "Boxes",
+    "Streams",
+    "Studio devices",
+    "Who is told",
+    "People",
+  ]);
   await expect(settingsPages(page).getByRole("link", { name: "Boxes" })).toHaveAttribute("aria-current", "page");
   await settingsPages(page).getByRole("link", { name: "Streams" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/settings/streams`);
@@ -2526,6 +2532,240 @@ test("settings: who is told about a station's alerts is chosen person by person,
   await expect(panel.getByRole("button", { name: "Leave it to the owners and admins" })).toHaveCount(0);
 });
 
+/** The organisation's people as its settings list them, one item each, and the invitations that are out. */
+const peopleSetUp = (page: Page) => page.getByRole("list", { name: "The organisation's people" }).getByRole("listitem");
+const personSetUp = (page: Page, name: string) =>
+  page.getByRole("list", { name: "The organisation's people" }).getByRole("listitem", { name, exact: true });
+const invitedSetUp = (page: Page, email: string) =>
+  page.getByRole("list", { name: "The invitations that are out" }).getByRole("listitem", { name: email, exact: true });
+/** A role's tick in a form: `roles` names whose roles at which station. */
+const roleTick = (form: Locator, roles: string, role: string) =>
+  form.getByRole("group", { name: roles, exact: true }).getByRole("checkbox", { name: role, exact: true });
+
+test("settings: the organisation's people: somebody is invited and joins, is given other roles and removed; an invitation is sent again and taken back", async ({
+  page,
+  browser,
+}) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
+  await signIn(page, scene.owner, scene.password);
+  await settingsPages(page).getByRole("link", { name: "People" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/settings/people`);
+  await expect(heading(page, "People")).toBeVisible();
+  await expect(settingsPages(page).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
+  await expect(menu(page).getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
+
+  // Everyone in the organisation, with what they may do: its owner, the viewer of one station,
+  // and who joined without a role. Nobody takes themselves out.
+  const people = page.getByRole("region", { name: "People" });
+  await expect(people).toContainText("3 people · 1 owner");
+  await expect(people).toContainText("Everyone in Radio horizon, with what they may do at its stations.");
+  await expect(peopleSetUp(page)).toHaveCount(3);
+  const owner = personSetUp(page, "owner");
+  await expect(owner).toContainText(scene.owner);
+  await expect(owner.getByText("Owner", { exact: true })).toBeVisible();
+  await expect(owner.getByText("You", { exact: true })).toBeVisible();
+  await expect(owner).toContainText("May do everything at every station.");
+  await expect(owner.getByRole("button")).toHaveText(["Change"]);
+  const viewer = personSetUp(page, "viewer");
+  await expect(viewer).toContainText(scene.viewer);
+  await expect(viewer.getByRole("term")).toHaveText(["Radio Dune"]);
+  await expect(viewer.getByRole("definition")).toHaveText(["Viewer"]);
+  await expect(viewer.getByRole("button")).toHaveText(["Change", "Remove"]);
+  await expect(personSetUp(page, "Noor")).toContainText("No role at any station: sees none of them.");
+  await expect(page.getByRole("region", { name: "Invited" })).toHaveCount(0);
+
+  // An invitation: what shows to be missing is said before anything is sent.
+  const invite = page.getByRole("region", { name: "Invite somebody" });
+  const address = invite.getByLabel("Mail address");
+  const send = invite.getByRole("button", { name: "Send the invitation" });
+  await send.click();
+  await expect(invite.getByText("Give the mail address to invite.")).toBeVisible();
+  await expect(invite.getByText(/^Tick a role at a station, or invite them as an owner/)).toBeVisible();
+  await address.fill("ines at horizon");
+  await expect(invite.getByText("This is not a mail address.")).toBeVisible();
+  // Who is in already is the API's to say, and it goes when something else is typed.
+  await address.fill(scene.viewer);
+  await roleTick(invite, "Roles at Radio Dune", "Bulletin editor").check();
+  await expect(invite.getByText(/^Tick a role at a station/)).toHaveCount(0);
+  await send.click();
+  await expect(invite.getByText("This person is a member already.")).toBeVisible();
+  await address.fill("ines@horizon.test");
+  await expect(invite.getByText("This person is a member already.")).toHaveCount(0);
+
+  // Sent: the form is empty again, and the invitation is out as what was asked.
+  await send.click();
+  await expect(
+    invite.getByText(/^The invitation is on its way to ines@horizon\.test\. Its link works until /),
+  ).toBeVisible();
+  await expect(address).toHaveValue("");
+  await expect(roleTick(invite, "Roles at Radio Dune", "Bulletin editor")).not.toBeChecked();
+  const invited = page.getByRole("region", { name: "Invited" });
+  await expect(invited).toContainText("1 invitation is out");
+  const hers = invitedSetUp(page, "ines@horizon.test");
+  await expect(hers).toContainText("works until");
+  await expect(hers.getByRole("term")).toHaveText(["Radio Dune"]);
+  await expect(hers.getByRole("definition")).toHaveText(["Bulletin editor"]);
+  // The picture from the top of the page: the side bar stays where the page was scrolled to.
+  await heading(page, "People").scrollIntoViewIfNeeded();
+  await shot(page, "settings-people-light");
+  // An address with an invitation out gets a new one in its place, and the page says so.
+  await address.fill("Ines@horizon.test");
+  await expect(invite.getByText(/^This address has an invitation that is out\./)).toBeVisible();
+  await address.fill("");
+
+  // Sent again: another mail, and only its link works.
+  const firstLink = linkIn(await mailTo(page, "ines@horizon.test"));
+  await hers.getByRole("button", { name: "Send again" }).click();
+  await expect(hers.getByText("Sent again: only the new link works.")).toBeVisible();
+  await expect(invited).toContainText("1 invitation is out");
+  const link = linkIn(await mailTo(page, "ines@horizon.test"));
+  expect(link).not.toBe(firstLink);
+
+  // She accepts in a browser of her own, and sees the station she has a role at.
+  const origin = new URL(link).origin;
+  const herContext = await browser.newContext();
+  const herPage = await herContext.newPage();
+  herPage.on("pageerror", (error) => broken.push(error.message));
+  await herPage.clock.setFixedTime(await clockStandsAt(page, await page.request.get("/__test/now")));
+  await herPage.goto(firstLink);
+  await expect(heading(herPage, "This invitation no longer works")).toBeVisible();
+  await herPage.goto(link);
+  await expect(heading(herPage, "Join Radio horizon on Tinbox")).toBeVisible();
+  await herPage.getByLabel("Your name").fill("Ines");
+  await herPage.getByLabel("Password").fill("a password of her own");
+  await herPage.getByRole("button", { name: "Make my account and join" }).click();
+  await expect(herPage).toHaveURL(`${origin}/o/${scene.org.slug}`);
+  await expect(herPage.getByRole("row", { name: /Radio Dune/ })).toBeVisible();
+  await expect(herPage.getByRole("row", { name: /Radio Polder/ })).toHaveCount(0);
+
+  // She is one of the people now, and nothing is out any more.
+  await page.reload();
+  await expect(people).toContainText("4 people · 1 owner");
+  const ines = personSetUp(page, "Ines");
+  await expect(ines).toContainText("ines@horizon.test");
+  await expect(ines.getByRole("definition")).toHaveText(["Bulletin editor"]);
+  await expect(page.getByRole("region", { name: "Invited" })).toHaveCount(0);
+
+  // Other roles: every role is a tick, station by station, and what a change means is said first.
+  await ines.getByRole("button", { name: "Change" }).click();
+  const whatSheIs = ines.getByRole("radiogroup", { name: "What Ines is in the organisation", exact: true });
+  await expect(whatSheIs.getByRole("radio", { name: "Member" })).toHaveAttribute("aria-checked", "true");
+  await expect(roleTick(ines, "Roles of Ines at Radio Dune", "Bulletin editor")).toBeChecked();
+  await expect(roleTick(ines, "Roles of Ines at Radio Polder", "Viewer")).not.toBeChecked();
+  await expect(ines).toContainText("Sends in bulletins and has their sources read.");
+  await roleTick(ines, "Roles of Ines at Radio Dune", "Bulletin editor").uncheck();
+  await expect(ines).toContainText("Without a role at a station, Ines sees none of the stations.");
+  await roleTick(ines, "Roles of Ines at Radio Dune", "Admin").check();
+  await roleTick(ines, "Roles of Ines at Radio Polder", "Viewer").check();
+  await expect(ines).not.toContainText("Without a role at a station");
+  await whatSheIs.getByRole("radio", { name: "Owner" }).click();
+  await expect(ines).toContainText("An owner may do everything at every station, and says who is in the organisation.");
+  await expect(ines).toContainText("As an owner Ines may do everything at every station");
+  await expect(ines.getByRole("group")).toHaveCount(0);
+  await whatSheIs.getByRole("radio", { name: "Member" }).click();
+  await expect(roleTick(ines, "Roles of Ines at Radio Dune", "Admin")).toBeChecked();
+  await shot(page, "settings-people-change-light");
+  await ines.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(ines.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  await expect(ines.getByRole("term")).toHaveText(["Radio Dune", "Radio Polder"]);
+  await expect(ines.getByRole("definition")).toHaveText(["Admin", "Viewer"]);
+
+  // An admin of a station has its settings; the people stay the owners', by whatever address.
+  await herPage.goto(`${origin}/o/${scene.org.slug}/s/dune/settings`);
+  await expect(settingsPages(herPage).getByRole("link")).toHaveText([
+    "Boxes",
+    "Streams",
+    "Studio devices",
+    "Who is told",
+  ]);
+  await herPage.goto(`${origin}/o/${scene.org.slug}/s/dune/settings/people`);
+  await expect(heading(herPage, "People")).toBeVisible();
+  await expect(herPage.getByText("The people are the owners'")).toBeVisible();
+  await expect(herPage.getByRole("list", { name: "The organisation's people" })).toHaveCount(0);
+  await expect(herPage.getByRole("region", { name: "Invite somebody" })).toHaveCount(0);
+  await herPage.screenshot({ path: "e2e/shots/settings-people-admin-light.png", fullPage: true });
+
+  // An organisation keeps an owner: its only one cannot give that up.
+  await owner.getByRole("button", { name: "Change" }).click();
+  await owner.getByRole("radio", { name: "Member" }).click();
+  await expect(owner).toContainText("You are the only owner, and an organisation keeps at least one.");
+  await expect(owner.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await owner.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(owner.getByRole("radio")).toHaveCount(0);
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "settings-people-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(ines).toBeVisible();
+  await noOverflow(page);
+  await shot(page, "settings-people-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Made an owner, the people are hers to say as well.
+  await ines.getByRole("button", { name: "Change" }).click();
+  await whatSheIs.getByRole("radio", { name: "Owner" }).click();
+  await expect(ines).toContainText("The roles they hold at the stations are let go: an owner needs none.");
+  await ines.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(ines.getByText("Owner", { exact: true })).toBeVisible();
+  await expect(ines).toContainText("May do everything at every station.");
+  await expect(people).toContainText("4 people · 2 owners");
+  await herPage.reload();
+  await expect(settingsPages(herPage).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
+  const herself = personSetUp(herPage, "Ines");
+  await expect(herself.getByText("You", { exact: true })).toBeVisible();
+  await expect(herself.getByRole("button")).toHaveText(["Change"]);
+
+  // She gives it up herself, after being told what that means, and the page is no longer hers.
+  await herself.getByRole("button", { name: "Change" }).click();
+  await herself.getByRole("radio", { name: "Member" }).click();
+  await expect(herself).toContainText("You give up being an owner: once this is saved, the people of the organisation");
+  await expect(herself).toContainText("Without a role at a station, you see none of the stations.");
+  await roleTick(herself, "Roles of Ines at Radio Dune", "Viewer").check();
+  await expect(herself).not.toContainText("Without a role at a station");
+  await herself.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(herPage.getByText("The people are the owners'")).toBeVisible();
+  await expect(herPage.getByRole("list", { name: "The organisation's people" })).toHaveCount(0);
+  await expect(settingsPages(herPage)).toHaveCount(0);
+  await expect(menu(herPage).getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(people).toContainText("4 people · 1 owner");
+  await expect(ines.getByRole("term")).toHaveText(["Radio Dune"]);
+  await expect(ines.getByRole("definition")).toHaveText(["Viewer"]);
+
+  // Removed after being asked: out of the organisation, with an account that is in none.
+  await ines.getByRole("button", { name: "Remove" }).click();
+  const asked = ines.getByRole("region", { name: "Remove Ines from Radio horizon?" });
+  await expect(asked).toContainText("Ines no longer sees anything of Radio horizon.");
+  await asked.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(asked).toHaveCount(0);
+  await ines.getByRole("button", { name: "Remove" }).click();
+  await asked.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(peopleSetUp(page)).toHaveCount(3);
+  await expect(people).toContainText("3 people · 1 owner");
+  await herPage.goto(`${origin}/`);
+  await expect(heading(herPage, "No organisation yet")).toBeVisible();
+
+  // An owner is invited without roles; taken back after being asked, the link is over.
+  await address.fill("otto@horizon.test");
+  await invite.getByRole("radio", { name: "Owner" }).click();
+  await expect(invite.getByRole("group")).toHaveCount(0);
+  await send.click();
+  const his = invitedSetUp(page, "otto@horizon.test");
+  await expect(his.getByText("Owner", { exact: true })).toBeVisible();
+  await expect(his).toContainText("May do everything at every station.");
+  const hisLink = linkIn(await mailTo(page, "otto@horizon.test"));
+  await his.getByRole("button", { name: "Take back" }).click();
+  const question = his.getByRole("region", { name: "Take the invitation to otto@horizon.test back?" });
+  await expect(question).toContainText("The link in their mail stops working.");
+  await question.getByRole("button", { name: "Take it back" }).click();
+  await expect(page.getByRole("region", { name: "Invited" })).toHaveCount(0);
+  await herPage.goto(hisLink);
+  await expect(heading(herPage, "This invitation no longer works")).toBeVisible();
+  await herContext.close();
+});
+
 test("settings: who is no admin of a station has no settings there", async ({ page }) => {
   await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
   await signIn(page, scene.viewer, viewerPassword);
@@ -2555,6 +2795,12 @@ test("settings: who is no admin of a station has no settings there", async ({ pa
   await expect(page.getByText("The settings are an admin's")).toBeVisible();
   await expect(settingsPages(page)).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Who can be told" })).toHaveCount(0);
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings/people`);
+  await expect(heading(page, "People")).toBeVisible();
+  await expect(page.getByText("The people are the owners'")).toBeVisible();
+  await expect(settingsPages(page)).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "The organisation's people" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Invite somebody" })).toHaveCount(0);
 });
 
 test("nothing became a 500", async ({ request }) => {

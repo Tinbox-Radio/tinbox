@@ -18,6 +18,7 @@ import { scheduleRoute } from "./routes/schedule.tsx";
 import { NotFound, rootRoute } from "./routes/root.tsx";
 import { settingsAlertsRoute } from "./routes/settings-alerts.tsx";
 import { settingsDevicesRoute } from "./routes/settings-devices.tsx";
+import { settingsPeopleRoute } from "./routes/settings-people.tsx";
 import { settingsStreamsRoute } from "./routes/settings-streams.tsx";
 import { settingsBoxesRoute, settingsRoute } from "./routes/settings.tsx";
 import { signInRoute } from "./routes/sign-in.tsx";
@@ -62,6 +63,7 @@ const routeTree = rootRoute.addChildren([
           settingsStreamsRoute,
           settingsDevicesRoute,
           settingsAlertsRoute,
+          settingsPeopleRoute,
         ]),
       ]),
     ]),

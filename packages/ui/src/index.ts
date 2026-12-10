@@ -4,6 +4,7 @@ export { cssVar, cssVarName } from "./css-vars.ts";
 export * from "./components/Alert.tsx";
 export * from "./components/Badge.tsx";
 export * from "./components/Button.tsx";
+export * from "./components/CheckField.tsx";
 export * from "./components/ChoiceList.tsx";
 export * from "./components/EmptyState.tsx";
 export * from "./components/Field.tsx";
