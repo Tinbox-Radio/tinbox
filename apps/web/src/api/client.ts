@@ -103,6 +103,18 @@ export interface Api {
     reply: S,
     options?: CallOptions,
   ): Promise<z.output<S>>;
+  /**
+   * Sends a file as it is, with its name beside it (`x-file-name`): the one kind of call whose
+   * body is not JSON. The answer is JSON like every other.
+   */
+  sendFile<S extends z.ZodType>(
+    method: Method,
+    path: string,
+    file: Blob,
+    name: string,
+    reply: S,
+    options?: CallOptions,
+  ): Promise<z.output<S>>;
 }
 
 export function createApi(fetcher: Fetcher): Api {
@@ -150,6 +162,22 @@ export function createApi(fetcher: Fetcher): Api {
           method,
           headers: { accept: "application/json", "content-type": "application/json" },
           body: JSON.stringify(body),
+        },
+        reply,
+        options,
+      ),
+    sendFile: (method, path, file, name, reply, options) =>
+      call(
+        path,
+        {
+          method,
+          headers: {
+            accept: "application/json",
+            "content-type": "application/octet-stream",
+            // A header carries plain letters only; a name with others goes as the API reads it back.
+            "x-file-name": encodeURIComponent(name),
+          },
+          body: file,
         },
         reply,
         options,

@@ -42,6 +42,22 @@ describe("the API client", () => {
     expect(seen[0]?.init.body).toBe('{"name":"Radio Dune"}');
   });
 
+  test("a file is sent as it is, with its name where a header can carry it", async () => {
+    const seen: { path: string; init: RequestInit }[] = [];
+    const api = createApi(answering(201, '{"id":"edn_1"}', seen));
+    const file = new Blob(["audio"]);
+    expect(await api.sendFile("PUT", "/api/things/file", file, "nieuws 11u één.mp3", Thing)).toEqual({
+      id: "edn_1",
+    });
+    const headers = new Headers(seen[0]?.init.headers);
+    expect(seen[0]?.init.method).toBe("PUT");
+    expect(seen[0]?.init.credentials).toBe("same-origin");
+    expect(seen[0]?.init.body).toBe(file);
+    expect(headers.get("content-type")).toBe("application/octet-stream");
+    expect(headers.get("x-file-name")).toBe("nieuws%2011u%20%C3%A9%C3%A9n.mp3");
+    expect(decodeURIComponent(headers.get("x-file-name") ?? "")).toBe("nieuws 11u één.mp3");
+  });
+
   test("the API's own refusal keeps its code, its words and its issues", async () => {
     const body = JSON.stringify({
       error: {

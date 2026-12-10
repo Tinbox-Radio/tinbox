@@ -1,5 +1,6 @@
 import { QueryCache, QueryClient, infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { readAdsBook, readBreaks, readBreaksFrom } from "../api/ads.ts";
+import { readBulletins, readEditions } from "../api/bulletins.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
 import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } from "../api/library.ts";
@@ -245,6 +246,32 @@ export const programmeQuery = (api: Api, orgId: string, stationId: string) =>
   queryOptions({
     queryKey: [...stationKey(orgId, stationId), "programme"] as const,
     queryFn: ({ signal }) => readProgramme(api, orgId, stationId, { signal }),
+  });
+
+/** Everything read of a station's bulletins starts with this key: what a bulletin that came in makes stale. */
+export const bulletinsKey = (orgId: string, stationId: string) =>
+  [...stationKey(orgId, stationId), "bulletins"] as const;
+
+/** How often the Bulletins screen asks again. */
+export const BULLETINS_EVERY_MS = 30 * SECOND;
+
+/**
+ * How the station's feeds stand. It changes without anybody changing anything: a deadline
+ * passes, a source is read, a bulletin comes in. So it is asked again every half minute.
+ */
+export const bulletinsQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...bulletinsKey(orgId, stationId), "now"] as const,
+    queryFn: ({ signal }) => readBulletins(api, orgId, stationId, { signal }),
+    refetchInterval: BULLETINS_EVERY_MS,
+  });
+
+/** What came in for one feed, the newest first: asked again as often, since a source brings bulletins by itself. */
+export const editionsQuery = (api: Api, orgId: string, stationId: string, feedId: string) =>
+  queryOptions({
+    queryKey: [...bulletinsKey(orgId, stationId), "editions", feedId] as const,
+    queryFn: ({ signal }) => readEditions(api, orgId, stationId, feedId, { signal }),
+    refetchInterval: BULLETINS_EVERY_MS,
   });
 
 /** Everything read of an organisation's library starts with this key. */

@@ -25,7 +25,9 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   person), `FormField` (label, hint or error, tied together for screen readers), `SelectField`
   (the same around the browser's own select, for one of a list too long or too open for a
   `SegmentedControl`), `CheckField` (the browser's own checkbox with its label, for what is so
-  or is not, of several that may all be so), `EmptyState`,
+  or is not, of several that may all be so), `FileField` (the browser's own file input as a
+  field, for one file to send; the browser holds the file, so empty it by resetting its form),
+  `EmptyState`,
   and `Stage` for a screen that stands alone (sign in). A screen never has an `h1` of its own
   besides the one of `Trail` or `Stage`.
 - An `Alert` is read out by a screen reader the moment it shows (an error at once). One of a

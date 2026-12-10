@@ -737,6 +737,37 @@
   pointer-events: none;
 }
 
+/* A file to send: the browser's own file input, drawn as a field. Its button is the browser's,
+   in the browser's words, dressed as a small Grid button inside the field. */
+.tb-field-file {
+  padding: 0 var(--tb-space-1);
+}
+.tb-field input[type="file"] {
+  font-size: var(--tb-type-label-size);
+  color: var(--tb-text-secondary);
+  cursor: pointer;
+}
+.tb-field input[type="file"]::file-selector-button {
+  height: var(--tb-size-control-sm);
+  margin-right: var(--tb-space-2);
+  padding: 0 var(--tb-space-2);
+  border: var(--tb-hairline) solid var(--tb-line-strong);
+  border-radius: var(--tb-radius-control);
+  background: var(--tb-surface);
+  color: var(--tb-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tb-field input[type="file"]::file-selector-button:hover {
+  background: var(--tb-hover);
+}
+.tb-field input[type="file"]:disabled,
+.tb-field input[type="file"]:disabled::file-selector-button {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Something that is so or is not: the browser's own checkbox in Grid's colour, with a label
    that is as good to click. The hint takes the row below, under the label. */
 .tb-check {
