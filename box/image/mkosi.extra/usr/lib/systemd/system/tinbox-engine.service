@@ -1,12 +1,17 @@
 # The engine: plays the station's day, around the clock.
 #
 # It waits for nothing but its own disk: not for the network, not for the cloud, not for
-# the agent and not for the clock to be set. A box that comes up without any of them plays
-# what it holds, and follows the clock when that is set later.
+# the agent, not for the sound server and not for the clock to be set. A box that comes
+# up without any of them plays what it holds, and follows the clock when that is set later.
 
 [Unit]
 Description=Tinbox engine (plays the station's day)
 RequiresMountsFor=/var/lib/tinbox
+# Its sound goes to the sound server, which is started before it. The engine does not
+# need it: without the server it keeps time, writes down what it plays, and tries the
+# server again.
+Wants=tinbox-sound.service
+After=tinbox-sound.service tinbox-sound-session.service
 # Never given up on: a station does not stay silent because its player ended five times.
 StartLimitIntervalSec=0
 
@@ -15,13 +20,17 @@ Type=notify
 NotifyAccess=main
 User=tinbox
 Group=tinbox
+# Where the sound server listens (tinbox-sound.service).
+Environment=PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound
 # The same three folders as the agent's unit: what the agent writes, the engine plays.
-# The output is nobody until the image brings the sound server.
+# The output is the sound server: `pw-cat` takes the engine's samples on its standard
+# input (the last word, `-`) and hands them on. `--raw` says they are samples and nothing
+# else: without it `pw-cat` looks for a sound file's header and refuses them.
 ExecStart=/usr/lib/tinbox/tinbox-engine run \
     --state /var/lib/tinbox/state \
     --media /var/lib/tinbox/media \
     --journal /var/lib/tinbox/journal \
-    --output null
+    --output "pw-cat --playback --raw --format=f32 --rate=48000 --channels=2 --latency=20ms -"
 
 # An engine that ended is started again at once, whatever ended it.
 Restart=always
@@ -35,6 +44,10 @@ TimeoutStopSec=10s
 # The stop is for the engine alone: it closes its output itself, and what is left of
 # that after TimeoutStopSec is ended with it.
 KillMode=mixed
+# An engine that went quiet is most often an engine whose sound has nowhere to go: the
+# sound server hangs, or the sound card does. Starting the engine again does not mend
+# that, so the watchdog's restart takes the sound server with it.
+ExecStopPost=+/bin/sh -c 'if [ "$$SERVICE_RESULT" = watchdog ]; then exec systemctl --no-block restart tinbox-sound.service; fi'
 
 # Sound comes before everything else on the box, and the engine is the last thing to go
 # when memory runs out.
@@ -46,8 +59,9 @@ MemoryMax=512M
 # An engine ended by the watchdog leaves no core file on the box.
 LimitCORE=0
 
-# The engine reads its three folders, writes its journal, and talks to nobody: it has no
-# network at all, and who the box is (the agent's folder) is out of its sight.
+# The engine reads its three folders, writes its journal, and talks to nobody but the
+# sound server over its socket: it has no network at all, and who the box is (the
+# agent's folder) is out of its sight.
 ProtectSystem=strict
 ReadWritePaths=-/var/lib/tinbox/journal
 InaccessiblePaths=-/var/lib/tinbox/agent

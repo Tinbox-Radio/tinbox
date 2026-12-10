@@ -1,11 +1,13 @@
-//! The box as a system: the files under `box/image/mkosi.extra` that make the engine and
-//! the agent services of a Debian box, held to the two programs they run.
+//! The box as a system: the files under `box/image/mkosi.extra` that make the engine, the
+//! agent and the sound server services of a Debian box, held to the two programs they run
+//! and to each other.
 //!
 //! A unit that asks a program for something it does not take, names a folder nothing
 //! makes, or lets a service write where it should not, fails here and not at a station.
 //! systemd's own check reads the units too (`systemd-analyze`, on machines that have it;
 //! CI's must). What only a started box can show (that the services come up under these
-//! rules) is the image's start-up test.
+//! rules and that sound gets through) is the image's start-up test,
+//! `box/image/test/startup-test`.
 
 #![allow(
     clippy::panic,
@@ -30,6 +32,7 @@ use tinbox_agent::{
 use tinbox_engine::{
     cli::parse_run,
     live::{Live, Sink},
+    timing::{CHANNELS, SAMPLE_RATE},
 };
 use tinbox_testkit::Scratch;
 
@@ -38,6 +41,10 @@ const TREE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../image/mkosi.extra
 
 const ENGINE: &str = "tinbox-engine.service";
 const AGENT: &str = "tinbox-agent.service";
+/// The sound server (`PipeWire`), the socket it is found at, and its session (`WirePlumber`).
+const SOUND: &str = "tinbox-sound.service";
+const SOUND_SOCKET: &str = "tinbox-sound.socket";
+const SESSION: &str = "tinbox-sound-session.service";
 
 /// Everything the player keeps is under this folder, on the box's data partition.
 const HOME: &str = "/var/lib/tinbox";
@@ -119,18 +126,36 @@ impl Unit {
     }
 
     /// The program the service runs, and the words it is given.
-    fn command(&self) -> (&str, Vec<String>) {
+    fn command(&self) -> (String, Vec<String>) {
         let line = self.one("Service", "ExecStart");
-        // Words as the programs get them: nothing here needs quotes or systemd's own
-        // signs, and a test that split them differently from systemd would prove nothing.
+        // Words as the programs get them. The one thing of systemd's own that these
+        // lines use is a pair of double quotes around words that are one; a test that
+        // split anything else differently from systemd would prove nothing.
         assert!(
-            !line.contains(['"', '\'', '$', '%', ';']),
+            !line.contains(['\'', '$', '%', ';', '\\']),
             "{}: {line}",
             self.name
         );
-        let mut words = line.split_whitespace();
-        let program = words.next().unwrap();
-        (program, words.map(str::to_owned).collect())
+        let mut words = vec![String::new()];
+        let mut quoted = false;
+        for sign in line.chars() {
+            match sign {
+                '"' => quoted = !quoted,
+                sign if sign.is_whitespace() && !quoted => words.push(String::new()),
+                sign => words.last_mut().unwrap().push(sign),
+            }
+        }
+        assert!(!quoted, "{}: a quote is left open: {line}", self.name);
+        words.retain(|word| !word.is_empty());
+        let program = words.remove(0);
+        (program, words)
+    }
+
+    /// What a service is told in its environment under `name`.
+    fn told(&self, name: &str) -> Option<&str> {
+        self.all("Service", "Environment")
+            .into_iter()
+            .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
     }
 }
 
@@ -191,10 +216,28 @@ fn the_units_ask_the_two_programs_for_what_they_take_on_the_same_folders() {
         assert!(!four[..n].contains(folder), "{folder:?} is named twice");
     }
 
-    // The engine runs until it is stopped. It plays to nobody until the image brings the
-    // sound server: this line changes with it.
+    // The engine runs until it is stopped, and plays into the sound server: `pw-cat`
+    // is handed the engine's samples on its standard input (the last word, `-`), told
+    // that they are samples and nothing else (`--raw`: without it Debian 13's `pw-cat`
+    // looks for a file's header and refuses them), in the one form the engine makes.
     assert_eq!(live.run_for_ns, None);
-    assert_eq!(live.sink, Sink::Null);
+    let Sink::Command(output) = &live.sink else {
+        panic!("the engine's unit plays to nobody: {:?}", live.sink);
+    };
+    let output: Vec<&str> = output.split_whitespace().collect();
+    assert_eq!(output[..2], ["pw-cat", "--playback"], "{output:?}");
+    assert_eq!(output.last(), Some(&"-"), "{output:?}");
+    for word in [
+        "--raw".to_owned(),
+        "--format=f32".to_owned(),
+        format!("--rate={SAMPLE_RATE}"),
+        format!("--channels={CHANNELS}"),
+    ] {
+        assert!(
+            output.contains(&word.as_str()),
+            "{word} is not in {output:?}"
+        );
+    }
     // The agent keeps free what it keeps free by itself.
     assert_eq!(folders.reserve_bytes, None);
 }
@@ -243,8 +286,9 @@ fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
     }
     // Who the box is, with its key: the player's alone.
     assert_eq!(made(&folders.data)[2..5], ["0700", USER, USER]);
-    // Nothing is made that no program uses.
-    assert_eq!(folders_made.len(), 5);
+    // Nothing is made that no program uses: these five, and where the sound server's
+    // socket is (`the_engine_finds_the_sound_server_where_it_listens`).
+    assert_eq!(folders_made.len(), 6);
 }
 
 #[test]
@@ -303,17 +347,13 @@ fn the_agent_starts_once_the_machine_is_a_stations_box_and_the_engine_waits_for_
     }
 
     // The engine plays what the box holds: no network, no agent, no clock set, nothing
-    // that could be late or missing stands before its start.
-    for key in [
-        "After",
-        "Wants",
-        "Requires",
-        "BindsTo",
-        "PartOf",
-        "ConditionPathExists",
-    ] {
+    // that could be late or missing stands before its start. The sound server is started
+    // before it and asked for with it, and that is all: an engine without it keeps time.
+    for key in ["Requires", "BindsTo", "PartOf", "ConditionPathExists"] {
         assert!(!engine.has("Unit", key), "the engine's unit has {key}");
     }
+    assert_eq!(engine.words("Unit", "Wants"), [SOUND]);
+    assert_eq!(engine.words("Unit", "After"), [SOUND, SESSION]);
 }
 
 #[test]
@@ -350,16 +390,177 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         assert!(unit.has("Service", "MemoryMax"));
     }
 
-    // A box runs both from its first start.
+    // A box runs all of it from its first start.
     let preset = read("usr/lib/systemd/system-preset/80-tinbox.preset");
     let enabled: Vec<&str> = preset
         .lines()
         .filter_map(|line| line.strip_prefix("enable "))
         .collect();
-    assert_eq!(enabled, [ENGINE, AGENT]);
+    assert_eq!(enabled, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
+}
+
+#[test]
+fn the_engine_finds_the_sound_server_where_it_listens() {
+    let (engine, sound, session) = (Unit::read(ENGINE), Unit::read(SOUND), Unit::read(SESSION));
+    let socket = Unit::read(SOUND_SOCKET);
+
+    // One folder, told to all three: the server listens there, the session and the
+    // engine's `pw-cat` look there.
+    let folder = engine.told("PIPEWIRE_RUNTIME_DIR").unwrap();
+    assert_eq!(sound.told("PIPEWIRE_RUNTIME_DIR"), Some(folder));
+    assert_eq!(session.told("PIPEWIRE_RUNTIME_DIR"), Some(folder));
+    // The socket is systemd's, so it is there before the server and while the server is
+    // started again: what connects early waits and is not turned away.
+    let listens = socket.all("Socket", "ListenStream");
+    assert!(
+        listens.contains(&format!("{folder}/pipewire-0").as_str()),
+        "{listens:?}"
+    );
+    assert_eq!(socket.one("Socket", "SocketUser"), USER);
+    assert_eq!(socket.one("Install", "WantedBy"), "sockets.target");
+    assert_eq!(sound.words("Unit", "Requires"), [SOUND_SOCKET]);
+    // The folder is made at every start, the player's, and the server may write there.
+    let made = read("usr/lib/tmpfiles.d/tinbox.conf");
+    let line: Vec<&str> = made
+        .lines()
+        .find(|line| line.split_whitespace().nth(1) == Some(folder))
+        .unwrap_or_else(|| panic!("nothing makes {folder}"))
+        .split_whitespace()
+        .collect();
+    assert_eq!(line[..5], ["d", folder, "0750", USER, USER]);
+    assert_eq!(
+        paths(&sound, "ReadWritePaths"),
+        BTreeSet::from([Path::new(folder)])
+    );
+
+    for unit in [&sound, &session] {
+        assert_eq!(unit.one("Service", "User"), USER);
+        assert_eq!(unit.one("Service", "Group"), USER);
+        // The sound card's devices are this group's.
+        assert_eq!(unit.one("Service", "SupplementaryGroups"), "audio");
+        // Never given up on, back at once, and not waited for when they hang.
+        assert_eq!(unit.one("Service", "Restart"), "always");
+        assert_eq!(unit.one("Unit", "StartLimitIntervalSec"), "0");
+        assert_eq!(unit.one("Service", "RestartSec"), "200ms");
+        assert!(seconds(unit.one("Service", "TimeoutStopSec")) <= 5);
+        assert_eq!(unit.one("Service", "ProtectSystem"), "strict");
+        assert_eq!(unit.one("Service", "NoNewPrivileges"), "yes");
+        assert_eq!(unit.one("Service", "CapabilityBoundingSet"), "");
+        assert!(unit.has("Service", "MemoryMax"));
+        // They hear from udev when a card comes or goes, which a network namespace of
+        // their own would keep from them; and nothing closes the card's devices off.
+        for key in [
+            "PrivateNetwork",
+            "PrivateDevices",
+            "DeviceAllow",
+            "ProtectClock",
+        ] {
+            assert!(!unit.has("Service", key), "{}: {key}", unit.name);
+        }
+    }
+    assert_eq!(sound.command().0, "/usr/bin/pipewire");
+
+    // The session is the server's: stopped with it, started after it, and it loads the
+    // box's own profile, which the box's settings define.
+    assert_eq!(session.words("Unit", "BindsTo"), [SOUND]);
+    assert_eq!(session.words("Unit", "After"), [SOUND]);
+    assert_eq!(session.one("Install", "WantedBy"), SOUND);
+    assert_eq!(
+        session.command(),
+        (
+            "/usr/bin/wireplumber".to_owned(),
+            vec!["--profile=tinbox".to_owned()]
+        )
+    );
+    let profiles = read("usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf");
+    assert!(profiles.contains("\n  tinbox = {\n"), "{profiles}");
+
+    // The server runs at the engine's rate and nothing else, and always has somewhere
+    // for the engine's sound to go.
+    let settings = read("usr/share/pipewire/pipewire.conf.d/50-tinbox.conf");
+    let setting = |name: &str| -> Vec<&str> {
+        settings
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .strip_prefix(name)?
+                    .trim_start()
+                    .strip_prefix('=')
+            })
+            .map(str::trim)
+            .collect()
+    };
+    assert_eq!(setting("default.clock.rate"), [SAMPLE_RATE.to_string()]);
+    assert_eq!(
+        setting("default.clock.allowed-rates"),
+        [format!("[ {SAMPLE_RATE} ]")]
+    );
+    assert_eq!(setting("factory.name"), ["support.null-audio-sink"]);
+    assert_eq!(setting("node.name"), ["\"tinbox-nowhere\""]);
+    assert_eq!(setting("audio.position"), ["[ FL FR ]"]);
+    assert_eq!(CHANNELS, 2);
+}
+
+#[test]
+fn an_engine_that_went_quiet_takes_the_sound_server_with_it() {
+    // Starting the engine again does not mend a sound server that hangs: what the
+    // watchdog ended is followed by a new start of the server. Only then: a stop that
+    // somebody asked for, or an engine that ended by itself, leaves the server alone.
+    let engine = Unit::read(ENGINE);
+    let after = engine.one("Service", "ExecStopPost");
+    assert_eq!(
+        after,
+        format!(
+            "+/bin/sh -c 'if [ \"$$SERVICE_RESULT\" = watchdog ]; then exec systemctl --no-block restart {SOUND}; fi'"
+        )
+    );
 }
 
 /// Copies a folder and what is in it.
+/// The image's recipe, beside the tree: what it asks Debian for.
+const RECIPE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../image/mkosi.conf");
+
+/// The packages the recipe names: the indented lines under `Packages=`.
+fn packages() -> BTreeSet<String> {
+    let text = fs::read_to_string(RECIPE).unwrap_or_else(|e| panic!("{RECIPE}: {e}"));
+    let mut packages = BTreeSet::new();
+    let mut listing = false;
+    for line in text.lines() {
+        if line.trim() == "Packages=" {
+            listing = true;
+        } else if listing && line.starts_with([' ', '\t']) {
+            packages.insert(line.trim().to_owned());
+        } else {
+            listing = false;
+        }
+    }
+    packages
+}
+
+#[test]
+fn the_image_brings_what_the_services_run_and_nothing_of_its_own_trial() {
+    let packages = packages();
+    // The system that runs the services, the sound server, the engine's way into it
+    // (`pw-cat`), the session, and the list by which the agent trusts the cloud's
+    // certificate: without that last one a box plays and never reaches the cloud.
+    for needed in [
+        "systemd",
+        "pipewire",
+        "pipewire-bin",
+        "wireplumber",
+        "ca-certificates",
+    ] {
+        assert!(
+            packages.contains(needed),
+            "{needed} is not among {packages:?}"
+        );
+    }
+    // The start-up test and its unit are given to a system that is being tried
+    // (`box/image/try.sh`), never to a box.
+    assert!(!in_tree("usr/lib/tinbox-test").exists());
+    assert!(!in_tree("usr/lib/systemd/system/tinbox-startup-test.service").exists());
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -380,18 +581,23 @@ fn program(path: &Path, script: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The box's root in a scratch folder: the tree, with something to run where the two
+/// The box's root in a scratch folder: the tree, with something to run where the
 /// programs will be.
 fn root_of_a_box(name: &str) -> Scratch {
     let scratch = Scratch::new(name).unwrap();
     copy_tree(Path::new(TREE), scratch.path());
-    for unit in [ENGINE, AGENT] {
+    for unit in SERVICES {
         let unit = Unit::read(unit);
         let (path, _) = unit.command();
         program(&scratch.join(path.trim_start_matches('/')), "exit 0");
     }
+    // What the engine's unit runs after a stop.
+    program(&scratch.join("bin/sh"), "exit 0");
     scratch
 }
+
+/// The services of the box that are the player's.
+const SERVICES: [&str; 4] = [SOUND, SESSION, ENGINE, AGENT];
 
 /// Whether this machine has systemd's own check. CI's must: there the units are never
 /// passed unread.
@@ -432,7 +638,15 @@ fn systemd_reads_the_units_without_a_word() {
         return;
     }
     let root = root_of_a_box("system-verify");
-    let verify = ["verify", "--recursive-errors=no", ENGINE, AGENT];
+    let verify = [
+        "verify",
+        "--recursive-errors=no",
+        SOUND_SOCKET,
+        SOUND,
+        SESSION,
+        ENGINE,
+        AGENT,
+    ];
     let output = systemd_analyze(root.path(), &verify);
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(said(&output), "");
@@ -453,9 +667,15 @@ fn the_units_stay_as_closed_as_they_are() {
     }
     let root = root_of_a_box("system-security");
     // systemd's own measure of what a service could do to the system, from 0 (nothing)
-    // to 10, times ten. The engine stands at 0.7 and the agent, which has the network,
-    // at 1.5; a rule taken away shows here.
-    for (unit, at_most) in [(ENGINE, "12"), (AGENT, "20")] {
+    // to 10, times ten. The engine stands at 0.7, the agent, which has the network, at
+    // 1.5, and the sound server and its session, which must see the sound card, at 1.8;
+    // a rule taken away shows here.
+    for (unit, at_most) in [
+        (ENGINE, "12"),
+        (AGENT, "20"),
+        (SOUND, "25"),
+        (SESSION, "25"),
+    ] {
         let threshold = format!("--threshold={at_most}");
         let output = systemd_analyze(
             root.path(),
@@ -543,7 +763,7 @@ fn enrolling_hands_the_code_to_the_agent_on_its_input_and_starts_the_agent() {
     assert_eq!(
         enrol.words("runuser.words").unwrap(),
         [
-            "-u", USER, "--", agent, "enrol", "--url", CLOUD, "--data", data
+            "-u", USER, "--", &agent, "enrol", "--url", CLOUD, "--data", data
         ]
     );
     // The code is on the agent's input and on no command line.
