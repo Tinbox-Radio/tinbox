@@ -12,6 +12,7 @@ import {
   cueRows,
   cueSourceWords,
   cueWords,
+  cuesPastFileWords,
   faultWords,
   fileSizeWords,
   isNarrowed,
@@ -302,6 +303,23 @@ describe("cue points", () => {
     expect(cueSourceWords({ ...cues, source: "analysis" })).toBe("Tinbox measured them from the file.");
     expect(cueSourceWords({ ...cues, source: "manual" })).toBe("Somebody set them by hand.");
     expect(cueSourceWords({ ...cues, source: null })).toBeNull();
+  });
+
+  test("points past the end of the file are said to be for another recording", () => {
+    // The points above reach 4:17.3 and the file is 4:14.0 long.
+    expect(cuesPastFileWords({ cues, audio: audio() })).toBe(
+      "The file is 4:14.0 long and 2 of them lie past its end, so they were set for another recording. A box plays no further than the file.",
+    );
+    expect(cuesPastFileWords({ cues: { ...cues, segueMs: 250_000 }, audio: audio() })).toBe(
+      "The file is 4:14.0 long and “End” lies past its end, so they were set for another recording. A box plays no further than the file.",
+    );
+    // An end written a hair after the file's is the file's end.
+    expect(cuesPastFileWords({ cues: { ...cues, segueMs: 250_000, outMs: 254_080 }, audio: audio() })).toBeNull();
+    expect(cuesPastFileWords({ cues, audio: audio({ durationMs: 260_000 }) })).toBeNull();
+    // Nothing to set them against.
+    expect(cuesPastFileWords({ cues, audio: null })).toBeNull();
+    expect(cuesPastFileWords({ cues, audio: audio({ durationMs: null }) })).toBeNull();
+    expect(cuesPastFileWords({ cues: null, audio: audio() })).toBeNull();
   });
 });
 

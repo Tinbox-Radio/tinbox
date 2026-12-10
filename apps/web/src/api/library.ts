@@ -225,3 +225,32 @@ export const makeItem = (api: Api, orgId: string, item: NewItem): Promise<Librar
 
 export const changeItem = (api: Api, orgId: string, itemId: string, change: ItemChange): Promise<LibraryItem> =>
   api.send("PATCH", `${library(orgId)}/items/${encodeURIComponent(itemId)}`, change, LibraryItem);
+
+/** What the API answers to a file sent in for an item: the item as it is now, and whether that changed it. */
+export const GivenAudio = z.object({
+  /** False when the item played this very file already. */
+  changed: z.boolean(),
+  item: LibraryItem,
+});
+export type GivenAudio = z.infer<typeof GivenAudio>;
+
+/**
+ * Sends a file in as the item's audio. The API measures and stores it, and refuses what holds
+ * nothing to play. `cues` says what becomes of the item's cue points: `keep` leaves what a
+ * person or an import set, `measure` takes them from the file.
+ */
+export const sendItemAudio = (
+  api: Api,
+  orgId: string,
+  itemId: string,
+  file: Blob,
+  name: string,
+  cues: "keep" | "measure",
+): Promise<GivenAudio> =>
+  api.sendFile(
+    "PUT",
+    `${library(orgId)}/items/${encodeURIComponent(itemId)}/audio?cues=${cues}`,
+    file,
+    name,
+    GivenAudio,
+  );

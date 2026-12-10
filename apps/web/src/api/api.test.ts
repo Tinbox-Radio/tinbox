@@ -17,6 +17,7 @@ import {
   readDayParts,
   readItem,
   readItems,
+  sendItemAudio,
 } from "./library.ts";
 import {
   acknowledgeAlert,
@@ -144,6 +145,7 @@ import {
   categoryTree,
   codingWords,
   cueRows,
+  cuesPastFileWords,
   itemsAsked,
   loudnessWords as lufsWords,
   offAirWords,
@@ -165,6 +167,14 @@ import {
 import { addressProblem, streamChange, streamsWords, unheardWords } from "../lib/stream-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamWords } from "../lib/system-words.ts";
 import { errorWords, issueWords } from "../lib/words.ts";
+import {
+  asksForCues,
+  audioRefusedWords,
+  cuesAsked,
+  cuesWords,
+  givenWords,
+  sendWords,
+} from "../lib/item-audio-words.ts";
 import {
   awayWords,
   blankItem,
@@ -1008,6 +1018,55 @@ describe("the web app and the API", () => {
     expect((await readAudioCheck(...at)).items).toBe(31);
     // It stays put away: the tests that follow count the library that plays.
     await changeItem(...at, made.id, { archived: true });
+    expect(await readAudioCheck(...at)).toMatchObject({ items: 30, withoutAudio: 1 });
+
+    // Its audio is sent in from its page: the file as it is, which the API measures and stores.
+    const send = (as: typeof owner, text: string, how: "keep" | "measure" = "keep") =>
+      sendItemAudio(as, scene.orgId, made.id, new Blob([text]), "lantern row één.mp3", how);
+    const bare = await readItem(...at, made.id);
+    expect([sendWords(bare), asksForCues(bare), cuesWords(bare)]).toEqual([
+      "Send a file in",
+      false,
+      "Tinbox measures where its audio starts and ends, and those become its cue points.",
+    ]);
+    expect((await failure(send(viewer, "audio: lantern row"))).status).toBe(403);
+    // A page saved under the name of a song: the API says what it is, in words for the form.
+    const page = await failure(send(owner, "<html><body>Sign in to download</body></html>"));
+    expect([page.status, page.code, audioRefusedWords(page)]).toEqual([
+      400,
+      "not_audio",
+      "The file holds no audio that Tinbox can play.",
+    ]);
+    expect((await readItem(...at, made.id)).audio).toBeNull();
+
+    const given = await send(owner, "audio: lantern row");
+    expect(given.changed).toBe(true);
+    expect(given.item.audio).toMatchObject({ analysed: true, durationMs: 2000 });
+    expect(given.item.cues?.source).toBe("analysis");
+    expect(givenWords(given)).toBe("The file is stored, and the item plays it from now on: 0:01 on air.");
+    expect(await readItem(viewer, scene.orgId, made.id)).toEqual(given.item);
+    expect([sendWords(given.item), asksForCues(given.item), cuesWords(given.item)]).toEqual([
+      "Replace the file",
+      false,
+      "Its cue points were measured, and are measured again from this file.",
+    ]);
+    // The very file once more changes nothing.
+    const same = await send(owner, "audio: lantern row");
+    expect([same.changed, givenWords(same)]).toEqual([
+      false,
+      "The item plays this very file already, so nothing changed.",
+    ]);
+
+    // Cue points set by ear are asked about when another file comes: they may not fit it.
+    const byEar = await changeItem(...at, made.id, {
+      cues: { inMs: 100, introMs: 400, outroMs: null, segueMs: null, outMs: 1500 },
+    });
+    expect([asksForCues(byEar), cuesWords(byEar), cuesPastFileWords(byEar)]).toEqual([true, null, null]);
+    const kept = await send(owner, "audio: lantern row, another take", cuesAsked(byEar, "keep"));
+    expect([kept.changed, kept.item.cues?.source, kept.item.cues?.introMs]).toEqual([true, "manual", 400]);
+    const measured = await send(owner, "audio: lantern row, the single", cuesAsked(kept.item, "measure"));
+    expect([measured.item.cues?.source, measured.item.cues?.introMs]).toEqual(["analysis", null]);
+    // Put away as it is, it counts for nothing in the library that plays.
     expect(await readAudioCheck(...at)).toMatchObject({ items: 30, withoutAudio: 1 });
   });
 

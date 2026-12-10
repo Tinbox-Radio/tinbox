@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, CheckField, FormField, SelectField } from "@tinbox/ui";
+import { Alert, Button, CheckField, FileField, FormField, SelectField } from "@tinbox/ui";
 import { useState, type FormEvent } from "react";
 import {
   ItemKind,
   changeItem,
   makeItem,
+  sendItemAudio,
   type Attribute,
   type Category,
   type DayPart,
@@ -12,6 +13,18 @@ import {
 } from "../api/library.ts";
 import { useApi } from "../app/context.tsx";
 import { attributesQuery, categoriesQuery, dayPartsQuery, orgQuery } from "../app/queries.ts";
+import {
+  CUES_CHOICES,
+  asksForCues,
+  audioFileProblem,
+  audioRefusedWords,
+  cuesAsked,
+  cuesChoiceOf,
+  cuesProblem,
+  cuesWords,
+  givenWords,
+  type CuesChoice,
+} from "../lib/item-audio-words.ts";
 import {
   CUE_FIELDS,
   CUE_POINTS,
@@ -426,6 +439,87 @@ export function ChangeCues({ item, onDone }: { item: LibraryItem; onDone: () => 
         </Button>
         <Button type="button" disabled={save.isPending} onClick={onDone}>
           Leave them as they are
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * A file sent in as the item's audio: the first one, or one that takes the place of another.
+ * The browser hands the file to the API as it is; what is in it only the API can tell. `onDone`
+ * gets what to say once the item plays the file, and nothing when the form is left.
+ */
+export function SendAudio({ item: read, onDone }: { item: LibraryItem; onDone: (said: string | null) => void }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const changed = useLibraryChanged();
+  // The form asks about the item as it was when it opened, also while the item is read again.
+  const [item] = useState(read);
+  const [file, setFile] = useState<File | null>(null);
+  const [choice, setChoice] = useState<CuesChoice | null>(null);
+  const [tried, setTried] = useState(false);
+  const send = useMutation({
+    mutationFn: (chosen: File) =>
+      sendItemAudio(api, home.org.id, item.id, chosen, chosen.name, cuesAsked(item, choice)),
+    onSuccess: async (given) => {
+      await changed();
+      onDone(givenWords(given));
+    },
+  });
+  const problem = audioFileProblem(file);
+  const unsaid = cuesProblem(item, choice);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    if (file === null || problem !== null || unsaid !== null) return;
+    send.mutate(file);
+  };
+  const stays = cuesWords(item);
+  return (
+    <form className="flex flex-col gap-4 p-4" onSubmit={submit} noValidate aria-label={`Audio for ${item.title}`}>
+      <FileField
+        label={`Audio file for ${item.title}`}
+        hint={
+          item.audio === null
+            ? "1 GB at most. Tinbox measures it and stores it, and the item plays it from then on."
+            : "1 GB at most. Tinbox measures it and stores it, and the item plays it instead of the file it has."
+        }
+        accept="audio/*,.mp3,.mp2,.wav,.aif,.aiff,.flac,.ogg"
+        disabled={send.isPending}
+        onChange={(event) => {
+          setFile(event.target.files?.[0] ?? null);
+          // What was said of the last file is about that file.
+          send.reset();
+        }}
+        error={(tried ? problem : null) ?? (send.isError ? audioRefusedWords(send.error) : null)}
+      />
+      {asksForCues(item) ? (
+        <SelectField
+          className="max-w-md"
+          label="Its cue points"
+          hint="They were set for the file it has. In another recording they lie elsewhere."
+          value={choice ?? ""}
+          disabled={send.isPending}
+          onChange={(event) => setChoice(cuesChoiceOf(event.target.value))}
+          error={tried ? unsaid : undefined}
+        >
+          <option value="">Choose…</option>
+          {CUES_CHOICES.map((offered) => (
+            <option key={offered.value} value={offered.value}>
+              {offered.label}
+            </option>
+          ))}
+        </SelectField>
+      ) : (
+        stays !== null && <p className="m-0 text-text-secondary">{stays}</p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" variant="primary" disabled={send.isPending}>
+          {send.isPending ? "Sending…" : "Send it in"}
+        </Button>
+        <Button type="button" disabled={send.isPending} onClick={() => onDone(null)}>
+          {item.audio === null ? "Not now" : "Leave the file as it is"}
         </Button>
       </div>
     </form>

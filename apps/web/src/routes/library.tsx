@@ -51,6 +51,7 @@ import {
   countWords,
   cueRows,
   cueSourceWords,
+  cuesPastFileWords,
   cueWords,
   faultWords,
   fileSizeWords,
@@ -68,11 +69,12 @@ import {
   type Asked,
   type Show,
 } from "../lib/library-words.ts";
+import { sendWords } from "../lib/item-audio-words.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { useTyped } from "../lib/use-typed.ts";
 import { counted, errorWords } from "../lib/words.ts";
-import { AddItem, ChangeCues, ChangeItem, EDIT_LIBRARY, useLibraryChanged } from "./library-item-form.tsx";
+import { AddItem, ChangeCues, ChangeItem, EDIT_LIBRARY, SendAudio, useLibraryChanged } from "./library-item-form.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { Ask } from "./settings.tsx";
@@ -530,7 +532,7 @@ function ItemLine({ item, categories }: { item: LibraryItem; categories: readonl
 }
 
 /** What is open on an item's page: one thing at a time. */
-type Open = "change" | "away" | "cues";
+type Open = "change" | "away" | "cues" | "audio";
 
 function OneItem() {
   const api = useApi();
@@ -545,6 +547,8 @@ function OneItem() {
   const attributes = useQuery({ ...attributesQuery(api, home.org.id), ...on });
   const changed = useLibraryChanged();
   const [open, setOpen] = useState<Open | null>(null);
+  // What was said of the file that was sent in last, until something else is begun.
+  const [sent, setSent] = useState<string | null>(null);
   const away = useMutation({
     mutationFn: (archived: boolean) => changeItem(api, home.org.id, params.itemId, { archived }),
     onSuccess: async () => {
@@ -586,6 +590,7 @@ function OneItem() {
   const edits = home.permissions.includes(EDIT_LIBRARY);
   const start = (what: Open | null) => {
     away.reset();
+    setSent(null);
     setOpen(what);
   };
   return (
@@ -686,7 +691,22 @@ function OneItem() {
           </div>
         )}
       </Panel>
-      <AudioFile item={item} />
+      <AudioFile
+        item={item}
+        onSend={edits && open === null ? () => start("audio") : null}
+        form={
+          open === "audio" ? (
+            <SendAudio
+              item={item}
+              onDone={(told) => {
+                start(null);
+                setSent(told);
+              }}
+            />
+          ) : null
+        }
+        sent={sent}
+      />
       <CuePoints
         item={item}
         // One thing is open at a time, so the button shows only while nothing is.
@@ -716,7 +736,7 @@ function NewItemScreen() {
           <div className="flex flex-col gap-4">
             <p className="m-0 text-text-secondary">
               An item is something the stations can play: a song, a jingle, a spot. It is added without audio, and
-              cannot go on air until a file is stored for it.
+              cannot go on air until a file is stored for it: send one in on its page, which opens next.
             </p>
             <AddItem onMade={(made) => void navigate({ to: ITEM, params: { ...params, itemId: made.id } })} />
           </div>
@@ -754,12 +774,39 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The file behind an item: what Tinbox measured of it, and what is wrong with it in words. */
-function AudioFile({ item }: { item: LibraryItem }) {
+/**
+ * The file behind an item: what Tinbox measured of it, and what is wrong with it in words. Who
+ * may change the library gets `onSend`; while a file is being sent in the `form` stands in the
+ * panel, and `sent` is what was said of the last one.
+ */
+function AudioFile({
+  item,
+  onSend,
+  form,
+  sent,
+}: {
+  item: LibraryItem;
+  onSend: (() => void) | null;
+  form: ReactNode;
+  sent: string | null;
+}) {
   const audio = item.audio;
-  if (audio === null) {
+  const send =
+    onSend === null ? undefined : (
+      <Button size="sm" onClick={onSend}>
+        {sendWords(item)}
+      </Button>
+    );
+  if (form !== null) {
     return (
       <Panel title="Audio file" aria-label="Audio file" padded={false}>
+        {form}
+      </Panel>
+    );
+  }
+  if (audio === null) {
+    return (
+      <Panel title="Audio file" aria-label="Audio file" actions={send} padded={false}>
         <EmptyState title="No audio is stored for this item">
           {item.sourcePath === null ? (
             "It has no file yet."
@@ -773,8 +820,18 @@ function AudioFile({ item }: { item: LibraryItem }) {
     );
   }
   return (
-    <Panel title="Audio file" aria-label="Audio file" actions={<Quality item={item} />}>
+    <Panel
+      title="Audio file"
+      aria-label="Audio file"
+      actions={
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          <Quality item={item} />
+          {send}
+        </span>
+      }
+    >
       <div className="flex flex-col gap-4">
+        {sent !== null && <output className="text-text-secondary">{sent}</output>}
         {audio.faults.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="What is wrong with the file">
             {audio.faults.map((fault) => {
@@ -853,8 +910,16 @@ function CuePoints({ item, onChange, form }: { item: LibraryItem; onChange: (() 
     );
   }
   const source = cueSourceWords(item.cues);
+  const past = cuesPastFileWords(item);
   return (
     <Panel title="Cue points" aria-label="Cue points" actions={change} padded={false}>
+      {past !== null && (
+        <div className="border-b border-line p-4">
+          <Alert tone="warning" quiet title="These do not fit the file">
+            {past}
+          </Alert>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <Table aria-label="Cue points">
           <thead>

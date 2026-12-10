@@ -85,7 +85,17 @@
   What the API refuses for a field it words for people is said at the form (`refusalWords`:
   `dayPartId`, `categoryIds`, `attributes`). After any change everything of the organisation
   is asked again (`useLibraryChanged`): an item's length and whether it plays reach every
-  station's screens. No audio is sent in here yet.
+  station's screens.
+- An item's audio is sent in on its page (`SendAudio`, `src/lib/item-audio-words.ts`): "Send a
+  file in", or "Replace the file", in the Audio file panel, open alone like the other three.
+  The file goes as it is (`sendItemAudio`, a `FileField`), and what the API refuses is said in
+  its words under the field (`audioRefusedWords`). What becomes of the cue points is asked
+  only when a file takes the place of another and the cue points are a person's or an
+  import's (`asksForCues`): they were set for the recording that goes, so nothing is chosen
+  for the person. Otherwise the form says what happens (`cuesWords`) and the API's own rule
+  is asked for (`cuesAsked`: `keep`). The form judges the item as it was when it opened.
+  Cue points that lie past the end of the file say so in the Cue points panel
+  (`cuesPastFileWords` of `library-words.ts`).
 - What a station sounds like (`src/routes/clocks.tsx`, `src/routes/rules.tsx`):
   `.../clocks?clock=` lists the station's clocks and shows one place by place,
   `.../clocks/week` which clock plays in which hour of the week, the days a week is made of
@@ -363,7 +373,7 @@
   fifty at a time), `items/:itemId`, `audio-check` (live items without audio, not analysed,
   sharing a file, `withFault`, and per fault), `categories`, `artists`, `day-parts`,
   `attributes`. An item says its time on air (`lengthMs`: by its cue points, else its file,
-  `airTimeMs`) and its `audio` with how the file is coded (`format`, read from the stored
+  and never past the end of its file, as a box plays it, `airTimeMs`) and its `audio` with how the file is coded (`format`, read from the stored
   analysis; null for a measurement that does not say). Reading needs `library.view` (a role at
   any station), changing `library.edit`.
 - An item's audio is sent in with `PUT items/:itemId/audio?cues=keep|measure` (the raw bytes,
