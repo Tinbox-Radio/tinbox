@@ -194,6 +194,10 @@ export const saveWeek = async (
 ): Promise<(string | null)[]> =>
   (await api.send("PUT", `/api/orgs/${orgId}/stations/${stationId}/week`, { days }, Week)).days;
 
+/** Says anew what the station's rotation goes by. The rules are saved whole. */
+export const saveRules = (api: Api, orgId: string, stationId: string, rules: Rules): Promise<Rules> =>
+  api.send("PUT", `/api/orgs/${orgId}/stations/${stationId}/rules`, rules, Rules);
+
 export const SpecialDay = z.object({ day: z.iso.date(), templateId: z.string() });
 export type SpecialDay = z.infer<typeof SpecialDay>;
 

@@ -156,6 +156,16 @@
   somebody else changed its thing since it opened; a change that shows while our own save is
   under way is ours (`byAnother`: TanStack Query calls a mutation done only after
   `onSuccess`, which reads the station again).
+- Changing the rules (`src/routes/rules.tsx`, `src/lib/rules-form-words.ts`), on the Rules
+  page for who holds `programming.edit` at the station: "Change the rules" opens the form
+  above the table, and the table then shows the rules as the form has them (`shownRules`:
+  what is typed wherever it can be read, what is set where it cannot), each with what it
+  does to what plays. A separation is typed in whole minutes and the field says what they
+  come to (`separationHint`: 120 is "2 hours"); 0 switches it off. The spread is a percent
+  up to 50, the day parts a `CheckField`. The limits are the API's (`rulesProblems`, said at
+  the field once the form was sent), the rules are saved whole (`saveRules`), and a form
+  that says what is set sends nothing. Saving says that planned hours keep their songs
+  (`RULES_SAVING`): only what is generated from then on is picked by the new rules.
 - A station's ad breaks (`src/routes/ads.tsx`, `.../ads?day=&hour=&nr=`): a day as a grid, a
   row per hour and a column per break an hour can have, and one break spot by spot; for
   anyone who sees the station, reading only (placing and moving spots comes next). The address names the day like the schedule's (`DayBar` of
