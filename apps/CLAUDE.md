@@ -627,7 +627,7 @@
 - A station's programming lives under `/api/orgs/:orgId/stations/:stationId`: `clocks`, `feeds`,
   `break-types`, `day-templates`, `week`, `special-days`, `rules` (`routes/programming.ts`) and
   `schedule` (`routes/schedule.ts`: read days, `generate`, `hours/:id/regenerate`,
-  `entries/:id`). `requireStation` puts the station (id and time zone) in `c.get("station")`.
+  `hours/:id/entries`, `entries/:id`). `requireStation` puts the station (id and time zone) in `c.get("station")`.
   Reading needs `station.view`, changing `programming.edit`.
 - `GET .../programme` (`services/programme-view.ts`) is all of it in one reply, for a screen
   that shows what a station sounds like: the clocks, day templates, week, special days from
@@ -657,6 +657,18 @@
   `generate()` from `@tinbox/scheduler` and stores the hours. It never changes an hour that has
   started, takes one change at a time per station (advisory lock), keeps locked entries when an
   hour is generated again, and after any change lays out the hours that follow (`flowOn`).
+  A person changes an hour entry by entry: `PATCH entries/:id` puts another item in an entry
+  (which locks it), locks and unlocks it, or moves it (`after`: the entry of its hour it comes
+  after, null to stand first); `POST hours/:hourId/entries` adds an item after an entry
+  (`addEntry`: it fills no place of the clock, so its `element` is null; it follows on, is a
+  person's own and locked); `DELETE entries/:id` takes an item out. Only an item is a
+  person's to move or take out, and not one that starts at a time the clock sets (409
+  `fixed_start`): a bulletin and a break are filled by their own pages. An hour holds
+  `MAX_HOUR_ENTRIES` at most (409 `hour_full`). No two entries share a place, not even on the
+  way: `putInOrder` has them all step aside first. Generating an hour again goes by its clock:
+  what was taken out is picked anew, what was moved goes back to the place of the clock it
+  fills (with its item when it is locked), and what was added stays only when it is locked,
+  after the entry of the clock it stood after (`added` of the generator's request).
   Planned entries count as plays for the rotation until the box reports what really aired.
   A reply (`ScheduleJson`) carries what its hours point at, so that a screen asks once: `items`
   (also one a warning names; with the item's own `categoryIds`), `clocks`, `feeds`,

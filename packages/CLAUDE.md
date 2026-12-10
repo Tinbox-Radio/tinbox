@@ -261,6 +261,13 @@ seed, same hours.
 - A break or bulletin without length is empty: it keeps its entry, stands in reserve and takes
   nothing over, so a fixed break without spots does not cut a song. The same holds for an element
   whose item or categories hold nothing. `retime()` follows the same rule.
+- What a person holds on to: `pins` puts an item in a place of the clock, `added` puts one
+  between the places (`after` an element's index; -1 first, past the end last; several after one
+  place keep their order). An added item follows what stands before it, counts as a play, keeps
+  its time free before a fixed start like any named item, and comes out with `element: null` and
+  its index in `added`. A warning names a place of the clock by the clock's own index whatever
+  was added; an added item that is gone is left out without one. An hour without a clock holds
+  only what was added to it.
 - `retime()` lays out an hour whose entries are known, after a person changed one. `calendar.ts`
   turns a station's date into its hours (23 or 25 on the days the clocks change), and
   `hourStartAt(at, zone)` says which hour of the station's wall clock an instant lies in.

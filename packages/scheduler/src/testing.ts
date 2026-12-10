@@ -63,7 +63,15 @@ export const clockOf = (...elements: ClockElement[]): Clock => ({ id: "clock", e
 
 /** The n-th hour of the test week, from Monday 00:00. */
 export function hourAt(n: number, clock: Clock | null, options: Partial<HourRequest> = {}): HourRequest {
-  return { startsAt: MONDAY + n * HOUR_MS, weekHour: n % 168, clock, endsWith: "cut", pins: null, ...options };
+  return {
+    startsAt: MONDAY + n * HOUR_MS,
+    weekHour: n % 168,
+    clock,
+    endsWith: "cut",
+    pins: null,
+    added: null,
+    ...options,
+  };
 }
 
 export function inputOf(
