@@ -1,11 +1,27 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, createRoute } from "@tanstack/react-router";
-import { Alert, Badge, Cell, EmptyState, HeadCell, HourBar, Mono, Panel, Row, Stat, Stats, Table } from "@tinbox/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  Cell,
+  EmptyState,
+  HeadCell,
+  HourBar,
+  Mono,
+  Panel,
+  Row,
+  Stat,
+  Stats,
+  Table,
+} from "@tinbox/ui";
+import { useState } from "react";
 import type { Campaign } from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
-import type { Programme } from "../api/programme.ts";
+import { changeBreakType, type Programme } from "../api/programme.ts";
 import { useApi } from "../app/context.tsx";
 import { adsBookQuery, programmeQuery } from "../app/queries.ts";
+import { awayTypeWords } from "../lib/break-type-form-words.ts";
 import {
   clockSetups,
   setupNotes,
@@ -21,8 +37,11 @@ import { pastTheHour } from "../lib/clock-words.ts";
 import { counted, errorWords } from "../lib/words.ts";
 import { AdsStep } from "./ads-campaigns.tsx";
 import { AdsPages, SEE_CLIENTS, adsRoute } from "./ads.tsx";
+import { BreakTypeEditor } from "./break-type-form.tsx";
+import { EDIT_CLOCKS, useProgrammeChanged } from "./clock-form.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { Ask } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
@@ -30,10 +49,13 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *
  * The station names its own kinds of break. The page shows each with what a break of it may
  * hold, where the breaks lie in the clocks, and where the spots of each type come from. It is
- * for anyone who sees the station and it only reads: a break type is changed with the
- * programming, a break is moved in its clock. It asks the API nothing of its own: the station's
+ * for anyone who sees the station. It asks the API nothing of its own: the station's
  * programme, and for who may see what is booked the organisation's book, to count the campaigns
  * that may play in each type (`src/lib/break-setup-words.ts`).
+ *
+ * Who holds `programming.edit` at the station makes a break type, changes one
+ * (`break-type-form.tsx`) and puts one away or brings it back, after being asked; one of those
+ * is open at a time (`Open`), inside the panel of the break types. A break is moved in its clock.
  */
 export const adsSetupRoute = createRoute({
   getParentRoute: () => adsRoute,
@@ -84,6 +106,17 @@ function SetupScreen() {
   );
 }
 
+/** What is open among the break types: a type's form (`id` null for a new one), or the question before one is put away or brought back. */
+type Open = { what: "type"; id: string | null } | { what: "away"; id: string };
+
+interface Editing {
+  stationId: string;
+  /** The person may change the station's programming. */
+  may: boolean;
+  open: Open | null;
+  onOpen: (open: Open | null) => void;
+}
+
 /** The set-up: its figures, what to look at, the break types, the clocks and who fills the breaks. */
 function Setup({
   station,
@@ -94,14 +127,37 @@ function Setup({
   programme: Programme;
   campaigns: readonly Campaign[] | null;
 }) {
+  const [open, setOpen] = useState<Open | null>(null);
+  const editing: Editing = {
+    stationId: station.id,
+    may: station.permissions.includes(EDIT_CLOCKS),
+    open,
+    onOpen: setOpen,
+  };
   const rows = typeRows(programme, campaigns, station.id);
   if (rows.length === 0) {
+    if (editing.may && open?.what === "type") {
+      return (
+        <Panel title="New break type" padded={false} className="min-w-0" aria-label="Break types">
+          <BreakTypeEditor stationId={station.id} onDone={() => setOpen(null)} />
+        </Panel>
+      );
+    }
     return (
       <Panel>
-        <EmptyState title="This station has no break types yet">
+        <EmptyState
+          title="This station has no break types yet"
+          action={
+            editing.may ? (
+              <Button variant="primary" onClick={() => setOpen({ what: "type", id: null })}>
+                New break type
+              </Button>
+            ) : undefined
+          }
+        >
           A break type is a kind of ad break the station names itself, such as one after the news and one inside the
           hour. It says how much a break may hold, and the clocks say where its breaks lie. Break types come in with the
-          import from the system the station ran on; making one here comes with the next step.
+          import from the system the station ran on{editing.may ? ", or are made here." : "."}
         </EmptyState>
       </Panel>
     );
@@ -138,65 +194,146 @@ function Setup({
           </ul>
         </Alert>
       )}
-      <Types rows={rows} />
+      <Types rows={rows} programme={programme} editing={editing} />
       <Clocks programme={programme} />
       <Sources programme={programme} />
     </>
   );
 }
 
-/** The station's break types, a row each. */
-function Types({ rows }: { rows: readonly TypeRow[] }) {
+/** The station's break types, a row each; for who may, the ways to make one, change one and put one away. */
+function Types({ rows, programme, editing }: { rows: readonly TypeRow[]; programme: Programme; editing: Editing }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const { stationId, may, open, onOpen } = editing;
+  const changed = useProgrammeChanged(stationId);
+  const away = useMutation({
+    mutationFn: (to: { id: string; archived: boolean }) =>
+      changeBreakType(api, home.org.id, stationId, to.id, { archived: to.archived }),
+    onSuccess: async () => {
+      await changed();
+      onOpen(null);
+    },
+  });
+  const leave = () => {
+    away.reset();
+    onOpen(null);
+  };
   // Only who sees what is booked has the campaigns counted.
   const booked = rows.some((row) => row.campaigns !== null);
+  const formOf = may && open?.what === "type" ? open : null;
+  const changing = formOf === null || formOf.id === null ? undefined : programme.breakTypes[formOf.id];
+  // A break type that went while its form was open has no form any more.
+  const form = formOf !== null && (formOf.id === null || changing !== undefined);
+  const asking = may && open?.what === "away" ? rows.find((row) => row.id === open.id) : undefined;
+  const asked = asking === undefined ? undefined : programme.breakTypes[asking.id];
   return (
     <Panel
-      title="Break types"
-      actions={<Mono className="text-text-muted">{rows.length}</Mono>}
+      title={!form ? "Break types" : changing === undefined ? "New break type" : `Change ${changing.name}`}
+      actions={
+        !may ? (
+          <Mono className="text-text-muted">{rows.length}</Mono>
+        ) : form ? undefined : (
+          <Button size="sm" onClick={() => onOpen({ what: "type", id: null })}>
+            New break type
+          </Button>
+        )
+      }
       padded={false}
       className="min-w-0"
       aria-label="Break types"
     >
-      <div className="relative overflow-x-auto">
-        <Table aria-label="The break types of the station">
-          <thead>
-            <tr>
-              <HeadCell>Break type</HeadCell>
-              <HeadCell align="right" className="whitespace-nowrap">
-                Most spots
-              </HeadCell>
-              <HeadCell align="right" className="whitespace-nowrap">
-                Most time
-              </HeadCell>
-              <HeadCell align="right" className="whitespace-nowrap max-lg:hidden">
-                Usual length
-              </HeadCell>
-              <HeadCell className="max-md:hidden">Opens and closes with</HeadCell>
-              <HeadCell className="max-lg:hidden">A rule may ask for</HeadCell>
-              <HeadCell align="right" className="whitespace-nowrap">
-                A day
-              </HeadCell>
-              {booked && <HeadCell align="right">Campaigns</HeadCell>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <TypeLine key={row.id} row={row} booked={booked} />
-            ))}
-          </tbody>
-        </Table>
-      </div>
-      <p className="m-0 border-t border-line p-4 text-text-secondary">
-        A campaign&rsquo;s rule names the break types it may play in, and a clock says where a break lies. Move a break
-        in its clock and every campaign follows it.
-      </p>
+      {form ? (
+        <BreakTypeEditor
+          key={formOf.id ?? "new"}
+          stationId={stationId}
+          {...(formOf.id === null || changing === undefined ? {} : { id: formOf.id, type: changing })}
+          onDone={() => onOpen(null)}
+        />
+      ) : (
+        <>
+          {asking !== undefined && asked !== undefined && (
+            <div className="flex flex-col gap-3 border-b border-line p-4">
+              <Ask
+                asked={awayTypeWords(asked, asking.aWeek)}
+                busy={away.isPending}
+                onYes={() => away.mutate({ id: asking.id, archived: !asked.archived })}
+                onNo={leave}
+              />
+              {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+            </div>
+          )}
+          <div className="relative overflow-x-auto">
+            <Table aria-label="The break types of the station">
+              <thead>
+                <tr>
+                  <HeadCell>Break type</HeadCell>
+                  <HeadCell align="right" className="whitespace-nowrap">
+                    Most spots
+                  </HeadCell>
+                  <HeadCell align="right" className="whitespace-nowrap">
+                    Most time
+                  </HeadCell>
+                  <HeadCell align="right" className="whitespace-nowrap max-lg:hidden">
+                    Usual length
+                  </HeadCell>
+                  <HeadCell className="max-md:hidden">Opens and closes with</HeadCell>
+                  <HeadCell className="max-lg:hidden">A rule may ask for</HeadCell>
+                  <HeadCell align="right" className="whitespace-nowrap">
+                    A day
+                  </HeadCell>
+                  {booked && <HeadCell align="right">Campaigns</HeadCell>}
+                  {may && (
+                    <HeadCell>
+                      <span className="sr-only">Change it</span>
+                    </HeadCell>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <TypeLine
+                    key={row.id}
+                    row={row}
+                    booked={booked}
+                    {...(may
+                      ? {
+                          onChange: () => onOpen({ what: "type", id: row.id }),
+                          onAway: () => {
+                            away.reset();
+                            onOpen({ what: "away", id: row.id });
+                          },
+                        }
+                      : {})}
+                  />
+                ))}
+              </tbody>
+            </Table>
+          </div>
+          <p className="m-0 border-t border-line p-4 text-text-secondary">
+            A campaign&rsquo;s rule names the break types it may play in, and a clock says where a break lies. Move a
+            break in its clock and every campaign follows it.
+          </p>
+        </>
+      )}
     </Panel>
   );
 }
 
 const NO_LIMIT = <span className="text-text-muted">No limit</span>;
 
-function TypeLine({ row, booked }: { row: TypeRow; booked: boolean }) {
+function TypeLine({
+  row,
+  booked,
+  onChange,
+  onAway,
+}: {
+  row: TypeRow;
+  booked: boolean;
+  /** For who may change the break types: the ways into the form and the question. */
+  onChange?: () => void;
+  onAway?: () => void;
+}) {
   return (
     <Row>
       <Cell>
@@ -242,6 +379,23 @@ function TypeLine({ row, booked }: { row: TypeRow; booked: boolean }) {
         {row.aWeek === 0 ? <span className="text-text-muted">{row.perDay}</span> : <Mono>{row.perDay}</Mono>}
       </Cell>
       {booked && <Cell align="right">{row.campaigns !== null && <Mono>{row.campaigns}</Mono>}</Cell>}
+      {onChange !== undefined && onAway !== undefined && (
+        <Cell align="right">
+          <span className="flex justify-end gap-2 py-1">
+            <Button size="sm" aria-label={`Change ${row.name}`} onClick={onChange}>
+              Change
+            </Button>
+            <Button
+              size="sm"
+              className="whitespace-nowrap"
+              aria-label={row.archived ? `Bring ${row.name} back` : `Put ${row.name} away`}
+              onClick={onAway}
+            >
+              {row.archived ? "Bring back" : "Put away"}
+            </Button>
+          </span>
+        </Cell>
+      )}
     </Row>
   );
 }

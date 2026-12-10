@@ -2931,6 +2931,8 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
     "12 to 24",
     // Three campaigns name it, and one takes any break.
     "4",
+    // Who programmes the station may change it and put it away.
+    "ChangePut away",
   ]);
   await expect(cells("After the news")).toHaveText([
     "After the news",
@@ -2941,6 +2943,7 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
     "AnyFirstSecondLast",
     "12 to 24",
     "4",
+    "ChangePut away",
   ]);
   // What another planner fills is no break of a campaign that takes any break.
   await expect(cells("Network")).toHaveText([
@@ -2952,6 +2955,7 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
     "AnyFirstSecondLast",
     "None",
     "0",
+    "ChangePut away",
   ]);
   await expect(cells("Late night")).toHaveText([
     "Late nightPut away",
@@ -2962,6 +2966,7 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
     "AnyFirstLast",
     "None",
     "0",
+    "ChangeBring back",
   ]);
 
   // Where the breaks lie: the day's clock with its two breaks, and the night by name.
@@ -3003,6 +3008,7 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
   await page.goto(`/o/${scene.org.slug}/s/polder/ads/setup`);
   await expect(page.getByText("This station has no break types yet")).toBeVisible();
   await expect(breakTypes(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New break type" })).toBeVisible();
   await shot(page, "ads-setup-empty-light");
 });
 
@@ -3024,12 +3030,180 @@ test("ads: who has no part in the ads reads how the breaks are set up, without w
     "A day",
   ]);
   await expect(breakType(page, "After the news").getByRole("cell")).toHaveCount(7);
+  // Nothing offers to change a break type.
+  await expect(page.getByRole("button", { name: /^(Change|Put|Bring|New break type)/ })).toHaveCount(0);
   await expect(setupNotes(page).getByRole("listitem")).toHaveCount(2);
   await expect(breaksLie(page).getByRole("listitem", { name: "The clock Daytime" })).toBeVisible();
   await expect(spotsComeFrom(page).getByRole("listitem")).toHaveCount(2);
   await page.setViewportSize({ width: 1440, height: 1200 });
   await shot(page, "ads-setup-viewer-light");
   await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+test("ads: a break type is made with its limits and its tune, changed, put away and brought back, by who programmes the station", async ({
+  page,
+}) => {
+  await happens(page, "setup");
+  await page.goto(`/o/${scene.org.slug}/s/polder/ads/setup`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(page.getByText("This station has no break types yet")).toBeVisible();
+  await page.getByRole("button", { name: "New break type" }).click();
+  const form = page.getByRole("form", { name: "New break type" });
+  const make = form.getByRole("button", { name: "Make the break type" });
+  const usual = form.getByLabel("Its spots usually take");
+  const mostSpots = form.getByLabel("Most spots");
+  const mostTime = form.getByLabel("Most time of its spots");
+
+  // Sent empty, the form says what it lacks at its fields, and nothing is made.
+  await make.click();
+  await expect(form.getByRole("alert")).toHaveText([
+    "Give the break type a name.",
+    "Give a length as minutes and seconds, such as 2:00, or minutes alone. At most an hour.",
+  ]);
+  await form.getByLabel("Name").fill("Top of the hour");
+  await usual.fill("1:30");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await mostSpots.fill("five");
+  await mostTime.fill("1:00");
+  await make.click();
+  await expect(form.getByRole("alert")).toHaveText([
+    "Give a whole number from 1 to 100, or leave it empty for no limit.",
+  ]);
+  await mostSpots.fill("5");
+  // A break that usually holds more than it may says so, and may still be saved.
+  await expect(form).toContainText("Its spots usually take 1:30, which is more than the 1:00 they may");
+  await mostTime.fill("2:00");
+  await expect(form).not.toContainText("which is more than");
+
+  // The tune it opens with is found by searching the library; it closes without one.
+  await search(form, "Opens with").fill("ads open");
+  const found = form.getByRole("list", { name: "Opens with: what the search found" }).getByRole("button");
+  await expect(found).toHaveCount(1);
+  await found.click();
+  await expect(form).toContainText("Jingle · 0:03");
+  await expect(form.getByRole("button", { name: "Open without a tune" })).toBeVisible();
+  await expect(search(form, "Closes with")).toBeVisible();
+  // A rule may ask to be first or last in it, not second.
+  await expect(form.getByLabel("First")).toBeChecked();
+  await form.getByLabel("Second").uncheck();
+  await expect(form).toContainText("Saving plans the campaigns again from today on");
+  await shot(page, "break-type-new-light");
+  await make.click();
+  await expect(form).toHaveCount(0);
+
+  // It stands among the station's break types, in no clock yet, and the page says so.
+  const cells = (name: string) => breakType(page, name).getByRole("cell");
+  await expect(cells("Top of the hour")).toHaveText([
+    "Top of the hourIn no clock",
+    "5",
+    "2:00",
+    // Its spots' usual time and its tune's.
+    "1:33",
+    "Opens withAds open0:03",
+    "AnyFirstLast",
+    "None",
+    // Three campaigns play at this station and take any break.
+    "3",
+    "ChangePut away",
+  ]);
+  await expect(setupNotes(page).getByRole("listitem")).toHaveText([
+    "No clock has the break “Top of the hour”, so nothing plays in it.",
+  ]);
+  await expect(setupFigures(page)).toContainText("Break types1none put away");
+
+  // A name the station has already is the API's to say, at the name.
+  await page.getByRole("button", { name: "New break type" }).click();
+  await form.getByLabel("Name").fill("top of the hour");
+  await usual.fill("1");
+  await make.click();
+  await expect(form.getByRole("alert")).toHaveText(["This name is in use already at this station."]);
+  await form.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(breakTypes(page).locator("tbody").getByRole("row")).toHaveCount(1);
+
+  // The form to change it opens with what it says; saved as it is, it sends nothing and closes.
+  await page.getByRole("button", { name: "Change Top of the hour" }).click();
+  const change = page.getByRole("form", { name: "Change Top of the hour" });
+  await expect(change.getByLabel("Name")).toHaveValue("Top of the hour");
+  await expect(change.getByLabel("Its spots usually take")).toHaveValue("1:30");
+  await expect(change.getByLabel("Most spots")).toHaveValue("5");
+  await expect(change.getByLabel("Most time of its spots")).toHaveValue("2:00");
+  await expect(change).toContainText("Ads open");
+  await expect(change.getByLabel("First")).toBeChecked();
+  await expect(change.getByLabel("Second")).not.toBeChecked();
+  await expect(change.getByLabel("Last")).toBeChecked();
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+
+  // Changed: no limit on its spots, it opens without a tune and closes with one nobody sent the audio of.
+  await page.getByRole("button", { name: "Change Top of the hour" }).click();
+  await change.getByLabel("Most spots").fill("");
+  await change.getByRole("button", { name: "Open without a tune" }).click();
+  await expect(search(change, "Opens with")).toBeVisible();
+  await search(change, "Closes with").fill("ads close");
+  const closing = change.getByRole("list", { name: "Closes with: what the search found" }).getByRole("button");
+  await expect(closing).toHaveCount(1);
+  await expect(closing).toContainText("No audio");
+  await closing.click();
+  await expect(change.getByRole("button", { name: "Close without a tune" })).toBeVisible();
+  // The form says at once that this tune will not play, as the page will after saving.
+  await expect(change).toContainText(
+    "It will not play as it is: no audio is stored for it. A break then plays without it.",
+  );
+  await change.getByLabel("Second").check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "break-type-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "break-type-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(cells("Top of the hour")).toHaveText([
+    "Top of the hourIn no clock",
+    "No limit",
+    "2:00",
+    "1:33",
+    "Closes withAds close0:03No audio",
+    "AnyFirstSecondLast",
+    "None",
+    "3",
+    "ChangePut away",
+  ]);
+  await expect(setupNotes(page).getByRole("listitem")).toHaveText([
+    "No clock has the break “Top of the hour”, so nothing plays in it.",
+    "“Ads close” closes the break “Top of the hour” but will not play: no audio is stored for it.",
+  ]);
+
+  // Put away after a question that says what becomes of its breaks; left alone, nothing happens.
+  await page.getByRole("button", { name: "Put Top of the hour away" }).click();
+  const asked = page.getByRole("region", { name: 'Put "Top of the hour" away?' });
+  await expect(asked).toContainText(
+    "No clock of the week has a break of it. No campaign is planned into it while it is put away.",
+  );
+  await shot(page, "break-type-away-light");
+  await asked.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(asked).toHaveCount(0);
+  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourIn no clock");
+  await page.getByRole("button", { name: "Put Top of the hour away" }).click();
+  await asked.getByRole("button", { name: "Put it away" }).click();
+  await expect(asked).toHaveCount(0);
+  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourPut away");
+  await expect(setupFigures(page)).toContainText("Break types01 put away");
+  await expect(setupNotes(page)).toHaveCount(0);
+
+  // Brought back, and put away again: the station ends with no break type in use.
+  await page.getByRole("button", { name: "Bring Top of the hour back" }).click();
+  const back = page.getByRole("region", { name: 'Bring "Top of the hour" back?' });
+  await expect(back).toContainText("Campaigns are planned into its breaks again, from today on.");
+  await back.getByRole("button", { name: "Bring it back" }).click();
+  await expect(back).toHaveCount(0);
+  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourIn no clock");
+  await page.getByRole("button", { name: "Put Top of the hour away" }).click();
+  await asked.getByRole("button", { name: "Put it away" }).click();
+  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourPut away");
 });
 
 /** A station's boxes as its settings list them, one item each. */

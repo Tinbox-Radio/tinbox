@@ -31,6 +31,8 @@ import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
 import {
+  changeBreakType,
+  makeBreakType,
   makeClock,
   makeDay,
   readPool,
@@ -44,6 +46,17 @@ import {
   saveWeek,
 } from "./programme.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
+import {
+  awayTypeWords,
+  blankBreakType,
+  breakTypeChange,
+  breakTypeProblems,
+  limitNote,
+  newBreakTypeOf,
+  tuneOf,
+  typedBreakTypeOf,
+  withPosition,
+} from "../lib/break-type-form-words.ts";
 import {
   breakColumns,
   breakHeading,
@@ -2253,6 +2266,138 @@ describe("the web app and the API", () => {
     expect(sourceRows(none).map((source) => [source.name, source.fills])).toEqual([
       ["Tinbox planner", "Fills no break type"],
     ]);
+  });
+
+  test("a break type made, changed, put away and brought back by who programmes the station", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const at = [owner, scene.orgId, polder.id] as const;
+
+    // The tune is an item of the library, found as the form's picker finds it.
+    const found = await readItems(owner, scene.orgId, pickerAsked("Ads open"));
+    const [open] = found.items;
+    if (!open) throw new Error("the scene has an opening tune");
+    const tune = tuneOf(open);
+    expect([tune.title, tune.kind, tune.lengthMs]).toEqual(["Ads open", "jingle", 3000]);
+
+    // A new break type is sent whole, as the form reads it.
+    const typed = withPosition(
+      { ...blankBreakType(), name: " Top of the hour ", usual: "1:30", mostSpots: "5", mostTime: "2:00", opens: tune },
+      "second",
+      false,
+    );
+    expect(breakTypeProblems(typed)).toEqual({});
+    const body = newBreakTypeOf(typed);
+    if (body === null) throw new Error("the form can be read");
+    const made = await makeBreakType(...at, body);
+    expect(made).toMatchObject({
+      name: "Top of the hour",
+      expectedMs: 90_000,
+      maxSpots: 5,
+      maxMs: 120_000,
+      openItemId: open.id,
+      closeItemId: null,
+      positions: ["first", "last"],
+      adSourceId: null,
+      archived: false,
+    });
+
+    // The programme says it with its tune, and the form that opens on it says what was typed.
+    let told = await readProgramme(...at);
+    let type = told.breakTypes[made.id];
+    if (!type) throw new Error("the break type is the station's");
+    expect(type).toMatchObject({
+      expectedMs: 90_000,
+      lengthMs: 93_000,
+      opensWith: { itemId: open.id, title: "Ads open" },
+    });
+    expect(typedBreakTypeOf(type)).toMatchObject({
+      name: "Top of the hour",
+      usual: "1:30",
+      mostSpots: "5",
+      mostTime: "2:00",
+      closes: null,
+      positions: ["first", "last"],
+    });
+    expect(breakTypeChange(type, typedBreakTypeOf(type))).toBeNull();
+    expect(typeRows(told, null, polder.id).map((row) => [row.name, row.usual, row.checks])).toEqual([
+      ["Top of the hour", "1:33", [{ word: "In no clock", tone: "warning" }]],
+    ]);
+
+    // A name the station has is the API's to say, at the name; a tune that is not in the library too.
+    const taken = await failure(makeBreakType(...at, { ...body, name: "top of the hour" }));
+    expect([taken.status, nameRefused(taken)]).toEqual([409, "This name is in use already at this station."]);
+    const stray = await failure(
+      makeBreakType(...at, { ...body, name: "Elsewhere", closeItemId: "itm_00000000000000000000000000" }),
+    );
+    expect(issueWords(stray, "")).toBe("Names something that does not exist at this station.");
+    // What the form refuses, the API refuses too.
+    expect(breakTypeProblems({ ...typed, mostSpots: "101" }).mostSpots).toBeDefined();
+    expect((await failure(makeBreakType(...at, { ...body, name: "Too many", maxSpots: 101 }))).status).toBe(400);
+    expect(breakTypeProblems({ ...typed, mostTime: "0" }).mostTime).toBeDefined();
+    expect((await failure(makeBreakType(...at, { ...body, name: "No time", maxMs: 0 }))).status).toBe(400);
+
+    // A change sends only what differs: the limits go, the tune moves to the end, every place may be asked for.
+    const next = withPosition(
+      { ...typedBreakTypeOf(type), mostSpots: "", usual: "3:00", opens: null, closes: tune },
+      "second",
+      true,
+    );
+    expect(limitNote(next)).toBe(
+      "Its spots usually take 3:00, which is more than the 2:00 they may: an hour is planned with a break that cannot be filled that far.",
+    );
+    const change = breakTypeChange(type, next);
+    expect(change).toEqual({
+      expectedMs: 180_000,
+      maxSpots: null,
+      openItemId: null,
+      closeItemId: open.id,
+      positions: ["first", "second", "last"],
+    });
+    if (change === null) throw new Error("the form differs");
+    expect(await changeBreakType(...at, made.id, change)).toMatchObject({
+      name: "Top of the hour",
+      expectedMs: 180_000,
+      maxSpots: null,
+      maxMs: 120_000,
+      openItemId: null,
+      closeItemId: open.id,
+      positions: ["first", "second", "last"],
+    });
+    told = await readProgramme(...at);
+    type = told.breakTypes[made.id];
+    if (!type) throw new Error("the break type is the station's");
+    expect(type).toMatchObject({ opensWith: null, closesWith: { itemId: open.id }, lengthMs: 183_000 });
+    expect(breakTypeChange(type, next)).toBeNull();
+
+    // Put away and brought back, each after a question that says what becomes of its breaks.
+    expect(awayTypeWords(type, 0)).toMatchObject({
+      question: 'Put "Top of the hour" away?',
+      said: "No clock of the week has a break of it. No campaign is planned into it while it is put away.",
+    });
+    expect((await changeBreakType(...at, made.id, { archived: true })).archived).toBe(true);
+    told = await readProgramme(...at);
+    const away = told.breakTypes[made.id];
+    if (!away) throw new Error("a break type put away is still the station's");
+    expect(typeRows(told, null, polder.id).map((row) => row.checks)).toEqual([[{ word: "Put away", tone: "neutral" }]]);
+    expect(awayTypeWords(away, 0).question).toBe('Bring "Top of the hour" back?');
+    expect((await changeBreakType(...at, made.id, { archived: false })).archived).toBe(false);
+
+    // Who only looks changes nothing; at a station they have no role at, it does not exist.
+    const [after] = Object.keys((await readProgramme(viewer, scene.orgId, dune.id)).breakTypes);
+    if (!after) throw new Error("the first station has break types");
+    expect((await failure(makeBreakType(viewer, scene.orgId, dune.id, body))).status).toBe(403);
+    expect((await failure(changeBreakType(viewer, scene.orgId, dune.id, after, { archived: true }))).status).toBe(403);
+    expect((await failure(makeBreakType(viewer, scene.orgId, polder.id, body))).status).toBe(404);
+    expect((await failure(changeBreakType(...at, "brk_00000000000000000000000000", { name: "Nobody's" }))).status).toBe(
+      404,
+    );
+
+    // The second station keeps it put away: no clock has it, and nothing of it plays.
+    await changeBreakType(...at, made.id, { archived: true });
   });
 
   test("a station's boxes set up: a code that enrols one machine, once; which box is on air; access taken away", async () => {

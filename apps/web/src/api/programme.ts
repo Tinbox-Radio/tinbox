@@ -60,6 +60,8 @@ export type BreakTune = z.infer<typeof BreakTune>;
 /** A kind of ad break the station has named, as its breaks are planned. */
 export const BreakType = z.object({
   name: z.string(),
+  /** What its spots usually take together, as the station set it: without the tunes. */
+  expectedMs: z.number(),
   /** What a break is planned with before its spots are known, its tunes included. */
   lengthMs: z.number(),
   /** The most spots a break holds, and the longest its spots may take together; null without a limit. */
@@ -158,6 +160,53 @@ export const saveClock = (
   body: ClockBody,
 ): Promise<Clock> =>
   api.send("PUT", `/api/orgs/${orgId}/stations/${stationId}/clocks/${encodeURIComponent(clockId)}`, body, Clock);
+
+/** A break type as the API answers when one is made or changed: its own values, without what the programme adds. */
+export const SavedBreakType = z.object({
+  id: z.string(),
+  name: z.string(),
+  expectedMs: z.number(),
+  maxSpots: z.number().nullable(),
+  maxMs: z.number().nullable(),
+  openItemId: z.string().nullable(),
+  closeItemId: z.string().nullable(),
+  positions: z.array(z.string()),
+  adSourceId: z.string().nullable(),
+  archived: z.boolean(),
+});
+export type SavedBreakType = z.infer<typeof SavedBreakType>;
+
+/** A new break type as it is sent: whole. */
+export interface BreakTypeBody {
+  name: string;
+  /** What its spots usually take together. */
+  expectedMs: number;
+  maxSpots: number | null;
+  maxMs: number | null;
+  openItemId: string | null;
+  closeItemId: string | null;
+  positions: string[];
+}
+
+const breakTypesOf = (orgId: string, stationId: string): string =>
+  `/api/orgs/${orgId}/stations/${stationId}/break-types`;
+
+export const makeBreakType = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  body: BreakTypeBody,
+): Promise<SavedBreakType> => api.send("POST", breakTypesOf(orgId, stationId), body, SavedBreakType);
+
+/** Changes a break type: what the change leaves out stays. `archived` puts it away or brings it back. */
+export const changeBreakType = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  breakTypeId: string,
+  change: Partial<BreakTypeBody> & { archived?: boolean },
+): Promise<SavedBreakType> =>
+  api.send("PATCH", `${breakTypesOf(orgId, stationId)}/${encodeURIComponent(breakTypeId)}`, change, SavedBreakType);
 
 /** A day template as it is saved: whole, with the clock of each of its 24 hours. */
 export interface DayBody {

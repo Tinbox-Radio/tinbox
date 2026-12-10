@@ -29,12 +29,15 @@ export interface Picked {
  */
 export function ItemPicker({
   label,
+  hint = "Type a few letters of its title, an artist or its code.",
   picked,
   error,
   onPick,
 }: {
   /** What is chosen, as the field is called: "Item". */
   label: string;
+  /** What stands under the search field, where the field can say more than how to search. */
+  hint?: string;
   /** The item that is chosen now. */
   picked: Picked | null;
   /** What is wrong with the choice. */
@@ -91,7 +94,7 @@ export function ItemPicker({
         type="search"
         label={picked === null ? label : `${label}: choose another`}
         placeholder="Search title, artist or code"
-        hint="Type a few letters of its title, an artist or its code."
+        hint={hint}
         error={error}
         maxLength={100}
         autoComplete="off"
