@@ -335,6 +335,16 @@ describe("audio sent in for an item of the library", () => {
       expect(await audits(song)).toHaveLength(3);
     });
 
+    test("with cue points made for a longer recording: the item is on air no longer than its file", async () => {
+      const song = await newItem({ kind: "song", title: "Nora Quay", cues: { inMs: 500, outMs: 3 * MINUTE } });
+      expect((await itemOf(song)).lengthMs).toBe(3 * MINUTE - 500);
+      // The cue points stay as they were set, and the plan counts what a box will play.
+      const given = ok(Given, await sendAudio(song, "a two second file")).item;
+      expect(given.cues).toMatchObject({ inMs: 500, outMs: 3 * MINUTE, source: "manual" });
+      expect(given.audio?.durationMs).toBe(2000);
+      expect(given.lengthMs).toBe(1500);
+    });
+
     test("that holds no audio, or nothing to hear, is refused and the item stays as it was", async () => {
       const song = await newItem({ kind: "song", title: "Glass Kites" });
       const page = await sendAudio(song, "<html><body>Not found</body></html>");
