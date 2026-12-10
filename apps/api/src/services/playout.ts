@@ -120,6 +120,7 @@ const AudioRow = z.object({
 
 const ItemRow = AudioRow.extend({
   id: z.string(),
+  archived: z.boolean(),
   cue_in_ms: z.number().nullable(),
   segue_ms: z.number().nullable(),
   cue_out_ms: z.number().nullable(),
@@ -144,7 +145,7 @@ async function loadItems(tx: Tx, orgId: string, ids: Iterable<string>): Promise<
     // One query after the other: the transaction's connection takes one at a time.
     // oxlint-disable-next-line no-await-in-loop
     const found = await tx.execute(
-      sql`select i.id, i.cue_in_ms, i.segue_ms, i.cue_out_ms,
+      sql`select i.id, (i.archived_at is not null) as archived, i.cue_in_ms, i.segue_ms, i.cue_out_ms,
                  m.sha256, m.bytes, m.duration_ms, m.faults, m.analysis->'loudness' as loudness
             from item i
             left join media_file m on m.org_id = i.org_id and m.id = i.media_file_id
@@ -153,6 +154,7 @@ async function loadItems(tx: Tx, orgId: string, ids: Iterable<string>): Promise<
     for (const row of ItemRow.array().parse(found.rows)) {
       items.set(row.id, {
         id: row.id,
+        archived: row.archived,
         cueInMs: row.cue_in_ms,
         segueMs: row.segue_ms,
         cueOutMs: row.cue_out_ms,
@@ -572,6 +574,8 @@ export async function editionStock(
       receivedAt: row.received_at.getTime(),
       audio: {
         id: row.id,
+        // A bulletin is never put away: its feed is, and that is asked above.
+        archived: false,
         cueInMs: row.cues?.inMs ?? null,
         // A bulletin is speech: what follows starts when it has ended, never over its last words.
         segueMs: row.cues?.outMs ?? null,

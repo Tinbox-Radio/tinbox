@@ -12,6 +12,13 @@ const When = z.iso.datetime();
 export const ItemKind = z.enum(["song", "jingle", "spot", "promo", "other"]);
 export type ItemKind = z.infer<typeof ItemKind>;
 
+/**
+ * Why an item cannot go on air as it is: the judgement a day's log is made with, so what it names
+ * is what no box is given. An item that is put away plays nowhere, also where it was planned.
+ */
+export const NotPlayable = z.enum(["archived", "no_audio", "bad_file", "no_length", "unknown_item"]);
+export type NotPlayable = z.infer<typeof NotPlayable>;
+
 /** Where an item starts and ends on air, in milliseconds from the start of its file. */
 export const Cues = z.object({
   inMs: z.number().nullable(),

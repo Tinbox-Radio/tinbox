@@ -300,8 +300,10 @@ type; `testing.ts` has the builders the tests use.
 - `buildDayLog(input)` makes one station day (its 23, 24 or 25 scheduled hours, the spots of its
   breaks, its feeds) into the contract's `DayLog` without a version, plus the files a box needs
   for it and the `problems`: what was planned and cannot play, each with its entry and reason.
-- The box never mends a log, so nothing doubtful goes in. An item without a file, with a file
-  that is unreadable or silent, without a length, or that is gone, is left out and named. When
+- The box never mends a log, so nothing doubtful goes in. An item that is put away (`archived`,
+  asked first: it plays nowhere, also where it was planned or booked before), without a file,
+  with a file that is unreadable or silent, without a length, or that is gone, is left out and
+  named. When
   the entry left out had a fixed or soft start, the next entry that is not in reserve takes it
   over (the first one wins; it is dropped at the end of the hour).
 - A day's first scheduled hour, and any hour after one that is not scheduled, has nothing before

@@ -76,4 +76,13 @@ describe("an item as the box plays it", () => {
       reason: "no_length",
     });
   });
+
+  test("an item that is put away does not play, whatever its file is like", () => {
+    expect(clipOf(song("a", { archived: true }), TARGET)).toEqual({ reason: "archived" });
+    // That it is put away is what a person can do something about, so that is the reason given.
+    expect(clipOf(song("a", { archived: true, audio: null }), TARGET)).toEqual({ reason: "archived" });
+    expect(clipOf(song("a", { archived: true, audio: audio("a", { faults: ["silent"] }) }), TARGET)).toEqual({
+      reason: "archived",
+    });
+  });
 });

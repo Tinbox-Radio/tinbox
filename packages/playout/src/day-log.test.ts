@@ -131,6 +131,7 @@ describe("what cannot play", () => {
           ["a", song("a")],
           ["quiet", song("quiet", { audio: null })],
           ["broken", song("broken", { audio: audio("broken", { faults: ["unreadable"] }) })],
+          ["away", song("away", { archived: true })],
         ]),
         hours: [
           hourOf(0, [
@@ -138,6 +139,7 @@ describe("what cannot play", () => {
             itemEntry("e2", "quiet"),
             itemEntry("e3", "broken"),
             itemEntry("e4", "gone"),
+            itemEntry("e5", "away"),
           ]),
         ],
       }),
@@ -147,7 +149,9 @@ describe("what cannot play", () => {
       { kind: "not_playable", reason: "no_audio", role: "item", entryId: "e2", itemId: "quiet" },
       { kind: "not_playable", reason: "bad_file", role: "item", entryId: "e3", itemId: "broken" },
       { kind: "not_playable", reason: "unknown_item", role: "item", entryId: "e4", itemId: "gone" },
+      { kind: "not_playable", reason: "archived", role: "item", entryId: "e5", itemId: "away" },
     ]);
+    // A box is not kept fetching the file of an item that is put away.
     expect(built.files).toEqual([{ sha256: shaOf("a"), sizeBytes: 4_000_000 }]);
   });
 
@@ -364,6 +368,35 @@ describe("a break", () => {
     expect(built.log.entries.map(brief)).toEqual(["e1:p1 fixed@06:00:00", "e1:close"]);
     expect(built.problems).toEqual([
       { kind: "not_playable", reason: "no_audio", role: "break_open", entryId: "e1", itemId: "nofile" },
+    ]);
+  });
+
+  test("leaves out a spot and a jingle that are put away, and says so", () => {
+    const away = new Map([
+      ...items,
+      ["spot1", song("spot1", { archived: true })],
+      ["close", song("close", { archived: true })],
+    ]);
+    const built = buildDayLog(
+      day({
+        items: away,
+        breakTypes,
+        spots: new Map([
+          [
+            key(7, "brk_mid", 0),
+            [
+              { id: "p1", itemId: "spot1" },
+              { id: "p2", itemId: "spot2" },
+            ],
+          ],
+        ]),
+        hours: [hourOf(7, [breakEntry("e1", "brk_mid")])],
+      }),
+    );
+    expect(built.log.entries.map(brief)).toEqual(["e1:open fixed@06:00:00", "e1:p2"]);
+    expect(built.problems).toEqual([
+      { kind: "not_playable", reason: "archived", role: "spot", entryId: "e1", itemId: "spot1" },
+      { kind: "not_playable", reason: "archived", role: "break_close", entryId: "e1", itemId: "close" },
     ]);
   });
 

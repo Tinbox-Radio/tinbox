@@ -21,6 +21,7 @@ export const audio = (name: string, over: Partial<StoredAudio> = {}): StoredAudi
 /** A song of 200 s that plays from 0.5 s, hands over at 195 s and stops at 198 s. */
 export const song = (id: string, over: Partial<PlayItem> = {}): PlayItem => ({
   id,
+  archived: false,
   cueInMs: 500,
   segueMs: 195_000,
   cueOutMs: 198_000,

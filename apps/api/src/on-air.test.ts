@@ -38,7 +38,7 @@ const Row = z.strictObject({
   lengthMs: z.number().nullable(),
   state: z.enum(["played", "on_air", "queued", "skipped", "failed"]),
   note: z.enum(["fallback", "stale", "cut"]).nullable(),
-  problem: z.enum(["no_audio", "bad_file", "no_length", "unknown_item"]).nullable(),
+  problem: z.enum(["archived", "no_audio", "bad_file", "no_length", "unknown_item"]).nullable(),
   plannedAt: z.string().nullable(),
   startedAt: z.string().nullable(),
   playedMs: z.number().nullable(),

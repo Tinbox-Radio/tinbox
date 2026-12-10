@@ -68,6 +68,10 @@ const sha = (index: number): string => index.toString(16).padStart(64, "0");
 const inOrder = (a: string, b: string): number => a.localeCompare(b);
 const hourAt = (date: string, hour: number): number => (hoursOfDay(date, ZONE)[0]?.startsAt ?? 0) + hour * HOUR_MS;
 
+/** The entries of a day's log that play the item. */
+const placesOf = (published: z.output<typeof Published>, itemId: string): string[] =>
+  published.log.entries.flatMap((entry) => (entry.kind === "clip" && entry.clip.itemId === itemId ? [entry.id] : []));
+
 describe("what a station's boxes are given to play", () => {
   let api: TestApp;
   let org: { orgId: string; owner: Person };
@@ -113,6 +117,15 @@ describe("what a station's boxes are given to play", () => {
       [id, org.orgId, sha(index), 1000 + index, JSON.stringify(analysis), faults],
     );
     await api.t.admin("update item set media_file_id = $1 where id = $2", [id, itemId]);
+  };
+
+  /** Puts an item away in the library, or brings it back. */
+  const putAway = async (itemId: string, archived: boolean) => {
+    const reply = await api.call("PATCH", `/api/orgs/${org.orgId}/library/items/${itemId}`, {
+      cookie: org.owner.cookie,
+      body: { archived },
+    });
+    expect(reply.status).toBe(200);
   };
 
   beforeAll(async () => {
@@ -504,6 +517,71 @@ describe("what a station's boxes are given to play", () => {
       expect(after.editions[0]?.receivedAt).toBe(api.now().toISOString());
       // One bulletin's file is swapped for another's.
       expect(after.files.count).toBe(filesBefore);
+    });
+  });
+
+  describe("an item that is put away", () => {
+    test("is not played where it was planned, and plays there again when it is brought back", async () => {
+      const song = songs[5] ?? "";
+      const before = await dayLog(day(2));
+      const planned = placesOf(before, song);
+      expect(planned.length).toBeGreaterThan(20);
+      expect(before.problems).toEqual([]);
+
+      await putAway(song, true);
+      const without = await dayLog(day(2));
+      expect(placesOf(without, song)).toEqual([]);
+      expect(without.version).toBe(before.version + 1);
+      expect(without.log.entries).toHaveLength(before.log.entries.length - planned.length);
+      // Every place it stood in is named, and a box is no longer asked to hold its file.
+      expect(without.problems).toEqual(
+        planned.map((entryId) => ({ kind: "not_playable", reason: "archived", role: "item", entryId, itemId: song })),
+      );
+      expect(without.files.map((file) => file.sha256)).not.toContain(sha(5));
+      // The schedule says the same of it, and no emergency list draws it.
+      const schedule = ok(
+        Schedule.extend({ problems: z.record(z.string(), z.string()) }),
+        await at(main, programmer).get(`/schedule?from=${day(2)}`),
+      );
+      expect(schedule.problems).toEqual({ [song]: "archived" });
+      const other = ok(Overview, await at(second, elsewhere).get("/playout"));
+      expect(other.emergency.itemIds).not.toContain(song);
+      expect(other.emergency.clips).toBe(SONGS + 1);
+
+      await putAway(song, false);
+      const back = await dayLog(day(2));
+      expect(placesOf(back, song)).toEqual(planned);
+      expect(back.problems).toEqual([]);
+      expect(back.log.entries).toEqual(before.log.entries.map((entry) => ({ ...entry })));
+      expect(back.version).toBe(before.version + 2);
+    });
+
+    test("is not played in a break it was booked in", async () => {
+      const before = await dayLog(day(1));
+      const [place] = placesOf(before, spot);
+      expect(place).toBeDefined();
+      const breakId = place?.split(":")[0] ?? "";
+      const partsOf = (published: z.output<typeof Published>) =>
+        published.log.entries.flatMap((entry) =>
+          entry.kind === "clip" && entry.id.startsWith(`${breakId}:`) ? [entry.clip.itemId] : [],
+        );
+      expect(partsOf(before)).toEqual([adsOpen, spotWithoutFile, spot]);
+
+      await putAway(spot, true);
+      const without = await dayLog(day(1));
+      expect(partsOf(without)).toEqual([adsOpen, spotWithoutFile]);
+      expect(without.problems).toEqual([
+        { kind: "not_playable", reason: "archived", role: "spot", entryId: breakId, itemId: spot },
+      ]);
+      // With its last spot put away, the break does not play at all.
+      await putAway(spotWithoutFile, true);
+      expect(partsOf(await dayLog(day(1)))).toEqual([]);
+
+      await putAway(spot, false);
+      await putAway(spotWithoutFile, false);
+      const back = await dayLog(day(1));
+      expect(partsOf(back)).toEqual([adsOpen, spotWithoutFile, spot]);
+      expect(back.problems).toEqual([]);
     });
   });
 

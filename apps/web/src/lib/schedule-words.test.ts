@@ -369,6 +369,14 @@ describe("the rows of an hour", () => {
     );
   });
 
+  test("an item that was put away after the hour was made is said to play no more", () => {
+    const away: Names = { ...names, problems: { item_wall: "archived" } };
+    expect(planRows(planned(), away)[4]?.checks[0]).toEqual({ word: "Put away", tone: "warning" });
+    expect(hourNotes(planned(), away, ZONE)[0]).toBe(
+      "“Harbour Wall” at 14:07:53 will not play: it is put away in the library. The box goes on with what follows.",
+    );
+  });
+
   test("a break nobody booked and what is gone from the library still have a row", () => {
     const rows = planRows(
       hour({

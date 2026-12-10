@@ -445,7 +445,9 @@
   for by its date is made again from yesterday on; an older or later one answers with what was
   stored, or 404. `stationStock` is everything a box needs in one call; the manifest of
   `/box/v1` is made from it. Whatever a log depends on must be read in `buildDays`, or a change
-  to it never reaches a box.
+  to it never reaches a box. `loadItems` reads whether an item is put away with its cue points
+  and its file: such an item is in no log from the next asking on (reason `archived`), and
+  `notPlayable` says so to the schedule, the breaks, the clocks and On air.
 - Boxes, for people: `.../stations/:stationId/boxes` (`routes/boxes.ts`, `services/boxes.ts`).
   `GET` lists them (`station.view`); `POST` makes one and answers with its enrolment code, once;
   `PATCH :boxId` renames it or changes its role; `POST :boxId/code` gives a new code; `DELETE

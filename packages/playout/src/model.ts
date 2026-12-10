@@ -23,6 +23,8 @@ export interface StoredAudio {
 /** Anything with cue points that plays from one file: a library item, or a bulletin that arrived. */
 export interface PlayItem {
   id: string;
+  /** Put away in the library: it plays nowhere, also where it was planned before. */
+  archived: boolean;
   cueInMs: number | null;
   segueMs: number | null;
   cueOutMs: number | null;
@@ -98,6 +100,8 @@ export interface DayInput {
 
 /** Why something planned is not in the log. */
 export type NotPlayable =
+  /** The item is put away in the library. */
+  | "archived"
   /** No file is stored for the item. */
   | "no_audio"
   /** Its file cannot be played: unreadable, nothing to hear, or a sample rate the box refuses. */

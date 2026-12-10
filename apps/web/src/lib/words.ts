@@ -1,4 +1,5 @@
 import { isApiError } from "../api/client.ts";
+import type { NotPlayable } from "../api/library.ts";
 import type { Level } from "../api/monitoring.ts";
 
 /** What went wrong, for a person. Never the text of an error that was not written for people. */
@@ -50,11 +51,9 @@ export function listed(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 }
 
-/** Why a library item cannot go on air as it is: the judgement a day's log is made with. */
-export type NotPlayable = "no_audio" | "bad_file" | "no_length" | "unknown_item";
-
-/** That judgement as a badge and as the end of a sentence. */
+/** Why an item cannot go on air as it is, as a badge and as the end of a sentence. */
 export const NOT_PLAYABLE: Readonly<Record<NotPlayable, { badge: string; said: string }>> = {
+  archived: { badge: "Put away", said: "it is put away in the library" },
   no_audio: { badge: "No audio", said: "no audio is stored for it" },
   bad_file: { badge: "Bad file", said: "its file cannot be played" },
   no_length: { badge: "No length", said: "its cue points leave nothing to play" },

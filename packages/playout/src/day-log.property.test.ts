@@ -6,13 +6,14 @@ import { buildDayLog } from "./day-log.ts";
 import type { BreakSpot, DayInput, PlannedEntry, PlannedHour, PlayItem } from "./model.ts";
 import { at, audio, DAY, feed, song, TARGET, ZONE } from "./testing.ts";
 
-/** A small library: some items have no file, one cannot be read, one has no cue points. */
+/** A small library: some items have no file, one cannot be read, one has no cue points, one is put away. */
 const LIBRARY: PlayItem[] = [
   song("s1"),
   song("s2"),
   song("s3", { cueInMs: null, segueMs: null, cueOutMs: null }),
   song("nofile", { audio: null }),
   song("broken", { audio: audio("broken", { faults: ["unreadable"] }) }),
+  song("away", { archived: true }),
   song("spot1", { segueMs: 29_000, cueOutMs: 30_000 }),
   song("spot2", { segueMs: 19_000, cueOutMs: 20_000 }),
   song("jingle", { segueMs: 4_000, cueOutMs: 5_000 }),
@@ -59,7 +60,7 @@ const dayInput = fc
       { selector: (hour) => hour.hour, maxLength: 24 },
     ),
     scheduledBefore: fc.boolean(),
-    spotsPerBreak: fc.array(fc.array(fc.constantFrom("spot1", "spot2", "nofile"), { maxLength: 3 }), {
+    spotsPerBreak: fc.array(fc.array(fc.constantFrom("spot1", "spot2", "nofile", "away"), { maxLength: 3 }), {
       minLength: 1,
       maxLength: 8,
     }),
@@ -122,8 +123,9 @@ describe("whatever a day's schedule holds", () => {
           }
         }
         expect([...named].toSorted()).toEqual([...listed].toSorted());
-        // Never a file that cannot play.
+        // Never a file that cannot play, nor that of an item that is put away.
         expect(listed.has(audio("broken").sha256)).toBe(false);
+        expect(listed.has(audio("away").sha256)).toBe(false);
       }),
       { numRuns: 300 },
     );

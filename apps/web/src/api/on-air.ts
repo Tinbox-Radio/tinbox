@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api, CallOptions } from "./client.ts";
+import { NotPlayable } from "./library.ts";
 
 /**
  * What a station plays now, as the API tells it: the clip on air as its box said it, what is
@@ -35,7 +36,7 @@ export const OnAirRow = z.object({
   /** The bulletin's fallback played, a bulletin older than allowed played, or it was cut short. */
   note: z.enum(["fallback", "stale", "cut"]).nullable(),
   /** Why no box was given it, for an entry that has not played. */
-  problem: z.enum(["no_audio", "bad_file", "no_length", "unknown_item"]).nullable(),
+  problem: NotPlayable.nullable(),
   plannedAt: When.nullable(),
   startedAt: When.nullable(),
   playedMs: z.number().nullable(),
