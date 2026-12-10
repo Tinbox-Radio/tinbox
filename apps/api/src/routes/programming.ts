@@ -53,6 +53,7 @@ import {
   writeRules,
   writeWeek,
 } from "../services/programming.ts";
+import { programmeView } from "../services/programme-view.ts";
 import { loadProgramme } from "../services/programme.ts";
 import { replanAds, syncBreaksFrom } from "../services/schedule.ts";
 
@@ -147,6 +148,12 @@ export const programmingRoutes = (deps: AppDeps) =>
     .use(requireUser(deps.auth))
     .use(requireMember(deps.db))
     .use(requireStation(deps.db))
+
+    .get("/programme", async (c) => {
+      const { orgId } = c.get("principal");
+      const station = c.get("station");
+      return c.json(await deps.db.withOrg(orgId, (tx) => programmeView(tx, orgId, station, deps.now())));
+    })
 
     .get("/clocks", async (c) => {
       const { orgId } = c.get("principal");

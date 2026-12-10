@@ -149,7 +149,9 @@ describe("the screens of a station", () => {
     expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual([
       "On air",
       "Schedule",
+      "Clocks",
       "Library",
+      "Rules",
       "Alerts",
       "Devices",
     ]);
@@ -175,6 +177,17 @@ describe("the screens of a station", () => {
         "/o/$org/s/$station/library/$itemId",
       ])?.id,
     ).toBe("library");
+    // The week is a page of the clocks.
+    expect(
+      currentPage([
+        "__root__",
+        "/o/$org",
+        "/o/$org/s/$station",
+        "/o/$org/s/$station/clocks",
+        "/o/$org/s/$station/clocks/week",
+      ])?.id,
+    ).toBe("clocks");
+    expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/rules"])?.id).toBe("rules");
     expect(currentPage(["__root__", "/o/$org", "/o/$org/"])).toBeNull();
   });
 });

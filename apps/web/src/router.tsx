@@ -2,6 +2,7 @@ import { createRouter } from "@tanstack/react-router";
 import type { AppContext } from "./app/context.tsx";
 import { alertHistoryRoute, alertRoute, alertsRoute, openAlertsRoute } from "./routes/alerts.tsx";
 import { authedRoute } from "./routes/authed.tsx";
+import { clocksListRoute, clocksRoute, clocksWeekRoute } from "./routes/clocks.tsx";
 import { devicesRoute } from "./routes/devices.tsx";
 import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
 import { inviteRoute } from "./routes/invite.tsx";
@@ -9,6 +10,7 @@ import { libraryItemRoute, libraryItemsRoute, libraryRoute } from "./routes/libr
 import { onAirRoute } from "./routes/on-air.tsx";
 import { homeRoute, orgRoute } from "./routes/org.tsx";
 import { resetPasswordRoute } from "./routes/reset-password.tsx";
+import { rulesRoute } from "./routes/rules.tsx";
 import { scheduleRoute } from "./routes/schedule.tsx";
 import { NotFound, rootRoute } from "./routes/root.tsx";
 import { signInRoute } from "./routes/sign-in.tsx";
@@ -36,7 +38,9 @@ const routeTree = rootRoute.addChildren([
         stationIndexRoute,
         onAirRoute,
         scheduleRoute,
+        clocksRoute.addChildren([clocksListRoute, clocksWeekRoute]),
         libraryRoute.addChildren([libraryItemsRoute, libraryItemRoute]),
+        rulesRoute,
         alertsRoute.addChildren([openAlertsRoute, alertHistoryRoute, alertRoute]),
         devicesRoute,
       ]),

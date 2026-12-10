@@ -37,7 +37,9 @@ import {
   Stat,
   Stats,
   Switcher,
+  Tab,
   Table,
+  Tabs,
   TextField,
   ThemeProvider,
   TopBar,
@@ -286,6 +288,17 @@ function Components() {
             ]}
           />
         </div>
+      </Panel>
+      <Panel title="Tabs">
+        <Tabs aria-label="Example pages">
+          <Tab href="#" current>
+            Clocks <Mono>8</Mono>
+          </Tab>
+          <Tab href="#">Week</Tab>
+          <Tab href="#">
+            Special days <Mono>2</Mono>
+          </Tab>
+        </Tabs>
       </Panel>
       <Panel title="Choice list" padded={false}>
         <ChoiceList aria-label="Example hours">

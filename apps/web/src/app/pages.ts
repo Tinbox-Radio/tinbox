@@ -14,7 +14,9 @@ export interface StationPage {
   to:
     | "/o/$org/s/$station/on-air"
     | "/o/$org/s/$station/schedule"
+    | "/o/$org/s/$station/clocks"
     | "/o/$org/s/$station/library"
+    | "/o/$org/s/$station/rules"
     | "/o/$org/s/$station/alerts"
     | "/o/$org/s/$station/devices";
   /** The permission at the station without which the screen is not offered. Seeing the station is always needed. */
@@ -24,7 +26,9 @@ export interface StationPage {
 export const STATION_PAGES: readonly StationPage[] = [
   { id: "on-air", label: "On air", group: "Live", to: "/o/$org/s/$station/on-air" },
   { id: "schedule", label: "Schedule", group: "Live", to: "/o/$org/s/$station/schedule" },
+  { id: "clocks", label: "Clocks", group: "Programming", to: "/o/$org/s/$station/clocks" },
   { id: "library", label: "Library", group: "Programming", to: "/o/$org/s/$station/library" },
+  { id: "rules", label: "Rules", group: "Programming", to: "/o/$org/s/$station/rules" },
   { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
   { id: "devices", label: "Devices", group: "System", to: "/o/$org/s/$station/devices" },
 ];

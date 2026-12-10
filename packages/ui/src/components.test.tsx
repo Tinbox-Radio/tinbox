@@ -29,7 +29,9 @@ import {
   Stat,
   Stats,
   Switcher,
+  Tab,
   Table,
+  Tabs,
   TopBar,
   Trail,
   initialsOf,
@@ -180,6 +182,27 @@ describe("components", () => {
     expect(out).toContain('<ul class="tb-choices" aria-label="Hours">');
     expect(out).toContain('<li><a class="tb-choice" href="/13">13:00</a></li>');
     expect(out).toContain('<li><a href="/14" class="tb-choice" data-chosen="" aria-current="true">14:00</a></li>');
+  });
+
+  test("Tabs are links, and the page that shows says so, also when a router link is the tab", () => {
+    const out = html(
+      <Tabs aria-label="Programming">
+        <Tab href="/clocks" current>
+          Clocks
+        </Tab>
+        <Tab asChild>
+          <a href="/week" aria-current="page">
+            Week
+          </a>
+        </Tab>
+        <Tab href="/rules">Rules</Tab>
+      </Tabs>,
+    );
+    expect(out).toContain('<nav class="tb-tabs" aria-label="Programming">');
+    expect(out).toContain('<a class="tb-tab" aria-current="page" href="/clocks">Clocks</a>');
+    // A router's link says itself that it is the page that shows.
+    expect(out).toContain('<a href="/week" aria-current="page" class="tb-tab">Week</a>');
+    expect(out).toContain('<a class="tb-tab" href="/rules">Rules</a>');
   });
 
   test("Alert uses role=alert only for errors", () => {

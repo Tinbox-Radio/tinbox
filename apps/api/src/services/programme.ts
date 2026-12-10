@@ -1,9 +1,21 @@
 import type { Tx } from "@tinbox/db";
-import { specialDay, type BreakPosition } from "@tinbox/db/schema";
+import type { BreakPosition } from "@tinbox/db/schema";
 import { weekdayOf, type Clock, type DayHour, type HourRequest } from "@tinbox/scheduler";
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { itemLengths } from "./item-length.ts";
-import { listBreakTypes, listFeeds, readClocks, readDayTemplates, readWeek, type ClockJson } from "./programming.ts";
+import {
+  listBreakTypes,
+  listFeeds,
+  listSpecialDays,
+  readClocks,
+  readDayTemplates,
+  readWeek,
+  type BreakTypeJson,
+  type ClockJson,
+  type DayTemplateJson,
+  type FeedJson,
+  type SpecialDayJson,
+} from "./programming.ts";
 
 /**
  * A station's programme as the schedule and the ads planner read it: which clock plays in which
@@ -40,25 +52,48 @@ export interface Programme {
   week: (string | null)[];
   special: Map<string, string>;
   breakTypes: Map<string, BreakTypeInfo>;
+  /** How long each feed's bulletin is planned with, its jingles included. */
+  feedMs: Map<string, number>;
+}
+
+/** A station's programme as it is stored, before it is made into what the generator reads. */
+export interface ProgrammeSource {
+  feeds: FeedJson[];
+  breakTypes: BreakTypeJson[];
+  clocks: ClockJson[];
+  templates: DayTemplateJson[];
+  week: (string | null)[];
+  specialDays: SpecialDayJson[];
+  /** The time on air of the jingles around the bulletins and the breaks. */
+  jingleMs: Map<string, number>;
+}
+
+/** Reads the programme, one query after the other: the transaction's connection takes one at a time. */
+export async function readProgramme(tx: Tx, orgId: string, stationId: string): Promise<ProgrammeSource> {
+  const feeds = await listFeeds(tx, orgId, stationId);
+  const breakTypes = await listBreakTypes(tx, orgId, stationId);
+  const jingleMs = await itemLengths(tx, orgId, [
+    ...feeds.flatMap((feed) => [feed.introItemId, feed.outroItemId]),
+    ...breakTypes.flatMap((type) => [type.openItemId, type.closeItemId]),
+  ]);
+  const clocks = await readClocks(tx, orgId, stationId);
+  const templates = await readDayTemplates(tx, orgId, stationId);
+  const { days: week } = await readWeek(tx, orgId, stationId);
+  const specialDays = await listSpecialDays(tx, orgId, stationId);
+  return { feeds, breakTypes, clocks, templates, week, specialDays, jingleMs };
 }
 
 /**
- * Loads the programme. The jingles around a bulletin or a break count with their own time on air,
- * also while their audio is not stored yet.
+ * The programme as the generator and the ads planner read it. The jingles around a bulletin or
+ * a break count with their own time on air, also while their audio is not stored yet.
  */
-export async function loadProgramme(tx: Tx, orgId: string, stationId: string): Promise<Programme> {
-  const feedRows = await listFeeds(tx, orgId, stationId);
-  const typeRows = await listBreakTypes(tx, orgId, stationId);
-  const lengths = await itemLengths(tx, orgId, [
-    ...feedRows.flatMap((feed) => [feed.introItemId, feed.outroItemId]),
-    ...typeRows.flatMap((type) => [type.openItemId, type.closeItemId]),
-  ]);
-  const lengthOf = (itemId: string | null): number => (itemId === null ? 0 : (lengths.get(itemId) ?? 0));
-  const feeds = new Map(
-    feedRows.map((feed) => [feed.id, lengthOf(feed.introItemId) + feed.expectedMs + lengthOf(feed.outroItemId)]),
+export function programmeOf(source: ProgrammeSource): Programme {
+  const lengthOf = (itemId: string | null): number => (itemId === null ? 0 : (source.jingleMs.get(itemId) ?? 0));
+  const feedMs = new Map(
+    source.feeds.map((feed) => [feed.id, lengthOf(feed.introItemId) + feed.expectedMs + lengthOf(feed.outroItemId)]),
   );
   const breakTypes = new Map(
-    typeRows.map((type): [string, BreakTypeInfo] => [
+    source.breakTypes.map((type): [string, BreakTypeInfo] => [
       type.id,
       {
         id: type.id,
@@ -73,31 +108,32 @@ export async function loadProgramme(tx: Tx, orgId: string, stationId: string): P
       },
     ]),
   );
-  // A break's length here is what it is planned with before anything is known about its spots.
-  const expected = (breakTypeId: string): number => {
-    const type = breakTypes.get(breakTypeId);
-    return type ? type.openMs + type.expectedMs + type.closeMs : 0;
-  };
   const toClock = (clock: ClockJson): Clock => ({
     id: clock.id,
     elements: clock.elements.map((element) => {
-      if (element.kind === "bulletin") return { ...element, durationMs: feeds.get(element.feedId) ?? 0 };
-      if (element.kind === "break") return { ...element, durationMs: expected(element.breakTypeId) };
+      if (element.kind === "bulletin") return { ...element, durationMs: feedMs.get(element.feedId) ?? 0 };
+      if (element.kind === "break")
+        return { ...element, durationMs: expectedBreakMs(breakTypes.get(element.breakTypeId)) };
       return element;
     }),
   });
-  const clocks = new Map((await readClocks(tx, orgId, stationId)).map((clock) => [clock.id, toClock(clock)]));
-  const templates = new Map((await readDayTemplates(tx, orgId, stationId)).map((entry) => [entry.id, entry.hours]));
-  const { days: week } = await readWeek(tx, orgId, stationId);
-  const special = new Map(
-    (
-      await tx
-        .select({ day: specialDay.day, templateId: specialDay.templateId })
-        .from(specialDay)
-        .where(and(eq(specialDay.orgId, orgId), eq(specialDay.stationId, stationId)))
-    ).map((row) => [row.day, row.templateId]),
-  );
-  return { clocks, templates, week, special, breakTypes };
+  return {
+    clocks: new Map(source.clocks.map((clock) => [clock.id, toClock(clock)])),
+    templates: new Map(source.templates.map((entry) => [entry.id, entry.hours])),
+    week: source.week,
+    special: new Map(source.specialDays.map((row) => [row.day, row.templateId])),
+    breakTypes,
+    feedMs,
+  };
+}
+
+/** A break's length as it is planned before anything is known about its spots; 0 for one that is not there. */
+export const expectedBreakMs = (type: BreakTypeInfo | undefined): number =>
+  type ? type.openMs + type.expectedMs + type.closeMs : 0;
+
+/** Loads the programme for the generator. */
+export async function loadProgramme(tx: Tx, orgId: string, stationId: string): Promise<Programme> {
+  return programmeOf(await readProgramme(tx, orgId, stationId));
 }
 
 /** The clock of an hour: the day's template (a special day's, or the weekday's) says which. */

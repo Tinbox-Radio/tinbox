@@ -13,7 +13,8 @@
   in `src/app/pages.ts`; the sidebar offers a screen only once it is there, and only to who holds
   the permission it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
 - A station's alerts (`src/routes/alerts.tsx`): `.../alerts` is what is open, with "I have seen
-  it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time;
+  it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time
+  (the two are `Tabs`, as every screen with pages of its own);
   `.../alerts/$alertId` one alert with who was told. The alert's own words come from the API;
   what the screens add is in `src/lib/alert-words.ts`, on the station's clock.
 - A station's devices (`src/routes/devices.tsx`, `.../devices`): its boxes with what they
@@ -65,6 +66,20 @@
   to be one), and why an item cannot go on air (`offAirWords`, the judgement of a day's log:
   no audio, a file that cannot be played or is silent, no length). A category's number is its
   own items and those of everything below it (`categoryTree`).
+- What a station sounds like (`src/routes/clocks.tsx`, `src/routes/rules.tsx`):
+  `.../clocks?clock=` lists the station's clocks and shows one place by place,
+  `.../clocks/week` which clock plays in which hour of the week, the days a week is made of
+  and the special days, `.../rules` what the rotation goes by; all three for anyone who sees
+  the station, reading only, from one question (`programmeQuery`, the API's `programme`). A
+  clock is shown as a sketch of its hour (`clockRows` of `src/lib/clock-words.ts`): laid out
+  by the scheduler's own `retime`, a slot with the usual length of what it picks from (`~`), a
+  named item, bulletin and break with their own. What cannot play stands aside as it would
+  when the hour is generated (an item without audio, a slot with nothing to pick, a feed or
+  break without length), and `clockNotes` says so, with a hole before a fixed start (half a
+  minute or more) and places that end before the hour does. A clock's figures count within
+  the hour. Without `clock` the first clock that is not put away opens (`chosenClock`). The
+  week's table joins the hours a clock plays in a row (`weekTable`); a day none of the week
+  names is still listed.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -94,9 +109,10 @@
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
   without the box; `programme` makes the library and the schedule alone and answers the hour
   that starts next, `now` the API's time); nothing deployed has those paths. The API's clock is the
-  tests' own: `makeScene` moves it to nine in the morning at the first station (`untilMorning`),
-  so the story never crosses a midnight at whatever hour the tests run, and it stands still
-  until a test moves it. The browser's clock is put there before every test and after every
+  tests' own: `makeScene` moves it to the next Monday at nine in the morning at the first
+  station (`untilTheStory`), so the story never crosses a midnight at whatever hour the tests
+  run, a week that differs by weekday reads the same on every run, and it stands still until a
+  test moves it. The browser's clock is put there before every test and after every
   step that moves time (`clockStandsAt`, `happens`: `page.clock.setFixedTime`), or a screen
   that reads today from the browser would be on another day than the API. The on-air tests
   move the clock into the next hour and come last. The tests share one organisation and run in order. Each screen is kept as a picture
@@ -131,6 +147,15 @@
   `schedule` (`routes/schedule.ts`: read days, `generate`, `hours/:id/regenerate`,
   `entries/:id`). `requireStation` puts the station (id and time zone) in `c.get("station")`.
   Reading needs `station.view`, changing `programming.edit`.
+- `GET .../programme` (`services/programme-view.ts`) is all of it in one reply, for a screen
+  that shows what a station sounds like: the clocks, day templates, week, special days from
+  today on and rules, with what the clocks point at: `items` (the ones a clock names, with
+  their length and why one cannot play, `notPlayable`), `feeds` and `breakTypes` with the
+  length the generator counts with (`programmeOf`: a feed's jingles and its bulletin, a
+  break's jingles and what it usually holds), `categories`, and `pools`: per set of
+  categories a slot names (`poolKey`), how many items it picks from and their usual length
+  (`poolSizes` of `@tinbox/scheduler` over the library the generator loads). `readProgramme`
+  reads the rows once for both the generator's `Programme` and this view.
 - The schedule service (`services/schedule.ts`) loads the library, clocks and history, calls
   `generate()` from `@tinbox/scheduler` and stores the hours. It never changes an hour that has
   started, takes one change at a time per station (advisory lock), keeps locked entries when an

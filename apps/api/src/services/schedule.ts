@@ -855,7 +855,8 @@ const WhyIds = z.object({
 /** The item a warning names, when it names one. */
 const WarnedIds = z.array(z.looseObject({ itemId: z.string().optional() }));
 
-async function itemRefs(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promise<Record<string, ItemRef>> {
+/** The title, kind, artists and categories of the items named, by id. */
+export async function itemRefs(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promise<Record<string, ItemRef>> {
   const refs: Record<string, ItemRef> = {};
   const wanted = [...ids];
   for (let from = 0; from < wanted.length; from += 5000) {

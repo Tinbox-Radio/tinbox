@@ -77,6 +77,9 @@ const heading = (page: Page, name: string | RegExp) => page.getByRole("heading",
 /** What is wrong at the station now, one item each. */
 const openAlerts = (page: Page) => page.getByRole("list", { name: "Open alerts" }).getByRole("listitem");
 
+/** The two pages of a station's alerts: what is open, and what is over. */
+const whichAlerts = (page: Page) => page.getByRole("navigation", { name: "Which alerts" });
+
 async function mailTo(page: Page, to: string): Promise<string> {
   const reply = await page.request.get(`/__test/mail?to=${encodeURIComponent(to)}`);
   expect(reply.ok()).toBe(true);
@@ -381,10 +384,10 @@ test("the box is back: the alert is over, and in the history with who saw it and
   await signIn(page, scene.owner, scene.password);
   await expect(openAlerts(page)).toHaveCount(1);
 
-  await page.getByRole("radio", { name: "History" }).click();
+  await whichAlerts(page).getByRole("link", { name: "History" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts/history`);
   await expect(page.getByText("Nothing has been wrong here yet")).toBeVisible();
-  await page.getByRole("radio", { name: "Open" }).click();
+  await whichAlerts(page).getByRole("link", { name: "Open" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts`);
 
   await happens(page, "back");
@@ -392,7 +395,7 @@ test("the box is back: the alert is over, and in the history with who saw it and
   await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("No open alerts")).toBeVisible();
 
-  await page.getByRole("radio", { name: "History" }).click();
+  await whichAlerts(page).getByRole("link", { name: "History" }).click();
   const row = page.getByRole("row", { name: /Studio rack/ });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Error");
@@ -850,6 +853,200 @@ test("library: one item with its file, what is wrong with it and its cue points"
   // An address that names no item of this library.
   await page.goto(`/o/${scene.org.slug}/s/dune/library/itm_00000000000000000000000000`);
   await expect(page.getByText("This item does not exist")).toBeVisible();
+});
+
+/** The rows of a table by its name, without the row of headings. */
+const rowsOf = (page: Page, table: string | RegExp) =>
+  page.getByRole("table", { name: table }).locator("tbody").getByRole("row");
+const menu = (page: Page) => page.getByRole("navigation", { name: "Main" });
+const clocksAndWeek = (page: Page) => page.getByRole("navigation", { name: "Clocks and the week" });
+
+test("clocks: the station's clocks, and one clock place by place as it lies in the hour", async ({ page }) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/on-air`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await menu(page).getByRole("link", { name: "Clocks" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/clocks`);
+  await expect(heading(page, "Clocks")).toBeVisible();
+  await expect(clocksAndWeek(page).getByRole("link", { name: /^Clocks/ })).toHaveAttribute("aria-current", "page");
+  await expect(clocksAndWeek(page).getByRole("link", { name: "Week" })).not.toHaveAttribute("aria-current");
+
+  // The clocks, each with where it plays; the first that is in use is open.
+  const clocks = page.getByRole("navigation", { name: "Clocks of the station" }).getByRole("link");
+  await expect(clocks).toHaveCount(3);
+  await expect(clocks.nth(0)).toContainText("Daytime");
+  await expect(clocks.nth(0)).toContainText("144 hours a week");
+  await expect(clocks.nth(0)).toHaveAttribute("aria-current", "true");
+  await expect(clocks.nth(1)).toContainText("24 hours a week");
+  await expect(clocks.nth(2)).toContainText("Put away");
+  await expect(clocks.nth(2)).toContainText("1 to look at");
+
+  const daytime = page.getByRole("region", { name: "The clock Daytime" });
+  await expect(daytime).toContainText("144 hours a week · 21 places");
+  await expect(daytime).toContainText("the whole hour");
+  await expect(daytime).toContainText("19 / 21");
+  const places = rowsOf(page, "The places of Daytime");
+  await expect(places).toHaveCount(21);
+  await expect(places.nth(0)).toContainText("00:00");
+  await expect(places.nth(0)).toContainText("Time signal");
+  await expect(places.nth(0)).toContainText("Fixed at 00:00");
+  await expect(places.nth(1)).toContainText("News");
+  await expect(places.nth(1)).toContainText("3:05");
+  await expect(places.nth(2)).toContainText("After the news");
+  // A slot says what it picks from, how much there is, and how long one usually is.
+  await expect(places.nth(3)).toContainText("04:13");
+  await expect(places.nth(3)).toContainText("Pick from Gold or Hits");
+  await expect(places.nth(3)).toContainText("23 songs to pick from");
+  await expect(places.nth(3)).toContainText("~3:49");
+  // Eight songs are listed before the ident on the half hour; the eighth waits in reserve.
+  await expect(places.nth(10).getByText("Reserve")).toBeVisible();
+  await expect(places.nth(11)).toContainText("30:00");
+  await expect(places.nth(11)).toContainText("Station ident");
+  await expect(daytime).toContainText("2 places stand in reserve");
+  await expect(daytime.getByText(/to look at in this clock/)).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1300 });
+  await shot(page, "clocks-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "clocks-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Another clock: the address names it, so it can be sent to somebody.
+  await clocks.nth(1).click();
+  await expect(page).toHaveURL(/\/s\/dune\/clocks\?clock=clk_/);
+  const night = page.getByRole("region", { name: "The clock Night" });
+  await expect(night).toContainText("24 hours a week · 19 places");
+  await expect(clocks.nth(1)).toHaveAttribute("aria-current", /^(page|true)$/);
+  await expect(page.getByRole("navigation", { name: "Clocks of the station" }).locator("[aria-current]")).toHaveCount(
+    1,
+  );
+  // Its ident waits for the song on air at the half hour.
+  const ident = rowsOf(page, "The places of Night").filter({ hasText: "Station ident" });
+  await expect(ident).toContainText("30:56");
+  await expect(ident.getByText("Soft at 30:00")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "The clock Night" })).toBeVisible();
+  // The tab stays the page that shows, whichever clock is open.
+  await expect(clocksAndWeek(page).getByRole("link", { name: /^Clocks/ })).toHaveAttribute("aria-current", "page");
+
+  // A clock that is put away says so, and what is wrong with it.
+  await clocks.nth(2).click();
+  const old = page.getByRole("region", { name: "The clock Old breakfast" });
+  await expect(old).toContainText("This clock is put away.");
+  await expect(old.getByRole("list", { name: "To look at in this clock" }).getByRole("listitem")).toHaveText([
+    "The places end about 33:56 before the hour does, at 26:04.",
+  ]);
+  await shot(page, "clocks-short-light");
+
+  // On a phone the list is a few rows high and the table keeps what matters; nothing sticks out at the side.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/o/${scene.org.slug}/s/dune/clocks`);
+  await expect(rowsOf(page, "The places of Daytime")).toHaveCount(21);
+  await noOverflow(page);
+  await shot(page, "clocks-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An address that names no clock of this station opens the first one.
+  await page.goto(`/o/${scene.org.slug}/s/dune/clocks?clock=clk_00000000000000000000000000`);
+  await expect(page.getByRole("region", { name: "The clock Daytime" })).toBeVisible();
+});
+
+test("clocks: the week hour by hour, the days it is made of and the special days", async ({ page }) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/clocks`);
+  await signIn(page, scene.owner, scene.password);
+  await clocksAndWeek(page).getByRole("link", { name: "Week" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/clocks/week`);
+  await expect(heading(page, "Week")).toBeVisible();
+  await expect(clocksAndWeek(page).getByRole("link", { name: "Week" })).toHaveAttribute("aria-current", "page");
+  await expect(clocksAndWeek(page).getByRole("link", { name: /^Clocks/ })).not.toHaveAttribute("aria-current");
+
+  // Monday to Sunday beside each other, each with its day; the hours below each other.
+  const week = page.getByRole("table", { name: "Which clock plays in which hour of the week" });
+  const days = week.getByRole("columnheader");
+  await expect(days).toHaveCount(8);
+  await expect(days.nth(1)).toContainText("Monday");
+  await expect(days.nth(1)).toContainText("Weekday");
+  await expect(days.nth(6)).toContainText("Saturday");
+  await expect(days.nth(6)).toContainText("Weekend");
+  await expect(rowsOf(page, "Which clock plays in which hour of the week")).toHaveCount(24);
+  // A weekday is one clock all day; a weekend day is the night, the day and the night again.
+  const midnight = rowsOf(page, "Which clock plays in which hour of the week").first();
+  await expect(midnight.getByRole("cell")).toHaveCount(8);
+  await expect(midnight.getByRole("cell").nth(1)).toContainText("Daytime");
+  await expect(midnight.getByRole("cell").nth(1)).toContainText("00 to 24");
+  await expect(midnight.getByRole("cell").nth(6)).toContainText("Night");
+  await expect(midnight.getByRole("cell").nth(6)).toContainText("00 to 07");
+  const seven = rowsOf(page, "Which clock plays in which hour of the week").nth(7);
+  await expect(seven.getByRole("cell")).toHaveCount(3);
+  await expect(seven.getByRole("cell").nth(1)).toContainText("07 to 19");
+  await expect(page.getByText(/of the week ha(s|ve) no clock/)).toHaveCount(0);
+
+  const made = rowsOf(page, "The days a week is made of");
+  await expect(made).toHaveCount(2);
+  await expect(made.nth(0)).toContainText("Weekday");
+  await expect(made.nth(0)).toContainText("Monday to Friday");
+  await expect(made.nth(1)).toContainText("Saturday and Sunday, and 1 special day");
+  await expect(made.nth(1)).toContainText("Night 00 to 07 · Daytime 07 to 19 · Night 19 to 24");
+  // The story starts on a Monday: the special day is the Friday of the week after.
+  const special = rowsOf(page, "Days that play another day than their weekday's");
+  await expect(special).toHaveCount(1);
+  await expect(special).toContainText(/^Fri \d{1,2} \w{3} \d{4}/);
+  await expect(special).toContainText("Weekend");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await shot(page, "week-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A clock in the timetable leads to that clock.
+  await midnight.getByRole("cell").nth(6).getByRole("link", { name: "Night" }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/clocks\?clock=clk_/);
+  await expect(page.getByRole("region", { name: "The clock Night" })).toBeVisible();
+
+  // On a phone the timetable scrolls inside its panel; the page does not.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/o/${scene.org.slug}/s/dune/clocks/week`);
+  await expect(rowsOf(page, "Which clock plays in which hour of the week")).toHaveCount(24);
+  await noOverflow(page);
+  await shot(page, "week-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A station that has nothing yet says so on both pages.
+  await page.goto(`/o/${scene.org.slug}/s/polder/clocks`);
+  await expect(page.getByText("This station has no clocks yet")).toBeVisible();
+  await shot(page, "clocks-empty-light");
+  await clocksAndWeek(page).getByRole("link", { name: "Week" }).click();
+  await expect(page.getByText("No day is set up yet")).toBeVisible();
+});
+
+test("rules: what a station's rotation goes by, and what is always so", async ({ page }) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/polder/on-air`);
+  await signIn(page, scene.owner, scene.password);
+  await menu(page).getByRole("link", { name: "Rules" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/rules`);
+  await expect(heading(page, "Rules")).toBeVisible();
+  // A station starts with these.
+  const rules = rowsOf(page, "The rules Radio Polder picks its songs by");
+  await expect(rules).toHaveCount(4);
+  await expect(rules.nth(0)).toContainText("Same artist");
+  await expect(rules.nth(0)).toContainText("1 hour apart");
+  await expect(rules.nth(0)).toContainText("Two songs that share an artist start at least 1 hour apart.");
+  await expect(rules.nth(1)).toContainText("2 hours apart");
+  await expect(rules.nth(2)).toContainText("Kept");
+  await expect(rules.nth(3)).toContainText("Among the first 10 %");
+  await expect(page.getByRole("list", { name: "What the generator always does" }).getByRole("listitem")).toHaveCount(4);
+  await shot(page, "rules-light");
+
+  // Radio Dune switched them off: each says what that lets through.
+  await page.goto(`/o/${scene.org.slug}/s/dune/rules`);
+  const off = rowsOf(page, "The rules Radio Dune picks its songs by");
+  await expect(off.nth(0)).toContainText("Off");
+  await expect(off.nth(0)).toContainText("Songs of the same artist may follow each other.");
+  await expect(off.nth(2)).toContainText("Not looked at");
+  await expect(off.nth(3)).toContainText("Longest rested first");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "rules-phone-light");
 });
 
 test("on air at a station with no box and nothing planned says so", async ({ page }) => {

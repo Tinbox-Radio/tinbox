@@ -10,7 +10,25 @@ import { readAudioCheck, readCategories, readItem, readItems } from "./library.t
 import { acknowledgeAlert, readAlert, readAlertHistory, readMonitoring } from "./monitoring.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
+import { readProgramme } from "./programme.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
+import {
+  chosenClock,
+  clockNotes,
+  clockRows,
+  clockStats,
+  fillsWords,
+  hoursWithoutClock,
+  pastTheHour,
+  playsWords,
+  rowLengthWords,
+  ruleRows,
+  runWords,
+  specialDayRows,
+  templateUseWords,
+  templateWords,
+  weekDays,
+} from "../lib/clock-words.ts";
 import {
   askedOf,
   categoryTree,
@@ -25,6 +43,7 @@ import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "
 import {
   clockWords as hourClockWords,
   dayFrom,
+  dayWords,
   hourNotes,
   hourSpanWords,
   hourStats,
@@ -536,7 +555,8 @@ describe("the web app and the API", () => {
     expect(hourStats(generated, after).picks.met).toBe(hourStats(generated, after).picks.count);
 
     // Generating is for who may programme the station; a day that has a schedule keeps it.
-    const far = dayFrom(day, 6);
+    // A Thursday: the story starts on a Monday, and a weekday is the Daytime clock all day.
+    const far = dayFrom(day, 3);
     const refused = await failure(generateDay(viewer, scene.orgId, dune.id, far));
     expect(refused.status).toBe(403);
     expect(await generateDay(owner, scene.orgId, dune.id, far)).toEqual({
@@ -662,6 +682,129 @@ describe("the web app and the API", () => {
   });
 
   // The last to look at a station: the clock moves on to the next hour here.
+  test("what a station sounds like: its clocks laid out in the hour, its week and its rules", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    programme ??= await addProgramme(app, scene);
+    // Anyone who sees the station reads it.
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const owner = browser(app, scene.owner).api;
+
+    // A station that has nothing yet: empty lists, and the rules every station starts with.
+    const nothing = await readProgramme(owner, scene.orgId, polder.id);
+    expect(nothing).toMatchObject({ clocks: [], dayTemplates: [], specialDays: [], items: {}, pools: {} });
+    expect(nothing.week).toEqual([null, null, null, null, null, null, null]);
+    expect(chosenClock(nothing.clocks, undefined)).toBeNull();
+    expect(ruleRows(nothing.rules).map((rule) => rule.value)).toEqual([
+      "1 hour apart",
+      "2 hours apart",
+      "Kept",
+      "Among the first 10 %",
+    ]);
+
+    const sound = await readProgramme(viewer, scene.orgId, dune.id);
+    expect(sound.clocks.map((clock) => [clock.name, clock.archived, playsWords(clock.id, sound)])).toEqual([
+      ["Daytime", false, "144 hours a week"],
+      ["Night", false, "24 hours a week"],
+      ["Old breakfast", true, "In no day"],
+    ]);
+
+    // The clock that opens: the first that is in use.
+    const daytime = chosenClock(sound.clocks, undefined);
+    if (daytime === null) throw new Error("no clock opens");
+    expect(daytime.name).toBe("Daytime");
+    const rows = clockRows(daytime, sound);
+    expect(rows).toHaveLength(21);
+    const line = (row: (typeof rows)[number]) => [
+      row.offsetMs === null ? null : pastTheHour(row.offsetMs),
+      row.title,
+      rowLengthWords(row),
+      row.checks.map((check) => check.word),
+    ];
+    expect(rows.slice(0, 4).map(line)).toEqual([
+      ["00:00", "Time signal", "0:05", ["Fixed at 00:00"]],
+      // The news with its opening tune, the break with its own.
+      ["00:05", "News", "3:05", []],
+      ["03:10", "After the news", "1:03", []],
+      ["04:13", "Pick from Gold or Hits", "~3:49", []],
+    ]);
+    expect(rows[3]).toMatchObject({ content: "song", detail: "23 songs to pick from", usual: true });
+    // Eight songs are listed before the ident on the half hour, and seven fit.
+    expect(rows.slice(9, 13).map(line)).toEqual([
+      ["27:07", "Pick from Gold or Hits", "~3:49", []],
+      [null, "Pick from Gold or Hits", "~3:49", ["Reserve"]],
+      ["30:00", "Station ident", "0:05", ["Fixed at 30:00"]],
+      ["30:05", "Pick from Gold or Hits", "~3:49", []],
+    ]);
+    const stats = clockStats(rows, daytime);
+    expect(stats).toMatchObject({ openMs: 0, airing: 19, reserve: 2 });
+    expect(stats.music.count).toBe(15);
+    expect(lengthWords(stats.breaks.ms)).toBe("1:03");
+    expect(lengthWords(stats.bulletins.ms)).toBe("3:05");
+    expect(fillsWords(stats)).toBe("the whole hour");
+    expect(clockNotes(daytime, rows, sound)).toEqual([]);
+
+    // The night's ident waits for the song on air at the half hour.
+    const night = sound.clocks.find((clock) => clock.name === "Night");
+    if (night === undefined) throw new Error("no night clock");
+    const nightRows = clockRows(night, sound);
+    expect(nightRows.slice(7, 11).map(line)).toEqual([
+      ["27:04", "Pick from Gold", "~3:52", []],
+      [null, "Pick from Gold", "~3:52", ["Reserve"]],
+      ["30:56", "Station ident", "0:05", ["Soft at 30:00"]],
+      ["31:01", "Pick from Gold or Hits", "~3:49", []],
+    ]);
+    expect(nightRows[0]?.detail).toBe("9 songs to pick from");
+
+    // A clock that is put away, and too short for its hour.
+    const old = chosenClock(sound.clocks, sound.clocks.find((clock) => clock.archived)?.id);
+    if (old === null) throw new Error("no clock is put away");
+    expect(clockNotes(old, clockRows(old, sound), sound)).toEqual([
+      "The places end about 33:56 before the hour does, at 26:04.",
+    ]);
+
+    // The week: Monday to Friday one day, the weekend another, and Christmas like a weekend.
+    const names = new Map(sound.clocks.map((clock) => [clock.id, clock.name]));
+    expect(
+      weekDays(sound).map((one) => [
+        one.short,
+        one.template?.name ?? null,
+        one.runs.map((run) => `${names.get(run.clockId ?? "") ?? "none"} ${runWords(run)}`),
+      ]),
+    ).toEqual([
+      ...["Mon", "Tue", "Wed", "Thu", "Fri"].map((short) => [short, "Weekday", ["Daytime 00 to 24"]]),
+      ...["Sat", "Sun"].map((short) => [short, "Weekend", ["Night 00 to 07", "Daytime 07 to 19", "Night 19 to 24"]]),
+    ]);
+    expect(hoursWithoutClock(sound)).toBe(0);
+    expect(
+      sound.dayTemplates.map((template) => [
+        template.name,
+        templateUseWords(template.id, sound),
+        templateWords(template, sound.clocks),
+      ]),
+    ).toEqual([
+      ["Weekday", "Monday to Friday", "Daytime 00 to 24"],
+      ["Weekend", "Saturday and Sunday, and 1 special day", "Night 00 to 07 · Daytime 07 to 19 · Night 19 to 24"],
+    ]);
+    // The story starts on a Monday; the special day is the Friday of the week after.
+    const special = dayFrom(todayAt(app.now(), dune.timezone), 11);
+    expect(specialDayRows(sound)).toEqual([{ day: special, words: dayWords(special), template: "Weekend" }]);
+    expect(dayWords(special)).toStartWith("Fri ");
+
+    // The scene's station switched every rule off.
+    expect(ruleRows(sound.rules).map((rule) => [rule.value, rule.on])).toEqual([
+      ["Off", false],
+      ["Off", false],
+      ["Not looked at", false],
+      ["Longest rested first", true],
+    ]);
+
+    // Another organisation's station does not exist.
+    const stranger = await failure(readProgramme(owner, scene.orgId, "stn_00000000000000000000000000"));
+    expect(stranger.status).toBe(404);
+  });
+
   test("what a station plays now: nothing without a plan or a box, then an hour as its box tells it", async () => {
     const [dune, polder] = scene.stations;
     if (!dune || !polder) throw new Error("the scene has two stations");

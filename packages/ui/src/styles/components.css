@@ -364,6 +364,34 @@
   font-weight: 600;
 }
 
+/* ---------- Tabs ---------- */
+.tb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--tb-space-5);
+  border-bottom: var(--tb-hairline) solid var(--tb-line);
+}
+.tb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tb-space-2);
+  height: var(--tb-size-row);
+  /* The line under the page that shows lies on the rule under the row. */
+  margin-bottom: calc(-1 * var(--tb-hairline));
+  border-bottom: 2px solid transparent;
+  color: var(--tb-text-secondary);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tb-tab:hover {
+  color: var(--tb-text);
+  text-decoration: none;
+}
+.tb-tab[aria-current="page"] {
+  border-bottom-color: var(--tb-text);
+  color: var(--tb-text);
+}
+
 /* ---------- Segmented control ---------- */
 .tb-segmented {
   display: inline-flex;
