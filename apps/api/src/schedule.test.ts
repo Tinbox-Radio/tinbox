@@ -602,6 +602,46 @@ describe("a station's schedule", () => {
       expect(still).toEqual(onAir);
     });
 
+    test("a feed that takes another length moves the hours to come, not the hour on air", async () => {
+      const [onAir] = (await scheduleOf(today)).hours;
+      const before = await hourOf(day(2), 9);
+      const [, bulletin, , pick] = before.entries;
+      if (!onAir || !bulletin || !pick) throw new Error("no entries");
+      expect(bulletin).toMatchObject({ kind: "bulletin", durationMs: NEWS_MS });
+      expect(pick.offsetMs).not.toBeNull();
+
+      // A bulletin that usually takes a minute more, and opens with a tune.
+      const longer = await at(main, programmer).send("PATCH", `/feeds/${news}`, {
+        expectedMs: NEWS_MS + MINUTE,
+        introItemId: timeSignal,
+      });
+      expect(longer.status).toBe(200);
+      const after = await hourOf(day(2), 9);
+      expect(after.entries[1]).toMatchObject({
+        offsetMs: bulletin.offsetMs,
+        durationMs: SIGNAL_MS + NEWS_MS + MINUTE,
+      });
+      expect(after.entries[3]?.offsetMs).toBe((pick.offsetMs ?? 0) + SIGNAL_MS + MINUTE);
+      expect(after.revision).toBe(before.revision + 1);
+      expect((await scheduleOf(today)).hours[0]).toEqual(onAir);
+
+      // A change that leaves the length alone leaves the hours alone.
+      expect((await at(main, programmer).send("PATCH", `/feeds/${news}`, { leadMin: 10 })).status).toBe(200);
+      expect(await hourOf(day(2), 9)).toEqual(after);
+
+      // As it was.
+      const back = await at(main, programmer).send("PATCH", `/feeds/${news}`, {
+        expectedMs: NEWS_MS,
+        introItemId: null,
+        leadMin: 15,
+      });
+      expect(back.status).toBe(200);
+      const again = await hourOf(day(2), 9);
+      expect(again.entries.map((entry) => [entry.offsetMs, entry.durationMs])).toEqual(
+        before.entries.map((entry) => [entry.offsetMs, entry.durationMs]),
+      );
+    });
+
     test("time passing closes hours that were open", async () => {
       const hour = await hourOf(day(2), 1);
       api.advance(3 * 24 * HOUR_MS);

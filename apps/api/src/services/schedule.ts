@@ -585,8 +585,20 @@ export async function syncItemEntries(tx: Tx, orgId: string, itemId: string, now
         ),
       ),
     );
-  for (const hourId of new Set(stale.map((row) => row.hourId))) {
-    // One hour after the other, in the order of time: each may move the start of the next.
+  await layOutAgain(
+    tx,
+    orgId,
+    stale.map((row) => row.hourId),
+  );
+}
+
+/**
+ * Lays out again the hours whose entries got another length, and the hours that follow where
+ * one of them now ends elsewhere. The hours come in the order of time: each may move the start
+ * of the next.
+ */
+async function layOutAgain(tx: Tx, orgId: string, hourIds: readonly string[]): Promise<void> {
+  for (const hourId of new Set(hourIds)) {
     // oxlint-disable-next-line no-await-in-loop
     const [current] = await tx.select().from(scheduleHour).where(eq(scheduleHour.id, hourId));
     if (!current) continue;
@@ -597,6 +609,61 @@ export async function syncItemEntries(tx: Tx, orgId: string, itemId: string, now
       await flowOn(tx, orgId, current.stationId, current.startsAt.getTime(), carryOutMs);
     }
   }
+}
+
+/**
+ * Gives a feed's bulletins, in the station's hours that are still to come, the length the feed
+ * is planned with now (its tunes and what a bulletin usually takes), and lays those hours out
+ * again. For after a feed got another usual length or other tunes: its hours were planned with
+ * what it had then. Hours that have started stay as they are.
+ */
+export async function syncFeedEntries(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  feedId: string,
+  programme: Programme,
+  now: Date,
+): Promise<void> {
+  const length = programme.feedMs.get(feedId);
+  if (length === undefined) return;
+  await lockSchedule(tx, stationId);
+  const stale = await tx
+    .select({ id: scheduleEntry.id, hourId: scheduleEntry.hourId })
+    .from(scheduleEntry)
+    .innerJoin(
+      scheduleHour,
+      and(eq(scheduleHour.orgId, scheduleEntry.orgId), eq(scheduleHour.id, scheduleEntry.hourId)),
+    )
+    .where(
+      and(
+        eq(scheduleEntry.orgId, orgId),
+        eq(scheduleEntry.kind, "bulletin"),
+        eq(scheduleEntry.feedId, feedId),
+        ne(scheduleEntry.durationMs, length),
+        eq(scheduleHour.stationId, stationId),
+        gt(scheduleHour.startsAt, now),
+      ),
+    )
+    .orderBy(asc(scheduleHour.startsAt));
+  if (stale.length === 0) return;
+  await tx
+    .update(scheduleEntry)
+    .set({ durationMs: length })
+    .where(
+      and(
+        eq(scheduleEntry.orgId, orgId),
+        inArray(
+          scheduleEntry.id,
+          stale.map((row) => row.id),
+        ),
+      ),
+    );
+  await layOutAgain(
+    tx,
+    orgId,
+    stale.map((row) => row.hourId),
+  );
 }
 
 /**

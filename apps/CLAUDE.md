@@ -293,8 +293,34 @@
   it while it is open (`Feeds` keeps where it opened): which feed needs somebody changes
   under the eyes of who is dealing with it. An airing names its bulletin by when it came in,
   if the page has read it (`bulletinOf`: the newest and the last twenty; none for an airing
-  that still waits). Where a source is read from is programming and is not shown: the reply
-  tells only its kind. A feed's settings are read here and changed with the programming.
+  that still waits). Where a source is read from is programming: the bulletins reply tells
+  only its kind, and the page shows it nowhere but in the form that changes the feed.
+- Making and changing a feed (`src/routes/feed-form.tsx`, `src/lib/feed-form-words.ts`), on
+  the Bulletins page for who holds `programming.edit` at the station; nobody else is shown a
+  button, and only for them the feeds' settings are asked (`feedsQuery`, the API's `feeds`,
+  which says where a source is read from). "New feed" opens the form in a panel of its own,
+  a feed's "Change" in place of its panels, "Put away" asks first at the top of the feed
+  (`awayFeedWords`: the clocks that still have a place for it, `clocksWith`), and the feeds
+  that are put away are listed below the others with "Bring back"; one of those is open at a
+  time, and choosing another feed leaves it (`Open` of `bulletins.tsx`). The form is text
+  until it is checked (`TypedFeed`, `feedProblems`: only the fields of the chosen source
+  count): a name, a kind, what a bulletin usually takes (`spanOf`: `3:00` or minutes alone;
+  0 is allowed and said to leave the feed out of the hours), the tunes it opens and closes
+  with (`TuneField` of `break-type-form.tsx`), where its bulletins come from (people send
+  them in, a web address, or an FTP server with its port, file, name and whether to insist
+  on encryption), how often Tinbox reads it, what counts as fresh, how long before it airs a
+  bulletin has to be in, and what plays without a fresh one (the slot is skipped, the last
+  bulletin, or an item of the library, which has to be chosen). A password is a secret: it
+  is typed unseen, sent and never comes back, so a form to change a feed starts without one
+  and says what becomes of the one that is kept (`passwordStanding`, `passwordHint`: kept
+  while the server and the name stay, not sent to another place, forgotten when asked). The
+  calls that carry one are `mutate()` with nothing, and what is sent is read inside
+  `mutationFn`. A new feed is sent whole (`newFeedOf`), a change only what differs
+  (`feedChange`; nothing differs: nothing is sent), and the form says when Tinbox starts
+  over with the source (`startsOver`). What the API refuses for a field is said at that
+  field (`feedRefusedWords`), a name another feed has at the name (`nameRefused`). There is
+  no delete on the screen. A feed that is put away is not read, is not listed with the
+  bulletins and gets no bulletin to the box, but its place in a clock is still planned.
 - A station's settings (`src/routes/settings.tsx`, `.../settings`, in the menu only for who
   holds `boxes.manage` or `monitoring.manage`; everybody else is told so and led to the
   devices). The settings have pages (`Tabs`, each shown to who holds what it needs): the boxes,
@@ -462,8 +488,9 @@
 - An item whose time on air changes, or that is put away or brought back, is followed by what
   the stations planned with it (`followItem`, `services/item-follow.ts`, in the transaction of
   the change): its campaigns are planned again, the hours to come that play it take its length
-  (`syncItemEntries`) and so do the breaks that hold it or that it opens or closes. Hours that
-  have started stay. A new way to change an item's length or standing must call it too.
+  (`syncItemEntries`) and so do the breaks that hold it or that it opens or closes, and the
+  bulletins of a feed it opens or closes (`syncFeedEntries`). Hours that have started stay.
+  A new way to change an item's length or standing must call it too.
 - A station's programming lives under `/api/orgs/:orgId/stations/:stationId`: `clocks`, `feeds`,
   `break-types`, `day-templates`, `week`, `special-days`, `rules` (`routes/programming.ts`) and
   `schedule` (`routes/schedule.ts`: read days, `generate`, `hours/:id/regenerate`,
@@ -548,7 +575,10 @@
   `password` (write-only: replies say `hasPassword`), `checkEveryMin`, `freshRule` + `maxAgeMin`,
   `leadMin`, `fallback` + `fallbackItemId`. Only who may edit the programming sees where a source
   is read from; everyone else sees its kind. A password stays only while the server and account
-  stay (`samePlace`). What happens every day is under `.../stations/:stationId/bulletins`
+  stay (`samePlace`). A feed that takes another length (`expectedMs`, or another tune to open
+  or close with) gives the bulletins of the hours to come that length and lays those hours
+  out again (`syncFeedEntries` of `services/schedule.ts`); hours that have started stay.
+  What happens every day is under `.../stations/:stationId/bulletins`
   (`routes/bulletins.ts`, `services/bulletins.ts`): `GET` how every feed stands (newest edition,
   last look at the source, next airing, the airings of up to 7 days, alerts), `GET
   :feedId/editions`, `PUT :feedId/edition` (the raw bytes, name in `x-file-name`) and `POST
