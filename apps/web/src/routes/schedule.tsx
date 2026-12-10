@@ -288,6 +288,7 @@ function Day({
             hour={chosen.hour}
             view={view}
             notes={notes.get(chosen.hour.id) ?? []}
+            inLog={{ day: dayInAddress(day, today), hour: hourInAddress(chosen.key) }}
             now={now}
           />
         )}
@@ -391,12 +392,15 @@ function Hour({
   hour,
   view,
   notes,
+  inLog,
   now,
 }: {
   station: Station;
   hour: ScheduleHour;
   view: Schedule;
   notes: readonly string[];
+  /** The same hour in the play log's address. */
+  inLog: { day: string | undefined; hour: number | string };
   now: Date;
 }) {
   const api = useApi();
@@ -502,7 +506,13 @@ function Hour({
               shows what the box plays of it.
             </>
           ) : (
-            "This hour is over. This is how it was planned, not what was played."
+            <>
+              This hour is over. This is how it was planned, not what was played:{" "}
+              <Link to="/o/$org/s/$station/log" params={params} search={inLog}>
+                the log
+              </Link>{" "}
+              has that.
+            </>
           )}
         </p>
       )}

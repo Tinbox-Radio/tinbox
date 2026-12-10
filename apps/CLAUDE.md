@@ -57,6 +57,26 @@
   next start takes over). An item that cannot play says so (`problems` of the reply). What is today
   and which hour is on air come from the browser's clock (`useNow`); the day is read once and
   again after a change (everything under `stationKey` is asked again).
+- What a station played (`src/routes/log.tsx`, `.../log?day=&hour=`): a day of the play log,
+  its hours at the left and one hour play by play, for anyone who sees the station. It only
+  reads (`logDayQuery`, the API's `log`): today is asked again every half minute, a day that
+  is over when it is looked at. The address names the day and the hour as the Schedule's does;
+  without an hour the one on air opens, else the first that has a play. Only hours that have
+  started are listed (`startedHours`): an hour to come has no record, and "nothing" beside it
+  would read as a silence. The words and sums are in `src/lib/log-words.ts`: a play counts in
+  the hour it started in (`logHours`, `hourFigures`), while the strip shows it wherever it was
+  on air (`logParts`). A pause of five seconds or more between two plays a box reported is a
+  gap (`gapsOf`, `GAP_MS`): it is a line of the table where it lies (`logRows`) and a note in
+  every hour it touches, with what it may mean (`GAP_SAYING`: a box that was cut off still
+  brings what it played). What an importer brought is not held against the box, the time
+  after the newest play is no gap (a clip is in the log once it has ended), and a gap across
+  midnight is not seen: the page reads one day. A play is marked for what did not go as
+  planned (`playMarks`: emergency list, fallback, stale, failed, cut, imported), and the hour
+  says the first four in a sentence (`hourNotes`); a song cut by a fixed start is everyday
+  radio and only has its badge. A title leads to its item in the library; a bulletin goes by
+  its feed's name. A day without plays says why (`emptyWords`: nothing ever aired, a day to
+  come, today so far, a day before the log starts with the way to its first day). The
+  Schedule's hour that is over leads to the same hour here, and each hour here to its plan.
 - Changing an entry of an hour (`src/routes/schedule.tsx`, `src/lib/entry-change-words.ts`),
   for who holds `programming.edit`, in an hour that has not started; nobody else is shown a
   button. An item's row has "Replace" and a "More" menu (`Menu` of Grid) with "Move", "Lock" /
@@ -598,7 +618,9 @@
   test moves it. The browser's clock is put there before every test and after every
   step that moves time (`clockStandsAt`, `happens`: `page.clock.setFixedTime`), or a screen
   that reads today from the browser would be on another day than the API. The on-air tests
-  move the clock into the next hour and come late; the ads tests come after them, because
+  move the clock into the next hour and come late; the log tests read what they left (they
+  cannot ask the box to play that hour again), and one more comes after `reports`, for the gap
+  the outage leaves; the ads tests come after the on-air ones, because
   from `ads` on every screen of the station's hours shows spots. A date a test reads on a
   screen is told from the story's today (`dayPlus`, `dateSaid`), never written out: the story
   starts on whichever Monday comes next. The tests share one organisation and run in order. Each screen is kept as a picture

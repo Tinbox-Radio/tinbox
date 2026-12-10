@@ -2403,6 +2403,156 @@ test("on air: a box that is not heard is not called live", async ({ page }) => {
   await shot(page, "on-air-unheard-light");
 });
 
+// What the box said it played is the station's log. These tests read what the on-air tests left.
+
+/** The hour of the log that is open beside the list. */
+const logHour = (page: Page) => page.getByRole("region", { name: /^The log of \d\d:00–\d\d:00$/ });
+/** The row of the open hour's log with this title. */
+const logRow = (page: Page, title: string) =>
+  logHour(page)
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell").getByText(title, { exact: true }) });
+const twoDigits = (hour: number): string => String(hour).padStart(2, "0");
+/** What the open hour of the log says there is to look at. */
+const logNotes = (page: Page) =>
+  logHour(page).getByRole("list", { name: "To look at in this hour" }).getByRole("listitem");
+
+test("log: the hours of a day that have started, and the hour on air play by play as the box reported it", async ({
+  page,
+}) => {
+  // The hour the box played in the tests before this one, which is still on air.
+  const played = inBrussels(await programmeIsMade(page));
+  const hh = played.hh;
+  const log = `/o/${scene.org.slug}/s/dune/log`;
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Log" }).click();
+  await expect(page).toHaveURL(log);
+  await expect(heading(page, "Log")).toBeVisible();
+  await expect(page.getByText("Today", { exact: true })).toBeVisible();
+  await expect(page.getByText("11 plays · 5 songs · 2 spots · 1 bulletin")).toBeVisible();
+
+  // Only the hours that have started are listed, and the one on air is open.
+  await expect(hoursOfDay(page)).toHaveCount(played.hour + 1);
+  await expect(hoursOfDay(page).first()).toContainText("00:00");
+  await expect(hoursOfDay(page).first()).toContainText("Nothing");
+  await expect(hoursOfDay(page).last()).toContainText(`${hh}:00`);
+  await expect(hoursOfDay(page).last()).toContainText("11 plays");
+  await expect(hoursOfDay(page).filter({ hasText: "Now" })).toHaveCount(1);
+  await expect(hoursOfDay(page).last()).toHaveAttribute("aria-current", "true");
+  const hour = logHour(page);
+  await expect(hour).toContainText(`${hh}:00–`);
+  await expect(hour).toContainText("This hour is on air. A clip is in the log once it has ended;");
+
+  // Every clip that left the air is a line: when it started, what it was, how long it played.
+  await expect(hour.getByRole("row")).toHaveCount(12);
+  await expect(logRow(page, "Time signal")).toContainText(`${hh}:00:00`);
+  await expect(logRow(page, "News intro")).toContainText(`${hh}:00:05`);
+  // A bulletin goes by its feed's name, a spot by its own title.
+  await expect(logRow(page, "News")).toContainText(`${hh}:00:10`);
+  await expect(logRow(page, "News")).toContainText("2:52");
+  await expect(logRow(page, "News").getByRole("link")).toHaveCount(0);
+  await expect(logRow(page, "Bakery spring")).toContainText(`${hh}:03:05`);
+  await expect(logRow(page, "Bakery spring")).toContainText("0:20");
+  await expect(logRow(page, "Low Tide")).toContainText(`${hh}:03:50`);
+  await expect(logRow(page, "Low Tide")).toContainText("The Breakwaters");
+  await expect(logRow(page, "Low Tide")).toContainText("3:58");
+  await expect(logRow(page, "Harbour Wall")).toContainText(`${hh}:20:26`);
+  await expect(logRow(page, "Harbour Wall")).toContainText("4:14");
+  // The song on air is not in the log before it has ended.
+  await expect(logRow(page, "Glass Kites")).toHaveCount(0);
+  // Nothing went wrong in it, so nothing is marked.
+  await expect(hour.getByText(/to look at in this hour/)).toHaveCount(0);
+  await expect(hour.getByText(/^(Cut|Failed|Emergency list|Fallback|Stale|Imported)$/)).toHaveCount(0);
+
+  // The hour's figures.
+  await expect(hour.getByText("24:40", { exact: true })).toBeVisible();
+  await expect(hour.getByText("11 plays", { exact: true })).toBeVisible();
+  await expect(hour.getByText("20:50", { exact: true })).toBeVisible();
+  await expect(hour.getByText("5 songs", { exact: true })).toBeVisible();
+  await expect(hour.getByText("2 spots", { exact: true })).toBeVisible();
+  await expect(hour.getByText("1 bulletin", { exact: true })).toBeVisible();
+  await expect(hour.getByText("3 clips", { exact: true })).toBeVisible();
+
+  // Tall enough for the whole hour: the sidebar stands beside all of it in the picture.
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await shot(page, "log-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "log-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // On a phone the hours are a short list that scrolls. The hour on air is its last row: the
+  // page opens with it in sight.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(logRow(page, "Harbour Wall")).toBeVisible();
+  await expect.poll(() => showsInItsList(hoursOfDay(page).last())).toBe(true);
+  await noOverflow(page);
+  await shot(page, "log-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A play leads to its item in the library, and the hour to its plan.
+  await logRow(page, "Low Tide").getByRole("link", { name: "Low Tide" }).click();
+  await expect(heading(page, "Low Tide")).toBeVisible();
+  await page.goBack();
+  await hour.getByRole("link", { name: "The plan of this hour" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/schedule?hour=${played.hour}`);
+  await expect(openHour(page)).toContainText("This hour is on air and stays as it is planned.");
+  await page.goBack();
+
+  // An hour by its address; one nothing played in says so.
+  await hoursOfDay(page).first().click();
+  await expect(page).toHaveURL(`${log}?hour=0`);
+  await expect(logHour(page)).toContainText("00:00–01:00");
+  await expect(logHour(page).getByText("Nothing is in the log for this hour")).toBeVisible();
+  await expect(logHour(page)).toContainText("No box reported a play in this hour, and none was imported.");
+  await expect(logHour(page).getByRole("table")).toHaveCount(0);
+
+  // The day before the first play: the log says where it starts, and leads there.
+  await page.getByRole("link", { name: "The day before" }).click();
+  await expect(page).toHaveURL(`${log}?day=${dayPlus(played.day, -1)}`);
+  await expect(page.getByText("Yesterday", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^The log starts on /)).toBeVisible();
+  await expect(page.getByText("Nothing was written down before that day.")).toBeVisible();
+  await expect(hoursOfDay(page)).toHaveCount(0);
+  await shot(page, "log-before-light");
+  await page.getByRole("link", { name: /^Go to / }).click();
+  await expect(page).toHaveURL(log);
+  await expect(logRow(page, "Harbour Wall")).toBeVisible();
+
+  // A day to come has no log: the schedule has what is planned.
+  await page.getByRole("link", { name: "The day after" }).click();
+  await expect(page).toHaveURL(`${log}?day=${dayPlus(played.day, 1)}`);
+  await expect(page.getByText("This day is still to come")).toBeVisible();
+  await page.getByRole("link", { name: "Open the schedule of this day" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/schedule?day=${dayPlus(played.day, 1)}`);
+  await expect(heading(page, "Schedule")).toBeVisible();
+});
+
+test("log: a viewer reads the log, and a station where nothing was on air says so", async ({ page }) => {
+  const played = inBrussels(await programmeIsMade(page));
+  // An address that names no real day or hour opens today, on the hour on air.
+  await page.goto(`/o/${scene.org.slug}/s/dune/log?day=2026-02-30&hour=77`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(heading(page, "Log")).toBeVisible();
+  await expect(page.getByText("Today", { exact: true })).toBeVisible();
+  await expect(logHour(page)).toContainText(`${played.hh}:00–`);
+  await expect(logHour(page).getByRole("row")).toHaveCount(12);
+  await expect(logRow(page, "Bike shop open day")).toContainText("0:25");
+
+  // The other station has had no box on air.
+  await page.getByRole("button", { name: /your account/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await page.goto(`/o/${scene.org.slug}/s/polder/log`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Log")).toBeVisible();
+  await expect(page.getByText("Nothing has been on air yet")).toBeVisible();
+  await expect(page.getByText("The log fills by itself once a box is on air at the station")).toBeVisible();
+  await expect(hoursOfDay(page)).toHaveCount(0);
+  await shot(page, "log-empty-light");
+});
+
 // From here on Radio Dune has clients and campaigns, and every screen of its hours shows spots.
 
 const Ads = z.object({ now: z.iso.datetime(), day: z.string() });
@@ -5959,6 +6109,60 @@ test("ads: who has no part in the ads reads how full the breaks are, and no proo
   await page.getByRole("link", { name: "Open the break fill" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/reports`);
   await expect(weekFigures(page)).toBeVisible();
+});
+
+test("log: after the box was off the air the log says where it has nothing, and the plan of an hour that is over leads to it", async ({
+  page,
+}) => {
+  const played = inBrussels(await programmeIsMade(page));
+  await boxWasOffTheAir(page);
+  const [first, silent, last] = [played.hour, played.hour + 1, played.hour + 2].map(twoDigits);
+  const log = `/o/${scene.org.slug}/s/dune/log`;
+  await page.goto(log);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Log")).toBeVisible();
+  // The box played again two hours on, with a song of its emergency list.
+  await expect(page.getByText("12 plays · 6 songs · 2 spots · 1 bulletin · 1 gap")).toBeVisible();
+  await expect(hoursOfDay(page)).toHaveCount(played.hour + 3);
+  await expect(hoursOfDay(page).filter({ hasText: "to look at" })).toHaveCount(3);
+
+  // The hour on air: where the gap ended, then what played.
+  const nothing = `Nothing is in the log from ${first}:24:40 to ${last}:10:30 (1:45:50).`;
+  await expect(logHour(page)).toContainText(`${last}:00–`);
+  await expect(logHour(page).getByText("1 thing to look at in this hour")).toBeVisible();
+  await expect(logNotes(page)).toHaveText([nothing]);
+  await expect(logHour(page)).toContainText(
+    "The box reported nothing for that time. What it plays while it cannot reach Tinbox comes in once it can again.",
+  );
+  await expect(logHour(page).getByRole("row")).toHaveCount(3);
+  await expect(logHour(page).getByRole("row").nth(1)).toContainText(`${first}:24:40`);
+  await expect(logHour(page).getByRole("row").nth(1)).toContainText(`Nothing in the log until ${last}:10:30 (1:45:50)`);
+  await expect(logRow(page, "Ferris Wheel Summer")).toContainText(`${last}:10:30`);
+  await expect(logRow(page, "Ferris Wheel Summer")).toContainText("1:30");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await shot(page, "log-gap-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The hour the box was silent for is in the list, and holds the gap alone.
+  await hoursOfDay(page)
+    .filter({ hasText: `${silent}:00` })
+    .click();
+  await expect(page).toHaveURL(`${log}?hour=${played.hour + 1}`);
+  await expect(logHour(page)).toContainText(`${silent}:00–`);
+  await expect(logNotes(page)).toHaveText([nothing]);
+  await expect(logHour(page).getByRole("row")).toHaveCount(2);
+  await expect(logHour(page).getByText("0 plays", { exact: true })).toBeVisible();
+
+  // The plan of the hour that played says it is the plan, and leads to what was played.
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?hour=${played.hour}`);
+  await expect(openHour(page)).toContainText("This hour is over. This is how it was planned, not what was played:");
+  await openHour(page).getByRole("link", { name: "the log" }).click();
+  await expect(page).toHaveURL(`${log}?hour=${played.hour}`);
+  await expect(logHour(page)).toContainText(`${first}:00–`);
+  // Eleven plays, and the gap after the last of them.
+  await expect(logHour(page).getByRole("row")).toHaveCount(13);
+  await expect(logRow(page, "Harbour Wall")).toContainText(`${first}:20:26`);
+  await expect(logHour(page).getByRole("row").last()).toContainText(`Nothing in the log until ${last}:10:30`);
 });
 
 test("nothing became a 500", async ({ request }) => {

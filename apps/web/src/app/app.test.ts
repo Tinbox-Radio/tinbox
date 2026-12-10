@@ -155,6 +155,7 @@ describe("the screens of a station", () => {
     expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual([
       "On air",
       "Schedule",
+      "Log",
       "Clocks",
       "Library",
       "Rules",
