@@ -1,4 +1,5 @@
 import { QueryCache, QueryClient, infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { readBreaks } from "../api/ads.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
 import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } from "../api/library.ts";
@@ -173,6 +174,17 @@ export const scheduleDayQuery = (api: Api, orgId: string, stationId: string, day
   queryOptions({
     queryKey: [...scheduleKey(orgId, stationId), day] as const,
     queryFn: ({ signal }) => readScheduleDay(api, orgId, stationId, day, { signal }),
+  });
+
+/**
+ * The ad breaks of one of the station's days with the spots that stand in them. The planner
+ * moves them when a campaign, a clock or a spot changes, not by itself, so it is not asked
+ * again on a timer.
+ */
+export const breaksDayQuery = (api: Api, orgId: string, stationId: string, day: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "ads", "breaks", day] as const,
+    queryFn: ({ signal }) => readBreaks(api, orgId, stationId, day, { signal }),
   });
 
 /**

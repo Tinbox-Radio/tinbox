@@ -17,6 +17,7 @@ export interface StationPage {
     | "/o/$org/s/$station/clocks"
     | "/o/$org/s/$station/library"
     | "/o/$org/s/$station/rules"
+    | "/o/$org/s/$station/ads"
     | "/o/$org/s/$station/alerts"
     | "/o/$org/s/$station/devices";
   /** The permission at the station without which the screen is not offered. Seeing the station is always needed. */
@@ -29,6 +30,7 @@ export const STATION_PAGES: readonly StationPage[] = [
   { id: "clocks", label: "Clocks", group: "Programming", to: "/o/$org/s/$station/clocks" },
   { id: "library", label: "Library", group: "Programming", to: "/o/$org/s/$station/library" },
   { id: "rules", label: "Rules", group: "Programming", to: "/o/$org/s/$station/rules" },
+  { id: "ads", label: "Ads", group: "Commercial", to: "/o/$org/s/$station/ads" },
   { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
   { id: "devices", label: "Devices", group: "System", to: "/o/$org/s/$station/devices" },
 ];

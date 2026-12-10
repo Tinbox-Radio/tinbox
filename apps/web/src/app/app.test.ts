@@ -145,13 +145,14 @@ describe("the screens of a station", () => {
 
   test("only groups with a screen in them are shown, in the sidebar's order", () => {
     const groups = pagesFor([]);
-    expect(groups.map((entry) => entry.group)).toEqual(["Live", "Programming", "System"]);
+    expect(groups.map((entry) => entry.group)).toEqual(["Live", "Programming", "Commercial", "System"]);
     expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual([
       "On air",
       "Schedule",
       "Clocks",
       "Library",
       "Rules",
+      "Ads",
       "Alerts",
       "Devices",
     ]);

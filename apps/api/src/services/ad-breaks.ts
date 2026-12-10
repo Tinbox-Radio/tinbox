@@ -1,14 +1,33 @@
 import { breakKey } from "@tinbox/ads";
 import { newId, type Tx } from "@tinbox/db";
-import { adPlacement, advertiser, campaign, campaignSpot, item, spot, type PlacementOrigin } from "@tinbox/db/schema";
+import {
+  adPlacement,
+  adSource,
+  advertiser,
+  campaign,
+  campaignSpot,
+  item,
+  sector,
+  spot,
+  type PlacementOrigin,
+} from "@tinbox/db/schema";
+import type { NotPlayable } from "@tinbox/playout";
 import { addDays, hoursOfDay, wallTime, type DayHour } from "@tinbox/scheduler";
-import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
-import type { z } from "zod";
+import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { StationContext } from "../principal.ts";
 import type { NewPlacement, PlacementPatch } from "../schemas-ads.ts";
 import { breaksOfHour, planAds, readBreakLengths, storedBreaks, type PlacementRow } from "./ad-plan.ts";
 import { itemLengths } from "./item-length.ts";
-import { loadProgramme, lockSchedule, type BreakTypeInfo, type Programme } from "./programme.ts";
+import { notPlayable } from "./playout.ts";
+import {
+  loadProgramme,
+  lockSchedule,
+  programmeOf,
+  readProgramme,
+  type BreakTypeInfo,
+  type Programme,
+} from "./programme.ts";
 import { syncBreaks } from "./schedule.ts";
 
 /**
@@ -52,6 +71,8 @@ export interface BreakJson {
   started: boolean;
   /** The hour has a schedule. Without one, the break is where the hour's clock puts it. */
   scheduled: boolean;
+  /** When the schedule has it go on air; null without a schedule, and for a break that does not play. */
+  plannedAt: string | null;
   /** Time on air with the break type's jingles; 0 for a break without spots, which does not play. */
   lengthMs: number;
   maxSpots: number | null;
@@ -59,14 +80,72 @@ export interface BreakJson {
   spots: PlacementJson[];
 }
 
+/** The tune that opens or closes the breaks of a type. */
+export interface BreakTune {
+  title: string;
+  /** Its time on air; 0 while neither its cue points nor its file say. */
+  lengthMs: number;
+}
+
 export interface BreaksJson {
   breaks: BreakJson[];
+  /** The break types of the breaks, by id. */
+  breakTypes: Record<
+    string,
+    { name: string; opensWith: BreakTune | null; closesWith: BreakTune | null; archived: boolean }
+  >;
+  /** The ad sources that fill some of the breaks, by id. */
+  sources: Record<string, { name: string }>;
   /** Every item the breaks name. */
   items: Record<string, { title: string; code: string | null; advertiserId: string | null }>;
-  /** The campaigns and advertisers behind the spots, for those who may see them. */
+  /** The spots that cannot go on air as they are, with why: a box is not given them. */
+  problems: Record<string, NotPlayable>;
+  /** The campaigns, advertisers and their sectors behind the spots, for those who may see them. */
   campaigns: Record<string, { name: string; advertiserId: string }>;
-  advertisers: Record<string, { name: string }>;
+  advertisers: Record<string, { name: string; sectorId: string | null }>;
+  sectors: Record<string, { name: string }>;
 }
+
+const PlannedBreak = z.object({ at: z.coerce.number(), offset_ms: z.number().int().nullable() });
+
+/**
+ * When the schedule has the breaks of its hours go on air: per hour, by the instant it starts,
+ * the time into the hour of each break in the order they play; null for one that does not play.
+ */
+async function plannedBreakTimes(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  from: number,
+  to: number,
+): Promise<Map<number, (number | null)[]>> {
+  const found = await tx.execute(
+    sql`select (extract(epoch from h.starts_at) * 1000)::bigint as at, e.offset_ms
+          from schedule_hour h
+          join schedule_entry e on e.org_id = h.org_id and e.hour_id = h.id and e.kind = 'break'
+         where h.org_id = ${orgId} and h.station_id = ${stationId}
+           and h.starts_at >= ${new Date(from)} and h.starts_at < ${new Date(to)}
+         order by h.starts_at, e.position`,
+  );
+  const times = new Map<number, (number | null)[]>();
+  for (const row of PlannedBreak.array().parse(found.rows)) {
+    const list = times.get(row.at) ?? [];
+    list.push(row.offset_ms);
+    times.set(row.at, list);
+  }
+  return times;
+}
+
+const NOTHING: BreaksJson = {
+  breaks: [],
+  breakTypes: {},
+  sources: {},
+  items: {},
+  problems: {},
+  campaigns: {},
+  advertisers: {},
+  sectors: {},
+};
 
 const placementJson = (row: PlacementRow, lengths: ReadonlyMap<string, number>): PlacementJson => ({
   id: row.id,
@@ -95,14 +174,16 @@ export async function readBreaks(
   now: Date,
   withNames: boolean,
 ): Promise<BreaksJson> {
-  const programme = await loadProgramme(tx, orgId, station.id);
+  const source = await readProgramme(tx, orgId, station.id);
+  const programme = programmeOf(source);
   const hours: DayHour[] = [];
   for (let offset = 0; offset < days; offset++) hours.push(...hoursOfDay(addDays(from, offset), station.timezone));
   const first = hours[0];
   const last = hours.at(-1);
-  if (!first || !last) return { breaks: [], items: {}, campaigns: {}, advertisers: {} };
+  if (!first || !last) return NOTHING;
 
   const stored = await storedBreaks(tx, orgId, station.id, first.startsAt, last.startsAt + 1);
+  const plannedTimes = await plannedBreakTimes(tx, orgId, station.id, first.startsAt, last.startsAt + 1);
   const rows = await tx
     .select()
     .from(adPlacement)
@@ -128,10 +209,13 @@ export async function readBreaks(
 
   const breaks: BreakJson[] = [];
   for (const hour of hours) {
-    for (const found of breaksOfHour(programme, stored, hour)) {
+    // The schedule's break entries and the breaks of the hour are the same list, in the same order.
+    const times = plannedTimes.get(hour.startsAt) ?? [];
+    for (const [nth, found] of breaksOfHour(programme, stored, hour).entries()) {
       const type = programme.breakTypes.get(found.breakTypeId);
       if (!type) continue;
       const spots = held.get(breakKey({ hourStartsAt: hour.startsAt, ...found })) ?? [];
+      const offsetMs = times[nth] ?? null;
       breaks.push({
         hourStartsAt: new Date(hour.startsAt).toISOString(),
         day: hour.day,
@@ -142,6 +226,7 @@ export async function readBreaks(
         waiting: breakLengths.waiting(hour, found.breakTypeId),
         started: hour.startsAt <= now.getTime(),
         scheduled: stored.has(hour.startsAt),
+        plannedAt: offsetMs === null ? null : new Date(hour.startsAt + offsetMs).toISOString(),
         lengthMs: breakLengths.of(hour, found.breakTypeId, found.ordinal),
         maxSpots: type.maxSpots,
         maxMs: type.maxMs,
@@ -153,6 +238,42 @@ export async function readBreaks(
   const items: BreaksJson["items"] = {};
   const campaigns: BreaksJson["campaigns"] = {};
   const advertisers: BreaksJson["advertisers"] = {};
+  const sectors: BreaksJson["sectors"] = {};
+
+  const typeIds = new Set(breaks.map((entry) => entry.breakTypeId));
+  const types = source.breakTypes.filter((type) => typeIds.has(type.id));
+  const tuneIds = types.flatMap((type) => [type.openItemId, type.closeItemId]).filter((id) => id !== null);
+  const tuneTitles = new Map<string, string>();
+  if (tuneIds.length > 0) {
+    const named = await tx
+      .select({ id: item.id, title: item.title })
+      .from(item)
+      .where(and(eq(item.orgId, orgId), inArray(item.id, tuneIds)));
+    for (const row of named) tuneTitles.set(row.id, row.title);
+  }
+  const tune = (itemId: string | null): BreakTune | null => {
+    const title = itemId === null ? undefined : tuneTitles.get(itemId);
+    return itemId === null || title === undefined ? null : { title, lengthMs: source.jingleMs.get(itemId) ?? 0 };
+  };
+  const breakTypes: BreaksJson["breakTypes"] = {};
+  for (const type of types) {
+    breakTypes[type.id] = {
+      name: type.name,
+      opensWith: tune(type.openItemId),
+      closesWith: tune(type.closeItemId),
+      archived: type.archived,
+    };
+  }
+  const sources: BreaksJson["sources"] = {};
+  const sourceIds = [...new Set(breaks.flatMap((entry) => (entry.sourceId === null ? [] : [entry.sourceId])))];
+  if (sourceIds.length > 0) {
+    const named = await tx
+      .select({ id: adSource.id, name: adSource.name })
+      .from(adSource)
+      .where(and(eq(adSource.orgId, orgId), inArray(adSource.id, sourceIds)));
+    for (const row of named) sources[row.id] = { name: row.name };
+  }
+
   if (itemIds.length > 0) {
     const named = await tx
       .select({ id: item.id, title: item.title, code: item.code, advertiserId: spot.advertiserId })
@@ -179,12 +300,21 @@ export async function readBreaks(
   ];
   if (withNames && advertiserIds.length > 0) {
     const named = await tx
-      .select({ id: advertiser.id, name: advertiser.name })
+      .select({ id: advertiser.id, name: advertiser.name, sectorId: advertiser.sectorId })
       .from(advertiser)
       .where(and(eq(advertiser.orgId, orgId), inArray(advertiser.id, advertiserIds)));
-    for (const row of named) advertisers[row.id] = { name: row.name };
+    for (const row of named) advertisers[row.id] = { name: row.name, sectorId: row.sectorId };
+    const sectorIds = [...new Set(named.flatMap((row) => (row.sectorId === null ? [] : [row.sectorId])))];
+    if (sectorIds.length > 0) {
+      const lines = await tx
+        .select({ id: sector.id, name: sector.name })
+        .from(sector)
+        .where(and(eq(sector.orgId, orgId), inArray(sector.id, sectorIds)));
+      for (const row of lines) sectors[row.id] = { name: row.name };
+    }
   }
-  return { breaks, items, campaigns, advertisers };
+  const problems = Object.fromEntries(await notPlayable(tx, orgId, new Set(itemIds)));
+  return { breaks, breakTypes, sources, items, problems, campaigns, advertisers, sectors };
 }
 
 export type PlacementChange =

@@ -5,7 +5,7 @@ import type { OnAirContent } from "../api/on-air.ts";
 import type { Clock, ClockElement, DayTemplate, NotPlayable, Programme, Rules } from "../api/programme.ts";
 import { lengthWords, markOf } from "./on-air-words.ts";
 import { dayWords, type Check } from "./schedule-words.ts";
-import { counted } from "./words.ts";
+import { counted, NOT_PLAYABLE } from "./words.ts";
 
 /**
  * A station's clocks, its week and its rules in words and numbers.
@@ -20,12 +20,7 @@ export type Names = Pick<Programme, "items" | "feeds" | "breakTypes" | "categori
 
 // ---------- One place of a clock ----------
 
-const PROBLEMS: Readonly<Record<NotPlayable, { badge: string; said: string }>> = {
-  no_audio: { badge: "No audio", said: "no audio is stored for it" },
-  bad_file: { badge: "Bad file", said: "its file cannot be played" },
-  no_length: { badge: "No length", said: "its cue points leave nothing to play" },
-  unknown_item: { badge: "Item gone", said: "it is no longer in the library" },
-};
+const PROBLEMS: Readonly<Record<NotPlayable, { badge: string; said: string }>> = NOT_PLAYABLE;
 
 const MANY: Readonly<Record<ItemKind, { one: string; many: string }>> = {
   song: { one: "song", many: "songs" },
