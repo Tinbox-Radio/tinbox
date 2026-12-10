@@ -33,6 +33,8 @@ export const auditLog = pgTable(
     }),
     index("audit_log_org_at_idx").on(t.orgId, t.at),
     index("audit_log_entity_idx").on(t.orgId, t.entityType, t.entityId),
+    // The trail is read newest first, a page at a time, within one organisation.
+    index("audit_log_org_id_idx").on(t.orgId, t.id),
     ...tenantPolicies(),
   ],
 );

@@ -127,6 +127,13 @@
       "when": 1796908537496,
       "tag": "0017_play_entry",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796913942542,
+      "tag": "0018_audit_trail",
+      "breakpoints": true
     }
   ]
 }

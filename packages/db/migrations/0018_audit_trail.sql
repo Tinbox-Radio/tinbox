@@ -1,0 +1,1 @@
+CREATE INDEX "audit_log_org_id_idx" ON "audit_log" USING btree ("org_id","id");

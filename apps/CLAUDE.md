@@ -966,6 +966,26 @@
   alert says who that was by id and name: `acknowledgedBy`), and
   `GET|PUT /recipients` (`monitoring.manage`). An alert's words are made on reading
   (`describe` of `@tinbox/monitoring`); they never say where a feed is read from.
+- The audit trail, for people (`services/audit-trail.ts`, `readTrail`): who changed what and
+  when, the newest first, `limit` at a time (`next` is the `before` of the page after; null
+  on the last one). `GET /api/orgs/:orgId/audit` (`routes/orgs.ts`) is everything of the
+  organisation, for its owners (`org.manage`), and one station's alone with `stationId`;
+  `GET .../stations/:stationId/audit` (`routes/audit.ts`) is what was changed at that station,
+  for who holds `audit.view` there (its admins). What the stations share (the library, the
+  clients and campaigns, members and invitations) has no station, so it is only in the
+  organisation's trail: an invitation's entry holds a mail address. Both take `entityType`,
+  `entityId`, `actorId` and `until` (a moment; an entry of that very millisecond counts); all
+  that is given must hold. An entry is the row as `writeAudit` wrote it (`before`, `after`)
+  with `actorName` (the person, or the box; null for a job) and `entityName`: what its record
+  calls the thing (`name`, `title`, or an invitation's `email`, after before before), else
+  what its id is called now. `names` says what every id in the page's entries is called now
+  (`idsIn` finds them wherever they stand, at most `NAMED_IDS`; `NAME_READERS` has a reader
+  per kind of id that has a name, each kept to the organisation), so a screen can say who is
+  told or which item a clock plays; an id that is missing names something that is gone or
+  another organisation's. A request sees a person only while they are a member, so the
+  entry of a member's leaving keeps their name (`member.remove`, `before.name`) and the
+  trail reads it from there (`namesOfTheGone`). A new kind of thing that has a name gets a
+  reader there. An entry's time is the database's clock, not the API's.
 - Streams, for people: `.../stations/:stationId/streams` (`routes/streams.ts`,
   `services/streams.ts`): `GET /` (how each stood at the last look; `unknown` when nobody
   listened lately), `POST /`, `PATCH /:streamId` (a new address forgets what was heard;

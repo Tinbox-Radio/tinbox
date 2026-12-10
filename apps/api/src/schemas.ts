@@ -1,3 +1,4 @@
+import { isId } from "@tinbox/db";
 import { ORG_ROLES, STATION_ROLES } from "@tinbox/db/schema";
 import { z } from "zod";
 import { MIN_PASSWORD_LENGTH } from "./auth.ts";
@@ -47,8 +48,39 @@ export const AcceptInvitation = z.strictObject({
   password: z.string().min(MIN_PASSWORD_LENGTH).max(128).optional(),
 });
 
-export const AuditQuery = z.strictObject({
+/** The largest id an entry of the trail can have: what the database's `bigint` holds. */
+const LAST_ENTRY_ID = 9_223_372_036_854_775_807n;
+/** An id, a date or a job's name: what an entry names its actor and its thing by. */
+const Named = z.string().regex(/^[\w.:-]{1,64}$/, "Not an id.");
+
+/** What narrows the audit trail down. Everything given must hold. */
+const trailQuery = {
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Return entries older than this entry id. */
-  before: z.coerce.bigint().positive().optional(),
+  before: z.coerce.bigint().positive().max(LAST_ENTRY_ID).optional(),
+  /** Only changes to this kind of thing, such as `clock`. */
+  entityType: z
+    .string()
+    .regex(/^[a-z_]{1,40}$/, "Not a kind of thing.")
+    .optional(),
+  /** Only changes to this one thing. */
+  entityId: Named.optional(),
+  /** Only what this person, box or job did. */
+  actorId: Named.optional(),
+  /** Only what happened at this moment or before it. */
+  until: z.iso
+    .datetime({ offset: true })
+    .transform((value) => new Date(value))
+    .optional(),
+};
+
+/** The trail of one station. */
+export const StationAuditQuery = z.strictObject(trailQuery);
+/** The trail of the organisation, or of one of its stations alone. */
+export const AuditQuery = z.strictObject({
+  ...trailQuery,
+  stationId: z
+    .string()
+    .refine((value) => isId("station", value), "Not an id of the right kind.")
+    .optional(),
 });
