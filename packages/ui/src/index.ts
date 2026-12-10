@@ -25,4 +25,5 @@ export * from "./components/Stats.tsx";
 export * from "./components/Switcher.tsx";
 export * from "./components/Table.tsx";
 export * from "./components/Tabs.tsx";
+export * from "./components/TextAreaField.tsx";
 export * from "./components/Theme.tsx";

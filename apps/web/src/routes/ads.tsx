@@ -96,6 +96,7 @@ export const CAMPAIGNS = "/o/$org/s/$station/ads/campaigns";
 export const CAMPAIGN = "/o/$org/s/$station/ads/campaigns/$campaignId";
 export const ADVERTISERS = "/o/$org/s/$station/ads/advertisers";
 export const ADVERTISER = "/o/$org/s/$station/ads/advertisers/$advertiserId";
+export const NEW_ADVERTISER = "/o/$org/s/$station/ads/advertisers/new";
 export const SETUP = "/o/$org/s/$station/ads/setup";
 export const REPORTS = "/o/$org/s/$station/ads/reports";
 export const PROOF = "/o/$org/s/$station/ads/reports/proof";

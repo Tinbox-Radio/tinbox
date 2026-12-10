@@ -43,6 +43,7 @@ import {
   Tab,
   Table,
   Tabs,
+  TextAreaField,
   TextField,
   ThemeProvider,
   TopBar,
@@ -482,6 +483,12 @@ function Forms() {
             <option value="other">Any SNMP device</option>
           </SelectField>
           <FileField label="Audio file" name="bulletin" accept="audio/*" hint="MP3, WAV or FLAC, 100 MB at most." />
+          <TextAreaField
+            label="Address"
+            name="address"
+            defaultValue={"Quay 12\n8400 Seaside"}
+            hint="As it goes on an invoice."
+          />
           <fieldset className="pv-row">
             <legend className="pv-label">Roles at Radio Dune</legend>
             <CheckField label="Programmer" name="programmer" defaultChecked />
