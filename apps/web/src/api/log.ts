@@ -59,3 +59,114 @@ export const readLog = (
   options?: CallOptions,
 ): Promise<PlayLog> =>
   api.get(`/api/orgs/${orgId}/stations/${stationId}/log?day=${encodeURIComponent(day)}`, PlayLog, options);
+
+// ---------- How the station sounded ----------
+
+/** A stretch of time. */
+const Span = z.object({ from: When, to: When });
+
+/** What a number of days, or one day, come to. */
+export const QualityCounts = z.object({
+  /** How much of the time the box's log reaches over. */
+  coveredMs: z.number(),
+  /** Stretches of five seconds or more without a play, and how long they were together. */
+  gaps: z.number(),
+  gapMs: z.number(),
+  /** Stretches of the emergency list, and how long it was on air. */
+  emergencies: z.number(),
+  emergencyMs: z.number(),
+  /**
+   * The bulletins that aired fresh. `stale` ones aired older than their feed allows, `fallbacks`
+   * are clips that played in a bulletin's place, and `missing` ones had nothing on air.
+   */
+  bulletins: z.number(),
+  stale: z.number(),
+  fallbacks: z.number(),
+  missing: z.number(),
+  /** The fixed and soft starts that were judged; of them `late` and `notStarted`. */
+  starts: z.number(),
+  late: z.number(),
+  notStarted: z.number(),
+  /** Clips whose file broke on air. */
+  broken: z.number(),
+});
+export type QualityCounts = z.infer<typeof QualityCounts>;
+
+/** What something of the plan or the log is, by the names people know it by. */
+const Named = {
+  kind: z.enum(["item", "bulletin", "break"]),
+  content: OnAirContent.nullable(),
+  /** The item's title, the feed's name or the break type's; null when it is not known any more. */
+  title: z.string().nullable(),
+  itemId: z.string().nullable(),
+};
+
+export const QualityBulletin = z.object({
+  /** When it aired, or when the plan had it for one that is missing. */
+  at: When,
+  what: z.enum(["stale", "fallback", "missing"]),
+  feedId: z.string().nullable(),
+  feed: z.string().nullable(),
+  content: OnAirContent.nullable(),
+  /** The clip that played in the bulletin's place, for a fallback. */
+  instead: z.object({ itemId: z.string().nullable(), title: z.string().nullable() }).nullable(),
+});
+export type QualityBulletin = z.infer<typeof QualityBulletin>;
+
+export const QualityStart = z.object({
+  ...Named,
+  start: z.enum(["fixed", "soft"]),
+  plannedAt: When,
+  /** When it went on air, late; null when it did not, and nothing took its time. */
+  startedAt: When.nullable(),
+  lateMs: z.number().nullable(),
+});
+export type QualityStart = z.infer<typeof QualityStart>;
+
+export const QualityBroken = z.object({ ...Named, at: When, playedMs: z.number() });
+export type QualityBroken = z.infer<typeof QualityBroken>;
+
+/**
+ * How a station sounded over a number of days, as the API tells it from what the station's own
+ * box logged: the counts in all and day by day, and the newest of what lies behind each count.
+ */
+export const AirQuality = z.object({
+  from: z.string(),
+  days: z.number(),
+  /** The last day looked at. */
+  to: z.string(),
+  timeZone: z.string(),
+  now: When,
+  /** The first instant of the first day, and the first after the last. */
+  startsAt: When,
+  endsAt: When,
+  /** What the box's log reaches over: its first play and the end of its newest; null when no box ever logged. */
+  log: Span.nullable(),
+  /** What of the days that is, which is all that is judged; null when nothing. */
+  covered: Span.nullable(),
+  totals: QualityCounts,
+  byDay: z.array(QualityCounts.extend({ day: z.string(), startsAt: When, endsAt: When })),
+  /** Stretches with nothing in the log; one may begin before the days and end after them. */
+  gaps: z.array(Span),
+  emergencies: z.array(Span.extend({ clips: z.number() })),
+  bulletins: z.array(QualityBulletin),
+  starts: z.array(QualityStart),
+  broken: z.array(QualityBroken),
+  /** The days hold more plays than one report looks at: it ends where it stopped looking. */
+  more: z.boolean(),
+});
+export type AirQuality = z.infer<typeof AirQuality>;
+
+export const readQuality = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  from: string,
+  days: number,
+  options?: CallOptions,
+): Promise<AirQuality> =>
+  api.get(
+    `/api/orgs/${orgId}/stations/${stationId}/log/quality?from=${encodeURIComponent(from)}&days=${days}`,
+    AirQuality,
+    options,
+  );

@@ -70,13 +70,34 @@
   every hour it touches, with what it may mean (`GAP_SAYING`: a box that was cut off still
   brings what it played). What an importer brought is not held against the box, the time
   after the newest play is no gap (a clip is in the log once it has ended), and a gap across
-  midnight is not seen: the page reads one day. A play is marked for what did not go as
+  midnight is not seen: the page reads one day (the quality page sees it). A play is marked for what did not go as
   planned (`playMarks`: emergency list, fallback, stale, failed, cut, imported), and the hour
   says the first four in a sentence (`hourNotes`); a song cut by a fixed start is everyday
   radio and only has its badge. A title leads to its item in the library; a bulletin goes by
   its feed's name. A day without plays says why (`emptyWords`: nothing ever aired, a day to
   come, today so far, a day before the log starts with the way to its first day). The
   Schedule's hour that is over leads to the same hour here, and each hour here to its plan.
+- How a station sounded (`src/routes/log-quality.tsx`, `.../log/quality?until=&days=`), the
+  Log's second page (`LogPages` of `log.tsx`, whose `logRoute` is the parent of both): the
+  API's on-air quality report (`qualityQuery`, the API's `log/quality`) over 7, 14 or 30 days
+  that end on a day, for anyone who sees the station. The plain address is the last seven
+  days; today and a week are not written in it, a day to come is today, and nothing comes
+  after days that end today (`untilAsked`, `daysAsked`, `untilAfter` of
+  `src/lib/quality-words.ts`). Days that today lies in are asked again every minute. The API
+  counts and judges; the page says it: the days in a sentence (`verdictOf`: what there is to
+  look at, or that there is nothing, naming only what was there to judge), how much of the
+  days the box's log has (`reachWords`: nothing before the box's first play is judged and
+  nothing after its newest), the figures (`qualityFigures`: a bulletin that was due counts
+  whether it aired or not), the days one by one, each leading to its plays
+  (`qualityDayRows`: clean, to look at, or not in the log; a gap that began the day before
+  leaves its time), and everything that happened as one list, the newest first
+  (`qualityEvents`: a gap, the emergency list, a bulletin that was stale, replaced or
+  missing, a start that came late or not at all, a broken file, in the Log's own words),
+  each leading to its hour of the log (`2b` for the second 02:00 of an autumn night). The
+  list shows `EVENTS_LISTED` at most and says what it leaves out (`listedWords`). Days with
+  nothing to judge say why and lead to days that have something (`nothingJudgedWords`:
+  nothing ever aired, before the log starts, after its newest play); a report that stopped
+  looking says where (`stoppedWords`).
 - Changing an entry of an hour (`src/routes/schedule.tsx`, `src/lib/entry-change-words.ts`),
   for who holds `programming.edit`, in an hour that has not started; nobody else is shown a
   button. An item's row has "Replace" and a "More" menu (`Menu` of Grid) with "Move", "Lock" /
@@ -620,7 +641,9 @@
   that reads today from the browser would be on another day than the API. The on-air tests
   move the clock into the next hour and come late; the log tests read what they left (they
   cannot ask the box to play that hour again), and one more comes after `reports`, for the gap
-  the outage leaves; the ads tests come after the on-air ones, because
+  the outage leaves, and one for what the quality page makes of it (it holds no count of the
+  bulletins that are missing: the silent hour has the weather only when the bulletins tests
+  ran before); the ads tests come after the on-air ones, because
   from `ads` on every screen of the station's hours shows spots. A date a test reads on a
   screen is told from the story's today (`dayPlus`, `dateSaid`), never written out: the story
   starts on whichever Monday comes next. The tests share one organisation and run in order. Each screen is kept as a picture

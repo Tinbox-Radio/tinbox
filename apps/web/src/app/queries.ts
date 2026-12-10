@@ -5,7 +5,7 @@ import { readBulletins, readEditions } from "../api/bulletins.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readFeeds } from "../api/feeds.ts";
 import { readInvitation } from "../api/invitations.ts";
-import { readLog } from "../api/log.ts";
+import { readLog, readQuality } from "../api/log.ts";
 import {
   readAttributes,
   readAudioCheck,
@@ -234,6 +234,28 @@ export const logDayQuery = (api: Api, orgId: string, stationId: string, day: str
     queryKey: [...stationKey(orgId, stationId), "log", day] as const,
     queryFn: ({ signal }) => readLog(api, orgId, stationId, day, { signal }),
     refetchInterval: filling ? LOG_EVERY_MS : false,
+  });
+
+/** How often the on-air quality report is asked again while its days are still filling. */
+export const QUALITY_EVERY_MS = 60 * SECOND;
+
+/**
+ * How the station sounded over a number of days from this one. Days that are over are read
+ * once; a period that today lies in fills by itself, so it is asked again every minute
+ * (`filling`).
+ */
+export const qualityQuery = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  from: string,
+  days: number,
+  filling: boolean,
+) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "log", "quality", from, days] as const,
+    queryFn: ({ signal }) => readQuality(api, orgId, stationId, from, days, { signal }),
+    refetchInterval: filling ? QUALITY_EVERY_MS : false,
   });
 
 /**

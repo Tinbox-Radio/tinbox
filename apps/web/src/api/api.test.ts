@@ -43,7 +43,7 @@ import {
   writeRecipients,
 } from "./monitoring.ts";
 import { changeFeed, makeFeed, readFeeds } from "./feeds.ts";
-import { readLog } from "./log.ts";
+import { readLog, readQuality } from "./log.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
@@ -329,6 +329,17 @@ import {
   playTitle,
   startedHours,
 } from "../lib/log-words.ts";
+import {
+  listedWords,
+  nothingJudgedWords,
+  periodFrom,
+  qualityDayRows,
+  qualityEvents,
+  qualityFigures,
+  reachWords,
+  toLookAt,
+  verdictOf,
+} from "../lib/quality-words.ts";
 import { artistWords, kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import { chosenOf, choicesOf, defaultWords, savingWords, toldWords, withChoice } from "../lib/recipient-words.ts";
 import { isRulesChanged, rulesOf, rulesProblems, shownRules, typedRulesOf } from "../lib/rules-form-words.ts";
@@ -481,6 +492,11 @@ const checksIn = (entry: { id: string }, of: Schedule): string[] => {
   if (shown === undefined) throw new Error("the answer has its hour");
   return (planRows(shown, of).find((row) => row.id === entry.id)?.checks ?? []).map((check) => check.word);
 };
+
+/** What the quality report says of a fixed start that did not come, and of a bulletin that did not air. */
+const didNotStart = (what: string): string => `${what} did not start, and nothing took its time (a fixed start)`;
+const isMissing = (feed: string): string =>
+  `${feed} was planned, and neither it nor anything in its place is in the log`;
 
 /** The hours of the week as a rule names them: these hours of the day, every day. */
 const everyDayAt = (hours: readonly number[]): string =>
@@ -2248,6 +2264,119 @@ describe("the web app and the API", () => {
     const bare = await readLog(owner, scene.orgId, polder.id, today);
     expect([bare.plays, bare.first, bare.newest]).toEqual([[], null, null]);
     expect(emptyLogWords(bare, today).title).toBe("Nothing has been on air yet");
+  });
+
+  test("how a station sounded: a week of which the log has twenty-five minutes, with nothing to look at", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    if (programme === null) throw new Error("the box has played an hour");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const second = 1000;
+    const minute = 60 * second;
+    const zone = dune.timezone;
+    const { hourStartsAt } = programme;
+    const now = app.now();
+    const today = todayAt(now, zone);
+    const at = (intoHourMs: number): string => new Date(hourStartsAt + intoHourMs).toISOString();
+    const time = (intoHourMs: number): string => wallClock(new Date(hourStartsAt + intoHourMs), zone).time;
+
+    const from = periodFrom(today, 7);
+    const report = await readQuality(owner, scene.orgId, dune.id, from, 7);
+    expect([report.from, report.days, report.to, report.timeZone, report.now, report.more]).toEqual([
+      from,
+      7,
+      today,
+      zone,
+      now.toISOString(),
+      false,
+    ]);
+    // The log is what has left the air: from the first clip to the end of the last that ended.
+    const logged = 24 * minute + 40 * second;
+    const span = { from: at(0), to: at(logged) };
+    expect([report.log, report.covered]).toEqual([span, span]);
+    expect(report.byDay.map((day) => day.day)).toEqual(Array.from({ length: 7 }, (_, index) => dayFrom(from, index)));
+    const nothing = {
+      coveredMs: 0,
+      gaps: 0,
+      gapMs: 0,
+      emergencies: 0,
+      emergencyMs: 0,
+      bulletins: 0,
+      stale: 0,
+      fallbacks: 0,
+      missing: 0,
+      starts: 0,
+      late: 0,
+      notStarted: 0,
+      broken: 0,
+    };
+    // The hour is still on air: its plan is not held against the log before the log reaches over all of it.
+    expect(report.totals).toEqual({ ...nothing, coveredMs: logged, bulletins: 1 });
+    expect([report.gaps, report.emergencies, report.bulletins, report.starts, report.broken]).toEqual([
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+    expect(nothingJudgedWords(report, today)).toBeNull();
+    expect(toLookAt(report.totals)).toBe(0);
+    expect(verdictOf(report.totals)).toEqual({
+      tone: "ok",
+      title: "Nothing to look at in these days",
+      text: "No gap in the log, the emergency list never played, the one bulletin was fresh and no file broke on air.",
+    });
+    expect(
+      qualityFigures(report.totals, report.days).map((figure) => [figure.label, figure.value, figure.note]),
+    ).toEqual([
+      ["In the log", "24 min", "of 7 days"],
+      ["Gaps", "0", "no time without a play"],
+      ["Emergency list", "0", "never on air"],
+      ["Bulletins", "1", "all fresh"],
+      ["Timed starts", "0", "none to judge"],
+      ["Broken files", "0", "none broke on air"],
+    ]);
+    const dayName = wallClock(new Date(hourStartsAt), zone).day;
+    expect(reachWords(report)).toEqual([
+      `The box's log has these days from ${dayName} ${time(0)} to ${dayName} ${time(logged)}: 24 min.`,
+      "Nothing before the box's first play is judged, and nothing after its newest.",
+    ]);
+    const rows = qualityDayRows(report, today);
+    expect(rows.map((row): string => row.standing)).toEqual([...Array<string>(6).fill("none"), "clean"]);
+    expect(rows.at(-1)).toEqual({
+      day: today,
+      name: dayName,
+      today: true,
+      standing: "clean",
+      logged: "24 min",
+      gaps: null,
+      emergencies: null,
+      bulletins: null,
+      starts: null,
+      broken: null,
+    });
+    expect(qualityEvents(report)).toEqual([]);
+
+    // Anyone who sees the station reads the report, and nobody a station they have no role at.
+    expect((await readQuality(viewer, scene.orgId, dune.id, from, 7)).totals).toEqual(report.totals);
+    expect((await failure(readQuality(viewer, scene.orgId, polder.id, from, 7))).status).toBe(404);
+    expect((await failure(readQuality(owner, scene.orgId, dune.id, "last week", 7))).status).toBe(400);
+    expect((await failure(readQuality(owner, scene.orgId, dune.id, from, 32))).status).toBe(400);
+
+    // Days with nothing to judge say why: before the log starts, or nothing ever aired.
+    const before = await readQuality(owner, scene.orgId, dune.id, periodFrom(dayFrom(today, -1), 14), 14);
+    expect([before.log, before.covered, before.totals]).toEqual([span, null, nothing]);
+    expect(nothingJudgedWords(before, today)).toEqual({
+      title: `The log starts on ${dayWords(today)}`,
+      text: "Nothing was written down before that day, so there is nothing to judge.",
+      until: today,
+      go: "Go to the first days of the log",
+    });
+    const bare = await readQuality(owner, scene.orgId, polder.id, from, 7);
+    expect([bare.log, bare.covered]).toEqual([null, null]);
+    expect(nothingJudgedWords(bare, today)?.title).toBe("Nothing has been on air yet");
   });
 
   // From here on Radio Dune has clients and campaigns: every screen of its hours shows spots.
@@ -4925,6 +5054,112 @@ describe("the web app and the API", () => {
     expect(logParts(log.plays, last)).toEqual([
       { from: (10 * minute + 30 * second) / hour, to: 12 / 60, type: "music" },
     ]);
+  });
+
+  test("how a station sounded after its box was off the air: the gap, what did not start and the bulletin that is missing", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    if (programme === null) throw new Error("the box has played an hour");
+    const owner = browser(app, scene.owner).api;
+    const zone = dune.timezone;
+    const now = app.now();
+    const today = todayAt(now, zone);
+    const second = 1000;
+    const minute = 60 * second;
+    const hour = 60 * minute;
+    const { hourStartsAt } = programme;
+    const at = (intoHourMs: number): string => new Date(hourStartsAt + intoHourMs).toISOString();
+    const time = (intoHourMs: number): string => wallClock(new Date(hourStartsAt + intoHourMs), zone).time;
+
+    const report = await readQuality(owner, scene.orgId, dune.id, periodFrom(today, 7), 7);
+    // The box fell silent at 24:40 and played again two hours on, a song of ninety seconds.
+    const back = 2 * hour + 10 * minute + 30 * second;
+    const span = { from: at(0), to: at(2 * hour + 12 * minute) };
+    expect([report.log, report.covered, report.more]).toEqual([span, span, false]);
+    expect(report.gaps).toEqual([{ from: at(24 * minute + 40 * second), to: at(back) }]);
+    // The log now reaches over two whole hours, so their plan is held against it: of the hour
+    // the box fell silent in, the ident on the half hour; of the hour after, everything with a
+    // time of its own and both bulletins.
+    expect(report.totals).toEqual({
+      coveredMs: 2 * hour + 12 * minute,
+      gaps: 1,
+      gapMs: hour + 45 * minute + 50 * second,
+      emergencies: 0,
+      emergencyMs: 0,
+      bulletins: 1,
+      stale: 0,
+      fallbacks: 0,
+      missing: 2,
+      starts: 4,
+      late: 0,
+      notStarted: 3,
+      broken: 0,
+    });
+    expect(report.starts.map((start) => [start.title, start.start, start.plannedAt, start.startedAt])).toEqual([
+      ["Station ident", "fixed", at(30 * minute), null],
+      ["Time signal", "fixed", at(hour), null],
+      ["Station ident", "fixed", at(hour + 30 * minute), null],
+    ]);
+    expect(report.bulletins.map((bulletin) => [bulletin.what, bulletin.feed, bulletin.instead])).toEqual([
+      ["missing", "News", null],
+      ["missing", "Weather", null],
+    ]);
+    // What the box played when it was back is a clip that names no entry: no stretch of the emergency list.
+    expect([report.emergencies, report.broken]).toEqual([[], []]);
+
+    expect(toLookAt(report.totals)).toBe(6);
+    expect(verdictOf(report.totals)).toEqual({
+      tone: "warning",
+      title: "6 things to look at in these days",
+      text: "1 gap in the log (1:45:50 without a play), 2 bulletins missing and 3 timed starts that did not come.",
+    });
+    expect(
+      qualityFigures(report.totals, report.days).map((figure) => [figure.label, figure.value, figure.note]),
+    ).toEqual([
+      ["In the log", "2 h 12 min", "of 7 days"],
+      ["Gaps", "1", "1:45:50 without a play"],
+      ["Emergency list", "0", "never on air"],
+      ["Bulletins", "3", "2 missing"],
+      ["Timed starts", "4", "3 did not come"],
+      ["Broken files", "0", "none broke on air"],
+    ]);
+    const dayName = wallClock(new Date(hourStartsAt), zone).day;
+    expect(qualityDayRows(report, today).at(-1)).toEqual({
+      day: today,
+      name: dayName,
+      today: true,
+      standing: "look",
+      logged: "2 h 12 min",
+      gaps: "1 gap · 1:45:50",
+      emergencies: null,
+      bulletins: "2 missing",
+      starts: "3 did not come",
+      broken: null,
+    });
+
+    // Everything that happened, the newest first, each with the way to its hour of the log.
+    const events = qualityEvents(report);
+    expect(events.map((event) => [event.badge.word, event.said])).toEqual([
+      ["Did not start", didNotStart("Station ident")],
+      ["Missing", isMissing("Weather")],
+      ["Missing", isMissing("News")],
+      ["Did not start", didNotStart("Time signal")],
+      ["Did not start", didNotStart("Station ident")],
+      ["Gap", `Nothing in the log until ${time(back)} (1:45:50)`],
+    ]);
+    expect(events.map((event) => event.day)).toEqual(Array<string>(6).fill(dayName));
+    expect([events[0]?.time, events[3]?.time, events[4]?.time, events[5]?.time]).toEqual([
+      time(hour + 30 * minute),
+      time(hour),
+      time(30 * minute),
+      time(24 * minute + 40 * second),
+    ]);
+    const first = Number(time(0).slice(0, 2));
+    expect(events.map((event) => event.log)).toEqual([
+      ...Array.from({ length: 4 }, () => ({ day: today, hour: String(first + 1) })),
+      ...Array.from({ length: 2 }, () => ({ day: today, hour: String(first) })),
+    ]);
+    expect(listedWords(report, events.length)).toBeNull();
   });
 
   test("nothing became a 500", () => {
