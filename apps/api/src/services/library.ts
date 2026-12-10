@@ -15,7 +15,7 @@ import {
 } from "@tinbox/db/schema";
 import { AudioFormat } from "@tinbox/contract";
 import { isFileFault, noFaultsCounted, type FileFault } from "@tinbox/library";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { invalid } from "../http.ts";
 import { airTimeMs } from "./item-length.ts";
@@ -206,7 +206,19 @@ export async function itemsJson(tx: Tx, rows: readonly ItemRow[]): Promise<ItemJ
 const containing = (text: string): string => `%${text.replaceAll(/[\\%_]/g, (char) => `\\${char}`)}%`;
 
 /** Words someone typed, as keys to match on: at most six, so a pasted paragraph stays cheap. */
-const searchWords = (q: string): string[] => nameKey(q).split(" ").filter(Boolean).slice(0, 6);
+export const searchWords = (q: string): string[] => nameKey(q).split(" ").filter(Boolean).slice(0, 6);
+
+/** An item has the word: in its title, in its code or in the name of one of its artists. */
+export const itemHasWord = (word: string): SQL => {
+  const pattern = containing(word);
+  return sql`(${item.titleKey} like ${pattern} or lower(${item.code}) like ${pattern} or exists (
+            select 1 from ${itemArtist}
+              join ${artist} on ${artist.orgId} = ${itemArtist.orgId} and ${artist.id} = ${itemArtist.artistId}
+             where ${itemArtist.itemId} = ${item.id} and ${artist.nameKey} like ${pattern}))`;
+};
+
+/** A name key has the word. */
+export const keyHasWord = (key: SQL | AnyColumn, word: string): SQL => sql`${key} like ${containing(word)}`;
 
 /** Another live item plays the very same file. Two items for one recording is how a duplicate looks. */
 const sharesAudio = sql`exists (select 1 from ${item} twin
@@ -247,15 +259,7 @@ function itemFilters(orgId: string, query: z.output<typeof ItemQuery>): SQL[] {
     );
   }
   // Every word must be in the title, in the code or in an artist's name.
-  for (const word of searchWords(query.q ?? "")) {
-    const pattern = containing(word);
-    filters.push(
-      sql`(${item.titleKey} like ${pattern} or lower(${item.code}) like ${pattern} or exists (
-            select 1 from ${itemArtist}
-              join ${artist} on ${artist.orgId} = ${itemArtist.orgId} and ${artist.id} = ${itemArtist.artistId}
-             where ${itemArtist.itemId} = ${item.id} and ${artist.nameKey} like ${pattern}))`,
-    );
-  }
+  for (const word of searchWords(query.q ?? "")) filters.push(itemHasWord(word));
   return filters;
 }
 
