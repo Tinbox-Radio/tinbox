@@ -1114,6 +1114,97 @@ test("library: an item is added, changed, given cue points and put away, by who 
   await expect(openHour(page).getByText("Put away", { exact: true })).toHaveCount(0);
 });
 
+test("library: an item's audio is sent in from this computer, and replaced after saying what becomes of its cue points", async ({
+  page,
+}) => {
+  await programmeIsMade(page);
+  // The item of the test before this one: put away, with cue points set by hand and no file.
+  await page.goto(`/o/${scene.org.slug}/s/dune/library?show=archived`);
+  await signIn(page, scene.owner, scene.password);
+  await itemRow(page, "Lantern Row").getByRole("link", { name: "Lantern Row" }).click();
+  await expect(heading(page, "Lantern Row")).toBeVisible();
+  const file = page.getByRole("region", { name: "Audio file" });
+  const points = page.getByRole("region", { name: "Cue points" });
+  await expect(file.getByText("No audio is stored for this item")).toBeVisible();
+
+  // A first file. Nothing is sent without one, and one thing is open at a time.
+  await file.getByRole("button", { name: "Send a file in" }).click();
+  await expect(page.getByRole("button", { name: "Change the cue points" })).toHaveCount(0);
+  const form = page.getByRole("form", { name: "Audio for Lantern Row" });
+  const field = form.getByLabel("Audio file for Lantern Row");
+  await expect(form).toContainText("The cue points it has stay as they are.");
+  await form.getByRole("button", { name: "Send it in" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Choose the audio file to send in.");
+  // A page saved under a song's name: what is in a file only the API can tell, and it says so.
+  await field.setInputFiles(fileOf("lantern row.mp3", "audio/mpeg", "<html><body>Sign in to download</body></html>"));
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await form.getByRole("button", { name: "Send it in" }).click();
+  await expect(form.getByRole("alert")).toHaveText("The file holds no audio that Tinbox can play.");
+  await shot(page, "library-item-audio-light");
+  await form.getByRole("button", { name: "Not now" }).click();
+  await expect(file.getByText("No audio is stored for this item")).toBeVisible();
+
+  // The file is measured and stored, and the item plays it. Its cue points were set for a
+  // recording of three minutes forty and the file is two seconds long: the page says so, and
+  // the item is on air for no longer than a box will play it.
+  const take = fileOf("lantern row.mp3", "audio/mpeg", "audio: lantern row");
+  await file.getByRole("button", { name: "Send a file in" }).click();
+  await field.setInputFiles(take);
+  await form.getByRole("button", { name: "Send it in" }).click();
+  await expect(file.getByText("The file is stored, and the item plays it from now on: 0:01 on air.")).toBeVisible();
+  await expect(factOf(page, "Audio file", "Length")).toHaveText("0:02");
+  await expect(factOf(page, "Lantern Row", "On air for")).toHaveText("0:01");
+  await expect(page.getByText("This item cannot go on air")).toHaveCount(0);
+  await expect(points.getByText("These do not fit the file")).toBeVisible();
+  await expect(points).toContainText(
+    "The file is 0:02.0 long and 3 of them lie past its end, so they were set for another recording.",
+  );
+  await expect(points.getByText("Somebody set them by hand.")).toBeVisible();
+  await shot(page, "library-item-audio-sent-light");
+
+  // Another file for an item whose cue points a person set: what becomes of them is asked.
+  await file.getByRole("button", { name: "Replace the file" }).click();
+  await expect(file.getByText("The file is stored")).toHaveCount(0);
+  const choice = form.getByLabel("Its cue points");
+  await expect(choice).toHaveValue("");
+  await field.setInputFiles(take);
+  await form.getByRole("button", { name: "Send it in" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Say what happens to the cue points.");
+  // The very file it has, with its cue points kept: nothing changes.
+  await choice.selectOption({ label: "Keep them: it is the same recording" });
+  await form.getByRole("button", { name: "Send it in" }).click();
+  await expect(file.getByText("The item plays this very file already, so nothing changed.")).toBeVisible();
+  await expect(points.getByText("Somebody set them by hand.")).toBeVisible();
+
+  await file.getByRole("button", { name: "Replace the file" }).click();
+  await field.setInputFiles(fileOf("lantern row (single).mp3", "audio/mpeg", "audio: lantern row, the single"));
+  await choice.selectOption({ label: "Measure them from the new file" });
+  await shot(page, "library-item-audio-replace-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "library-item-audio-replace-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "library-item-audio-replace-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await form.getByRole("button", { name: "Send it in" }).click();
+  await expect(file.getByText("The file is stored, and the item plays it from now on: 0:01 on air.")).toBeVisible();
+  await expect(points.getByText("These do not fit the file")).toHaveCount(0);
+  await expect(points.getByText("Tinbox measured them from the file.")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Cue points" }).locator("tbody").getByRole("row")).toHaveText([
+    /^0:00\.2Start/,
+    /^0:01\.6Next starts/,
+    /^0:01\.8End/,
+  ]);
+
+  // What Tinbox measured it measures again from the next file: nothing is asked.
+  await file.getByRole("button", { name: "Replace the file" }).click();
+  await expect(choice).toHaveCount(0);
+  await expect(form).toContainText("Its cue points were measured, and are measured again from this file.");
+  await form.getByRole("button", { name: "Leave the file as it is" }).click();
+  await expect(factOf(page, "Audio file", "Length")).toHaveText("0:02");
+});
+
 test("library: who does not programme a station reads the library and changes nothing", async ({ page }) => {
   await programmeIsMade(page);
   await page.goto(`/o/${scene.org.slug}/s/dune/library?q=harbour`);
@@ -1125,6 +1216,7 @@ test("library: who does not programme a station reads the library and changes no
   await expect(page.getByRole("table", { name: "Cue points" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Change/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Replace the file" })).toHaveCount(0);
   // The address of the form says whose it is.
   await page.goto(`/o/${scene.org.slug}/s/dune/library/new`);
   await expect(heading(page, "New item")).toBeVisible();

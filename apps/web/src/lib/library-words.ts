@@ -320,3 +320,20 @@ const CUE_SOURCES: Readonly<Record<NonNullable<NonNullable<LibraryItem["cues"]>[
 /** Where an item's cue points come from, in a sentence; null when that is not known. */
 export const cueSourceWords = (cues: NonNullable<LibraryItem["cues"]>): string | null =>
   cues.source === null ? null : CUE_SOURCES[cues.source];
+
+/** A cue point this far past the file's end is the file's end, written a little differently. */
+const PAST_THE_END_MS = 100;
+
+/**
+ * What to know of cue points that lie past the end of the item's file: they were made for
+ * another recording, and a box plays no further than the file. Null when they fit, and when
+ * nothing says how long the file is.
+ */
+export function cuesPastFileWords(item: Pick<LibraryItem, "cues" | "audio">): string | null {
+  const fileMs = item.audio?.durationMs ?? null;
+  if (item.cues === null || fileMs === null) return null;
+  const past = cueRows(item.cues).filter((row) => row.atMs > fileMs + PAST_THE_END_MS);
+  if (past.length === 0) return null;
+  const which = past.length === 1 ? `“${past[0]?.label}” lies` : `${past.length} of them lie`;
+  return `The file is ${cueWords(fileMs)} long and ${which} past its end, so they were set for another recording. A box plays no further than the file.`;
+}

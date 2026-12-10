@@ -14,11 +14,17 @@ export interface Cues {
 /**
  * An item's time on air: from where playback starts to where the next item starts. Null when
  * neither its cue points nor its audio say how long it is.
+ *
+ * It is the time a box plays it (`clipOf` of @tinbox/playout): the next item never starts after
+ * this one has stopped, and nothing plays past the end of the file, whatever the cue points say.
+ * Cue points made for another recording would otherwise plan an hour with time nothing fills.
  */
 export function airTimeMs(cues: Cues): number | null {
-  const start = cues.cueInMs ?? 0;
-  const end = cues.segueMs ?? cues.cueOutMs ?? cues.mediaMs;
-  return end !== null && end > start ? end - start : null;
+  const start = Math.max(0, cues.cueInMs ?? 0);
+  const ends = [cues.segueMs, cues.cueOutMs, cues.mediaMs].filter((end) => end !== null);
+  if (ends.length === 0) return null;
+  const end = Math.min(...ends);
+  return end > start ? end - start : null;
 }
 
 const LengthRow = z.object({
