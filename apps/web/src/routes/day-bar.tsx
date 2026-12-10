@@ -17,7 +17,7 @@ export function DayBar({
 }: {
   day: string;
   today: string;
-  to: "/o/$org/s/$station/schedule" | "/o/$org/s/$station/ads";
+  to: "/o/$org/s/$station/schedule" | "/o/$org/s/$station/log" | "/o/$org/s/$station/ads";
 }) {
   const params = stationRoute.useParams();
   const near = nearWords(day, today);

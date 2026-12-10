@@ -13,6 +13,7 @@ import { devicesRoute } from "./routes/devices.tsx";
 import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
 import { inviteRoute } from "./routes/invite.tsx";
 import { libraryItemRoute, libraryItemsRoute, libraryNewRoute, libraryRoute } from "./routes/library.tsx";
+import { logRoute } from "./routes/log.tsx";
 import { onAirRoute } from "./routes/on-air.tsx";
 import { homeRoute, orgRoute } from "./routes/org.tsx";
 import { resetPasswordRoute } from "./routes/reset-password.tsx";
@@ -50,6 +51,7 @@ const routeTree = rootRoute.addChildren([
         stationIndexRoute,
         onAirRoute,
         scheduleRoute,
+        logRoute,
         clocksRoute.addChildren([clocksListRoute, clocksNewRoute, clocksWeekRoute]),
         libraryRoute.addChildren([libraryItemsRoute, libraryNewRoute, libraryItemRoute]),
         rulesRoute,

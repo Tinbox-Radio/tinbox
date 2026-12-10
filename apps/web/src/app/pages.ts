@@ -14,6 +14,7 @@ export interface StationPage {
   to:
     | "/o/$org/s/$station/on-air"
     | "/o/$org/s/$station/schedule"
+    | "/o/$org/s/$station/log"
     | "/o/$org/s/$station/clocks"
     | "/o/$org/s/$station/library"
     | "/o/$org/s/$station/rules"
@@ -32,6 +33,7 @@ export interface StationPage {
 export const STATION_PAGES: readonly StationPage[] = [
   { id: "on-air", label: "On air", group: "Live", to: "/o/$org/s/$station/on-air" },
   { id: "schedule", label: "Schedule", group: "Live", to: "/o/$org/s/$station/schedule" },
+  { id: "log", label: "Log", group: "Live", to: "/o/$org/s/$station/log" },
   { id: "clocks", label: "Clocks", group: "Programming", to: "/o/$org/s/$station/clocks" },
   { id: "library", label: "Library", group: "Programming", to: "/o/$org/s/$station/library" },
   { id: "rules", label: "Rules", group: "Programming", to: "/o/$org/s/$station/rules" },

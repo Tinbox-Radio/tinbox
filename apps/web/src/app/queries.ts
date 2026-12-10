@@ -5,6 +5,7 @@ import { readBulletins, readEditions } from "../api/bulletins.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readFeeds } from "../api/feeds.ts";
 import { readInvitation } from "../api/invitations.ts";
+import { readLog } from "../api/log.ts";
 import {
   readAttributes,
   readAudioCheck,
@@ -218,6 +219,21 @@ export const scheduleDayQuery = (api: Api, orgId: string, stationId: string, day
   queryOptions({
     queryKey: [...scheduleKey(orgId, stationId), day] as const,
     queryFn: ({ signal }) => readScheduleDay(api, orgId, stationId, day, { signal }),
+  });
+
+/** How often the Log screen asks again for a day that is still filling. */
+export const LOG_EVERY_MS = 30 * SECOND;
+
+/**
+ * What went on air on one of the station's days. A day that is over is read once: nothing is
+ * added to it but what a box that was cut off still brings, and the next look at it asks
+ * again. Today fills by itself, so it is asked again every half minute (`filling`).
+ */
+export const logDayQuery = (api: Api, orgId: string, stationId: string, day: string, filling: boolean) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "log", day] as const,
+    queryFn: ({ signal }) => readLog(api, orgId, stationId, day, { signal }),
+    refetchInterval: filling ? LOG_EVERY_MS : false,
   });
 
 /**

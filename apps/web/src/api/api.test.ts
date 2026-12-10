@@ -43,6 +43,7 @@ import {
   writeRecipients,
 } from "./monitoring.ts";
 import { changeFeed, makeFeed, readFeeds } from "./feeds.ts";
+import { readLog } from "./log.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
@@ -312,7 +313,23 @@ import {
   unlockAsked,
   withItem,
 } from "../lib/placement-words.ts";
-import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
+import { wallClock } from "../lib/clock.ts";
+import {
+  chosenLogHour,
+  daySaid,
+  emptyWords as emptyLogWords,
+  gapsOf,
+  hourFigures,
+  hourNotes as logNotes,
+  hourSaid,
+  logHours,
+  logParts,
+  logRows,
+  playMarks,
+  playTitle,
+  startedHours,
+} from "../lib/log-words.ts";
+import { artistWords, kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import { chosenOf, choicesOf, defaultWords, savingWords, toldWords, withChoice } from "../lib/recipient-words.ts";
 import { isRulesChanged, rulesOf, rulesProblems, shownRules, typedRulesOf } from "../lib/rules-form-words.ts";
 import {
@@ -2106,6 +2123,131 @@ describe("the web app and the API", () => {
     const quiet = await readOnAir(owner, scene.orgId, dune.id);
     expect(quiet.box).toMatchObject({ heard: false, lastSeenAt: after.now });
     expect(quiet.current).toMatchObject({ title: "Glass Kites" });
+  });
+
+  test("a station's play log: the hour as its box reported it, play by play, and a day without plays says why", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    if (programme === null) throw new Error("the box has played an hour");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const second = 1000;
+    const minute = 60 * second;
+    const zone = dune.timezone;
+    const { hourStartsAt } = programme;
+    const now = app.now();
+    const today = todayAt(now, zone);
+    const at = (intoHourMs: number): string => new Date(hourStartsAt + intoHourMs).toISOString();
+    const time = (intoHourMs: number): string => wallClock(new Date(hourStartsAt + intoHourMs), zone).time;
+
+    const log = await readLog(owner, scene.orgId, dune.id, today);
+    expect([log.day, log.timeZone, log.now, log.more]).toEqual([today, zone, now.toISOString(), false]);
+    expect(log.hours).toHaveLength(24);
+    // The log is what has left the air: the song on air is not in it yet.
+    expect([log.first, log.newest]).toEqual([at(0), at(20 * minute + 26 * second)]);
+
+    // The hours that have started are listed, and the one on air opens.
+    const hours = startedHours(logHours(log), now.getTime());
+    const open = chosenLogHour(hours, undefined, now.getTime());
+    if (open === null) throw new Error("the day has an hour on air");
+    expect(hours.at(-1)).toBe(open);
+    expect(open.startsAt).toBe(at(0));
+    expect(hours.filter((hour) => hour.plays.length > 0)).toEqual([open]);
+    expect([hourSaid(open), hourSaid(hours[0] ?? open)]).toEqual(["11 plays", "Nothing"]);
+    expect(chosenLogHour(hours, hours[0]?.key, now.getTime())).toBe(hours[0] ?? null);
+
+    // Every clip that sounded is a line: a bulletin under its feed's name, a spot under its own.
+    const gaps = gapsOf(log.plays);
+    expect(gaps).toEqual([]);
+    const lines = logRows(open, gaps).map((row) =>
+      row.kind === "gap"
+        ? "nothing"
+        : [
+            wallClock(new Date(row.play.startedAt), zone).time,
+            playTitle(row.play),
+            artistWords(row.play.artists),
+            row.play.playedMs === null ? null : lengthWords(row.play.playedMs),
+            row.play.content,
+          ],
+    );
+    expect(lines).toEqual([
+      [time(0), "Time signal", null, "0:05", "jingle"],
+      [time(5 * second), "News intro", null, "0:05", "jingle"],
+      [time(10 * second), "News", null, "2:52", "news"],
+      [time(3 * minute + 2 * second), "Ads open", null, "0:03", "jingle"],
+      [time(3 * minute + 5 * second), "Bakery spring", null, "0:20", "spot"],
+      [time(3 * minute + 25 * second), "Bike shop open day", null, "0:25", "spot"],
+      [time(3 * minute + 50 * second), "Low Tide", "The Breakwaters", "3:58", "song"],
+      [time(7 * minute + 48 * second), "Dance Hall Sunday", "Rosa and the Regulars", "4:21", "song"],
+      [time(12 * minute + 9 * second), "Northbound", "Callum Reyes", "4:02", "song"],
+      [time(16 * minute + 11 * second), "Salt and Neon", "Mila Verstraete", "4:15", "song"],
+      [time(20 * minute + 26 * second), "Harbour Wall", "The Tidelines", "4:14", "song"],
+    ]);
+    expect(open.plays.map((play) => [play.kind, play.part, play.ending, play.source])).toEqual([
+      ["item", "clip", "complete", "box"],
+      ["item", "intro", "complete", "box"],
+      ["bulletin", "bulletin", "complete", "box"],
+      ...Array.from({ length: 8 }, () => ["item", "clip", "complete", "box"]),
+    ]);
+    // A bulletin is no item of the library; everything else leads to its item.
+    expect(open.plays.map((play) => play.itemId === null)).toEqual([
+      false,
+      false,
+      true,
+      ...Array<boolean>(8).fill(false),
+    ]);
+    expect(open.plays.flatMap((play) => playMarks(play))).toEqual([]);
+    expect(logNotes(open, gaps, zone)).toEqual([]);
+
+    const figures = hourFigures(open.plays);
+    expect(
+      [figures.all, figures.music, figures.ads, figures.bulletins, figures.other].map((sum) => [
+        sum.count,
+        lengthWords(sum.ms),
+      ]),
+    ).toEqual([
+      [11, "24:40"],
+      [5, "20:50"],
+      [2, "0:45"],
+      [1, "2:52"],
+      [3, "0:13"],
+    ]);
+    expect(logParts(log.plays, open).map((part) => part.type)).toEqual([
+      "jingles",
+      "jingles",
+      "news",
+      "jingles",
+      "ads",
+      "ads",
+      ...Array.from({ length: 5 }, () => "music" as const),
+    ]);
+    expect(logParts(log.plays, open).at(-1)).toEqual({
+      from: (20 * minute + 26 * second) / (60 * minute),
+      to: (24 * minute + 40 * second) / (60 * minute),
+      type: "music",
+    });
+    expect(daySaid(log.plays, gaps)).toEqual(["11 plays", "5 songs", "2 spots", "1 bulletin"]);
+
+    // Anyone who sees the station reads its log, and nobody a station they have no role at.
+    expect((await readLog(viewer, scene.orgId, dune.id, today)).plays).toEqual(log.plays);
+    expect((await failure(readLog(viewer, scene.orgId, polder.id, today))).status).toBe(404);
+    expect((await failure(readLog(owner, scene.orgId, dune.id, "yesterday"))).status).toBe(400);
+
+    // A day without plays says why: before the log starts, still to come, or nothing ever aired.
+    const before = await readLog(owner, scene.orgId, dune.id, dayFrom(today, -1));
+    expect([before.plays, before.first]).toEqual([[], at(0)]);
+    expect(emptyLogWords(before, today)).toEqual({
+      title: `The log starts on ${dayWords(today)}`,
+      text: "Nothing was written down before that day.",
+      firstDay: today,
+    });
+    const tomorrow = await readLog(owner, scene.orgId, dune.id, dayFrom(today, 1));
+    expect(tomorrow.plays).toEqual([]);
+    expect(emptyLogWords(tomorrow, today).title).toBe("This day is still to come");
+    const bare = await readLog(owner, scene.orgId, polder.id, today);
+    expect([bare.plays, bare.first, bare.newest]).toEqual([[], null, null]);
+    expect(emptyLogWords(bare, today).title).toBe("Nothing has been on air yet");
   });
 
   // From here on Radio Dune has clients and campaigns: every screen of its hours shows spots.
@@ -4744,6 +4886,45 @@ describe("the web app and the API", () => {
       headers: { cookie: seen.cookies() ?? "" },
     });
     expect(refused.status).toBe(403);
+  });
+
+  test("the play log after the box was off the air: where it has nothing, hour by hour", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    if (programme === null) throw new Error("the box has played an hour");
+    const owner = browser(app, scene.owner).api;
+    const second = 1000;
+    const minute = 60 * second;
+    const hour = 60 * minute;
+    const zone = dune.timezone;
+    const { hourStartsAt } = programme;
+    const now = app.now();
+    const time = (intoHourMs: number): string => wallClock(new Date(hourStartsAt + intoHourMs), zone).time;
+
+    const log = await readLog(owner, scene.orgId, dune.id, todayAt(now, zone));
+    // The last clip the box reported before it fell silent ended at 24:40; it played again two hours on.
+    const gaps = gapsOf(log.plays);
+    const back = 2 * hour + 10 * minute + 30 * second;
+    expect(gaps).toEqual([{ from: hourStartsAt + 24 * minute + 40 * second, to: hourStartsAt + back }]);
+    expect(daySaid(log.plays, gaps)).toEqual(["12 plays", "6 songs", "2 spots", "1 bulletin", "1 gap"]);
+
+    const hours = startedHours(logHours(log), now.getTime());
+    const [first, silent, last] = hours.slice(-3);
+    if (first === undefined || silent === undefined || last === undefined) throw new Error("the day has three hours");
+    expect(chosenLogHour(hours, undefined, now.getTime())).toBe(last);
+    expect([first, silent, last].map(hourSaid)).toEqual(["11 plays", "Nothing", "1 play"]);
+    const nothing = `Nothing is in the log from ${time(24 * minute + 40 * second)} to ${time(back)} (1:45:50).`;
+    expect([first, silent, last].map((one) => logNotes(one, gaps, zone))).toEqual([[nothing], [nothing], [nothing]]);
+    const said = (one: typeof last) =>
+      logRows(one, gaps).map((row) => (row.kind === "gap" ? "nothing" : playTitle(row.play)));
+    expect(said(first).slice(-2)).toEqual(["Harbour Wall", "nothing"]);
+    expect(said(silent)).toEqual(["nothing"]);
+    // What the box played when it was back is a song of its emergency list, which names no entry of the plan.
+    expect(said(last)).toEqual(["nothing", "Ferris Wheel Summer"]);
+    expect(logParts(log.plays, silent)).toEqual([]);
+    expect(logParts(log.plays, last)).toEqual([
+      { from: (10 * minute + 30 * second) / hour, to: 12 / 60, type: "music" },
+    ]);
   });
 
   test("nothing became a 500", () => {
