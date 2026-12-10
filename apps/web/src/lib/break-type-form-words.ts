@@ -126,7 +126,7 @@ export function spanOf(text: string): number | null {
 }
 
 /** A length that still reads as the page showed it keeps its milliseconds; any other is what was typed. */
-const spanKept = (text: string, was: number | null | undefined): number | null =>
+export const spanKept = (text: string, was: number | null | undefined): number | null =>
   was !== null && was !== undefined && text.trim() === lengthWords(was) ? was : spanOf(text);
 
 /** The most spots as it is typed: a whole number from 1 to 100; null for anything else. */

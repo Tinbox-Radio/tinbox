@@ -27,6 +27,7 @@ import {
   readRecipients,
   writeRecipients,
 } from "./monitoring.ts";
+import { changeFeed, makeFeed, readFeeds } from "./feeds.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
@@ -57,6 +58,18 @@ import {
   typedBreakTypeOf,
   withPosition,
 } from "../lib/break-type-form-words.ts";
+import {
+  awayFeedWords,
+  blankFeed,
+  clocksWith,
+  feedChange,
+  feedProblems,
+  feedRefusedWords,
+  newFeedOf,
+  passwordStanding,
+  typedFeedOf,
+  type TypedFeed,
+} from "../lib/feed-form-words.ts";
 import {
   breakColumns,
   breakHeading,
@@ -2400,6 +2413,203 @@ describe("the web app and the API", () => {
     await changeBreakType(...at, made.id, { archived: true });
   });
 
+  test("a feed made, changed, put away and brought back by who programmes the station; its password never comes back", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    programme ??= await addProgramme(app, scene);
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const at = [owner, scene.orgId, polder.id] as const;
+    expect(await readFeeds(...at)).toEqual([]);
+
+    // A tune is an item of the library, found as the form's picker finds it.
+    const [open] = (await readItems(owner, scene.orgId, pickerAsked("Ads open"))).items;
+    if (!open) throw new Error("the scene has an opening tune");
+    const tune = tuneOf(open);
+    const tunes = { opens: tune, closes: null, instead: tune };
+
+    // A new feed is sent whole, as the form reads it: the traffic, read from an agency's server.
+    const typed: TypedFeed = {
+      ...blankFeed(),
+      name: " Traffic ",
+      kind: "other",
+      usual: "1:00",
+      opens: tune,
+      from: "ftp",
+      server: "FTP.Traffic.test",
+      file: "radio/traffic.mp3",
+      account: "polder",
+      password: "not a real one",
+      every: "10",
+      fresh: "max_age",
+      maxAge: "45",
+      lead: "5",
+      without: "item",
+      instead: tune,
+    };
+    expect(feedProblems(typed)).toEqual({});
+    const body = newFeedOf(typed);
+    if (body === null) throw new Error("the form can be read");
+    const server = {
+      kind: "ftp",
+      host: "ftp.traffic.test",
+      port: 21,
+      path: "radio/traffic.mp3",
+      username: "polder",
+      secure: false,
+    } as const;
+    const made = await makeFeed(...at, body);
+    expect(made).toEqual({
+      id: made.id,
+      name: "Traffic",
+      kind: "other",
+      expectedMs: 60_000,
+      introItemId: open.id,
+      outroItemId: null,
+      source: server,
+      hasPassword: true,
+      checkEveryMin: 10,
+      freshRule: "max_age",
+      maxAgeMin: 45,
+      leadMin: 5,
+      fallback: "item",
+      fallbackItemId: open.id,
+      archived: false,
+    });
+    // The password went in, and nothing gives it back.
+    expect(JSON.stringify(made)).not.toContain("not a real one");
+    expect(JSON.stringify(await readFeeds(...at))).not.toContain("not a real one");
+
+    // The form that opens on it says what was typed, without the password, and sends nothing as it stands.
+    const opened = typedFeedOf(made, tunes);
+    expect(opened).toMatchObject({
+      name: "Traffic",
+      usual: "1:00",
+      from: "ftp",
+      server: "ftp.traffic.test",
+      port: "21",
+      account: "polder",
+      password: "",
+      every: "10",
+      maxAge: "45",
+      lead: "5",
+    });
+    expect(feedChange(made, opened)).toBeNull();
+    expect(passwordStanding(made, opened)).toBe("kept");
+    // The Bulletins page lists it. No clock has it, so no airing is planned.
+    const listed = await readBulletins(...at);
+    expect(listed.feeds.map((feed) => [feed.name, feed.sourceKind, feed.next])).toEqual([["Traffic", "ftp", null]]);
+
+    // A name the station has is the API's to say, at the name; an item that is not in the library too.
+    const taken = await failure(makeFeed(...at, { ...body, name: "traffic" }));
+    expect([taken.status, nameRefused(taken)]).toEqual([409, "This name is in use already at this station."]);
+    const stray = await failure(
+      makeFeed(...at, { ...body, name: "Elsewhere", fallbackItemId: "itm_00000000000000000000000000" }),
+    );
+    expect(issueWords(stray, "")).toBe("Names something that does not exist at this station.");
+    // What the form refuses, the API refuses too, and its words land at the same field.
+    expect(feedProblems({ ...typed, server: "ftp://traffic.test" }).server).toBeDefined();
+    const noName = await failure(
+      makeFeed(...at, {
+        ...body,
+        name: "No server",
+        source: { ...server, host: "ftp://x" },
+      }),
+    );
+    expect(feedRefusedWords(noName).server).toBe("Must be the server's name, such as ftp.example.com.");
+    const inTheClear = { kind: "http", url: "http://files.traffic.test/now.mp3", username: "polder" } as const;
+    expect(feedProblems({ ...typed, from: "http", address: inTheClear.url }).address).toBeDefined();
+    const clear = await failure(makeFeed(...at, { ...body, name: "In the clear", source: inTheClear }));
+    expect(feedRefusedWords(clear).account).toBe("A name and password need an https:// address.");
+    const forNobody = await failure(makeFeed(...at, { ...body, name: "Sent in", source: { kind: "upload" } }));
+    expect(feedRefusedWords(forNobody).password).toBe("A feed that people upload to has no password.");
+    expect((await readFeeds(...at)).map((feed) => feed.name)).toEqual(["Traffic"]);
+
+    // A change sends only what differs. Another file on the same server keeps the password.
+    const change = feedChange(made, { ...opened, file: "radio/traffic-short.mp3", usual: "1:30", lead: "10" });
+    expect(change).toEqual({
+      expectedMs: 90_000,
+      source: { ...server, path: "radio/traffic-short.mp3" },
+      leadMin: 10,
+    });
+    if (change === null) throw new Error("the form differs");
+    let saved = await changeFeed(...at, made.id, change);
+    expect(saved).toMatchObject({ expectedMs: 90_000, leadMin: 10, hasPassword: true, maxAgeMin: 45 });
+
+    // Another server is another place: the form says the password is not sent there, and the API forgets it.
+    const moved = { ...typedFeedOf(saved, tunes), server: "ftp.other.test" };
+    expect(passwordStanding(saved, moved)).toBe("dropped");
+    saved = await changeFeed(...at, made.id, feedChange(saved, moved) ?? {});
+    expect(saved).toMatchObject({ source: { host: "ftp.other.test" }, hasPassword: false });
+    // Typed anew it is kept again; forgotten when asked.
+    saved = await changeFeed(
+      ...at,
+      made.id,
+      feedChange(saved, { ...typedFeedOf(saved, tunes), password: "another" }) ?? {},
+    );
+    expect(saved.hasPassword).toBe(true);
+    const forget = feedChange(saved, { ...typedFeedOf(saved, tunes), forget: true });
+    expect(forget).toEqual({ password: null });
+    saved = await changeFeed(...at, made.id, forget ?? {});
+    expect(saved.hasPassword).toBe(false);
+
+    // From now on people send it in: what belonged to the source and to the rules left behind goes.
+    const sentIn = feedChange(saved, { ...typedFeedOf(saved, tunes), from: "upload", fresh: "any", without: "skip" });
+    expect(sentIn).toEqual({
+      source: { kind: "upload" },
+      freshRule: "any",
+      maxAgeMin: null,
+      fallback: "skip",
+      fallbackItemId: null,
+    });
+    saved = await changeFeed(...at, made.id, sentIn ?? {});
+    expect(saved).toMatchObject({
+      source: { kind: "upload" },
+      maxAgeMin: null,
+      fallbackItemId: null,
+      checkEveryMin: 10,
+    });
+    expect(feedChange(saved, typedFeedOf(saved, { ...tunes, instead: null }))).toBeNull();
+
+    // Put away and brought back, each after a question that says what stops and which clocks have it.
+    const clocks = (await readProgramme(...at)).clocks;
+    expect(
+      awayFeedWords(
+        { name: saved.name, archived: false, fetched: false, standsIn: false },
+        clocksWith(clocks, made.id),
+      ),
+    ).toMatchObject({
+      question: 'Put "Traffic" away?',
+      said: "Its bulletins no longer go to the box, and none can be sent in. No clock has it.",
+    });
+    expect((await changeFeed(...at, made.id, { archived: true })).archived).toBe(true);
+    // It leaves the Bulletins page, and stays among the feeds to set up.
+    expect((await readBulletins(...at)).feeds).toEqual([]);
+    expect((await readFeeds(...at)).map((feed) => [feed.name, feed.archived])).toEqual([["Traffic", true]]);
+    expect((await changeFeed(...at, made.id, { archived: false })).archived).toBe(false);
+    expect((await readBulletins(...at)).feeds.map((feed) => feed.name)).toEqual(["Traffic"]);
+
+    // The first station's news is in a clock: the question names it.
+    const [news] = await readFeeds(owner, scene.orgId, dune.id);
+    if (!news) throw new Error("the first station has the news");
+    const having = clocksWith((await readProgramme(owner, scene.orgId, dune.id)).clocks, news.id);
+    expect(having).toEqual(["Daytime"]);
+    expect(awayFeedWords({ name: news.name, archived: false, fetched: false, standsIn: false }, having).said).toBe(
+      'Its bulletins no longer go to the box, and none can be sent in. "Daytime" still has it: its place in an hour is planned all the same and plays nothing. Take it out of the clock as well.',
+    );
+
+    // Who only looks changes nothing; at a station they have no role at, it does not exist.
+    expect((await failure(makeFeed(viewer, scene.orgId, dune.id, body))).status).toBe(403);
+    expect((await failure(changeFeed(viewer, scene.orgId, dune.id, news.id, { archived: true }))).status).toBe(403);
+    expect((await failure(makeFeed(viewer, scene.orgId, polder.id, body))).status).toBe(404);
+    expect((await failure(readFeeds(viewer, scene.orgId, polder.id))).status).toBe(404);
+    expect((await failure(changeFeed(...at, "fed_00000000000000000000000000", { name: "Nobody's" }))).status).toBe(404);
+
+    // The second station keeps it put away: no clock has it, and nothing of it plays.
+    await changeFeed(...at, made.id, { archived: true });
+  });
+
   test("a station's boxes set up: a code that enrols one machine, once; which box is on air; access taken away", async () => {
     const [dune, polder] = scene.stations;
     if (!dune || !polder) throw new Error("the scene has two stations");
@@ -2978,6 +3188,15 @@ describe("the web app and the API", () => {
     });
     // Where it is read from is programming: this answer does not say.
     expect(JSON.stringify(waiting)).not.toContain("radiodune.test");
+    // Who programmes the station is told, to change it. A viewer's answer names the kind alone:
+    // not an answer the form reads, and the page never asks it for them.
+    const setUp = await readFeeds(owner, ...at(dune.id));
+    expect(setUp.find((feed) => feed.id === feeds.weatherId)?.source).toEqual({
+      kind: "http",
+      url: "https://weather.radiodune.test/today.mp3",
+      username: null,
+    });
+    expect((await failure(readFeeds(viewer, ...at(dune.id)))).code).toBe("unreadable_reply");
     expect(ruleLines(weather).map((line) => line.said)).toEqual([
       "Tinbox reads it from a web address",
       "What came in at most 2 h before it airs",

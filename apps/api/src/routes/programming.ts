@@ -53,10 +53,11 @@ import {
   updateFeed,
   writeRules,
   writeWeek,
+  type FeedJson,
 } from "../services/programming.ts";
 import { poolView, programmeView } from "../services/programme-view.ts";
 import { loadProgramme } from "../services/programme.ts";
-import { replanAds, syncBreaksFrom } from "../services/schedule.ts";
+import { replanAds, syncBreaksFrom, syncFeedEntries } from "../services/schedule.ts";
 
 /** What a change did, for the audit trail and the reply. */
 interface Done<T> {
@@ -87,6 +88,12 @@ async function afterBreaksMoved(
     await syncBreaksFrom(tx, orgId, station.id, await loadProgramme(tx, orgId, station.id), now);
   }
 }
+
+/** Is a bulletin of the feed planned with another length than it was? Its usual length and its tunes say. */
+const plansAnotherLength = (before: FeedJson, after: FeedJson): boolean =>
+  before.expectedMs !== after.expectedMs ||
+  before.introItemId !== after.introItemId ||
+  before.outroItemId !== after.outroItemId;
 
 /**
  * Runs one change to a station's programming in a transaction with its audit entry. A name that
@@ -223,6 +230,10 @@ export const programmingRoutes = (deps: AppDeps) =>
       const saved = await change(deps, c, "feed.update", async (tx, orgId, stationId) => {
         const done = await updateFeed(tx, orgId, stationId, feedId, body, deps.now(), deps.bulletins.secrets);
         if (done && "issues" in done) throw invalid(done.issues);
+        if (done && plansAnotherLength(done.before, done.after)) {
+          // The hours to come were planned with the length the feed had: they take the new one.
+          await syncFeedEntries(tx, orgId, stationId, feedId, await loadProgramme(tx, orgId, stationId), deps.now());
+        }
         return done && { entityId: feedId, ...done, value: done.after };
       });
       return c.json(saved);

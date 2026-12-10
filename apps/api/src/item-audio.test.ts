@@ -105,6 +105,7 @@ describe("audio sent in for an item of the library", () => {
   let waiting: string;
   let loose: string;
   let inTheHour: string;
+  let hits: string;
 
   const library = (person: Person) => ({
     get: (path: string) => api.call("GET", `/api/orgs/${org.orgId}/library${path}`, { cookie: person.cookie }),
@@ -179,7 +180,7 @@ describe("audio sent in for an item of the library", () => {
     viewer = await api.newMember(org, "viewer@quay.test", [{ stationId: main, role: "viewer" }]);
     stranger = (await api.newOrg("elsewhere")).owner;
 
-    const hits = made(await library(org.owner).send("POST", "/categories", { name: "Hits" }));
+    hits = made(await library(org.owner).send("POST", "/categories", { name: "Hits" }));
     songs = [];
     for (let index = 0; index < 6; index++) {
       songs.push(
@@ -482,6 +483,43 @@ describe("audio sent in for an item of the library", () => {
       // A break without spots does not play, tune or not.
       expect(await plannedBreakMs(day(1), 12)).toBe(0);
       expect(laidOutWithoutGaps(await hourOf(day(1), 10))).toBe(true);
+    });
+
+    test("other cue points for the tune that opens a bulletin: the hours to come take the feed's length", async () => {
+      const programming = async (path: string, body: unknown): Promise<string> =>
+        made(await station(org.owner).send("POST", path, body));
+      const news = await programming("/feeds", {
+        name: "News",
+        kind: "news",
+        expectedMs: MINUTE,
+        introItemId: adsOpen,
+      });
+      const clock = await programming("/clocks", {
+        name: "With the news",
+        elements: [
+          { kind: "bulletin", feedId: news, start: { kind: "fixed", offsetMs: 0 } },
+          ...Array.from({ length: 25 }, () => ({ kind: "category", categoryIds: [hits] })),
+        ],
+      });
+      const template = await programming("/day-templates", {
+        name: "News day",
+        hours: Array.from({ length: 24 }, () => clock),
+      });
+      const special = await station(org.owner).send("PUT", `/special-days/${day(3)}`, { templateId: template });
+      expect(special.status).toBe(200);
+      const generated = await station(org.owner).send("POST", "/schedule/generate", {
+        from: day(3),
+        allowMissingAudio: true,
+      });
+      expect(generated.status).toBe(200);
+      const bulletinMs = async (): Promise<number | undefined> =>
+        (await hourOf(day(3), 12)).entries.find((entry) => entry.kind === "bulletin")?.durationMs;
+      expect(await bulletinMs()).toBe(8 * SECOND + MINUTE);
+
+      const cues = { outMs: 6 * SECOND };
+      expect((await library(programmer).send("PATCH", `/items/${adsOpen}`, { cues })).status).toBe(200);
+      expect(await bulletinMs()).toBe(6 * SECOND + MINUTE);
+      expect(laidOutWithoutGaps(await hourOf(day(3), 12))).toBe(true);
     });
 
     test("a change that leaves the item's time on air as it was touches no hour", async () => {

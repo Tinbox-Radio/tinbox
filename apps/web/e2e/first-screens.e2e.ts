@@ -4236,6 +4236,8 @@ test("bulletins: how each feed stands, a source read when asked, and a bulletin 
   await expect(heading(page, "Bulletins")).toBeVisible();
   await expect(page.getByText("This station has no feeds yet")).toBeVisible();
   await expect(feedsOfStation(page)).toHaveCount(0);
+  // Who programmes the station makes its first feed from here.
+  await expect(page.getByRole("button", { name: "New feed" })).toBeVisible();
   await shot(page, "bulletins-empty-light");
 });
 
@@ -4257,12 +4259,204 @@ test("bulletins: who does not edit them reads how the feeds stand, and sends not
   await expect(theSource(page).getByRole("button", { name: "Read it now" })).toHaveCount(0);
   await expect(sendingIn(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send it in" })).toHaveCount(0);
+  // A feed is not theirs to make, change or put away either.
+  await expect(page.getByRole("button", { name: /^(New feed|Change|Put away|Bring)/ })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1800 });
   await shot(page, "bulletins-viewer-light");
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // A feed the station does not have is not found by its address either: the first one shows.
   await page.goto(`/o/${scene.org.slug}/s/dune/bulletins?feed=fed_00000000000000000000000000`);
+  await expect(theFeed(page, "News")).toBeVisible();
+});
+
+/** A field by its whole label: "Name" is not "Name to sign in with". */
+const field = (within: Locator, label: string) => within.getByLabel(label, { exact: true });
+
+test("bulletins: a feed is made with where its bulletins come from, changed, put away and brought back, by who programmes the station", async ({
+  page,
+}) => {
+  await page.goto(`/o/${scene.org.slug}/s/polder/bulletins`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(page.getByText("This station has no feeds yet")).toBeVisible();
+  await page.getByRole("button", { name: "New feed" }).click();
+  const form = page.getByRole("form", { name: "New feed" });
+  const make = form.getByRole("button", { name: "Make the feed" });
+
+  // Sent empty, the form says what it lacks at its fields, and nothing is made.
+  await make.click();
+  await expect(form.getByRole("alert")).toHaveText([
+    "Give the feed a name.",
+    "Give a length as minutes and seconds, such as 3:00, or minutes alone. At most an hour.",
+  ]);
+  await field(form, "Name").fill("Traffic");
+  await field(form, "Kind").selectOption({ label: "Other" });
+  await field(form, "A bulletin usually takes").fill("1:00");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  // The tune a bulletin opens with is found by searching the library.
+  await search(form, "Opens with").fill("ads open");
+  const found = form.getByRole("list", { name: "Opens with: what the search found" }).getByRole("button");
+  await expect(found).toHaveCount(1);
+  await found.click();
+  await expect(form).toContainText("Jingle · 0:03");
+
+  // People send a feed's bulletins in unless the form says where Tinbox reads them. A source
+  // has fields of its own, and what shows to be wrong with them is said before anything is sent.
+  await expect(field(form, "Comes from")).toHaveValue("upload");
+  await expect(field(form, "Server")).toHaveCount(0);
+  await field(form, "Comes from").selectOption({ label: "Tinbox reads it from an FTP server" });
+  await field(form, "Server").fill("ftp://traffic.test/radio");
+  await make.click();
+  await expect(form.getByRole("alert")).toHaveText([
+    "Give the server's name, such as ftp.example.com, without ftp:// and without a path.",
+    "Give the file on the server, such as news/latest.mp3.",
+  ]);
+  await field(form, "Server").fill("ftp.traffic.test");
+  await expect(field(form, "Port")).toHaveValue("21");
+  await field(form, "File on the server").fill("radio/traffic.mp3");
+  await field(form, "Name to sign in with").fill("polder");
+  // A password is typed unseen.
+  await expect(field(form, "Password")).toHaveAttribute("type", "password");
+  await field(form, "Password").fill("not a real one");
+  await field(form, "Read every, in minutes").fill("90");
+  await expect(form).toContainText("1 h 30 min. Tinbox takes a bulletin in when the file has changed.");
+  await field(form, "Read every, in minutes").fill("10");
+
+  // When a bulletin is good to air, and what plays without one: an item, which has to be chosen.
+  await field(form, "Counts as fresh").selectOption({ label: "What came in not too long before it airs" });
+  await field(form, "Fresh for, in minutes").fill("45");
+  await field(form, "Has to be in, minutes before it airs").fill("5");
+  await field(form, "Without a fresh one").selectOption({ label: "An item of the library plays instead" });
+  await make.click();
+  await expect(form.getByRole("alert")).toHaveText(["Choose the item that plays instead."]);
+  await search(form, "Plays instead").fill("ads close");
+  const instead = form.getByRole("list", { name: "Plays instead: what the search found" }).getByRole("button");
+  await expect(instead).toHaveCount(1);
+  await instead.click();
+  // Nobody sent the audio of that one: the form says what follows.
+  await expect(form).toContainText("It will not play as it is: no audio is stored for it. The slot is then skipped.");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await shot(page, "feed-new-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await make.click();
+  await expect(form).toHaveCount(0);
+
+  // The page opens on the feed that was made. It says what the feed goes by, never where from.
+  await expect(page).toHaveURL(/\/s\/polder\/bulletins\?feed=fed_[0-9a-z]+$/);
+  const traffic = theFeed(page, "Traffic");
+  await expect(feedInList(page, "Traffic")).toContainText("Other · not planned");
+  await expect(traffic).toContainText("Tinbox reads it from an FTP server");
+  await expect(traffic).toContainText("What came in at most 45 min before it airs");
+  await expect(traffic).toContainText("5 min before it airs");
+  await expect(traffic).toContainText("An item of the library plays instead: Ads close");
+  await expect(page.getByText("ftp.traffic.test")).toHaveCount(0);
+  await expect(theSource(page)).toContainText("The source has not been read yet.");
+
+  // The form to change it opens with what was saved, and without the password: Tinbox keeps it
+  // and never shows it. Saved as it is, it sends nothing and closes.
+  await traffic.getByRole("button", { name: "Change", exact: true }).click();
+  const change = page.getByRole("form", { name: "Change Traffic" });
+  await expect(field(change, "Name")).toHaveValue("Traffic");
+  await expect(field(change, "Kind")).toHaveValue("other");
+  await expect(field(change, "A bulletin usually takes")).toHaveValue("1:00");
+  await expect(field(change, "Comes from")).toHaveValue("ftp");
+  await expect(field(change, "Server")).toHaveValue("ftp.traffic.test");
+  await expect(field(change, "File on the server")).toHaveValue("radio/traffic.mp3");
+  await expect(field(change, "Name to sign in with")).toHaveValue("polder");
+  await expect(field(change, "Password")).toHaveValue("");
+  await expect(change).toContainText("A password is kept. Leave this empty to keep it. Tinbox never shows it.");
+  await expect(field(change, "Read every, in minutes")).toHaveValue("10");
+  await expect(field(change, "Fresh for, in minutes")).toHaveValue("45");
+  await expect(change).toContainText("Ads open");
+  await expect(change).toContainText("Ads close");
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+
+  // Another server is another place: the password that is kept is not sent there, and the form
+  // says so before anything is saved. Back at its own server it is kept, and can be forgotten.
+  await traffic.getByRole("button", { name: "Change", exact: true }).click();
+  await field(change, "Server").fill("ftp.other.test");
+  await expect(change).toContainText(
+    "The password that is kept was given for another server or name and is not sent to this one.",
+  );
+  await expect(change).toContainText("Tinbox starts over with this source");
+  await expect(field(change, "Forget the password that is kept")).toHaveCount(0);
+  await field(change, "Server").fill("ftp.traffic.test");
+  await expect(change).not.toContainText("Tinbox starts over with this source");
+  await expect(field(change, "Forget the password that is kept")).not.toBeChecked();
+  // Another name, a longer bulletin, and the last bulletin instead of an item.
+  await field(change, "Name").fill("Traffic news");
+  await field(change, "A bulletin usually takes").fill("1:30");
+  await field(change, "Without a fresh one").selectOption({ label: "The last bulletin plays, however old" });
+  await expect(change).not.toContainText("Ads close");
+  await expect(change).toContainText("A bulletin's place in the hours to come takes the feed's length as it is saved");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "feed-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "feed-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+  const news = theFeed(page, "Traffic news");
+  await expect(feedInList(page, "Traffic news")).toBeVisible();
+  await expect(news).toContainText("The last bulletin plays, however old");
+  await expect(news).not.toContainText("Ads close");
+
+  // Put away after a question that says what stops; left alone, nothing happens.
+  await news.getByRole("button", { name: "Put away" }).click();
+  const asked = page.getByRole("region", { name: 'Put "Traffic news" away?' });
+  await expect(asked).toContainText(
+    "Tinbox stops reading its source, and its bulletins no longer go to the box. No clock has it.",
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "feed-away-light");
+  await asked.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(asked).toHaveCount(0);
+  await expect(news).toBeVisible();
+  await news.getByRole("button", { name: "Put away" }).click();
+  await asked.getByRole("button", { name: "Put it away" }).click();
+  // It leaves the page, and stands among the feeds that are put away for who may bring it back.
+  await expect(page.getByText("This station has no feeds yet")).toBeVisible();
+  const away = page.getByRole("region", { name: "Feeds that are put away" });
+  await expect(away.getByRole("listitem")).toHaveText([/^Traffic newsOther/]);
+  await away.getByRole("button", { name: "Bring Traffic news back" }).click();
+  const back = page.getByRole("region", { name: 'Bring "Traffic news" back?' });
+  await expect(back).toContainText("Tinbox reads its source again, and its bulletins go to the box again.");
+  await back.getByRole("button", { name: "Bring it back" }).click();
+  await expect(feedInList(page, "Traffic news")).toBeVisible();
+  await expect(away).toHaveCount(0);
+  // Put away again: the station ends as it began, with no feed in use.
+  await news.getByRole("button", { name: "Put away" }).click();
+  await asked.getByRole("button", { name: "Put it away" }).click();
+  await expect(away.getByRole("listitem")).toHaveCount(1);
+
+  // At Radio Dune a clock has the weather: the question names it. Nothing is put away there.
+  await page.goto(`/o/${scene.org.slug}/s/dune/bulletins`);
+  await feedInList(page, "Weather").click();
+  const weather = theFeed(page, "Weather");
+  await weather.getByRole("button", { name: "Put away" }).click();
+  const weatherAway = page.getByRole("region", { name: 'Put "Weather" away?' });
+  await expect(weatherAway).toContainText(
+    '"Daytime" still has it: its place in an hour is planned all the same and plays nothing. Take it out of the clock as well.',
+  );
+  await weatherAway.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(weatherAway).toHaveCount(0);
+  // Who programmes the station is shown where the weather is read from, in the form that changes it.
+  await weather.getByRole("button", { name: "Change", exact: true }).click();
+  const changeWeather = page.getByRole("form", { name: "Change Weather" });
+  await expect(field(changeWeather, "Web address")).toHaveValue("https://weather.radiodune.test/today.mp3");
+  await expect(field(changeWeather, "Name to sign in with")).toHaveValue("");
+  // An open address asks for no password.
+  await expect(field(changeWeather, "Password")).toHaveCount(0);
+  await expect(field(changeWeather, "Fresh for, in minutes")).toHaveValue("120");
+  await expect(changeWeather).toContainText("2 h. Counted from when Tinbox had it until it airs.");
+  // Choosing another feed leaves the form, and nothing is changed.
+  await feedInList(page, "News").click();
+  await expect(changeWeather).toHaveCount(0);
   await expect(theFeed(page, "News")).toBeVisible();
 });
 

@@ -3,6 +3,7 @@ import { readFill, readProof, type ProofAsked } from "../api/ad-reports.ts";
 import { readAdsBook, readBreaks, readBreaksFrom } from "../api/ads.ts";
 import { readBulletins, readEditions } from "../api/bulletins.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
+import { readFeeds } from "../api/feeds.ts";
 import { readInvitation } from "../api/invitations.ts";
 import {
   readAttributes,
@@ -324,6 +325,17 @@ export const editionsQuery = (api: Api, orgId: string, stationId: string, feedId
     queryKey: [...bulletinsKey(orgId, stationId), "editions", feedId] as const,
     queryFn: ({ signal }) => readEditions(api, orgId, stationId, feedId, { signal }),
     refetchInterval: BULLETINS_EVERY_MS,
+  });
+
+/**
+ * The station's feeds as things to set up, also the ones put away, with where each source is
+ * read from. That is programming: only who may change the feeds asks. A change to the station's
+ * programme asks it again, as everything under the station's key.
+ */
+export const feedsQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "feeds"] as const,
+    queryFn: ({ signal }) => readFeeds(api, orgId, stationId, { signal }),
   });
 
 /** Everything read of an organisation's library starts with this key. */

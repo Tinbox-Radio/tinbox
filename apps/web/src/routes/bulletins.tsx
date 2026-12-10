@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { Link, createRoute } from "@tanstack/react-router";
+import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { Link, createRoute, useNavigate } from "@tanstack/react-router";
 import {
   Alert,
   Badge,
@@ -28,9 +28,19 @@ import {
   type Edition,
   type Feed,
 } from "../api/bulletins.ts";
+import { changeFeed, type FeedSettings } from "../api/feeds.ts";
 import type { Station } from "../api/orgs.ts";
 import { useApi } from "../app/context.tsx";
-import { bulletinsKey, bulletinsQuery, editionsQuery, itemQuery, monitoringQuery } from "../app/queries.ts";
+import {
+  bulletinsKey,
+  bulletinsQuery,
+  editionsQuery,
+  feedsQuery,
+  itemQuery,
+  monitoringQuery,
+  programmeQuery,
+} from "../app/queries.ts";
+import { tuneOf } from "../lib/break-type-form-words.ts";
 import {
   EDIT_BULLETINS,
   airingWords,
@@ -55,12 +65,16 @@ import {
   sentWords,
   standingWords,
 } from "../lib/bulletin-words.ts";
+import { awayFeedWords, clocksWith, type FeedTunes } from "../lib/feed-form-words.ts";
 import { faultWords } from "../lib/library-words.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
 import { alertsAbout } from "../lib/system-words.ts";
 import { errorWords, levelWords } from "../lib/words.ts";
+import { EDIT_CLOCKS, useProgrammeChanged } from "./clock-form.tsx";
+import { FeedEditor } from "./feed-form.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { Ask } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
@@ -73,8 +87,13 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  * source read now where Tinbox reads one. The API judges everything: what is good to air, how
  * an airing stands, what a file holds. The screen says it (`src/lib/bulletin-words.ts`) on the
  * API's own clock (`now` of its answer), and asks again every half minute: a deadline passes
- * and a source brings a bulletin without anybody touching the page. A feed's own settings
- * (its source, its rules) are programming, and are read here, not changed.
+ * and a source brings a bulletin without anybody touching the page.
+ *
+ * A feed's own settings (its length and tunes, its source, its rules) are programming: who holds
+ * `programming.edit` makes a feed, changes one (`src/routes/feed-form.tsx`), puts it away and
+ * brings it back. Only for them the feeds are also asked as things to set up (`feedsQuery`),
+ * with where each source is read from and with the feeds that are put away; everybody else
+ * reads what a feed goes by and never where it comes from.
  */
 const Search = z.object({ feed: z.string().optional().catch(undefined) });
 
@@ -124,8 +143,26 @@ function BulletinsScreen() {
   );
 }
 
+/** What is open besides the feed itself, for who programmes the station: one form or question at a time. */
+type Open = { what: "new" } | { what: "change" } | { what: "away" } | { what: "back"; id: string };
+
+/** What who programmes the station may do to its feeds. */
+interface Editing {
+  /** The feeds as things to set up, also the ones put away. */
+  settings: UseQueryResult<FeedSettings[]>;
+  open: Open | null;
+  onOpen: (open: Open | null) => void;
+}
+
 /** The station's feeds, and the one of them that is open. */
 function Feeds({ station, told, wanted }: { station: Station; told: Bulletins; wanted: string | undefined }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const navigate = useNavigate();
+  const params = stationRoute.useParams();
+  const may = station.permissions.includes(EDIT_CLOCKS);
+  // Where a source is read from is for those who set it up: nobody else asks.
+  const settings = useQuery({ ...feedsQuery(api, home.org.id, station.id), enabled: may });
   // Without a feed in the address the page opens on the one that needs somebody, and stays with
   // it: which one that is changes under the eyes of who is dealing with it. A feed that is chosen
   // is in the address, and the page forgets where it opened.
@@ -133,23 +170,165 @@ function Feeds({ station, told, wanted }: { station: Station; told: Bulletins; w
   const chosen = chosenFeed(told.feeds, wanted ?? opened ?? undefined);
   const held = wanted === undefined ? (chosen?.feedId ?? null) : null;
   if (held !== opened) setOpened(held);
+  // A form or a question belongs to the feed the page showed when it opened: choosing another
+  // feed leaves it.
+  const at = chosen?.feedId ?? null;
+  const [form, setForm] = useState<{ at: string | null; open: Open } | null>(null);
+  const open = may && form !== null && form.at === at ? form.open : null;
+  const editing: Editing | null = may
+    ? { settings, open, onOpen: (next) => setForm(next === null ? null : { at, open: next }) }
+    : null;
+  const newFeed = open?.what === "new" && (
+    <Panel title="New feed" padded={false} className="min-w-0" aria-label="New feed">
+      <FeedEditor
+        stationId={station.id}
+        onDone={(made) => {
+          setForm(null);
+          // The feed that was made is the one to look at.
+          if (made !== undefined) void navigate({ to: BULLETINS, params, search: { feed: made } });
+        }}
+      />
+    </Panel>
+  );
   if (chosen === null) {
     return (
-      <Panel>
-        <EmptyState title="This station has no feeds yet">
-          A feed is what a clock plays the newest of: the news, the weather, the traffic. Its bulletins are sent in
-          here, or Tinbox reads them from where they are published. Feeds come in with the import from the system the
-          station ran on.
-        </EmptyState>
-      </Panel>
+      <div className="flex flex-col gap-4">
+        {newFeed || (
+          <Panel>
+            <EmptyState
+              title="This station has no feeds yet"
+              action={
+                editing !== null ? (
+                  <Button variant="primary" onClick={() => editing.onOpen({ what: "new" })}>
+                    New feed
+                  </Button>
+                ) : undefined
+              }
+            >
+              A feed is what a clock plays the newest of: the news, the weather, the traffic. Its bulletins are sent in
+              here, or Tinbox reads them from where they are published. Feeds come in with the import from the system
+              the station ran on{editing !== null ? ", or are made here." : "."}
+            </EmptyState>
+          </Panel>
+        )}
+        {editing !== null && <PutAway station={station} editing={editing} />}
+      </div>
     );
   }
   const now = new Date(told.now);
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-      <FeedList station={station} feeds={told.feeds} chosen={chosen.feedId} now={now} />
-      <OneFeed key={chosen.feedId} station={station} feed={chosen} now={now} />
+      <div className="flex min-w-0 flex-col gap-4">
+        <FeedList station={station} feeds={told.feeds} chosen={chosen.feedId} now={now} editing={editing} />
+        {editing !== null && <PutAway station={station} editing={editing} />}
+      </div>
+      {newFeed ||
+        (editing !== null && open?.what === "change" ? (
+          <ChangeFeed station={station} feed={chosen} editing={editing} />
+        ) : (
+          <OneFeed key={chosen.feedId} station={station} feed={chosen} now={now} editing={editing} />
+        ))}
     </div>
+  );
+}
+
+/** The form that changes a feed, once its settings and the items it names are read. */
+function ChangeFeed({ station, feed, editing }: { station: Station; feed: Feed; editing: Editing }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const settings = editing.settings.data?.find((one) => one.id === feed.feedId);
+  const ids = [settings?.introItemId ?? null, settings?.outroItemId ?? null, settings?.fallbackItemId ?? null];
+  // The form shows each item by its title: the library tells them, one question an item.
+  const items = useQueries({
+    queries: ids.map((itemId) => ({ ...itemQuery(api, home.org.id, itemId ?? ""), enabled: itemId !== null })),
+  });
+  const failed = editing.settings.error ?? items.find((item) => item.isError)?.error ?? null;
+  const read =
+    settings !== undefined && ids.every((itemId, index) => itemId === null || items[index]?.data !== undefined);
+  const [opens, closes, instead] = items.map((item, index) =>
+    ids[index] === null || item.data === undefined ? null : tuneOf(item.data),
+  );
+  const tunes: FeedTunes = { opens: opens ?? null, closes: closes ?? null, instead: instead ?? null };
+  return (
+    <Panel title={`Change ${feed.name}`} padded={false} className="min-w-0" aria-label={`Change ${feed.name}`}>
+      {settings !== undefined && read ? (
+        <FeedEditor
+          key={feed.feedId}
+          stationId={station.id}
+          feed={settings}
+          tunes={tunes}
+          onDone={() => editing.onOpen(null)}
+        />
+      ) : (
+        <div className="flex flex-col items-start gap-3 p-4">
+          {failed !== null ? (
+            <Alert tone="error" title={errorWords(failed)} />
+          ) : editing.settings.data !== undefined && settings === undefined ? (
+            <Alert tone="warning" title="This feed is no longer among the station's feeds" />
+          ) : (
+            <p className="m-0 text-text-muted">Reading how the feed is set up…</p>
+          )}
+          <Button onClick={() => editing.onOpen(null)}>Leave it as it is</Button>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+/** The feeds that are put away, for who may bring one back. Nothing while there are none. */
+function PutAway({ station, editing }: { station: Station; editing: Editing }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const changed = useProgrammeChanged(station.id);
+  const { open, onOpen } = editing;
+  const back = useMutation({
+    mutationFn: (feedId: string) => changeFeed(api, home.org.id, station.id, feedId, { archived: false }),
+    onSuccess: async () => {
+      await changed();
+      onOpen(null);
+    },
+  });
+  const away = (editing.settings.data ?? []).filter((feed) => feed.archived);
+  if (away.length === 0) return null;
+  return (
+    <Panel title="Put away" padded={false} className="min-w-0" aria-label="Feeds that are put away">
+      <ul className="m-0 flex list-none flex-col p-0">
+        {away.map((feed) => (
+          <li key={feed.id} className="flex flex-col gap-3 border-b border-line p-3 last:border-b-0">
+            <div className="flex items-center justify-between gap-3">
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate font-medium">{feed.name}</span>
+                <span className="text-label text-text-muted">{kindWords(feed.kind)}</span>
+              </span>
+              <Button
+                size="sm"
+                aria-label={`Bring ${feed.name} back`}
+                onClick={() => {
+                  back.reset();
+                  onOpen({ what: "back", id: feed.id });
+                }}
+              >
+                Bring back
+              </Button>
+            </div>
+            {open?.what === "back" && open.id === feed.id && (
+              <>
+                <Ask
+                  asked={awayFeedWords(
+                    { name: feed.name, archived: true, fetched: feed.source.kind !== "upload", standsIn: false },
+                    undefined,
+                  )}
+                  busy={back.isPending}
+                  onYes={() => back.mutate(feed.id)}
+                  onNo={() => onOpen(null)}
+                />
+                {back.isError && <Alert tone="error" title={errorWords(back.error)} />}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -159,11 +338,14 @@ function FeedList({
   feeds,
   chosen,
   now,
+  editing,
 }: {
   station: Station;
   feeds: readonly Feed[];
   chosen: string;
   now: Date;
+  /** For who programmes the station: a feed is made from here. */
+  editing: Editing | null;
 }) {
   const params = stationRoute.useParams();
   const list = useRef<HTMLDivElement>(null);
@@ -180,14 +362,21 @@ function FeedList({
     <Panel
       title="Feeds"
       actions={
-        toLookAt > 0 ? (
-          <Badge tone="warning">
-            {toLookAt}
-            <span className="sr-only"> to look at</span>
-          </Badge>
-        ) : (
-          <Mono className="text-text-muted">{feeds.length}</Mono>
-        )
+        <span className="flex items-center gap-2">
+          {toLookAt > 0 ? (
+            <Badge tone="warning">
+              {toLookAt}
+              <span className="sr-only"> to look at</span>
+            </Badge>
+          ) : (
+            editing === null && <Mono className="text-text-muted">{feeds.length}</Mono>
+          )}
+          {editing !== null && (
+            <Button size="sm" onClick={() => editing.onOpen({ what: "new" })}>
+              New feed
+            </Button>
+          )}
+        </span>
       }
       padded={false}
       className="min-w-0"
@@ -241,7 +430,17 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** One feed: how its next airing stands, what it goes by, its newest bulletin, the day and what came in. */
-function OneFeed({ station, feed, now }: { station: Station; feed: Feed; now: Date }) {
+function OneFeed({
+  station,
+  feed,
+  now,
+  editing,
+}: {
+  station: Station;
+  feed: Feed;
+  now: Date;
+  editing: Editing | null;
+}) {
   const api = useApi();
   const home = useOrgHome();
   const editions = useQuery(editionsQuery(api, home.org.id, station.id, feed.feedId));
@@ -250,7 +449,7 @@ function OneFeed({ station, feed, now }: { station: Station; feed: Feed; now: Da
   const known = [...(feed.edition === null ? [] : [feed.edition]), ...(editions.data ?? [])];
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Standing station={station} feed={feed} now={now} />
+      <Standing station={station} feed={feed} now={now} editing={editing} />
       <Newest station={station} feed={feed} now={now} />
       {may && <SendIn station={station} feed={feed} />}
       {isFetched(feed) && <Source station={station} feed={feed} now={now} may={may} />}
@@ -297,7 +496,47 @@ function FallbackItem({ itemId }: { itemId: string }) {
   );
 }
 
-function Standing({ station, feed, now }: { station: Station; feed: Feed; now: Date }) {
+/** Asked before a feed is put away: what stops, and which clocks still have it. */
+function PutFeedAway({ station, feed, editing }: { station: Station; feed: Feed; editing: Editing }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const changed = useProgrammeChanged(station.id);
+  // The question names the clocks that have the feed, once the programme has told them.
+  const programme = useQuery(programmeQuery(api, home.org.id, station.id));
+  const away = useMutation({
+    mutationFn: () => changeFeed(api, home.org.id, station.id, feed.feedId, { archived: true }),
+    onSuccess: async () => {
+      await changed();
+      editing.onOpen(null);
+    },
+  });
+  return (
+    <div className="flex flex-col gap-3 border-b border-line p-4">
+      <Ask
+        asked={awayFeedWords(
+          { name: feed.name, archived: false, fetched: isFetched(feed), standsIn: feed.fallback === "item" },
+          programme.data === undefined ? undefined : clocksWith(programme.data.clocks, feed.feedId),
+        )}
+        busy={away.isPending}
+        onYes={() => away.mutate()}
+        onNo={() => editing.onOpen(null)}
+      />
+      {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+    </div>
+  );
+}
+
+function Standing({
+  station,
+  feed,
+  now,
+  editing,
+}: {
+  station: Station;
+  feed: Feed;
+  now: Date;
+  editing: Editing | null;
+}) {
   const light = feedLight(feed);
   const standing = standingWords(feed, station.timezone, now);
   const day = dayWords(feed.airings);
@@ -315,6 +554,9 @@ function Standing({ station, feed, now }: { station: Station; feed: Feed; now: D
       className="min-w-0"
       aria-label={`The feed ${feed.name}`}
     >
+      {editing !== null && editing.open?.what === "away" && (
+        <PutFeedAway station={station} feed={feed} editing={editing} />
+      )}
       <Stats className="border-b border-line">
         <Stat
           label="Next on air"
@@ -358,6 +600,16 @@ function Standing({ station, feed, now }: { station: Station; feed: Feed; now: D
             </Fact>
           ))}
         </Facts>
+        {editing !== null && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => editing.onOpen({ what: "change" })}>
+              Change
+            </Button>
+            <Button size="sm" onClick={() => editing.onOpen({ what: "away" })}>
+              Put away
+            </Button>
+          </div>
+        )}
       </div>
     </Panel>
   );

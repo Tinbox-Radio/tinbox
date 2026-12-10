@@ -141,14 +141,18 @@ export function BreakTypeEditor({
       <div className="grid max-w-3xl items-start gap-4 md:grid-cols-2">
         <TuneField
           label="Opens with"
+          hint={TUNE_HINT}
           none="Open without a tune"
           tune={typed.opens}
+          note={tuneNote(typed.opens)}
           onChange={(opens) => change({ ...typed, opens })}
         />
         <TuneField
           label="Closes with"
+          hint={TUNE_HINT}
           none="Close without a tune"
           tune={typed.closes}
+          note={tuneNote(typed.closes)}
           onChange={(closes) => change({ ...typed, closes })}
         />
       </div>
@@ -189,30 +193,39 @@ export function BreakTypeEditor({
   );
 }
 
-/** The tune a break opens or closes with: one item of the library, or none. */
-function TuneField({
+const TUNE_HINT = "Type a few letters of the tune's title or its code. Left empty, a break has none.";
+
+/**
+ * One item of the library that something plays, or none: the tune a break or a bulletin opens
+ * or closes with, the item that stands in for a bulletin. A form that has one of these says
+ * what it is called, how to find it, and what follows when it cannot go on air (`note`).
+ */
+export function TuneField({
   label,
+  hint,
   none,
   tune,
+  note,
+  error,
   onChange,
 }: {
   label: string;
-  /** The button that takes the tune away. */
-  none: string;
+  /** Under the search field: how to find the item, and what leaving it empty means. */
+  hint: string;
+  /** The button that takes the item away; left out where one has to be chosen. */
+  none?: string;
   tune: TypedTune | null;
+  /** Said under an item that cannot go on air as it is. */
+  note: string | null;
+  /** What is wrong with the choice. */
+  error?: string | undefined;
   onChange: (tune: TypedTune | null) => void;
 }) {
-  const note = tuneNote(tune);
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ItemPicker
-        label={label}
-        hint="Type a few letters of the tune's title or its code. Left empty, a break has none."
-        picked={tune}
-        onPick={(item) => onChange(tuneOf(item))}
-      />
+      <ItemPicker label={label} hint={hint} picked={tune} error={error} onPick={(item) => onChange(tuneOf(item))} />
       {note !== null && <p className="m-0 text-label text-warning">{note}</p>}
-      {tune !== null && (
+      {tune !== null && none !== undefined && (
         <div>
           <Button size="sm" onClick={() => onChange(null)}>
             {none}
