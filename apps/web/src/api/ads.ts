@@ -115,6 +115,64 @@ export const readBreaks = (
   options?: CallOptions,
 ): Promise<Breaks> => readBreaksFrom(api, orgId, stationId, day, 1, options);
 
+// ---------- Spots a person places in a break: for who plans the station's ads ----------
+
+/** A spot as it is put in a break by hand. Without a place it goes last. */
+export interface NewPlacement {
+  hourStartsAt: string;
+  breakTypeId: string;
+  ordinal: number;
+  itemId: string;
+  /** The campaign it plays for; null for a play that is nobody's campaign. */
+  campaignId: string | null;
+  /** Its place in the break, from 0: what stands there and after it moves one place on. */
+  position?: number;
+}
+
+/** A change to a spot in a break: another break, another place, or held where it is. A spot that is moved is locked. */
+export interface PlacementChange {
+  hourStartsAt?: string;
+  breakTypeId?: string;
+  ordinal?: number;
+  position?: number;
+  locked?: boolean;
+}
+
+const stationAdsOf = (orgId: string, stationId: string): string =>
+  `/api/orgs/${encodeURIComponent(orgId)}/stations/${encodeURIComponent(stationId)}/ads`;
+
+/** Puts a spot or a promo of the library in a break that has not started. It is locked there. */
+export const placeSpot = (api: Api, orgId: string, stationId: string, body: NewPlacement): Promise<PlacedSpot> =>
+  api.send("POST", `${stationAdsOf(orgId, stationId)}/placements`, body, PlacedSpot);
+
+const Changed = z.object({ placement: PlacedSpot.nullable() });
+
+/**
+ * Moves a spot, or locks and unlocks it. Answers the spot as it stands after; null when the
+ * planner took an unlocked play away to place it elsewhere.
+ */
+export const changePlacement = async (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  placementId: string,
+  change: PlacementChange,
+): Promise<PlacedSpot | null> => {
+  const path = `${stationAdsOf(orgId, stationId)}/placements/${encodeURIComponent(placementId)}`;
+  return (await api.send("PATCH", path, change, Changed)).placement;
+};
+
+/** Takes out a spot a person put in. A campaign's own play is refused: it is changed in the campaign. */
+export const takeOutPlacement = async (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  placementId: string,
+): Promise<void> => {
+  const path = `${stationAdsOf(orgId, stationId)}/placements/${encodeURIComponent(placementId)}`;
+  await api.send("DELETE", path, undefined, Anything);
+};
+
 // ---------- Who the station sells to: the organisation's, for who may see clients ----------
 
 const Day = z.iso.date();

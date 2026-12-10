@@ -5,6 +5,7 @@ import {
   adSource,
   advertiser,
   campaign,
+  campaignRule,
   campaignSpot,
   item,
   sector,
@@ -334,7 +335,7 @@ export type PlacementChange =
         | "break_full"
         /** The item is not a spot or a promo. */
         | "not_a_spot"
-        /** The campaign does not run that day, or the item is not one of its spots. */
+        /** The campaign has no rule at this station, does not run that day, or does not play the item on it. */
         | "not_in_campaign"
         /** A campaign asked for this play: change the campaign, or unlock the spot. */
         | "planned_by_campaign";
@@ -374,7 +375,13 @@ async function openBreak(
 }
 
 /** The spots of a break, without one of them. */
-async function spotsIn(tx: Tx, orgId: string, stationId: string, target: Target, without: string | null) {
+async function spotsIn(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  at: { hourStartsAt: Date; breakTypeId: string; ordinal: number },
+  without: string | null,
+) {
   const rows = await tx
     .select()
     .from(adPlacement)
@@ -382,12 +389,39 @@ async function spotsIn(tx: Tx, orgId: string, stationId: string, target: Target,
       and(
         eq(adPlacement.orgId, orgId),
         eq(adPlacement.stationId, stationId),
-        eq(adPlacement.hourStartsAt, new Date(target.hour.startsAt)),
-        eq(adPlacement.breakTypeId, target.breakTypeId),
-        eq(adPlacement.ordinal, target.ordinal),
+        eq(adPlacement.hourStartsAt, at.hourStartsAt),
+        eq(adPlacement.breakTypeId, at.breakTypeId),
+        eq(adPlacement.ordinal, at.ordinal),
       ),
     );
   return rows.filter((row) => row.id !== without);
+}
+
+/**
+ * Makes the place a person asked for free and answers it: the break's other spots keep their
+ * order, and what stood at that place or after it moves one place on. A place past the end is
+ * the last one. The planner seats what people hold in place first, each at the place it has, so
+ * two spots that said the same place would be seated by chance.
+ */
+async function makeRoomAt(tx: Tx, orgId: string, others: readonly PlacementRow[], position: number): Promise<number> {
+  const inOrder = others.toSorted((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  const place = Math.min(position, inOrder.length);
+  const moved = inOrder.flatMap((row, index) => {
+    const to = index < place ? index : index + 1;
+    return row.position === to ? [] : [{ id: row.id, to }];
+  });
+  if (moved.length === 0) return place;
+  // One statement: a break holds a hundred spots at most.
+  const places = sql.join(
+    moved.map((row) => sql`(${row.id}, ${row.to}::integer)`),
+    sql`, `,
+  );
+  await tx.execute(
+    sql`update ad_placement p set position = v.position
+          from (values ${places}) as v(id, position)
+         where p.org_id = ${orgId} and p.id = v.id`,
+  );
+  return place;
 }
 
 /** Whether one more spot of this length goes in the break. */
@@ -451,18 +485,47 @@ export async function addPlacement(
     return { outcome: "not_a_spot" };
   }
   if (body.campaignId !== null) {
+    // What the planner goes by when it keeps a spot a person placed (`stillRuns` of `planAds`):
+    // the campaign has a rule at this station, runs that day and plays this spot on it. A play
+    // it would not keep must not be taken in.
     const [runs] = await tx
-      .select({ startsOn: campaign.startsOn, endsOn: campaign.endsOn, cancelledAt: campaign.cancelledAt })
+      .select({
+        startsOn: campaign.startsOn,
+        endsOn: campaign.endsOn,
+        cancelledAt: campaign.cancelledAt,
+        spotStartsOn: campaignSpot.startsOn,
+        spotEndsOn: campaignSpot.endsOn,
+      })
       .from(campaign)
       .innerJoin(campaignSpot, and(eq(campaignSpot.orgId, campaign.orgId), eq(campaignSpot.campaignId, campaign.id)))
       .where(and(eq(campaign.orgId, orgId), eq(campaign.id, body.campaignId), eq(campaignSpot.itemId, body.itemId)));
+    const [here] = await tx
+      .select({ id: campaignRule.id })
+      .from(campaignRule)
+      .where(
+        and(
+          eq(campaignRule.orgId, orgId),
+          eq(campaignRule.campaignId, body.campaignId),
+          eq(campaignRule.stationId, station.id),
+        ),
+      )
+      .limit(1);
     const { day } = target.hour;
-    if (!runs || runs.cancelledAt !== null || day < runs.startsOn || day > runs.endsOn) {
+    if (
+      !runs ||
+      !here ||
+      runs.cancelledAt !== null ||
+      day < runs.startsOn ||
+      day > runs.endsOn ||
+      day < (runs.spotStartsOn ?? runs.startsOn) ||
+      day > (runs.spotEndsOn ?? runs.endsOn)
+    ) {
       return { outcome: "not_in_campaign" };
     }
   }
-  const standing = await spotsIn(tx, orgId, station.id, target, null);
+  const standing = await spotsIn(tx, orgId, station.id, body, null);
   if (!(await hasRoom(tx, orgId, target, standing, body.itemId))) return { outcome: "break_full" };
+  const position = body.position === undefined ? standing.length : await makeRoomAt(tx, orgId, standing, body.position);
 
   const id = newId("adPlacement");
   await tx.insert(adPlacement).values({
@@ -473,7 +536,7 @@ export async function addPlacement(
     day: target.hour.day,
     breakTypeId: target.breakTypeId,
     ordinal: target.ordinal,
-    position: body.position ?? standing.length,
+    position,
     itemId: body.itemId,
     origin: "manual",
     campaignId: body.campaignId,
@@ -514,16 +577,19 @@ export async function changePlacement(
     to.ordinal !== row.ordinal;
   const moved = otherBreak || (patch.position !== undefined && patch.position !== row.position);
   const touched = [{ startsAt: row.hourStartsAt.getTime(), day: row.day }];
-  let position = patch.position ?? row.position;
+  let position = row.position;
   let day = row.day;
-  if (otherBreak) {
-    const target = await openBreak(tx, orgId, station, programme, to, now);
-    if (typeof target === "string") return { outcome: target };
-    const standing = await spotsIn(tx, orgId, station.id, target, row.id);
-    if (!(await hasRoom(tx, orgId, target, standing, row.itemId))) return { outcome: "break_full" };
-    position = patch.position ?? standing.length;
-    day = target.hour.day;
-    touched.push(target.hour);
+  if (moved) {
+    const standing = await spotsIn(tx, orgId, station.id, to, row.id);
+    if (otherBreak) {
+      const target = await openBreak(tx, orgId, station, programme, to, now);
+      if (typeof target === "string") return { outcome: target };
+      if (!(await hasRoom(tx, orgId, target, standing, row.itemId))) return { outcome: "break_full" };
+      day = target.hour.day;
+      touched.push(target.hour);
+    }
+    // Without a place it goes last in another break; with one, what stands there makes room.
+    position = patch.position === undefined ? standing.length : await makeRoomAt(tx, orgId, standing, patch.position);
   }
   // Where a person put it is where it stays: only a spot left in its place can be unlocked.
   const locked = moved ? true : (patch.locked ?? row.locked);

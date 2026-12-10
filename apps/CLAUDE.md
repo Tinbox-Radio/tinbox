@@ -167,8 +167,8 @@
   that says what is set sends nothing. Saving says that planned hours keep their songs
   (`RULES_SAVING`): only what is generated from then on is picked by the new rules.
 - A station's ad breaks (`src/routes/ads.tsx`, `.../ads?day=&hour=&nr=`): a day as a grid, a
-  row per hour and a column per break an hour can have, and one break spot by spot; for
-  anyone who sees the station, reading only (placing and moving spots comes next). The address names the day like the schedule's (`DayBar` of
+  row per hour and a column per break an hour can have, and one break spot by spot
+  (`OneBreak` of `src/routes/ads-break.tsx`); for anyone who sees the station. The address names the day like the schedule's (`DayBar` of
   `src/routes/day-bar.tsx`, shared by both) and a break by its hour and which break of the hour
   it is (`nr`, from 1, in the order they play); without one the next break that holds a spot
   opens (`chosenBreak`). The API plans the spots; the screen's words and sums are in
@@ -184,6 +184,28 @@
   names a spot by its own title. Below `xl` the grid is a box that scrolls and brings the open
   break's hour into itself. A box that scrolls sideways is `relative`: words for screen
   readers (`sr-only`) inside it are positioned, and would widen the page otherwise.
+- Spots placed by hand (`src/routes/ads-break.tsx`, `src/lib/placement-words.ts`), in the
+  open break of the Breaks page, for who holds `ads.plan` at the station and only in a break
+  whose hour has not started and that Tinbox plans (`isOpen`); nobody else is shown a button.
+  "Add a spot" finds a spot or a promo of the library (`ItemPicker`), takes the campaign it
+  plays for where one plays it at this station that day (`campaignsFor`, as the API takes
+  them; chosen when it is the only one, `withItem`) and its place among the spots that stand
+  there (`placeChoices`: before each of them, or last). A spot has "Move" (another place in
+  its break, or another break of the day that takes changes and has a place free,
+  `moveTargets`; the page then goes to that break, `addressOf`), a campaign's play "Lock" /
+  "Unlock", and a spot a person put in "Take out" (`actsOf`: what a person placed has no lock,
+  it stays anyway; a campaign's play comes out only through its campaign; another planner's
+  spot has nothing). One of the forms or questions is open at a time, the forms in place of
+  the spots (`Open` of `ads-break.tsx`; another break is another panel). What shows before
+  the call is said there: another kind of item, more time than the break has left
+  (`placementProblem`, `moveProblem`), and a spot that would not play (`playNote`). A move
+  says what it does besides moving (`moveSaying`: a campaign's play that goes to another
+  hour still is the play of the hour it was planned in). A form that says where the spot
+  stands sends nothing (`moveOf`). Locking and letting go happen at once, but for a play
+  that was moved from another hour, which is asked about first (`unlockAsked`: the planner
+  puts it back); taking out is asked first too. The rest is the API's to refuse, in its own
+  words. After a change everything of the station is asked again (`useProgrammeChanged`):
+  a break's length moves its hour.
 - What is booked at a station (`src/routes/ads-campaigns.tsx`): `.../ads/campaigns?show=`
   lists the campaigns, `.../ads/campaigns/$campaignId?week=` shows one with its spots, its
   rules hour by hour and where its plays stand in a week; both only for who holds `ads.view`
@@ -640,6 +662,16 @@
   in hours that started and spots a person locked or placed. A stored hour's breaks are its own
   break entries; an hour without a schedule takes them from its clock (`breaksOfHour`).
   `services/programme.ts` loads the clocks, templates and break types for both services.
+- Spots by hand (`services/ad-breaks.ts`): `POST placements` puts a spot or a promo in a break
+  whose hour has not started and that no ad source fills, locked; `PATCH placements/:id` moves
+  one (which locks it) or locks and unlocks it; `DELETE` takes out what a person put in (a
+  campaign's play is 409 `planned_by_campaign`). A `position` is the place the spot takes: what
+  stood there and after it moves one place on (`makeRoomAt`), since the planner seats what
+  people hold first, each at the place it has; a place past the end is the last. A play for a
+  campaign (`campaignId`) is taken only where the planner would keep it (`stillRuns` of
+  `planAds`): the campaign has a rule at this station, runs that day and plays the spot on
+  it, else 409 `not_in_campaign`. Such a play has no rule, so it comes on top of what the
+  rules ask for. Every refusal is a 409 with words for people (`REFUSALS` of the route).
 - A break is as long as its spots plus the break type's jingles; without spots it does not play
   (a `reserve` entry of 0 ms). Only a break fed by an ad source whose file for the day has not
   arrived keeps its expected length. Ads are planned before an hour is generated, so the music

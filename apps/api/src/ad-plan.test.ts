@@ -568,10 +568,75 @@ describe("ads in a station's breaks", () => {
         "not_in_campaign",
       );
       expect((await place({ hourStartsAt: "tomorrow" })).status).toBe(400);
+      // A play for a campaign stands only where the planner knows the campaign: with a rule at
+      // this station, and on a day it plays the spot.
+      const nowhere = made(
+        await ads(sales).send("POST", "/campaigns", {
+          advertiserId: beta,
+          name: "No station yet",
+          startsOn: day(1),
+          endsOn: day(4),
+          spots: [{ itemId: spot30 }],
+          rules: [],
+        }),
+      );
+      expect(await refused({ itemId: spot30, campaignId: nowhere })).toBe("not_in_campaign");
+      const later = made(
+        await ads(sales).send(
+          "POST",
+          "/campaigns",
+          hourly("Later spot", beta, spot30, main, [20], [mid], [1, 4], {
+            spots: [{ itemId: spot30, startsOn: day(3), endsOn: day(4) }],
+          }),
+        ),
+      );
+      expect(await refused({ itemId: spot30, campaignId: later })).toBe("not_in_campaign");
+      const inTime = await place({ itemId: spot30, campaignId: later, hourStartsAt: hourAt(day(3), 12) });
+      expect(Placement.parse(inTime.body)).toMatchObject({ campaignId: later, origin: "manual", ruleId: null });
+      for (const id of [later, nowhere]) {
+        expect((await ads(sales).send("DELETE", `/campaigns/${id}`)).status).toBe(204);
+      }
+      expect((await breakOf(main, day(3), 12, mid)).spots).toEqual([]);
       // The break type takes three spots.
       const extra = [made(await place({})), made(await place({})), made(await place({}))];
       expect(await refused({})).toBe("break_full");
       for (const id of extra) {
+        expect((await at(main, sales).send("DELETE", `/ads/placements/${id}`)).status).toBe(204);
+      }
+      expect(breakLengths(await hourOf(main, day(2), 12))).toEqual([0, 0, 10 * SECOND]);
+    });
+
+    test("a spot put at a place takes it: what stood there and after it moves one place on", async () => {
+      const here = { hourStartsAt: hourAt(day(2), 12), breakTypeId: mid, ordinal: 0, itemId: promo };
+      const put = async (position?: number) =>
+        made(
+          await at(main, sales).send("POST", "/ads/placements", position === undefined ? here : { ...here, position }),
+        );
+      const order = async () => (await breakOf(main, day(2), 12, mid, 0)).spots.map((held) => held.id);
+      const move = async (id: string, position: number) => {
+        const reply = await at(main, sales).send("PATCH", `/ads/placements/${id}`, { position });
+        return ok(z.object({ placement: Placement }), reply).placement.position;
+      };
+      // Without a place it goes last; with one it stands there, also where a person put another.
+      const one = await put();
+      const two = await put(0);
+      expect(await order()).toEqual([two, one]);
+      const three = await put(0);
+      expect(await order()).toEqual([three, two, one]);
+      // Moved within its break, the others keep their order around it.
+      expect(await move(one, 0)).toBe(0);
+      expect(await order()).toEqual([one, three, two]);
+      expect(await move(one, 1)).toBe(1);
+      expect(await order()).toEqual([three, one, two]);
+      expect(await move(three, 2)).toBe(2);
+      expect(await order()).toEqual([one, two, three]);
+      // A place past the end is the last one.
+      expect(await move(one, 9)).toBe(2);
+      expect(await order()).toEqual([two, three, one]);
+      // Planning again leaves them where they were put.
+      expect(await plan(main, { from: day(2) })).toMatchObject({ added: 0, removed: 0, hoursChanged: 0 });
+      expect(await order()).toEqual([two, three, one]);
+      for (const id of [one, two, three]) {
         expect((await at(main, sales).send("DELETE", `/ads/placements/${id}`)).status).toBe(204);
       }
       expect(breakLengths(await hourOf(main, day(2), 12))).toEqual([0, 0, 10 * SECOND]);

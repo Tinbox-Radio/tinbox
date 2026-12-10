@@ -1,22 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, createRoute } from "@tanstack/react-router";
+import { Link, Outlet, createRoute, useNavigate } from "@tanstack/react-router";
 import { HOUR_MS } from "@tinbox/scheduler";
-import {
-  Alert,
-  Badge,
-  Cell,
-  ContentMark,
-  EmptyState,
-  HeadCell,
-  Mono,
-  Panel,
-  Row,
-  Stat,
-  Stats,
-  Tab,
-  Table,
-  Tabs,
-} from "@tinbox/ui";
+import { Alert, Badge, Cell, EmptyState, HeadCell, Mono, Panel, Row, Stat, Stats, Tab, Table, Tabs } from "@tinbox/ui";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
 import type { Breaks } from "../api/ads.ts";
@@ -25,30 +10,25 @@ import { useApi } from "../app/context.tsx";
 import { adsBookQuery, breaksDayQuery } from "../app/queries.ts";
 import {
   breakColumns,
-  breakHeading,
-  breakNotes,
   breakRows,
   chosenBreak,
   clientsWords,
   dayStats,
   emptyWords,
-  filledWords,
-  roomWords,
   shownBreaks,
-  spotLines,
-  standingWords,
   type BreakCell,
   type BreakColumn,
   type BreakRow,
   type Chosen,
-  type SpotLine,
 } from "../lib/ad-words.ts";
 import { campaignsAt, isOver } from "../lib/campaign-words.ts";
 import { clockTime } from "../lib/clock.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
+import { addressOf, breakId } from "../lib/placement-words.ts";
 import { dayAsked, dayWords, hourInAddress, todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { OneBreak } from "./ads-break.tsx";
 import { DayBar, dayInAddress } from "./day-bar.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
@@ -58,7 +38,8 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  * The station's ads.
  *
  *   .../ads?day=&hour=&nr=        a day's breaks as a grid of its hours with the spots that stand
- *                                 in each, and one break spot by spot (this file)
+ *                                 in each (this file), and one break spot by spot, where who
+ *                                 plans the ads places and moves spots by hand (`ads-break.tsx`)
  *   .../ads/campaigns             what is booked: the campaigns, and one of them with its spots,
  *                                 its rules and its plays of a week (`ads-campaigns.tsx`)
  *   .../ads/advertisers           who the station sells to (`ads-advertisers.tsx`)
@@ -231,6 +212,8 @@ function Day({
   seesClients: boolean;
   now: Date;
 }) {
+  const navigate = useNavigate();
+  const params = stationRoute.useParams();
   const columns = breakColumns(view);
   const rows = breakRows(view, columns);
   if (rows.length === 0) {
@@ -275,7 +258,26 @@ function Day({
           timeZone={station.timezone}
           now={now}
         />
-        {chosen !== null && <OneBreak chosen={chosen} view={view} seesClients={seesClients} station={station} />}
+        {chosen !== null && (
+          // Another break is another panel: what was open in one is not open in the next.
+          <OneBreak
+            key={breakId(chosen.cell.of)}
+            chosen={chosen}
+            view={view}
+            columns={columns}
+            seesClients={seesClients}
+            station={station}
+            onShow={(of) => {
+              const at = addressOf(of, rows);
+              if (at === null) return;
+              void navigate({
+                to: ADS,
+                params,
+                search: { day: dayInAddress(day, today), hour: hourInAddress(at.hour), nr: at.nr },
+              });
+            }}
+          />
+        )}
       </div>
     </>
   );
@@ -427,149 +429,5 @@ function BreakLink({
         </span>
       ))}
     </Link>
-  );
-}
-
-/** One break: where it stands, how full it is, what to look at, and its spots in the order they play. */
-function OneBreak({
-  chosen,
-  view,
-  seesClients,
-  station,
-}: {
-  chosen: Chosen;
-  view: Breaks;
-  seesClients: boolean;
-  station: Station;
-}) {
-  const of = chosen.cell.of;
-  const heading = breakHeading(chosen, station.timezone);
-  const type = view.breakTypes[of.breakTypeId];
-  const opens = type?.opensWith ?? null;
-  const closes = type?.closesWith ?? null;
-  const lines = spotLines(of, view, station.timezone);
-  const notes = breakNotes(of, view);
-  const free = roomWords(of);
-  const source = of.sourceId === null ? undefined : view.sources[of.sourceId];
-  return (
-    <Panel
-      title={heading}
-      actions={of.sourceId !== null && <Badge>{`Filled by ${source?.name ?? "an ad source"}`}</Badge>}
-      padded={false}
-      className="min-w-0"
-      aria-label={`The break of ${heading}`}
-    >
-      <div className="flex flex-col gap-1 border-b border-line px-4 py-3">
-        <span>{standingWords(of, station.timezone)}</span>
-        <span className="text-text-secondary">
-          {filledWords(of)}
-          {free !== null && <> · {free}</>}
-        </span>
-        {of.lengthMs > 0 && (
-          <span className="text-label font-normal text-text-muted">
-            On air for {lengthWords(of.lengthMs)}
-            {opens !== null || closes !== null ? ", with the tunes around its spots" : ""}
-          </span>
-        )}
-      </div>
-      {notes.length > 0 && (
-        <div className="border-b border-line p-4">
-          <Alert tone="warning" quiet title={`${counted(notes.length, "thing", "things")} to look at in this break`}>
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label="To look at in this break">
-              {notes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          </Alert>
-        </div>
-      )}
-      {lines.length === 0 ? (
-        <p className="m-0 px-4 py-6 text-text-muted">
-          {of.waiting
-            ? "Its spots come with the file of the day."
-            : "No spot stands in this break, so it does not play: the music goes on."}
-        </p>
-      ) : (
-        <div className="relative overflow-x-auto">
-          <Table aria-label={`The spots of ${heading}`}>
-            <thead>
-              <tr>
-                <HeadCell>What plays</HeadCell>
-                <HeadCell align="right">Length</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {opens !== null && <Tune said="Opens the break" tune={opens} />}
-              {lines.map((line) => (
-                <SpotRow key={line.id} line={line} seesClients={seesClients} />
-              ))}
-              {closes !== null && <Tune said="Closes the break" tune={closes} />}
-            </tbody>
-          </Table>
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-/** The tune a break type opens or closes its breaks with. */
-function Tune({ said, tune }: { said: string; tune: { title: string; lengthMs: number } }) {
-  return (
-    <Row>
-      <Cell>
-        <span className="flex items-center gap-2 py-1">
-          <ContentMark type="jingles" />
-          <span className="flex min-w-0 flex-col">
-            <span className="wrap-anywhere">{tune.title}</span>
-            <span className="text-label font-normal text-text-muted">{said}</span>
-          </span>
-        </span>
-      </Cell>
-      <Cell align="right">
-        <Mono>{lengthWords(tune.lengthMs)}</Mono>
-      </Cell>
-    </Row>
-  );
-}
-
-/** A spot of the break: whose it is for who may know, its own title and code, and what stands out. */
-function SpotRow({ line, seesClients }: { line: SpotLine; seesClients: boolean }) {
-  const below = [
-    ...(line.client === null ? [] : [line.title]),
-    ...(line.code === null ? [] : [line.code]),
-    ...(line.campaign === null ? [] : [line.campaign]),
-  ];
-  return (
-    <Row>
-      <Cell>
-        <span className="flex items-center gap-2 py-1">
-          <ContentMark type="ads" />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="wrap-anywhere">
-              <span>{line.client ?? line.title}</span>
-              {line.sector !== null && <span className="font-normal text-text-muted"> · {line.sector}</span>}
-              {seesClients && line.client === null && (
-                <span className="font-normal text-text-muted"> · the station's own</span>
-              )}
-            </span>
-            {below.length > 0 && (
-              <span className="text-label font-normal wrap-anywhere text-text-muted">{below.join(" · ")}</span>
-            )}
-            {line.checks.length > 0 && (
-              <span className="flex flex-wrap gap-1 pt-0.5">
-                {line.checks.map((check) => (
-                  <Badge key={check.word} tone={check.tone}>
-                    {check.word}
-                  </Badge>
-                ))}
-              </span>
-            )}
-          </span>
-        </span>
-      </Cell>
-      <Cell align="right" className="align-top">
-        <Mono className="inline-block py-1">{line.lengthMs === null ? "?" : lengthWords(line.lengthMs)}</Mono>
-      </Cell>
-    </Row>
   );
 }
