@@ -8,7 +8,7 @@ import { adsCampaignRoute, adsCampaignsRoute } from "./routes/ads-campaigns.tsx"
 import { adsProofRoute, adsReportsRoute } from "./routes/ads-reports.tsx";
 import { adsSetupRoute } from "./routes/ads-setup.tsx";
 import { adsBreaksRoute, adsRoute } from "./routes/ads.tsx";
-import { clocksListRoute, clocksRoute, clocksWeekRoute } from "./routes/clocks.tsx";
+import { clocksListRoute, clocksNewRoute, clocksRoute, clocksWeekRoute } from "./routes/clocks.tsx";
 import { devicesRoute } from "./routes/devices.tsx";
 import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
 import { inviteRoute } from "./routes/invite.tsx";
@@ -49,7 +49,7 @@ const routeTree = rootRoute.addChildren([
         stationIndexRoute,
         onAirRoute,
         scheduleRoute,
-        clocksRoute.addChildren([clocksListRoute, clocksWeekRoute]),
+        clocksRoute.addChildren([clocksListRoute, clocksNewRoute, clocksWeekRoute]),
         libraryRoute.addChildren([libraryItemsRoute, libraryNewRoute, libraryItemRoute]),
         rulesRoute,
         adsRoute.addChildren([

@@ -82,6 +82,15 @@ export interface ProgrammeJson {
   pools: Record<string, PoolSize>;
 }
 
+/**
+ * What a slot for these categories would pick from, counted as `programmeView` counts the pools
+ * of the slots that exist: for a clock that is being made, whose slots no clock has yet.
+ */
+export async function poolView(tx: Tx, orgId: string, categoryIds: readonly string[]): Promise<PoolSize> {
+  const sizes = poolSizes(await loadLibrary(tx, orgId, false), [categoryIds]);
+  return sizes.get(poolKey(categoryIds)) ?? { items: 0, typicalMs: null, kind: null };
+}
+
 export async function programmeView(tx: Tx, orgId: string, station: StationContext, now: Date): Promise<ProgrammeJson> {
   const source = await readProgramme(tx, orgId, station.id);
   const programme = programmeOf(source);

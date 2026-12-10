@@ -355,6 +355,27 @@ describe("a station's programme on one page", () => {
     });
   });
 
+  test("a pool is counted for any set of categories, also one no clock names yet", async () => {
+    const pool = async (ids: readonly string[], person = viewer) =>
+      at(main, person).get(`/programme/pool?categories=${ids.join(",")}`);
+    // What the programme says of a set a clock names, this says too.
+    expect((await pool([gold, hits])).body).toEqual({ items: 4, typicalMs: 3 * MINUTE + 20 * SECOND, kind: "song" });
+    // No clock picks from Gold alone.
+    expect((await read(main, viewer)).pools[poolKey([gold])]).toBeUndefined();
+    const alone = await pool([gold]);
+    expect(alone.status).toBe(200);
+    expect(alone.body).toMatchObject({ items: 1, kind: "song" });
+    expect((await pool([empty])).body).toEqual({ items: 0, typicalMs: null, kind: null });
+    // A category that is not there has nothing in it.
+    expect((await pool(["cat_00000000000000000000000000"])).body).toEqual({ items: 0, typicalMs: null, kind: null });
+
+    expect((await at(main, viewer).get("/programme/pool")).status).toBe(400);
+    expect((await pool([])).status).toBe(400);
+    expect((await pool(["hits"])).status).toBe(400);
+    expect((await pool([gold, gold])).status).toBe(400);
+    expect((await pool([gold], elsewhere)).status).toBe(404);
+  });
+
   test("a station that has nothing yet says so with empty lists and the rules it starts with", async () => {
     expect(await read(second, elsewhere)).toEqual({
       clocks: [],

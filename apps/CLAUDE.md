@@ -100,7 +100,7 @@
   `.../clocks?clock=` lists the station's clocks and shows one place by place,
   `.../clocks/week` which clock plays in which hour of the week, the days a week is made of
   and the special days, `.../rules` what the rotation goes by; all three for anyone who sees
-  the station, reading only, from one question (`programmeQuery`, the API's `programme`). A
+  the station, from one question (`programmeQuery`, the API's `programme`). A
   clock is shown as a sketch of its hour (`clockRows` of `src/lib/clock-words.ts`): laid out
   by the scheduler's own `retime`, a slot with the usual length of what it picks from (`~`), a
   named item, bulletin and break with their own. What cannot play stands aside as it would
@@ -110,6 +110,28 @@
   the hour. Without `clock` the first clock that is not put away opens (`chosenClock`). The
   week's table joins the hours a clock plays in a row (`weekTable`); a day none of the week
   names is still listed.
+- Making and changing a clock (`src/routes/clock-form.tsx`, `src/lib/clock-form-words.ts`), for
+  who holds `programming.edit` at the station (`station.permissions`; others see no button,
+  and `.../clocks/new` by its address says it is not theirs): `.../clocks/new` makes one, a
+  clock's panel has "Change" (the form opens in the panel) and "Put away" / "Bring back"
+  (asked first, `awayWords`). The API replaces a clock whole, so the form holds every place
+  (`TypedClock`: text until it is checked; a place keeps its `key` when it moves) and sends
+  them all (`bodyOf`); a form that says what the clock says sends nothing (`isChanged`: a
+  slot's categories count as a set). A place is a slot (one category or several, each said
+  with what it lies under, `categoryChoices`), an item found by searching the library
+  (`ItemPicker` of `src/routes/item-picker.tsx`, eight results, `item-picker-words.ts`; made
+  to be used wherever one item is chosen), a feed's bulletin or a kind of break (`choicesOf`:
+  one put away stays only where a place has it). It starts after the place before it, or at a
+  fixed or a soft time typed as `30:00` or minutes alone (`atOf`). `clockProblems` says what
+  shows before anything is sent, with the API's own rule that a fixed or soft start lies
+  later than the one set before it; a name that is taken is the API's to say, at the name
+  (`nameRefused`). Above the places stands the hour as the form's clock would lie in it
+  (`sketchOf`, shown by `ClockFigures` of `clock-sketch.tsx`, which a saved clock uses too):
+  only the places that are complete, numbered as in the form. What a slot picks from that no
+  saved clock does is asked of the API per set of categories (`poolQuery`, `uncountedPools`);
+  until it answers the slot stays out of the sketch, so it never reads as a slot with
+  nothing to pick. After a save everything of the station is asked again
+  (`useProgrammeChanged`).
 - A station's ad breaks (`src/routes/ads.tsx`, `.../ads?day=&hour=&nr=`): a day as a grid, a
   row per hour and a column per break an hour can have, and one break spot by spot; for
   anyone who sees the station, reading only (placing and moving spots comes next). The address names the day like the schedule's (`DayBar` of
@@ -407,7 +429,10 @@
   why it cannot play; they are not among `items`, which stay what the clocks name) and the
   ad source that fills it (`adSourceId`; `adSources` names the station's sources with their
   format). `readProgramme` reads the rows once for both the generator's `Programme` and this
-  view.
+  view. `GET .../programme/pool?categories=<ids, with commas>` (`poolView`) counts one more
+  such pool, for a set of categories no clock names yet: the form that makes a clock asks it,
+  so that a new slot is sketched as the generator would fill it. One to twenty categories,
+  each once; a category that does not exist counts nothing.
 - The schedule service (`services/schedule.ts`) loads the library, clocks and history, calls
   `generate()` from `@tinbox/scheduler` and stores the hours. It never changes an hour that has
   started, takes one change at a time per station (advisory lock), keeps locked entries when an

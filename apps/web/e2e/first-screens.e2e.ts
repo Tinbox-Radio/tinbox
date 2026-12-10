@@ -1321,6 +1321,18 @@ test("clocks: the station's clocks, and one clock place by place as it lies in t
   // An address that names no clock of this station opens the first one.
   await page.goto(`/o/${scene.org.slug}/s/dune/clocks?clock=clk_00000000000000000000000000`);
   await expect(page.getByRole("region", { name: "The clock Daytime" })).toBeVisible();
+
+  // Who does not programme the station reads the clocks and changes nothing; the form's address says whose it is.
+  await expect(page.getByRole("link", { name: "New clock" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await page.goto(`/o/${scene.org.slug}/s/dune/clocks/new`);
+  await expect(heading(page, "New clock")).toBeVisible();
+  await expect(page.getByText("Making clocks is not yours")).toBeVisible();
+  await expect(page.getByRole("form")).toHaveCount(0);
+  await shot(page, "clock-new-viewer-light");
+  await page.getByRole("link", { name: "Open the clocks" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/clocks`);
 });
 
 test("clocks: the week hour by hour, the days it is made of and the special days", async ({ page }) => {
@@ -1388,6 +1400,232 @@ test("clocks: the week hour by hour, the days it is made of and the special days
   await shot(page, "clocks-empty-light");
   await clocksAndWeek(page).getByRole("link", { name: "Week" }).click();
   await expect(page.getByText("No day is set up yet")).toBeVisible();
+});
+
+/** One place of a clock's form, by its number. */
+const placeOf = (within: Locator, number: number) =>
+  within.getByRole("group", { name: `Place ${number}`, exact: true });
+
+/** The field that searches the library for an item. What it found is named after it, so it is asked for by what it is. */
+const search = (within: Locator, name: string) => within.getByRole("searchbox", { name, exact: true });
+
+/** What a clock's sketch says there is to look at, one item each. */
+const toLookAt = (within: Locator) =>
+  within.getByRole("list", { name: "To look at in this clock" }).getByRole("listitem");
+
+test("clocks: a clock is made place by place with its hour sketched as it grows, changed and put away, by who programmes the station", async ({
+  page,
+}) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/clocks`);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("link", { name: "New clock" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/clocks/new`);
+  await expect(heading(page, "New clock")).toBeVisible();
+  const form = page.getByRole("form", { name: "New clock" });
+  const place = placeOf;
+
+  // Nothing yet: the sketch says so, and what is missing is said before anything is sent.
+  await expect(toLookAt(form)).toHaveText(["This clock has no places yet, so an hour with it stays empty."]);
+  await form.getByRole("button", { name: "Make the clock" }).click();
+  await expect(form.getByRole("alert").filter({ hasText: "Give the clock a name." })).toBeVisible();
+  await form.getByLabel("Name").fill("Daytime");
+
+  // The news on the hour: a place is not in the sketch until everything of it is chosen.
+  await form.getByRole("button", { name: "A bulletin" }).click();
+  await expect(place(form, 1)).toContainText("Not in the sketch yet");
+  await place(form, 1).getByLabel("Feed").selectOption({ label: "News" });
+  await place(form, 1).getByLabel("Starts").selectOption({ label: "At a fixed time" });
+  await place(form, 1).getByLabel("At").fill("0");
+  await expect(place(form, 1)).toContainText("00:00");
+  await expect(place(form, 1)).toContainText("3:05");
+  await expect(place(form, 1).getByText("Fixed at 00:00")).toBeVisible();
+
+  // The break after it, and a slot for the hits alone: no clock picks from them yet, so the API counts them.
+  await form.getByRole("button", { name: "A break" }).click();
+  await place(form, 2).getByLabel("Kind of break").selectOption({ label: "After the news" });
+  await expect(place(form, 2)).toContainText("03:05");
+  await form.getByRole("button", { name: "A slot" }).click();
+  // A category is said with what it lies under.
+  await place(form, 3).getByLabel("Picks from").selectOption({ label: "Music / Hits" });
+  await expect(place(form, 3)).toContainText("04:08");
+  await expect(place(form, 3)).toContainText("~3:44");
+  await expect(place(form, 3)).toContainText("14 songs to pick from");
+  // From Gold as well: what it picks from grows, and a song is usually a little longer.
+  await place(form, 3).getByRole("button", { name: "Pick from another category as well" }).click();
+  await place(form, 3).getByLabel("Or from").selectOption({ label: "Music / Gold" });
+  await expect(place(form, 3)).toContainText("23 songs to pick from");
+  await expect(place(form, 3)).toContainText("~3:49");
+
+  // The ident on the half hour is found by searching the library.
+  await form.getByRole("button", { name: "An item" }).click();
+  await search(place(form, 4), "Item").fill("ident");
+  const found = place(form, 4).getByRole("list", { name: "Item: what the search found" }).getByRole("button");
+  await expect(found).toHaveCount(1);
+  await expect(found).toContainText("Station ident");
+  await found.click();
+  await expect(place(form, 4)).toContainText("Station ident");
+  await expect(place(form, 4)).toContainText("Jingle · 0:05");
+  await place(form, 4).getByLabel("Starts").selectOption({ label: "At a fixed time" });
+  // A time that cannot be read is said when the clock is sent, and nothing is sent.
+  await place(form, 4).getByLabel("At").fill("half past");
+  await form.getByRole("button", { name: "Make the clock" }).click();
+  await expect(place(form, 4).getByRole("alert")).toHaveText("Write a place in the hour, such as 30:00.");
+  await expect(form.getByText("Not saved yet")).toBeVisible();
+  await place(form, 4).getByLabel("At").fill("30:00");
+  await expect(form.getByText("Not saved yet")).toHaveCount(0);
+  await expect(place(form, 4).getByText("Fixed at 30:00")).toBeVisible();
+
+  // The hour as this clock would lie: what it fills, and what is left open.
+  await expect(form).toContainText("4 / 4");
+  await expect(toLookAt(form)).toHaveText([
+    "About 22:03 is open before “Station ident” at 30:00: nothing is listed to play there.",
+    "The places end about 29:55 before the hour does, at 30:05.",
+  ]);
+
+  // A place is moved, and one too many is taken away again.
+  await form.getByRole("button", { name: "Move place 3 up" }).click();
+  await expect(place(form, 2).getByLabel("Picks from")).toBeVisible();
+  await expect(place(form, 2)).toContainText("03:05");
+  await expect(place(form, 3).getByLabel("Kind of break")).toHaveValue(/^brk_/);
+  await expect(place(form, 3)).toContainText("06:54");
+  await expect(form.getByRole("button", { name: "Move place 1 up" })).toBeDisabled();
+  await expect(form.getByRole("button", { name: "Move place 4 down" })).toBeDisabled();
+  await form.getByRole("button", { name: "A slot" }).click();
+  await expect(place(form, 5)).toContainText("Not in the sketch yet");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "clock-new-light");
+  await form.getByRole("button", { name: "Remove place 5" }).click();
+  await expect(place(form, 5)).toHaveCount(0);
+
+  // A name another clock has is the API's to refuse, and is said at the name.
+  await form.getByRole("button", { name: "Make the clock" }).click();
+  await expect(form.getByRole("alert")).toHaveText("This name is in use already at this station.");
+  await form.getByLabel("Name").fill("Sunday morning");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await form.getByRole("button", { name: "Make the clock" }).click();
+
+  // It opens as the clock it became, in no day yet.
+  await expect(page).toHaveURL(/\/s\/dune\/clocks\?clock=clk_/);
+  const made = page.getByRole("region", { name: "The clock Sunday morning" });
+  await expect(made).toContainText("In no day · 4 places");
+  const places = rowsOf(page, "The places of Sunday morning");
+  await expect(places).toHaveCount(4);
+  await expect(places.nth(1)).toContainText("Pick from Gold or Hits");
+  await expect(places.nth(2)).toContainText("06:54");
+  await expect(places.nth(3)).toContainText("Fixed at 30:00");
+  const clocks = page.getByRole("navigation", { name: "Clocks of the station" }).getByRole("link");
+  await expect(clocks).toHaveCount(4);
+  await expect(clocks.filter({ hasText: "Sunday morning" })).toHaveAttribute("aria-current", /^(page|true)$/);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Changed: the form opens on the clock as it is, in its own panel.
+  await made.getByRole("button", { name: "Change" }).click();
+  const change = page.getByRole("form", { name: "Change Sunday morning" });
+  await expect(change.getByLabel("Name")).toHaveValue("Sunday morning");
+  await expect(change).toContainText("No day of the week plays this clock, so no hour changes with it.");
+  await expect(place(change, 4).getByLabel("At")).toHaveValue("30:00");
+  await expect(made.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  // The slot picks from Gold alone, the ident waits for the song on air, and another item is chosen and let go.
+  await place(change, 2).getByRole("button", { name: "Do not pick from Hits" }).click();
+  await expect(place(change, 2)).toContainText("9 songs to pick from");
+  await place(change, 4).getByLabel("Starts").selectOption({ label: "At a soft time" });
+  await expect(place(change, 4).getByText("Soft at 30:00")).toBeVisible();
+  await place(change, 4).getByRole("button", { name: "Choose another" }).click();
+  await search(place(change, 4), "Item: choose another").fill("no such thing");
+  await expect(place(change, 4)).toContainText("Nothing in the library matches “no such thing”.");
+  await place(change, 4).getByRole("button", { name: "Keep “Station ident”" }).click();
+  await expect(search(place(change, 4), "Item: choose another")).toHaveCount(0);
+  // Enter in the search never sends the form around it: with several items found it does nothing,
+  // with one it takes that one.
+  await place(change, 4).getByRole("button", { name: "Choose another" }).click();
+  const others = place(change, 4).getByRole("list", { name: "Item: what the search found" }).getByRole("button");
+  await search(place(change, 4), "Item: choose another").fill("tidelines");
+  await expect(others).toHaveCount(3);
+  await search(place(change, 4), "Item: choose another").press("Enter");
+  await expect(others).toHaveCount(3);
+  await expect(change.getByRole("button", { name: "Save" })).toBeEnabled();
+  await search(place(change, 4), "Item: choose another").fill("time signal");
+  await expect(others).toHaveCount(1);
+  await expect(others).toContainText("Time signal");
+  await search(place(change, 4), "Item: choose another").press("Enter");
+  await expect(place(change, 4)).toContainText("Time signal");
+  await expect(search(place(change, 4), "Item: choose another")).toHaveCount(0);
+  // A fixed start before another must come first in the hour: said here, before the API would.
+  await change.getByRole("button", { name: "A break" }).click();
+  await place(change, 5).getByLabel("Kind of break").selectOption({ label: "After the news" });
+  await place(change, 5).getByLabel("Starts").selectOption({ label: "At a fixed time" });
+  await place(change, 5).getByLabel("At").fill("15");
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(place(change, 5).getByRole("alert")).toHaveText(
+    "This must be later than 30:00, the start that is set before it.",
+  );
+  await place(change, 5).getByLabel("At").fill("45:00");
+  await expect(place(change, 5)).toContainText("45:00");
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, "clock-change-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "clock-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  // On a phone the fields of a place stand below each other, and nothing sticks out at the side.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "clock-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(made).toContainText("In no day · 5 places");
+  await expect(places.nth(1)).toContainText("Pick from Gold");
+  await expect(places.nth(1)).not.toContainText("Hits");
+  await expect(places.nth(3).getByText("Soft at 30:00")).toBeVisible();
+  await expect(places.nth(3)).toContainText("Time signal");
+  await expect(places.nth(4)).toContainText("After the news");
+  await expect(places.nth(4).getByText("Fixed at 45:00")).toBeVisible();
+
+  // A form that is left changes nothing.
+  await made.getByRole("button", { name: "Change" }).click();
+  await change.getByLabel("Name").fill("Something else");
+  await change.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "The clock Sunday morning" })).toBeVisible();
+
+  // Put away, after being asked; it says so in the list and can be brought back.
+  await made.getByRole("button", { name: "Put away" }).click();
+  const asked = page.getByRole("region", { name: 'Put "Sunday morning" away?' });
+  await expect(asked).toContainText("No day of the week plays it.");
+  await shot(page, "clock-away-light");
+  await asked.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(asked).toHaveCount(0);
+  await made.getByRole("button", { name: "Put away" }).click();
+  await asked.getByRole("button", { name: "Put it away" }).click();
+  await expect(made).toContainText("This clock is put away.");
+  await expect(made.getByRole("button", { name: "Bring back" })).toBeVisible();
+  await expect(clocks.filter({ hasText: "Sunday morning" })).toContainText("Put away");
+  // The clocks the week plays are as they were; the form of one says what saving it would do.
+  await expect(clocks.nth(0)).toContainText("144 hours a week");
+  await expect(clocks.nth(1)).toContainText("24 hours a week");
+  await clocks.nth(0).click();
+  await page.getByRole("region", { name: "The clock Daytime" }).getByRole("button", { name: "Change" }).click();
+  const daytime = page.getByRole("form", { name: "Change Daytime" });
+  await expect(daytime).toContainText("The week plays this clock in 144 hours.");
+  await expect(daytime.getByRole("group", { name: /^Place \d+$/ })).toHaveCount(21);
+  // Saving a form that says what the clock says sends nothing, and closes it.
+  await daytime.getByRole("button", { name: "Save" }).click();
+  await expect(daytime).toHaveCount(0);
+
+  // A station without feeds or kinds of break says so where one would be chosen.
+  await page.goto(`/o/${scene.org.slug}/s/polder/clocks`);
+  await page.getByRole("link", { name: "New clock" }).click();
+  const bare = page.getByRole("form", { name: "New clock" });
+  await bare.getByRole("button", { name: "A bulletin" }).click();
+  await bare.getByRole("button", { name: "A break" }).click();
+  await expect(place(bare, 1)).toContainText("This station has no feeds yet.");
+  await expect(place(bare, 2)).toContainText("This station has no kinds of break yet.");
+  await bare.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/clocks`);
+  await expect(page.getByText("This station has no clocks yet")).toBeVisible();
 });
 
 test("rules: what a station's rotation goes by, and what is always so", async ({ page }) => {

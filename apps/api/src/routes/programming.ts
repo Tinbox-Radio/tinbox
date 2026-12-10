@@ -3,7 +3,7 @@ import { wallTime } from "@tinbox/scheduler";
 import { Hono, type Context } from "hono";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
-import { conflict, invalid, jsonBody, notFound } from "../http.ts";
+import { conflict, invalid, jsonBody, notFound, queryParams } from "../http.ts";
 import { canAtStation } from "../permissions.ts";
 import {
   idParam,
@@ -23,6 +23,7 @@ import {
   FeedPatch,
   NewBreakType,
   NewFeed,
+  PoolQuery,
   RulesBody,
   SpecialDayBody,
   WeekBody,
@@ -53,7 +54,7 @@ import {
   writeRules,
   writeWeek,
 } from "../services/programming.ts";
-import { programmeView } from "../services/programme-view.ts";
+import { poolView, programmeView } from "../services/programme-view.ts";
 import { loadProgramme } from "../services/programme.ts";
 import { replanAds, syncBreaksFrom } from "../services/schedule.ts";
 
@@ -153,6 +154,13 @@ export const programmingRoutes = (deps: AppDeps) =>
       const { orgId } = c.get("principal");
       const station = c.get("station");
       return c.json(await deps.db.withOrg(orgId, (tx) => programmeView(tx, orgId, station, deps.now())));
+    })
+
+    /** What a slot for `categories` (ids, with commas) would pick from: how many items, and how long one usually is. */
+    .get("/programme/pool", queryParams(PoolQuery), async (c) => {
+      const { orgId } = c.get("principal");
+      const { categories } = c.req.valid("query");
+      return c.json(await deps.db.withOrg(orgId, (tx) => poolView(tx, orgId, categories)));
     })
 
     .get("/clocks", async (c) => {

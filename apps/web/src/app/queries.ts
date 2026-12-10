@@ -17,7 +17,7 @@ import { readAlert, readAlertHistory, readMonitoring, readRecipients } from "../
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readInvitations, readMembers } from "../api/people.ts";
-import { readProgramme } from "../api/programme.ts";
+import { readPool, readProgramme } from "../api/programme.ts";
 import { readScheduleDay } from "../api/schedule.ts";
 import { readMe } from "../api/session.ts";
 import { readBoxes, readDevices, readDrivers, readStreams } from "../api/system.ts";
@@ -287,6 +287,17 @@ export const programmeQuery = (api: Api, orgId: string, stationId: string) =>
   queryOptions({
     queryKey: [...stationKey(orgId, stationId), "programme"] as const,
     queryFn: ({ signal }) => readProgramme(api, orgId, stationId, { signal }),
+  });
+
+/**
+ * What a slot for these categories would pick from, for a clock that is being made: the
+ * programme knows only the pools of the slots that exist. `key` is the set's `poolKey`.
+ */
+export const poolQuery = (api: Api, orgId: string, stationId: string, key: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "pool", key] as const,
+    queryFn: ({ signal }) => readPool(api, orgId, stationId, key.split(" "), { signal }),
+    staleTime: 30 * SECOND,
   });
 
 /** Everything read of a station's bulletins starts with this key: what a bulletin that came in makes stale. */
