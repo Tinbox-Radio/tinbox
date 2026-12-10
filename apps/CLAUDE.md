@@ -224,8 +224,7 @@
   types with what a break may hold (most spots, most time, its usual length, the tunes it
   opens and closes with, the places a rule may ask for), how many breaks a day has, where the
   breaks lie in each clock, and where the spots of each type come from; for anyone who sees
-  the station, reading only (a type is changed with the programming, a break is moved in its
-  clock). It asks nothing of its own: `programmeQuery`, and for who holds `ads.view` the book,
+  the station (a break is moved in its clock). It asks nothing of its own: `programmeQuery`, and for who holds `ads.view` the book,
   to count the campaigns that may play in a type; nobody else gets that column. The words and
   sums are in `src/lib/break-setup-words.ts`. Breaks a day are counted over the normal week:
   a clock's breaks for every hour a weekday's day template plays it (`breaksAWeek`), without
@@ -238,6 +237,27 @@
   day plays, one put away that the week still has, a tune that will not play, and, for who
   sees the book, campaigns that ask for a type Tinbox does not plan. Who fills what
   (`sourceRows`): Tinbox's planner first, then the station's ad sources by name.
+- Making and changing a break type (`src/routes/break-type-form.tsx`,
+  `src/lib/break-type-form-words.ts`), on the Break setup page for who holds
+  `programming.edit` at the station; nobody else is shown a button. "New break type" and a
+  row's "Change" open the form in place of the table, "Put away" / "Bring back" ask first
+  above it (`awayTypeWords`: what becomes of the breaks the week has of it); one of those is
+  open at a time (`Open` of `ads-setup.tsx`). The form is text until it is checked
+  (`TypedBreakType`, `breakTypeProblems`): a name, what its spots usually take and the most
+  time they may take, typed as `2:00` or minutes alone (`spanOf`, up to an hour), the most
+  spots (1 to 100), the tunes it opens and closes with, and the places a rule may ask for
+  (a `CheckField` each). An empty limit is no limit. A tune is one item of the library
+  (`ItemPicker`, whose `hint` says that none is fine) or none ("Open without a tune"); one
+  that cannot go on air says so under it at once (`tuneNote`, by `problemOf` for an item
+  just chosen and the programme's `problem` for a saved one). A break that usually holds
+  more than it may is said and not refused (`limitNote`). A new type is sent whole
+  (`newBreakTypeOf`), a change only what differs (`breakTypeChange`; nothing differs:
+  nothing is sent), and a length that still reads as the page showed it keeps its
+  milliseconds. A name another type has is the API's to say, at the name (`nameRefused`).
+  The form opens on the type's own figure (`expectedMs` of the programme's break type: its
+  spots without the tunes), while the table's "Usual length" is what an hour is planned
+  with, tunes included (`lengthMs`). The API plans the campaigns again after every change,
+  and the form says so (`BREAK_TYPE_SAVING`).
 - What a station's ads add up to (`src/routes/ads-reports.tsx`, the Ads tab "Reports"), two
   pages that only read. `.../ads/reports?week=` is how full the breaks of a week are (the API's
   `reports/fill`, seven days from a Monday, `fillWeekQuery`): its figures, then by break type,
@@ -458,7 +478,9 @@
   categories a slot names (`poolKey`), how many items it picks from and their usual length
   (`poolSizes` of `@tinbox/scheduler` over the library the generator loads). A break type
   (every one of the station, also one no clock names and one put away) also says what a
-  break of it may hold (`maxSpots`, `maxMs`, `positions`), the tunes it opens and closes with
+  break of it may hold (`maxSpots`, `maxMs`, `positions`), what its spots usually take
+  without the tunes (`expectedMs`, the station's own figure, for the form that changes it),
+  the tunes it opens and closes with
   (`opensWith`, `closesWith`: the item, its title, the length the break is planned with and
   why it cannot play; they are not among `items`, which stay what the clocks name) and the
   ad source that fills it (`adSourceId`; `adSources` names the station's sources with their

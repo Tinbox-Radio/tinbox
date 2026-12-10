@@ -46,6 +46,7 @@ const clock = (id: string, name: string, elements: ClockElement[], archived = fa
 
 const type = (name: string, more: Partial<BreakType> = {}): BreakType => ({
   name,
+  expectedMs: MINUTE,
   lengthMs: MINUTE,
   maxSpots: null,
   maxMs: null,

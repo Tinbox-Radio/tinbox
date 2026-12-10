@@ -41,6 +41,8 @@ export interface BreakTypeTune {
 /** A break type as its breaks are planned. */
 export interface BreakTypeView {
   name: string;
+  /** What its spots usually take together: the station's own figure, without the tunes. */
+  expectedMs: number;
   /** What a break is planned with before its spots are known, its tunes included. */
   lengthMs: number;
   /** The most spots a break holds and the longest its spots may take together; null without a limit. */
@@ -166,6 +168,7 @@ export async function programmeView(tx: Tx, orgId: string, station: StationConte
         type.id,
         {
           name: type.name,
+          expectedMs: type.expectedMs,
           lengthMs: expectedBreakMs(programme.breakTypes.get(type.id)),
           maxSpots: type.maxSpots,
           maxMs: type.maxMs,

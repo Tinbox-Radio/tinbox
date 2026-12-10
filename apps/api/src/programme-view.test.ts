@@ -48,6 +48,7 @@ const Programme = z.strictObject({
     z.string(),
     z.strictObject({
       name: z.string(),
+      expectedMs: z.number(),
       lengthMs: z.number(),
       maxSpots: z.number().nullable(),
       maxMs: z.number().nullable(),
@@ -296,10 +297,12 @@ describe("a station's programme on one page", () => {
       [news]: { name: "News", kind: "news", lengthMs: 5 * SECOND + 3 * MINUTE, archived: false },
     });
     // Every break type of the station, also one that no clock names and one that is put away,
-    // with what a break of it may hold, the tunes around it and where its spots come from.
+    // with what a break of it may hold, the tunes around it and where its spots come from. What
+    // its spots usually take is said apart from the length a break is planned with, tunes included.
     expect(programme.breakTypes).toEqual({
       [adBreak]: {
         name: "After the news",
+        expectedMs: MINUTE,
         lengthMs: 4 * SECOND + MINUTE,
         maxSpots: null,
         maxMs: null,
@@ -311,6 +314,7 @@ describe("a station's programme on one page", () => {
       },
       [oldBreak]: {
         name: "Late night",
+        expectedMs: 2 * MINUTE,
         lengthMs: 2 * MINUTE,
         maxSpots: 3,
         maxMs: 90 * SECOND,
@@ -323,6 +327,7 @@ describe("a station's programme on one page", () => {
       },
       [fedBreak]: {
         name: "Network",
+        expectedMs: MINUTE,
         lengthMs: MINUTE,
         maxSpots: null,
         maxMs: null,
