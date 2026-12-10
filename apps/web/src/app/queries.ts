@@ -1,5 +1,5 @@
 import { QueryCache, QueryClient, infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { readBreaks } from "../api/ads.ts";
+import { readAdsBook, readBreaks, readBreaksFrom } from "../api/ads.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
 import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } from "../api/library.ts";
@@ -185,6 +185,23 @@ export const breaksDayQuery = (api: Api, orgId: string, stationId: string, day: 
   queryOptions({
     queryKey: [...stationKey(orgId, stationId), "ads", "breaks", day] as const,
     queryFn: ({ signal }) => readBreaks(api, orgId, stationId, day, { signal }),
+  });
+
+/** The ad breaks of the station's week that starts on this day: where every campaign's plays stand in it. */
+export const breaksWeekQuery = (api: Api, orgId: string, stationId: string, from: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "ads", "breaks", from, "week"] as const,
+    queryFn: ({ signal }) => readBreaksFrom(api, orgId, stationId, from, 7, { signal }),
+  });
+
+/**
+ * What the organisation has booked and for whom: campaigns, clients, sectors and spots. It is
+ * every station's, like the library, and changes when somebody changes it.
+ */
+export const adsBookQuery = (api: Api, orgId: string) =>
+  queryOptions({
+    queryKey: ["org", orgId, "ads", "book"] as const,
+    queryFn: ({ signal }) => readAdsBook(api, orgId, { signal }),
   });
 
 /**

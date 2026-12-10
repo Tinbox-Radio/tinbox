@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, createRoute } from "@tanstack/react-router";
+import { Link, Outlet, createRoute } from "@tanstack/react-router";
 import { HOUR_MS } from "@tinbox/scheduler";
 import {
   Alert,
@@ -13,14 +13,16 @@ import {
   Row,
   Stat,
   Stats,
+  Tab,
   Table,
+  Tabs,
 } from "@tinbox/ui";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
 import type { Breaks } from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
 import { useApi } from "../app/context.tsx";
-import { breaksDayQuery } from "../app/queries.ts";
+import { adsBookQuery, breaksDayQuery } from "../app/queries.ts";
 import {
   breakColumns,
   breakHeading,
@@ -41,6 +43,7 @@ import {
   type Chosen,
   type SpotLine,
 } from "../lib/ad-words.ts";
+import { campaignsAt, isOver } from "../lib/campaign-words.ts";
 import { clockTime } from "../lib/clock.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
 import { dayAsked, dayWords, hourInAddress, todayAt } from "../lib/schedule-words.ts";
@@ -52,12 +55,22 @@ import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
- * The station's ad breaks: a day as a grid of its hours and their breaks with the spots that
- * stand in each, and one break spot by spot.
+ * The station's ads.
  *
- * The API plans the spots into the breaks and this screen shows where they landed. Who may see
- * the clients reads their names; everybody else reads the spots by their own titles.
+ *   .../ads?day=&hour=&nr=        a day's breaks as a grid of its hours with the spots that stand
+ *                                 in each, and one break spot by spot (this file)
+ *   .../ads/campaigns             what is booked: the campaigns, and one of them with its spots,
+ *                                 its rules and its plays of a week (`ads-campaigns.tsx`)
+ *
+ * The API plans the spots into the breaks and these screens show where they landed. Who may see
+ * the clients reads their names; everybody else reads the spots by their own titles, and has
+ * the breaks alone.
  */
+export const adsRoute = createRoute({
+  getParentRoute: () => stationRoute,
+  path: "ads",
+  component: Outlet,
+});
 
 /** The address names the day and a break of it: `?day=2026-12-16&hour=14&nr=2`, the hour's second break. */
 const Search = z.object({
@@ -66,25 +79,61 @@ const Search = z.object({
   nr: z.number().int().positive().optional().catch(undefined),
 });
 
-export const adsRoute = createRoute({
-  getParentRoute: () => stationRoute,
-  path: "ads",
+export const adsBreaksRoute = createRoute({
+  getParentRoute: () => adsRoute,
+  path: "/",
   validateSearch: (search) => Search.parse(search),
   component: AdsScreen,
 });
 
-const ADS = "/o/$org/s/$station/ads";
-/** Who holds this in the organisation sees whose spots these are. */
-const SEE_CLIENTS = "ads.view";
+export const ADS = "/o/$org/s/$station/ads";
+export const CAMPAIGNS = "/o/$org/s/$station/ads/campaigns";
+/** Who holds this in the organisation sees whose spots these are, and what is booked for whom. */
+export const SEE_CLIENTS = "ads.view";
 
 /** Which day is today and which hour runs is looked at this often: a plan is not a countdown. */
-const LOOK_EVERY_MS = 30_000;
+export const LOOK_EVERY_MS = 30_000;
+
+/** The Breaks tab is the page of whichever day and break is open, and not of the campaigns. */
+const ANY_BREAK = { exact: true, includeSearch: false } as const;
+
+/**
+ * The pages of the Ads screen, side by side, for who may see what is booked. Everybody else has
+ * the breaks alone, and a row with one page in it would lead nowhere.
+ */
+export function AdsPages({ station }: { station: Station }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const params = stationRoute.useParams();
+  const sees = home.permissions.includes(SEE_CLIENTS);
+  const book = useQuery({ ...adsBookQuery(api, home.org.id), enabled: sees });
+  if (!sees) return null;
+  const live =
+    book.data === undefined
+      ? null
+      : campaignsAt(book.data.campaigns, station.id).filter((campaign) => !isOver(campaign)).length;
+  return (
+    <Tabs aria-label="Breaks and campaigns">
+      <Tab asChild>
+        <Link to={ADS} params={params} activeOptions={ANY_BREAK}>
+          Breaks
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={CAMPAIGNS} params={params}>
+          Campaigns
+          {live !== null && <Mono className="font-normal text-text-muted">{live}</Mono>}
+        </Link>
+      </Tab>
+    </Tabs>
+  );
+}
 
 function AdsScreen() {
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
-  const search = adsRoute.useSearch();
+  const search = adsBreaksRoute.useSearch();
   const now = useNow(LOOK_EVERY_MS);
   const today = todayAt(now, station?.timezone ?? "UTC");
   const day = dayAsked(search.day, today);
@@ -97,6 +146,7 @@ function AdsScreen() {
   const view = asked.data;
   return (
     <StationScreen station={station} steps={["Ads"]}>
+      <AdsPages station={station} />
       <DayBar day={day} today={today} to={ADS} />
       {view === undefined ? (
         asked.isError ? (

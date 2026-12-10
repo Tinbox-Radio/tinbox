@@ -1,7 +1,7 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
- * the library, what it has on air, its ad breaks, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
+ * the library, what it has on air, its ad breaks and campaigns, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
  * so they run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
@@ -1413,6 +1413,305 @@ test("ads: a station whose hours have no break says so", async ({ page }) => {
   await expect(page.getByText(/^No ad breaks on \w{3} \d{1,2} \w{3} \d{4}$/)).toBeVisible();
   await expect(breaksOfDay(page)).toHaveCount(0);
   await shot(page, "ads-empty-light");
+});
+
+/** The pages of the Ads screen, for who may see what is booked. */
+const adsPages = (page: Page) => page.getByRole("navigation", { name: "Breaks and campaigns" });
+/** The list of campaigns, and the names in it from top to bottom. */
+const campaignsTable = (page: Page) => page.getByRole("table", { name: /^Campaigns: / });
+const campaignNames = (page: Page) => campaignsTable(page).locator("tbody").getByRole("row").getByRole("link");
+const campaignRow = (page: Page, name: string) =>
+  campaignsTable(page)
+    .getByRole("row")
+    .filter({ has: page.getByRole("link", { name, exact: true }) });
+/** The week's plays of the campaign that is open: a row per day, a link per play. */
+const playsOfWeek = (page: Page) => page.getByRole("table", { name: /^The plays of the week of / });
+
+/** The date so many days from a day. The story starts on whichever Monday comes next, so its dates are told from today. */
+const dayPlus = (day: string, days: number): string =>
+  new Date(Date.parse(`${day}T12:00:00Z`) + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+function dateParts(day: string): Record<string, string> {
+  const parts: Record<string, string> = {};
+  const format = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  for (const part of format.formatToParts(new Date(`${day}T12:00:00Z`))) parts[part.type] = part.value;
+  return parts;
+}
+/** A date as a line of the Ads screens has it: "14 Dec", with its year when that is not today's. */
+function dateSaid(day: string, today: string): string {
+  const at = dateParts(day);
+  const short = `${at["day"] ?? ""} ${at["month"] ?? ""}`;
+  return at["year"] === dateParts(today)["year"] ? short : `${short} ${at["year"] ?? ""}`;
+}
+/** First to last day, as a campaign's line has it: "14 Dec 2026 – 12 Feb 2027", "1 Jan – 31 Dec 2026". */
+function runsSaid(from: string, to: string): string {
+  const last = dateParts(to);
+  return `${dateSaid(from, to)} – ${last["day"] ?? ""} ${last["month"] ?? ""} ${last["year"] ?? ""}`;
+}
+/** A day of a week: "Wed 16 Dec". */
+const weekDaySaid = (day: string): string => {
+  const at = dateParts(day);
+  return `${at["weekday"] ?? ""} ${at["day"] ?? ""} ${at["month"] ?? ""}`;
+};
+
+test("ads: what is booked: the campaigns with whose they are, what they ask and how they stand", async ({ page }) => {
+  const today = dayPlus(await adsAreBooked(page), -2);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(adsPages(page).getByRole("link", { name: "Breaks" })).toHaveAttribute("aria-current", "page");
+  // The page of the campaigns says how many run or are still to come.
+  const campaigns = adsPages(page).getByRole("link", { name: /^Campaigns/ });
+  await expect(campaigns).toHaveText(/^Campaigns\s*8$/);
+  await campaigns.click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
+  await expect(heading(page, "Campaigns")).toBeVisible();
+  await expect(campaigns).toHaveAttribute("aria-current", "page");
+  await expect(adsPages(page).getByRole("link", { name: "Breaks" })).not.toHaveAttribute("aria-current");
+  await expect(menu(page).getByRole("link", { name: "Ads", exact: true })).toHaveAttribute("aria-current", "page");
+
+  const numbers = page.getByRole("region", { name: "The campaigns in figures" });
+  await expect(numbers).toHaveText(/Running\s*6\s*2 still to start/);
+  await expect(numbers).toHaveText(new RegExp(`Plays this week\\s*\\d+\\s*in the week of ${dateSaid(today, today)}`));
+  await expect(numbers).toHaveText(
+    new RegExp(`Ending soon\\s*1\\s*the first on ${dateSaid(dayPlus(today, 6), today)}`),
+  );
+  await expect(numbers).toHaveText(/To look at\s*3\s*campaigns/);
+
+  // What runs first, the soonest to end on top; then what is still to come.
+  await expect(campaignNames(page)).toHaveText([
+    "Weekend rides",
+    "Brunch",
+    "Fresh every morning",
+    "Open day",
+    "Two for one",
+    "Winter service",
+    "Spring collection",
+    "Back to school",
+  ]);
+  const rides = campaignRow(page, "Weekend rides");
+  await expect(rides).toContainText("Spoke and Saddle · Bike shops");
+  await expect(rides).toContainText("Winter service · 0:30");
+  await expect(rides).toContainText("3 at the weekend · After the ident");
+  await expect(rides).toContainText("10 11 14");
+  await expect(rides.getByText("Running", { exact: true })).toBeVisible();
+  await expect(rides.getByText("Ends in 6 days", { exact: true })).toBeVisible();
+  await expect(campaignRow(page, "Open day")).toContainText("11 a day · After the news");
+  await expect(campaignRow(page, "Open day")).toContainText("08–18");
+  await expect(campaignRow(page, "Open day").getByText(/^Ends /)).toHaveCount(0);
+  // What stands in a campaign's way shows in its line.
+  await expect(campaignRow(page, "Two for one").getByText("No audio", { exact: true })).toBeVisible();
+  const spring = campaignRow(page, "Spring collection");
+  await expect(spring).toContainText("Clearview Opticians");
+  await expect(spring).toContainText("New frames · 0:20 and 1 more");
+  await expect(spring).toContainText("4 on weekdays, 2 at the weekend · Any break");
+  await expect(spring.getByText(`Starts ${dateSaid(dayPlus(today, 21), today)}`, { exact: true })).toBeVisible();
+  const unfinished = campaignRow(page, "Back to school");
+  await expect(unfinished).toContainText("No spot yet");
+  await expect(unfinished).toContainText("Nothing yet");
+  await expect(unfinished.getByText("No spot", { exact: true })).toBeVisible();
+  await expect(unfinished.getByText("No rule", { exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-campaigns-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-campaigns-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Which campaigns show is in the address.
+  await page.getByRole("radio", { name: /^Ending soon/ }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/campaigns?show=ending`);
+  await expect(campaignNames(page)).toHaveText(["Weekend rides"]);
+  await page.getByRole("radio", { name: /^Over/ }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/campaigns?show=over`);
+  await expect(campaignNames(page)).toHaveText(["Harvest loaf", "Summer terrace"]);
+  await expect(campaignRow(page, "Harvest loaf").getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(
+    campaignRow(page, "Summer terrace").getByText(`Ended ${dateSaid(dayPlus(today, -44), today)}`, { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("radio", { name: /^All/ }).click();
+  await expect(campaignNames(page)).toHaveCount(10);
+  await page.reload();
+  await expect(page.getByRole("radio", { name: /^All/ })).toBeChecked();
+  await expect(campaignNames(page)).toHaveCount(10);
+  // An address that asks for nothing this page knows shows what runs and is to come.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns?show=everything`);
+  await expect(page.getByRole("radio", { name: /^Running and to come/ })).toBeChecked();
+  await expect(campaignNames(page)).toHaveCount(8);
+
+  // On a phone the list keeps to the screen: a campaign, this week's plays and how it stands.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(rides.getByText("Ends in 6 days", { exact: true })).toBeVisible();
+  await expect(rides.getByText("3 at the weekend · After the ident")).toBeHidden();
+  await noOverflow(page);
+  await shot(page, "ads-campaigns-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The other station lists what is asked of it, and what is asked of no station yet.
+  await page.goto(`/o/${scene.org.slug}/s/polder/ads/campaigns`);
+  await expect(campaignNames(page)).toHaveText(["Polder mornings", "Spring collection", "Back to school"]);
+  await expect(adsPages(page).getByRole("link", { name: /^Campaigns/ })).toHaveText(/^Campaigns\s*3$/);
+  await expect(campaignRow(page, "Spring collection")).toContainText("2 a day · Any break");
+  await expect(campaignRow(page, "Spring collection")).toContainText("08–17");
+});
+
+test("ads: one campaign: its spots, what it asks hour by hour, and where its plays stand in a week", async ({
+  page,
+}) => {
+  const day = await adsAreBooked(page);
+  const today = dayPlus(day, -2);
+  const runs = runsSaid(today, dayPlus(today, 60));
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
+  await signIn(page, scene.owner, scene.password);
+  await campaignsTable(page).getByRole("link", { name: "Winter service", exact: true }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/ads\/campaigns\/[a-z]+_[0-9a-z]+$/);
+  await expect(heading(page, "Winter service")).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: /^Campaigns/ })).toHaveAttribute("aria-current", "page");
+
+  // Whose it is and how it stands.
+  const about = page.getByRole("region", { name: "Winter service", exact: true });
+  await expect(about.getByText("Running", { exact: true })).toBeVisible();
+  await expect(about).toContainText(`Bike shops · ${runs} · 1 spot · 1 rule at this station`);
+  await expect(about).toContainText("Spoke and Saddle");
+  await expect(about).toContainText("No second spot of the same client in a break");
+  await expect(about).toContainText("No spot of another client in the same sector in a break");
+  await expect(rowsOf(page, "The spots of Winter service")).toHaveText([/Winter service\s*CP3\s*0:30\s*100%/]);
+
+  // What it asks of this station: how, and in which hours of each day.
+  const rule = page.getByRole("region", { name: "Rule 1 · 2 a day · After the news" });
+  await expect(rule).toContainText("14 a week");
+  await expect(rule).toContainText("Any place in the break");
+  await expect(rule).toContainText("Once in every hour it names");
+  await expect(rule).toContainText("Every week");
+  await expect(rule.getByRole("list", { name: "Its hours and plays, day by day" }).getByRole("listitem")).toHaveText(
+    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => new RegExp(`^${name}\\s*12 13:\\s*2$`)),
+  );
+
+  // Where its plays stand this week: two a day, and each gave up standing apart from the other bike shop.
+  const plays = page.getByRole("region", { name: "Plays" });
+  await expect(plays.getByRole("heading", { name: `Week of ${dateSaid(today, today)}` })).toBeVisible();
+  await expect(plays.getByText("This week", { exact: true })).toBeVisible();
+  await expect(plays).toContainText("14 plays · 14 gave up a wish to get a place");
+  await expect(playsOfWeek(page).locator("tbody").getByRole("row")).toHaveCount(7);
+  await expect(playsOfWeek(page).getByRole("link")).toHaveCount(14);
+  await expect(playsOfWeek(page).getByRole("row").filter({ hasText: "Today" })).toContainText(weekDaySaid(today));
+  await expect(plays).toContainText("It gave up a wish of the campaign to get its place");
+  await page.setViewportSize({ width: 1440, height: 1340 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-campaign-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-campaign-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A play opens the break it stands in, on the Breaks page.
+  await playsOfWeek(page)
+    .getByRole("link", { name: `${weekDaySaid(day)}, 12:00, gave up a wish: open the break` })
+    .click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads?day=${day}&hour=12&nr=1`);
+  await expect(openBreak(page)).toContainText("12:00 · After the news");
+  await expect(spotRow(page, "Spoke and Saddle").getByText("Same sector twice", { exact: true })).toBeVisible();
+
+  // A campaign that is still to come: what is in its way, its two spots, and no play this week.
+  await adsPages(page)
+    .getByRole("link", { name: /^Campaigns/ })
+    .click();
+  await campaignsTable(page).getByRole("link", { name: "Spring collection", exact: true }).click();
+  await expect(heading(page, "Spring collection")).toBeVisible();
+  const coming = page.getByRole("region", { name: "Spring collection", exact: true });
+  const starts = dayPlus(today, 21);
+  await expect(coming.getByText(`Starts ${dateSaid(starts, today)}`, { exact: true })).toBeVisible();
+  await expect(coming.getByText("1 thing is in the way of this campaign")).toBeVisible();
+  await expect(coming.getByRole("list", { name: "In the way of this campaign" }).getByRole("listitem")).toHaveText([
+    "Two for one has no audio yet: its plays are planned, and a break plays on without it until the audio is there.",
+  ]);
+  await expect(coming).toContainText("Clearview Opticians");
+  await expect(coming).toContainText("None, so it is kept apart from no other client");
+  await expect(coming).toContainText("No spot with the same voice in a break");
+  await expect(coming).toContainText("Also plays at Radio Polder");
+  // The spot that plays most comes first.
+  await expect(rowsOf(page, "The spots of Spring collection")).toHaveText([
+    /New frames\s*CP6\s*0:20\s*67%/,
+    new RegExp(`Two for one\\s*CP5 · from ${dateSaid(dayPlus(today, 35), today)}\\s*No audio\\s*0:35\\s*33%`),
+  ]);
+  const springRule = page.getByRole("region", { name: "Rule 1 · 4 on weekdays, 2 at the weekend · Any break" });
+  await expect(springRule).toContainText("24 a week");
+  await expect(springRule).toContainText("First in the break");
+  await expect(springRule.getByRole("listitem")).toHaveText([
+    /^Mon\s*07–18:\s*4$/,
+    /^Tue\s*07–18:\s*4$/,
+    /^Wed\s*07–18:\s*4$/,
+    /^Thu\s*07–18:\s*4$/,
+    /^Fri\s*07–18:\s*4$/,
+    /^Sat\s*07–18:\s*2$/,
+    /^Sun\s*07–18:\s*2$/,
+  ]);
+  await expect(page.getByRole("region", { name: /^Rule 2/ })).toHaveCount(0);
+  await expect(plays.getByText("No plays in this week", { exact: true })).toBeVisible();
+  await expect(plays).toContainText("The campaign has not started by then.");
+  await expect(playsOfWeek(page)).toHaveCount(0);
+
+  // Its first week is three weeks on, and is written in the address.
+  await plays.getByRole("link", { name: "The week after" }).click();
+  await expect(plays.getByText("Next week", { exact: true })).toBeVisible();
+  await plays.getByRole("link", { name: "The week after" }).click();
+  await plays.getByRole("link", { name: "The week after" }).click();
+  await expect(page).toHaveURL(new RegExp(`/ads/campaigns/[a-z]+_[0-9a-z]+\\?week=${starts}$`));
+  await expect(plays.getByRole("heading", { name: `Week of ${dateSaid(starts, today)}` })).toBeVisible();
+  await expect(plays).toContainText("24 plays");
+  await expect(playsOfWeek(page).getByRole("link")).toHaveCount(24);
+  await expect(playsOfWeek(page).locator("tbody").getByRole("row").first()).toContainText(weekDaySaid(starts));
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-campaign-to-come-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await plays.getByRole("link", { name: "This week" }).click();
+  await expect(page).toHaveURL(/\/ads\/campaigns\/[a-z]+_[0-9a-z]+$/);
+  await expect(plays.getByText("No plays in this week", { exact: true })).toBeVisible();
+
+  // On a phone the week's grid scrolls in its own box, and the page stays as wide as the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await adsPages(page)
+    .getByRole("link", { name: /^Campaigns/ })
+    .click();
+  await campaignsTable(page).getByRole("link", { name: "Open day", exact: true }).click();
+  await expect(heading(page, "Open day")).toBeVisible();
+  await expect(playsOfWeek(page).locator("tbody").getByRole("row")).toHaveCount(7);
+  await noOverflow(page);
+  await shot(page, "ads-campaign-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A campaign that is not this organisation's does not exist.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns/cmp_00000000000000000000000000`);
+  await expect(page.getByText("This campaign does not exist")).toBeVisible();
+});
+
+test("ads: who has no part in the ads has the breaks, and no campaigns to read", async ({ page }) => {
+  await adsAreBooked(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(heading(page, "Ads")).toBeVisible();
+  // One page alone is no row of pages.
+  await expect(adsPages(page)).toHaveCount(0);
+
+  // The address of the campaigns says whose they are to see, and leads back to the breaks.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
+  await expect(heading(page, "Campaigns")).toBeVisible();
+  await expect(page.getByText("Campaigns are not yours to see")).toBeVisible();
+  await expect(campaignsTable(page)).toHaveCount(0);
+  await expect(page.getByText(/Wheelhouse Cycles|Spoke and Saddle|Crumb and Crust|Café Luna|Clearview/)).toHaveCount(0);
+  await shot(page, "ads-campaigns-viewer-light");
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns/cmp_00000000000000000000000000`);
+  await expect(page.getByText("Campaigns are not yours to see")).toBeVisible();
+  await page.getByRole("link", { name: "Open the breaks" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads`);
+  await expect(breaksOfDay(page)).toBeVisible();
 });
 
 test("nothing became a 500", async ({ request }) => {

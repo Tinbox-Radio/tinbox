@@ -622,6 +622,9 @@ const everyDayAt = (hours: readonly number[]): string =>
   Array.from({ length: 168 }, (_, index) => (hours.includes(index % 24) ? "1" : "0")).join("");
 const fromTo = (first: number, last: number): number[] =>
   Array.from({ length: last - first + 1 }, (_, index) => first + index);
+/** The same hours on Saturday and Sunday alone. */
+const atTheWeekendAt = (hours: readonly number[]): string =>
+  Array.from({ length: 168 }, (_, index) => (index >= 5 * 24 && hours.includes(index % 24) ? "1" : "0")).join("");
 
 /**
  * The first station gets clients and campaigns, after `addProgramme`. All of it is made up.
@@ -640,6 +643,17 @@ const fromTo = (first: number, last: number): number[] =>
  *
  * The days that have a schedule keep the breaks they were generated with: there the break after
  * the ident starts on the first day without one.
+ *
+ * And what the list of campaigns is there to tell apart, none of which plays on a weekday of
+ * this week, so the days above stay as they are:
+ *
+ * - the second bike shop again, after the ident at 10, 11 and 14 at the weekend: it started
+ *   three weeks ago and ends on Sunday;
+ * - the optician's next campaign, three weeks off: two spots that share its plays two to one
+ *   (one of them the spot without audio), a rule here and one at the second station;
+ * - a campaign of the first bike shop that nobody finished booking: no spot, no rule;
+ * - the café's summer campaign, over for six weeks, and one of the bakery that was cancelled;
+ * - one that plays at the second station only, which the first station does not list.
  */
 export async function addAds(app: TestApp, scene: Scene, programme: Programme): Promise<Ads> {
   const asOwner = { cookie: scene.owner.cookie };
@@ -746,6 +760,71 @@ export async function addAds(app: TestApp, scene: Scene, programme: Programme): 
   await hourly("Winter service", saddle, saddleSpot, [12, 13], afterNews);
   await hourly("Brunch", cafe, cafeSpot, fromTo(9, 17), afterIdent);
   await hourly("Two for one", optician, opticianSpot, [16, 17], afterIdent);
+
+  const [, second] = scene.stations;
+  if (second === undefined) throw new Error("the scene has no second station");
+  const book = (campaign: { name: string } & Record<string, unknown>): Promise<string> =>
+    made(`booking the campaign ${campaign.name}`, `${org}/ads/campaigns`, campaign);
+  await book({
+    advertiserId: saddle,
+    name: "Weekend rides",
+    reference: "SO-2041",
+    startsOn: addDays(today, -21),
+    endsOn: addDays(today, 6),
+    notes: "Wants the Saturday morning if a place comes free.",
+    spots: [{ itemId: saddleSpot }],
+    rules: [
+      { stationId: first.id, spread: "every_hour", hours: atTheWeekendAt([10, 11, 14]), breakTypeIds: [afterIdent] },
+    ],
+  });
+  const framesSpot = await item("spot", "New frames", 20 * SECOND, "CP6", true);
+  await send("saying whose spot it is", "PUT", `${org}/ads/spots/${framesSpot}`, { advertiserId: optician }, 200);
+  await book({
+    advertiserId: optician,
+    name: "Spring collection",
+    startsOn: addDays(today, 21),
+    endsOn: addDays(today, 80),
+    separation: { advertiser: true, sector: false, voice: true },
+    spots: [
+      { itemId: framesSpot, share: 2 },
+      { itemId: opticianSpot, share: 1, startsOn: addDays(today, 35) },
+    ],
+    rules: [
+      { stationId: first.id, playsPerDay: [4, 4, 4, 4, 4, 2, 2], hours: everyDayAt(fromTo(7, 18)), position: "first" },
+      { stationId: second.id, playsPerDay: [2, 2, 2, 2, 2, 2, 2], hours: everyDayAt(fromTo(8, 17)) },
+    ],
+  });
+  await book({
+    advertiserId: wheelhouse,
+    name: "Back to school",
+    startsOn: addDays(today, 45),
+    endsOn: addDays(today, 75),
+  });
+  await book({
+    advertiserId: cafe,
+    name: "Summer terrace",
+    startsOn: addDays(today, -150),
+    endsOn: addDays(today, -44),
+    spots: [{ itemId: cafeSpot }],
+    rules: [{ stationId: first.id, playsPerDay: [3, 3, 3, 3, 3, 3, 3], hours: everyDayAt(fromTo(11, 20)) }],
+  });
+  await book({
+    advertiserId: bakery,
+    name: "Harvest loaf",
+    startsOn: addDays(today, -10),
+    endsOn: addDays(today, 20),
+    cancelled: true,
+    spots: [{ itemId: bakerySpot }],
+    rules: [{ stationId: first.id, playsPerDay: [2, 2, 2, 2, 2, 2, 2], hours: everyDayAt([7, 8]) }],
+  });
+  await book({
+    advertiserId: bakery,
+    name: "Polder mornings",
+    startsOn: today,
+    endsOn: addDays(today, 60),
+    spots: [{ itemId: bakerySpot }],
+    rules: [{ stationId: second.id, spread: "every_hour", hours: everyDayAt(fromTo(7, 9)) }],
+  });
 
   const day = addDays(today, 2);
   const ten = hoursOfDay(day, first.timezone).find((hour) => hour.hour === 10);

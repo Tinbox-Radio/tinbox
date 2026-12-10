@@ -82,8 +82,7 @@
   names is still listed.
 - A station's ad breaks (`src/routes/ads.tsx`, `.../ads?day=&hour=&nr=`): a day as a grid, a
   row per hour and a column per break an hour can have, and one break spot by spot; for
-  anyone who sees the station, reading only (placing and moving spots, campaigns and clients
-  come next). The address names the day like the schedule's (`DayBar` of
+  anyone who sees the station, reading only (placing and moving spots comes next). The address names the day like the schedule's (`DayBar` of
   `src/routes/day-bar.tsx`, shared by both) and a break by its hour and which break of the hour
   it is (`nr`, from 1, in the order they play); without one the next break that holds a spot
   opens (`chosenBreak`). The API plans the spots; the screen's words and sums are in
@@ -99,6 +98,26 @@
   names a spot by its own title. Below `xl` the grid is a box that scrolls and brings the open
   break's hour into itself. A box that scrolls sideways is `relative`: words for screen
   readers (`sr-only`) inside it are positioned, and would widen the page otherwise.
+- What is booked at a station (`src/routes/ads-campaigns.tsx`): `.../ads/campaigns?show=`
+  lists the campaigns, `.../ads/campaigns/$campaignId?week=` shows one with its spots, its
+  rules hour by hour and where its plays stand in a week; both only for who holds `ads.view`
+  (everybody else is told so and led back to the breaks), reading only. `adsRoute` is the
+  parent of the Ads pages and `AdsPages` their `Tabs`, shown only to who has more than the
+  breaks. The pages ask the API nothing of their own: the organisation's book
+  (`adsBookQuery`: campaigns, advertisers, sectors and spots in one question), the break
+  types of `programmeQuery`, and a week of breaks (`breaksWeekQuery`, seven days from a
+  Monday) are put together in `src/lib/campaign-words.ts`. A campaign is the
+  organisation's: a station lists those with a rule at it, and those with no rule at all,
+  which would show nowhere otherwise (`campaignsAt`). `show` is `live` (runs or is to come,
+  the default), `ending` (runs and ends within thirty days, `ENDING_SOON_DAYS`), `over` or
+  `all`; what runs comes first, the soonest to end on top (`shownCampaigns`). The state is
+  the API's `status` with the dates in words (`stateOf`). A rule that plays once in every
+  hour it names plays as often as it names hours (`playsOf`). What is in a campaign's way
+  (`campaignNotes`) is told from the book: no spot, no rule, a spot without audio, put away
+  or gone; nothing is said of a campaign that is over. Its plays are the spots in the week's
+  breaks that carry its id (`playCounts`, `weekGrid`): a play leads to its break on the
+  Breaks page, and one that gave up a wish (`dropped`) is hollow. Plays that found no place
+  are not stored, so they are not shown; that comes with planning from the screen.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -128,7 +147,9 @@
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
   without the box; `programme` makes the library and the schedule alone and answers the hour
   that starts next, `now` the API's time; `ads` gives the station clients, campaigns and a
-  second break in its clock, `addAds`, and answers the first day without a schedule); nothing deployed has those paths. The API's clock is the
+  second break in its clock, `addAds`, and answers the first day without a schedule; its
+  campaigns beyond the first five play on no weekday of the story's week, so the days the
+  breaks tests count stay as they are); nothing deployed has those paths. The API's clock is the
   tests' own: `makeScene` moves it to the next Monday at nine in the morning at the first
   station (`untilTheStory`), so the story never crosses a midnight at whatever hour the tests
   run, a week that differs by weekday reads the same on every run, and it stands still until a
@@ -136,7 +157,9 @@
   step that moves time (`clockStandsAt`, `happens`: `page.clock.setFixedTime`), or a screen
   that reads today from the browser would be on another day than the API. The on-air tests
   move the clock into the next hour and come late; the ads tests come after them, because
-  from `ads` on every screen of the station's hours shows spots. The tests share one organisation and run in order. Each screen is kept as a picture
+  from `ads` on every screen of the station's hours shows spots. A date a test reads on a
+  screen is told from the story's today (`dayPlus`, `dateSaid`), never written out: the story
+  starts on whichever Monday comes next. The tests share one organisation and run in order. Each screen is kept as a picture
   under `e2e/shots/` (CI uploads them as `screens`). The files are named
   `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for

@@ -90,16 +90,126 @@ export const Breaks = z.object({
 });
 export type Breaks = z.infer<typeof Breaks>;
 
-/** The ad breaks of one of the station's days, in the order they play. */
+/** The ad breaks of the station from one of its days on, in the order they play: 31 days at most. */
+export const readBreaksFrom = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  from: string,
+  days: number,
+  options?: CallOptions,
+): Promise<Breaks> =>
+  api.get(
+    `/api/orgs/${orgId}/stations/${stationId}/ads/breaks?${new URLSearchParams({ from, days: String(days) }).toString()}`,
+    Breaks,
+    options,
+  );
+
+/** The ad breaks of one of the station's days. */
 export const readBreaks = (
   api: Api,
   orgId: string,
   stationId: string,
   day: string,
   options?: CallOptions,
-): Promise<Breaks> =>
-  api.get(
-    `/api/orgs/${orgId}/stations/${stationId}/ads/breaks?${new URLSearchParams({ from: day, days: "1" }).toString()}`,
-    Breaks,
-    options,
-  );
+): Promise<Breaks> => readBreaksFrom(api, orgId, stationId, day, 1, options);
+
+// ---------- Who the station sells to: the organisation's, for who may see clients ----------
+
+const Day = z.iso.date();
+
+export const Sector = z.object({ id: z.string(), name: z.string() });
+export type Sector = z.infer<typeof Sector>;
+
+/** A client. What is known of how to reach them comes with it; only who may see clients gets any of this. */
+export const Advertiser = z.object({
+  id: z.string(),
+  name: z.string(),
+  sectorId: z.string().nullable(),
+  reference: z.string().nullable(),
+  contactName: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  address: z.string().nullable(),
+  vatNumber: z.string().nullable(),
+  accountManager: z.string().nullable(),
+  notes: z.string().nullable(),
+  archived: z.boolean(),
+});
+export type Advertiser = z.infer<typeof Advertiser>;
+
+/** A library item that is a client's spot. */
+export const Spot = z.object({
+  itemId: z.string(),
+  advertiserId: z.string(),
+  voice: z.string().nullable(),
+  title: z.string(),
+  code: z.string().nullable(),
+  /** Its time on air; null while neither cue points nor audio say, or when its file cannot play. */
+  durationMs: z.number().nullable(),
+  hasAudio: z.boolean(),
+  archived: z.boolean(),
+});
+export type Spot = z.infer<typeof Spot>;
+
+/** What a campaign asks of one station. */
+export const CampaignRule = z.object({
+  id: z.string(),
+  stationId: z.string(),
+  /** Plays on Monday to Sunday. With `every_hour` the hours say how many, and these are not used. */
+  playsPerDay: z.array(z.number()).length(7),
+  /** The hours of the week it may play in: 168 characters of 0 and 1, Monday 00:00 first. */
+  hours: z.string().length(168),
+  /** The break types it may play in; null for any. */
+  breakTypeIds: z.array(z.string()).nullable(),
+  /** A place this page does not know yet is still a place. */
+  position: z.string(),
+  spread: z.string(),
+  weeks: z.union([
+    z.object({ kind: z.enum(["all", "even", "odd"]) }),
+    z.object({ kind: z.literal("cycle"), length: z.number(), week: z.number() }),
+  ]),
+});
+export type CampaignRule = z.infer<typeof CampaignRule>;
+
+export const Campaign = z.object({
+  id: z.string(),
+  advertiserId: z.string(),
+  name: z.string(),
+  reference: z.string().nullable(),
+  /** First and last day on air. */
+  startsOn: Day,
+  endsOn: Day,
+  /** Follows from the dates and today at the organisation; only a cancellation is recorded. */
+  status: z.enum(["planned", "running", "finished", "cancelled"]),
+  cancelledAt: When.nullable(),
+  /** Which spots may not share a break with this campaign's. */
+  separation: z.object({ advertiser: z.boolean(), sector: z.boolean(), voice: z.boolean() }),
+  notes: z.string().nullable(),
+  spots: z.array(z.object({ itemId: z.string(), share: z.number(), startsOn: Day.nullable(), endsOn: Day.nullable() })),
+  rules: z.array(CampaignRule),
+});
+export type Campaign = z.infer<typeof Campaign>;
+
+/** Everything the organisation has booked and for whom: small enough to read whole. */
+export interface AdsBook {
+  campaigns: Campaign[];
+  advertisers: Advertiser[];
+  sectors: Sector[];
+  spots: Spot[];
+}
+
+/**
+ * The organisation's campaigns with the clients, sectors and spots they name, archived clients
+ * included: a campaign that is over still says whose it was. Needs the right to see clients.
+ */
+export async function readAdsBook(api: Api, orgId: string, options?: CallOptions): Promise<AdsBook> {
+  const ads = `/api/orgs/${orgId}/ads`;
+  const [campaigns, advertisers, sectors, spots] = await Promise.all([
+    api.get(`${ads}/campaigns`, z.array(Campaign), options),
+    api.get(`${ads}/advertisers?archived=true`, z.array(Advertiser), options),
+    api.get(`${ads}/sectors`, z.array(Sector), options),
+    api.get(`${ads}/spots`, z.array(Spot), options),
+  ]);
+  return { campaigns, advertisers, sectors, spots };
+}
