@@ -6,7 +6,8 @@ engine and the agent) as services, as a disk a machine starts from by itself.
 `mkosi.conf` is the recipe mkosi builds the disk from (`mkosi.conf.d/` names the kernel).
 `mkosi.extra/` is what the system is given on top of Debian, as the box sees it from its root.
 `mkosi.finalize.chroot` is the build's last step inside the system: the initrd, the kernel
-under one name, GRUB as one file.
+under one name, GRUB as one file. `build.sh` makes the disk, for a box and for the trial;
+`try.sh` is the trial.
 
 ## The disk
 
@@ -52,7 +53,47 @@ plays without one, keeps its clock right, and never waits for a person.
   business and is back long before that.
 - A start that cannot go on (the data partition cannot be used, say) does not ask for a
   password: the box says what failed, on the screen and the serial port, and starts again after
-  half a minute, for as long as it takes.
+  half a minute, for as long as it takes. It says so through the kernel's log, which is on both:
+  systemd gives a service one console, and on a machine with a serial port that is not the
+  screen.
+
+## The box's own screen
+
+Nobody logs in at a box, and root has no password to log in with. Where a PC asks who logs in,
+the machine's first screen shows the box's own (`usr/lib/tinbox/console`, run by
+`tinbox-console.service`), and looks again every ten seconds:
+
+```
+Tinbox box, system 20261211.e658f0a
+
+This is Rack (box_...), a box of station stn_..., at https://tinbox.example.
+
+Network   192.168.1.23 (enp1s0)
+Clock     2026-12-11 08:14:02 UTC, kept right by time servers
+Player    runs
+Sound     runs
+Cloud     the box's line to the cloud runs
+```
+
+What does not run is said in capitals, and a clock no time server has answered yet as the
+machine's own. A person at the box can do three things there, each a word and Enter:
+
+- On a machine that is nobody's box yet, Enter starts `tinbox-enrol`: it asks for the code the
+  web app shows when a box is added (Settings, Boxes). A disk built for one Tinbox
+  (`build.sh --cloud`) knows the address; any other asks for it first. An enrolment that did
+  not work says why, and nothing has changed.
+- `replace` makes a machine that is a box already another station's box, or itself again with a
+  new code. What it was is gone once the new code is taken.
+- `restart` starts the machine again in order: what is on air ends as cut and is written down.
+
+Nothing else that is typed does anything. No other screen (Alt and F2 to F6) asks who logs in,
+and the three keys that start a PC again (Ctrl, Alt, Delete) start nothing, once or seven times
+in a row. Once the system runs the kernel says only warnings and worse on a console, and it
+keeps no audit records (which it would write there one by one), so the screen stays what the
+box says; everything else is still in the log.
+
+The serial port still has a prompt to log in, as Debian starts one where the kernel's console
+is. Nobody has a password to answer it with.
 
 ## What the system is given
 
@@ -63,7 +104,7 @@ plays without one, keeps its clock right, and never waits for a person.
 | `usr/lib/systemd/system/tinbox-sound.socket`                                | Where the engine finds the sound server, held by systemd                |
 | `usr/lib/systemd/system/tinbox-sound.service`                               | The sound server (PipeWire) the engine plays into                       |
 | `usr/lib/systemd/system/tinbox-sound-session.service`                       | Its session (WirePlumber): connects what plays to the sound card        |
-| `usr/lib/systemd/system-preset/80-tinbox.preset`                            | All of them run from the first start; Debian's own renewing is off      |
+| `usr/lib/systemd/system-preset/80-tinbox.preset`                            | All of them run from the first start; no prompt to log in; no renewing  |
 | `usr/lib/sysusers.d/tinbox.conf`                                            | The user they run as                                                    |
 | `usr/lib/tmpfiles.d/tinbox.conf`                                            | The player's folders under `/var/lib/tinbox`, the sound server's socket |
 | `usr/share/pipewire/pipewire.conf.d/50-tinbox.conf`                         | 48 kHz only, and a silent sink for when no sound card is there          |
@@ -81,12 +122,45 @@ plays without one, keeps its clock right, and never waits for a person.
 | `usr/lib/systemd/resolved.conf.d/50-tinbox.conf`, `etc/resolv.conf`         | Names are asked of the name servers the network gave                    |
 | `etc/systemd/system/systemd-networkd-wait-online.service`                   | A link to nowhere: nothing waits for the network                        |
 | `etc/chrony/chrony.conf`, `usr/lib/tmpfiles.d/tinbox-clock.conf`            | The clock, and where it remembers how fast this machine's runs          |
-| `usr/lib/systemd/system.conf.d/50-tinbox.conf`                              | The machine's own watchdog: half a minute                               |
+| `usr/lib/systemd/system.conf.d/50-tinbox.conf`                              | The machine's own watchdog: half a minute. Ctrl-Alt-Delete seven times  |
 | `usr/lib/systemd/system/tinbox-watchdog.service`                            | Asks for the watchdog's driver by name                                  |
 | `usr/lib/systemd/system/emergency.service.d/`, `usr/lib/tinbox/start-again` | A start that cannot go on says why and starts again                     |
+| `usr/lib/systemd/system/tinbox-console.service`, `usr/lib/tinbox/console`   | The box's own screen, where a PC asks who logs in                       |
+| `usr/lib/systemd/logind.conf.d/50-tinbox.conf`                              | No screen starts a prompt to log in                                     |
+| `etc/systemd/system/ctrl-alt-del.target`                                    | A link to nowhere: the three keys that start a PC again start nothing   |
+| `usr/lib/sysctl.d/90-tinbox-screen.conf`                                    | The kernel says warnings and worse on a console, and no more            |
 
 The two programs go to `/usr/lib/tinbox/`. The build writes what the system is made of to
 `/usr/lib/tinbox/packages`.
+
+## A disk for a box
+
+```
+cargo build --release --locked -p tinbox-agent -p tinbox-engine
+box/image/build.sh --cloud https://<where the station's Tinbox is>
+```
+
+leaves `box/image/out/tinbox-box-<version>.raw`: the disk with the two programs in it, 9.5 GiB
+of which under a gibibyte is written, and says its SHA-256. The version is the day and the
+commit it was built from (`--version` names another); the box's screen shows it, and it is
+`IMAGE_VERSION` in the system's `os-release`. With `--cloud` a box from that disk asks at its
+screen for the web app's code and nothing else. Without it the disk is any station's, and the
+screen asks where its Tinbox is first. `--output` names another place for the file, and what
+follows `--` goes to mkosi.
+
+Until there is an installer, the file is written to a box by hand: start the box from any Linux
+on a USB stick, and copy the file over the whole of the box's own disk (`lsblk` names it;
+everything on it is gone):
+
+```
+dd if=tinbox-box-<version>.raw of=/dev/nvme0n1 bs=4M conv=fsync status=progress
+```
+
+Secure Boot must be off in the box's firmware. At its first start the box names itself and
+takes the rest of its disk into use, and its screen says that it is nobody's box yet.
+
+The trial's disk is made by the same script (`--trial` adds the start-up test), so what is
+tried is what a box gets.
 
 ## Trying it
 
@@ -95,11 +169,13 @@ cargo build --release --locked -p tinbox-agent -p tinbox-engine
 box/image/try.sh
 ```
 
-builds the disk with the two programs in it and switches a virtual machine with that disk on
-four times. The first two starts run `test/startup-test` on the started system: the disk is as
-told above, the network gave an address and the clock asks its time servers, the services come
-up, the engine plays a tone into the sound server and the tone arrives, an engine that is killed
-and a sound server that hangs are back by themselves, a stop leaves nothing on air. After the
+builds the disk as a box's is built, with the start-up test in it, and switches a virtual
+machine with that disk on four times. The first two starts run `test/startup-test` on the
+started system: the disk is as told above, the network gave an address and the clock asks its
+time servers, the services come up, the box's own screen says what is true of this machine and
+no screen asks who logs in, the engine plays a tone into the sound server and the tone arrives,
+an engine that is killed and a sound server that hangs are back by themselves, a stop leaves
+nothing on air. After the
 first start the power is cut with everything running; the second start must find the box's name,
 its log and what went on air as they were. Then the test makes the whole system hang: the
 machine's watchdog starts it again, and the test finds that it did. The third start is from a
@@ -124,13 +200,16 @@ box/image/try.sh --distribution=ubuntu --release=resolute --repositories=main,un
 
 ## Not there yet
 
-A disk for a real box (today only the trial lays the two programs in), who logs in at the
-console, a way in from outside (SSH, WireGuard), an address that is set by hand for a station
-without DHCP, system updates (RAUC, which writes the next system to `system-b` and has GRUB
-count its tries), Secure Boot, and a seal on the system partition (dm-verity): a system
-partition is not checked for damage when it is started. A box whose data partition is lost for
-good starts again once a minute and says why; nothing makes it a new one.
+An installer on a USB stick (today the disk is copied to a box by hand), a way in from outside
+(SSH, WireGuard), an address that is set by hand for a station without DHCP, system updates
+(RAUC, which writes the next system to `system-b` and has GRUB count its tries), Secure Boot,
+and a seal on the system partition (dm-verity): a system partition is not checked for damage
+when it is started. A box whose data partition is lost for good starts again once a minute and
+says why; nothing makes it a new one. What the power button does is systemd's own choice: it
+switches the box off in order, and the box stays off.
 
 The rules these files follow are in `box/CLAUDE.md` under "The box as a system". The tests that
-hold them to the programs and to each other are `box/crates/agent/tests/system.rs`, `disk.rs`
-and `alone.rs`: `cargo test -p tinbox-agent --test system --test disk --test alone`.
+hold them to the programs and to each other are `box/crates/agent/tests/system.rs`, `disk.rs`,
+`alone.rs`, `screen.rs` (the box's screen, run against stand-ins for what it calls) and
+`build_disk.rs` (`build.sh` against a stand-in for mkosi):
+`cargo test -p tinbox-agent --test system --test disk --test alone --test screen --test build_disk`.

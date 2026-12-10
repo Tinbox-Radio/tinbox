@@ -21,6 +21,17 @@ disable chrony-wait.service
 # The driver of the machine's own watchdog.
 enable tinbox-watchdog.service
 
+# The box's own screen, where a PC asks who logs in. That prompt is left off: nobody logs
+# in at a box. (It cannot be masked for the first screen alone: applying these lines takes
+# such a mask away again. No other screen starts one either, logind.conf.d/50-tinbox.conf.)
+enable tinbox-console.service
+disable getty@.service
+# The three keys that start a PC again (Ctrl, Alt and Delete) start nothing: a keyboard at
+# a box takes nothing off the air. Without this line a system puts ctrl-alt-del.target
+# back as another name for starting again, over the link that masks it
+# (etc/systemd/system/ctrl-alt-del.target).
+disable reboot.target
+
 # What Debian starts for a system that renews itself package by package. A box is renewed
 # as a whole, and its system partition is never written to.
 disable apt-daily.timer

@@ -1,0 +1,37 @@
+# The box's own screen: on the screen that is plugged into the machine, in place of a
+# prompt to log in (usr/lib/tinbox/console). It says which box this is and how it stands,
+# and it is where a person makes the machine a station's box, with the code the web app
+# shows. Nobody logs in for that, and root has no password to log in with.
+#
+# The player does not need it: nothing waits for this service, and it is started again
+# whenever it ends.
+
+[Unit]
+Description=Tinbox: the box's own screen
+# After what a system says on its screen while it starts, like a prompt to log in would
+# be. That prompt is never started on a box (the preset, logind.conf.d/50-tinbox.conf).
+After=systemd-user-sessions.service getty-pre.target
+Before=getty.target
+# A machine without a screen of this kind (a serial line only) has nothing to show it on.
+ConditionPathExists=/dev/tty1
+StartLimitIntervalSec=0
+
+[Service]
+# Started when the rest of the start has been said, so that its lines stand alone.
+Type=idle
+# As root: it runs tinbox-enrol, which hands the code to the agent and starts the agent.
+ExecStart=/usr/lib/tinbox/console
+StandardInput=tty
+StandardOutput=tty
+# On the screen too: tinbox-enrol asks for the code there, and the agent says there why
+# a code was not taken.
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

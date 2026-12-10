@@ -45,7 +45,9 @@ Make a machine a box, and keep it in step: `tinbox-agent enrol --url https://<cl
 `tinbox-agent run --data <folder> --state <folder> --media <folder> [--journal <folder>]
 [--reserve-mb n]`, with the same `--state`, `--media` and `--journal` as the engine. `sync` instead of
 `run` does one pass and ends: 0 when the box holds everything and the cloud has everything the box
-had to report, 1 when something is in the way.
+had to report, 1 when something is in the way. `tinbox-agent who --data <folder>` says which box
+the machine is (its name, its id, its station, where its cloud is) and never its key; on a
+machine that is nobody's box it ends with 1 and says that.
 
 Run the engine as the box does: `tinbox-engine run --state <folder> --media <folder> --output <null |
 command> [--journal <folder>] [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for
@@ -55,9 +57,10 @@ With `--journal` every clip that goes on air and every clip that leaves it is wr
 agent to report.
 
 On a box both run as services of systemd, on fixed folders, and the engine plays into the box's
-own sound server: see "The box as a system". Build that system as a disk and start a virtual
-machine from it, with its start-up test: `box/image/try.sh` (needs mkosi, QEMU with OVMF and
-root for mkosi; CI's job "Box" runs it).
+own sound server: see "The box as a system". Build that system as the disk a box is given:
+`box/image/build.sh [--cloud https://...]` (needs mkosi and root for it). Build it and start a
+virtual machine from it, with its start-up test: `box/image/try.sh` (also needs QEMU with OVMF;
+CI's job "Box" runs it).
 
 ## The engine
 
@@ -264,7 +267,8 @@ real folder and tokio's paused clock.
     dropped, it is said once, and all of it is tried again later.
   - An answer below what was sent removes nothing. An answer above any number the outbox ever
     gave means its name was in use (a copied disk): it goes on under a new name.
-- `cli.rs`: the commands, the only reading of the time of day (`time_of_day`), and the stop on
+- `cli.rs`: the commands (`who` among them: what the box's screen shows of who the box is),
+  the only reading of the time of day (`time_of_day`), and the stop on
   SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. As a
   service `run` tells the `Supervisor` that it has started and stops, and in between that it is
   still going (`until_told`, which waits on the one thread next to the work: a sign of life
@@ -335,7 +339,42 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   not the box.
 - `usr/bin/tinbox-enrol <https://...> [--replace]` is a person's one step at the box, as root:
   it asks for the code the web app shows, hands it to `tinbox-agent enrol` on its standard input
-  (never on a command line) as the user `tinbox`, and starts the agent.
+  (never on a command line) as the user `tinbox`, and starts the agent. A person runs it
+  through the box's own screen.
+- The box's own screen (`usr/lib/tinbox/console`, bash, run as root by
+  `tinbox-console.service` on the machine's first screen) is all a person at the box has:
+  nobody logs in on a box.
+  - It says the system's build (`IMAGE_VERSION` of `os-release`), who the box is (in the
+    agent's words: `tinbox-agent who`, as the user `tinbox`), every address the network gave,
+    whether a time server keeps the clock, and whether the engine, the sound server and (on a
+    station's box) the agent run. It looks again every ten seconds. What it cannot find out it
+    says as not there; it makes nothing up.
+  - It takes three things, each typed and ended with Enter. On a machine that is nobody's box,
+    anything starts `tinbox-enrol`, with the address from `/usr/lib/tinbox/cloud` when the
+    disk was built for one Tinbox and asked for when not. On a box, `replace` starts
+    `tinbox-enrol --replace`. `restart` asks systemd to start the machine again. Anything
+    else is nothing.
+  - What it asks and what goes wrong is on the screen whichever way a program says it
+    (`StandardError=tty`): `tinbox-enrol` asks for the code on standard error, and the agent
+    says there why a code was not taken.
+  - No screen has a prompt to log in: the preset leaves `getty@.service` off and logind
+    starts none on a screen a person switches to (`logind.conf.d/50-tinbox.conf`). The prompt
+    cannot be masked for the first screen alone: `systemctl preset-all`, which mkosi runs,
+    ends badly on such a mask while the prompt is to start, and takes the mask away when it
+    is not. The serial port keeps Debian's prompt; nobody has a password for it.
+  - Ctrl-Alt-Delete starts nothing: `etc/systemd/system/ctrl-alt-del.target` links to
+    `/dev/null`, which lasts only because the preset says `disable reboot.target` (enabled,
+    it puts that name back as its own), and seven presses in a row are taken as nothing too
+    (`CtrlAltDelBurstAction=none`).
+  - Once the system runs the kernel says warnings and worse on a console, and no more
+    (`sysctl.d/90-tinbox-screen.conf`), and it keeps no audit records (`audit=0` in
+    `start.cfg`: without a reader it says each on the console), so that the screen stays
+    the box's. What must be read
+    there all the same is said through the kernel's log as urgent (`<2>` to `/dev/kmsg`):
+    why a start cannot go on (`start-again`), and everything the trial waits for.
+  - `crates/agent/tests/screen.rs` runs the script against stand-ins on `PATH` for
+    everything it calls, with `TINBOX_CONSOLE_ROOT` in front of the files it reads, and
+    holds the unit and those settings to it.
 - The disk (`usr/lib/repart.d`, from which mkosi makes it and which the box reads at every
   start): `tinbox-esp` (what the firmware starts), `system-a` and `system-b` (a system each, 4
   GiB, B empty until an update is written there), `tinbox-data` (the rest of the disk).
@@ -402,7 +441,9 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
     stops the initrd and `modules-load.d`. systemd takes the watchdog up when it appears.
   - `emergency.service.d/50-tinbox.conf` and `usr/lib/tinbox/start-again`: a start that
     cannot go on does not ask for root's password. It says which units failed, waits 30 s
-    and starts the machine again, every time.
+    and starts the machine again, every time. It says so through the kernel's log: systemd
+    gives a service one console (the last `console=` the kernel was told, so the serial port
+    of a machine that has one), and the screen would say nothing.
   - `crates/agent/tests/alone.rs` holds these files to each other and to the trial.
 - `crates/agent/tests/system.rs` holds these files to the two programs and to each other: each
   unit's command is read by the program's own parser (`parse_run`, `parse_keep`), the engine's
@@ -419,8 +460,16 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   engine is back within three seconds, a sound server that hangs is started again with the
   engine, an orderly stop leaves nothing on air, nothing of the system failed, the player's
   files are root's and root has no password; the network gave an address, a way out and a
-  name server, the clock asks its time servers, systemd tells the machine's watchdog.
-  `image/try.sh` builds the disk with the two programs in it and switches a virtual machine
+  name server, the clock asks its time servers, systemd tells the machine's watchdog; the
+  box's own screen says which build this is, that the machine is nobody's box, the address
+  it has and that the player runs (read from `/dev/vcs1`), no screen asks who logs in, and
+  what the three keys send systemd (`kill -INT 1`) starts nothing.
+  `image/build.sh` is the one way a disk is made: it lays the two programs in, tells mkosi
+  what the system calls itself (`--image-version`: the day and the commit), and leaves the
+  disk as one file. `--cloud https://...` writes `/usr/lib/tinbox/cloud` for the screen;
+  `--trial` adds the start-up test, and never goes with `--cloud`.
+  `crates/agent/tests/build_disk.rs` runs it against a stand-in for mkosi.
+  `image/try.sh` builds the disk through it (`--trial`) and switches a virtual machine
   (QEMU with UEFI firmware, an NVMe disk, a network of its own, the chipset's watchdog) on
   four times. The first start is from a disk a gibibyte larger than the one built, and ends
   with the power cut while the engine is on air. The second runs the test again on what the
@@ -443,9 +492,10 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   they get, whatever the manual page of 1.4 says; PipeWire 1.0 and older took them as they were
   and do not know `--raw`. The start-up test finds a wrong command out: the sound server
   refuses the engine, and nothing arrives at the sink.
-- Not there yet: a disk for a real box (only the trial lays the two programs in), who logs in
-  at the console to run `tinbox-enrol`, WireGuard and SSH, an address set by hand for a
-  station without DHCP, the sound card by name with HDMI off and real-time priority tried on
+- Not there yet: an installer on a USB stick (the disk is copied to a box by hand,
+  `image/README.md`), WireGuard and SSH, an address set by hand for a station without DHCP,
+  what the power button does (systemd's own choice today: the box switches off in order and
+  stays off), the sound card by name with HDMI off and real-time priority tried on
   it, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
   system comes with it, and so does starting system B at all, which nothing tries yet),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is

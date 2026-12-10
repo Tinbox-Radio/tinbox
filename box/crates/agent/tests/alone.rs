@@ -26,9 +26,11 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use image::{image, in_tree, lines, one, read, settings};
+use tinbox_testkit::Scratch;
 
 const ENGINE: &str = "tinbox-engine.service";
 const AGENT: &str = "tinbox-agent.service";
@@ -293,6 +295,72 @@ fn a_start_that_cannot_go_on_starts_the_box_again_and_asks_nobody() {
     // Nobody could answer anyway: no password is set for root.
     let recipe: BTreeMap<String, Vec<String>> = settings(&image("mkosi.conf"), "Content");
     assert!(!recipe.contains_key("RootPassword"));
+}
+
+/// A file that can be run and does `script` (for `sh`).
+fn program(path: &Path, script: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn why_a_start_cannot_go_on_is_said_wherever_the_kernel_is_heard() {
+    let scratch = Scratch::new("alone-start-again").unwrap();
+    let bin = scratch.join("bin");
+    program(
+        &bin.join("systemctl"),
+        "case $1 in\n\
+         list-units) printf '%s\\n' 'var.mount loaded failed failed /var' \\\n\
+         'systemd-fsck@data.service loaded failed failed File System Check' ;;\n\
+         *) printf '%s\\n' \"$*\" >> \"$TEST_NOTES/did\" ;;\n\
+         esac",
+    );
+    program(
+        &bin.join("sleep"),
+        "printf 'sleep %s\\n' \"$*\" >> \"$TEST_NOTES/did\"",
+    );
+    let run = |log: &Path| {
+        Command::new("sh")
+            .arg(in_tree("/usr/lib/tinbox/start-again"))
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("TEST_NOTES", scratch.path())
+            .env("TINBOX_KERNEL_LOG", log)
+            .output()
+            .unwrap()
+    };
+
+    // The service is given one console: the serial port of a machine that has one, and
+    // then the screen has none of it. The kernel's log is on both. Each line is said
+    // there once, as urgent (<2>), which no setting of a console leaves out.
+    let log = scratch.join("kmsg");
+    let output = run(&log);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        read(&log).lines().collect::<Vec<_>>(),
+        [
+            "<2>tinbox: this start cannot go on. What failed:",
+            "<2>tinbox:   var.mount",
+            "<2>tinbox:   systemd-fsck@data.service",
+            "<2>tinbox: The machine starts again in 30 seconds.",
+        ]
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    // Then it waits for a person to read that, and starts the machine again without
+    // asking each service first.
+    assert_eq!(
+        read(&scratch.join("did")).lines().collect::<Vec<_>>(),
+        ["sleep 30", "reboot --force"]
+    );
+
+    // A kernel that takes no lines: it is said where the service can say it.
+    let output = run(&scratch.join("no/such/log"));
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(said.contains("tinbox: this start cannot go on. What failed:\n"));
+    assert!(said.contains("tinbox:   var.mount\n"));
+    assert!(said.contains("tinbox: The machine starts again in 30 seconds.\n"));
+    assert!(!said.contains("<2>"));
 }
 
 #[test]

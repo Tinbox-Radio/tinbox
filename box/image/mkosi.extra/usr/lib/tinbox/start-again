@@ -7,12 +7,22 @@
 # come: once a minute the box tries again, and its screen says why it could not.
 
 wait=30
+# The kernel's log. systemd gives this service one console, which is the serial port on a
+# machine that has one: the screen would say nothing. What the kernel says is on both.
+# TINBOX_KERNEL_LOG is for the test (box/crates/agent/tests/alone.rs).
+log=${TINBOX_KERNEL_LOG:-/dev/kmsg}
 
-printf '\n\ntinbox: this start cannot go on. What failed:\n'
+# As urgent (<2>): a system may keep what is less than an error off its screen. A kernel
+# that takes no line leaves it to what this service was given to say things on.
+say() {
+    printf '<2>%s\n' "$1" 2>/dev/null >>"$log" || printf '%s\n' "$1"
+}
+
+say 'tinbox: this start cannot go on. What failed:'
 systemctl list-units --failed --no-legend --plain 2>/dev/null | while read -r unit _; do
-    printf 'tinbox:   %s\n' "$unit"
+    say "tinbox:   $unit"
 done
-printf 'tinbox: The machine starts again in %s seconds.\n' "$wait"
+say "tinbox: The machine starts again in $wait seconds."
 sleep "$wait"
 # Without asking each service to stop first: what runs here is what could still be
 # started, and one of them hanging must not keep the box from starting again. What is

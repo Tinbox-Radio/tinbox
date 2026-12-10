@@ -1,0 +1,170 @@
+#!/bin/bash
+# The box's own screen: what the machine shows on the screen that is plugged into it
+# (tinbox-console.service), in place of a prompt to log in. Nobody logs in on a box.
+#
+# It says which box this is and how it stands: the network, the clock, whether the player
+# runs. It looks again every few seconds. And it takes the two things a person does at a
+# box. On a machine that is nobody's box yet, Enter starts tinbox-enrol, which asks for
+# the code the web app shows; a machine that is a box already becomes another one (or
+# itself again, with a new code) when "replace" is typed. And "restart" starts the
+# machine again in order, which is kinder to it than pulling its plug. Nothing else that
+# is typed does anything.
+#
+# Where the station's Tinbox is, is in /usr/lib/tinbox/cloud when the disk was built for
+# one (box/image/build.sh --cloud). Without that file the address is asked for.
+#
+# TINBOX_CONSOLE_ROOT stands in front of the files it reads and TINBOX_CONSOLE_EVERY is
+# the seconds between two looks: both are for its tests (box/crates/agent/tests/screen.rs).
+set -u
+
+root=${TINBOX_CONSOLE_ROOT:-}
+every=${TINBOX_CONSOLE_EVERY:-10}
+agent=/usr/lib/tinbox/tinbox-agent
+data=/var/lib/tinbox/agent
+
+say() { printf '%s\n' "$*"; }
+
+# What the disk was built as (os-release's IMAGE_VERSION), if it says.
+release() {
+  sed -n 's/^IMAGE_VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$root/usr/lib/os-release" 2>/dev/null | head -n 1
+}
+
+# Where the station's Tinbox is, as the disk was built: one line, or nothing.
+built_for() { head -n 1 "$root/usr/lib/tinbox/cloud" 2>/dev/null || true; }
+
+is_a_box() { [ -e "$root$data/identity.json" ]; }
+
+# Who the box is, in the agent's words. As the player's user, like everything that reads
+# that file.
+who() { runuser -u tinbox -- "$agent" who --data "$data" 2>&1; }
+
+# Every address the network gave, as "card address".
+addresses() {
+  ip -4 -brief address show scope global 2>/dev/null |
+    while read -r card _ address _; do
+      [ -n "${address:-}" ] && printf '%s %s\n' "$card" "${address%%/*}"
+    done
+}
+
+clock_is_right() { chronyc -n tracking 2>/dev/null | grep -q '^Leap status *: Normal'; }
+
+runs() { systemctl is-active --quiet "$1" 2>/dev/null; }
+
+# What the screen says, from its first line.
+compose() {
+  version=$(release)
+  say "Tinbox box${version:+, system $version}"
+  say
+  if is_a_box; then
+    if called=$(who); then
+      say "This is $called."
+    else
+      say "This machine is a station's box, but who it is cannot be read:"
+      say "  $called"
+    fi
+  else
+    say "This machine is not a station's box yet."
+  fi
+  say
+
+  found=$(addresses)
+  if [ -n "$found" ]; then
+    printf '%s\n' "$found" | while read -r card address; do
+      say "Network   $address ($card)"
+    done
+  else
+    say "Network   NO ADDRESS. Is the network cable in, and does the network give addresses?"
+  fi
+  if clock_is_right; then
+    say "Clock     $(date -u '+%Y-%m-%d %H:%M:%S') UTC, kept right by time servers"
+  else
+    say "Clock     $(date -u '+%Y-%m-%d %H:%M:%S') UTC, the machine's own: no time server has answered yet"
+  fi
+  if runs tinbox-engine.service; then
+    say "Player    runs"
+  else
+    say "Player    DOES NOT RUN"
+  fi
+  if runs tinbox-sound.service; then
+    say "Sound     runs"
+  else
+    say "Sound     DOES NOT RUN"
+  fi
+  if is_a_box; then
+    if runs tinbox-agent.service; then
+      say "Cloud     the box's line to the cloud runs"
+    else
+      say "Cloud     THE BOX'S LINE TO THE CLOUD DOES NOT RUN"
+    fi
+  fi
+}
+
+# Everything is found out first. Then the screen is cleared and written in one go, so
+# that it never stands half written while the box is asked how it is.
+show() {
+  text=$(compose)
+  printf '\033[H\033[2J%s\n\n' "$text"
+}
+
+# Asks where the station's Tinbox is, unless the disk says. Answers on standard output;
+# nothing when nobody answered.
+address() {
+  url=$(built_for)
+  if [ -z "$url" ]; then
+    printf 'Where is your Tinbox? Its address starts with https:// : ' >&2
+    IFS= read -r url || return 1
+  fi
+  printf '%s\n' "$url"
+}
+
+# enrol [--replace]: one try. tinbox-enrol asks for the code itself and says how it went.
+enrol() {
+  url=$(address) || return 0
+  [ -n "$url" ] || return 0
+  status=0
+  tinbox-enrol "$url" "$@" || status=$?
+  say
+  case $status in
+  0) say "This machine is now a station's box." ;;
+  2) say "That is not an address Tinbox can be at: it must start with https://" ;;
+  *) say "That did not work. Nothing has changed." ;;
+  esac
+  printf 'Press Enter. '
+  IFS= read -r _ || true
+}
+
+# The machine is started again in order: what is on air ends as cut and is written down.
+restart() {
+  say "The machine starts again now."
+  systemctl reboot
+  # Stopping the system ends this screen too. Until then nothing more is asked.
+  sleep 30
+}
+
+while :; do
+  show
+  if is_a_box; then
+    say "To make this machine another station's box, or this box again with a new code,"
+    say "type replace and press Enter. To start the machine again, type restart and press Enter."
+  else
+    say "To make it one: in Tinbox, open Settings, then Boxes, and add a box."
+    say "The web app shows a code. Press Enter here when you have it."
+    say "To start the machine again, type restart and press Enter."
+  fi
+  printf '> '
+  typed=""
+  status=0
+  IFS= read -r -t "$every" typed || status=$?
+  # Nobody typed in time: the box looks again.
+  [ "$status" -le 128 ] || continue
+  # Nobody can type at all (no keyboard to read from): there is nothing to show it to.
+  [ "$status" -eq 0 ] || exit 0
+  say
+  if [ "$typed" = restart ]; then
+    restart
+  elif ! is_a_box; then
+    enrol
+  elif [ "$typed" = replace ]; then
+    enrol --replace
+  fi
+done

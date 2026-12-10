@@ -152,6 +152,28 @@ said_before_the_hang() {
     journalctl --boot -1 --unit tinbox-startup-test.service --output cat --no-pager |
         grep -q 'the system hangs now'
 }
+# The box's own screen: the characters on the machine's first screen, row after row.
+on_screen() { tr -d '\000' </dev/vcs1 2>/dev/null | grep -q -F -- "$1"; }
+# Which build the system says it is (os-release, written when the disk was made).
+this_build() { sed -n 's/^IMAGE_VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /usr/lib/os-release | head -n 1; }
+first_address() { ip -4 -o address show scope global 2>/dev/null | sed -n '1s|.* inet \([0-9.]*\)/.*|\1|p'; }
+# Asked who the box is, the agent says that this machine is nobody's box yet, and ends badly.
+agent_knows_no_box() {
+    answer=$(runuser -u tinbox -- /usr/lib/tinbox/tinbox-agent who --data /var/lib/tinbox/agent 2>&1) && return 1
+    printf '%s\n' "$answer" | grep -q 'this box has not enrolled'
+}
+# No screen has a prompt to log in, or is about to.
+no_prompt_to_log_in() {
+    [ -z "$(systemctl list-units --no-legend --plain --state=active,activating \
+        'getty@*.service' 'autovt@*.service' 2>/dev/null)" ]
+}
+# Nothing is under way that ends in the system stopping or starting again.
+goes_on() {
+    ! systemctl list-jobs --no-legend 2>/dev/null |
+        grep -q -e 'reboot\.target' -e 'poweroff\.target' -e 'halt\.target' -e 'shutdown\.target'
+}
+# The kernel wrote no record of who did what as which user: each would go across the screen.
+no_audit_lines() { ! journalctl --dmesg --boot --no-pager --output cat | grep -q 'audit: type='; }
 root_has_no_password() {
     entry=$(getent shadow root) || entry=$(getent passwd root) || return 1
     case $(printf '%s' "$entry" | cut -d: -f2) in
@@ -187,6 +209,7 @@ done
 printf '== what only root may change, and who may log in\n'
 loose=$(find /usr/lib/tinbox /usr/bin/tinbox-enrol /usr/lib/systemd/system/tinbox-* \
     /usr/lib/systemd/system-preset/80-tinbox.preset \
+    /usr/lib/systemd/system.conf.d /usr/lib/systemd/logind.conf.d /usr/lib/sysctl.d/90-tinbox-screen.conf \
     /usr/lib/sysusers.d/tinbox.conf /usr/lib/tmpfiles.d/tinbox.conf \
     /usr/share/pipewire/pipewire.conf.d /usr/share/wireplumber/wireplumber.conf.d \
     \( ! -user root -o ! -group root -o -perm /022 \) 2>&1)
@@ -261,6 +284,26 @@ done
 held "the agent is to start too, once the machine is a station's box" \
     systemctl is-enabled tinbox-agent.service
 held "the agent is not started on a machine that is nobody's box yet" agent_waits
+
+printf '== the box'"'"'s own screen, and its keyboard\n'
+held "the system says which build it is" [ -n "$(this_build)" ]
+held "the box's own screen runs on the machine's first screen" within 30 is tinbox-console.service ActiveState active
+held "it says which system this is" within 20 on_screen "Tinbox box, system $(this_build)"
+held "and that this machine is nobody's box yet" within 20 on_screen "This machine is not a station's box yet."
+held "and the address the network gave" within 20 on_screen "Network   $(first_address) ("
+held "and that the player runs" within 20 on_screen "Player    runs"
+held "asked who the box is, the agent says the same" agent_knows_no_box
+held "no screen asks who logs in" no_prompt_to_log_in
+held "once the system runs, the kernel keeps what is less than a warning off the screen" \
+    [ "$(cut -f1 /proc/sys/kernel/printk)" = 5 ]
+held "and writes no line there for every service that starts" no_audit_lines
+held "the three keys that start a PC again are another name for nothing" never_started ctrl-alt-del.target
+# What the kernel sends systemd when they are pressed.
+kill -INT 1
+sleep 2
+held "pressed, they start nothing" goes_on
+held "pressed seven times in a row, they are still taken as nothing" \
+    [ "$(systemctl show --property CtrlAltDelBurstAction --value)" = none ]
 
 printf '== the engine plays into the sound server\n'
 held "what the engine plays is connected to the sink for when there is no sound card" within 20 linked
@@ -360,6 +403,10 @@ df --human-readable --output=source,size,used,target / /var
 journalctl --disk-usage
 ip -brief address
 chronyc -n tracking 2>&1 | head -n 3
+printf 'the box'"'"'s own screen:\n'
+wide=$(stty -F /dev/tty1 size 2>/dev/null | cut -d' ' -f2)
+tr -d '\000' </dev/vcs1 2>/dev/null | fold -w "${wide:-80}" |
+    sed -e 's/ *$//' -e '/^$/d' -e 's/^/  | /' | head -n 25
 journalctl --boot --no-pager --output cat | grep -i 'hardware watchdog' | head -n 3
 # shellcheck disable=SC2009  # the threads' names are what is looked for, not processes
 ps -eLo cls,rtprio,ni,comm | grep -E 'pipewire|data-loop|wireplumber|tinbox|pw-cat' | sort | uniq -c
