@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, createRoute } from "@tanstack/react-router";
+import { Link, Outlet, createRoute } from "@tanstack/react-router";
 import {
   Alert,
   Badge,
@@ -16,7 +16,9 @@ import {
   Row,
   Stat,
   Stats,
+  Tab,
   Table,
+  Tabs,
   type HourPart,
 } from "@tinbox/ui";
 import { useEffect, useMemo, useRef } from "react";
@@ -65,12 +67,22 @@ import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
- * What the station played: a day of its play log, its hours at the left, and one hour play by
- * play as the box on air reported it or as an importer brought it.
+ * What the station played.
  *
- * The log is the record and this screen only reads it: what was planned is the Schedule's to
- * say, what plays now On air's. Its words and sums are in `src/lib/log-words.ts`.
+ *   .../log?day=&hour=             a day of its play log, its hours at the left, and one hour
+ *                                  play by play as the box on air reported it or as an importer
+ *                                  brought it (this file)
+ *   .../log/quality?until=&days=   how the station sounded over a number of days
+ *                                  (`log-quality.tsx`)
+ *
+ * The log is the record and these pages only read it: what was planned is the Schedule's to
+ * say, what plays now On air's. This page's words and sums are in `src/lib/log-words.ts`.
  */
+export const logRoute = createRoute({
+  getParentRoute: () => stationRoute,
+  path: "log",
+  component: Outlet,
+});
 
 /** The address names the day and the hour: `?day=2026-12-08&hour=14`. Anything else in it is not asked for. */
 const Search = z.object({
@@ -78,25 +90,48 @@ const Search = z.object({
   hour: z.union([z.string(), z.number()]).optional().catch(undefined),
 });
 
-export const logRoute = createRoute({
-  getParentRoute: () => stationRoute,
-  path: "log",
+export const logDayRoute = createRoute({
+  getParentRoute: () => logRoute,
+  path: "/",
   validateSearch: (search) => Search.parse(search),
   component: LogScreen,
 });
 
-const LOG = "/o/$org/s/$station/log";
+export const LOG = "/o/$org/s/$station/log";
+export const QUALITY = "/o/$org/s/$station/log/quality";
 const SCHEDULE = "/o/$org/s/$station/schedule";
 const ITEM = "/o/$org/s/$station/library/$itemId";
 
 /** Which day is today and which hour runs is looked at this often. */
 const LOOK_EVERY_MS = 30_000;
 
+/** The Plays tab is the page of whichever day and hour is open, and not of the report. */
+const ANY_DAY = { exact: true, includeSearch: false } as const;
+
+/** The pages of the Log, side by side: the plays of a day, and how the station sounded over several. */
+export function LogPages() {
+  const params = stationRoute.useParams();
+  return (
+    <Tabs aria-label="The pages of the Log">
+      <Tab asChild>
+        <Link to={LOG} params={params} activeOptions={ANY_DAY}>
+          Plays
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={QUALITY} params={params}>
+          On-air quality
+        </Link>
+      </Tab>
+    </Tabs>
+  );
+}
+
 function LogScreen() {
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
-  const search = logRoute.useSearch();
+  const search = logDayRoute.useSearch();
   const now = useNow(LOOK_EVERY_MS);
   const today = todayAt(now, station?.timezone ?? "UTC");
   const day = dayAsked(search.day, today);
@@ -110,6 +145,7 @@ function LogScreen() {
   const log = asked.data;
   return (
     <StationScreen station={station} steps={["Log"]}>
+      <LogPages />
       <DayBar day={day} today={today} to={LOG} />
       {log === undefined ? (
         asked.isError ? (
