@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ScheduleEntry, ScheduleHour } from "../api/schedule.ts";
+import type { ScheduleEntry, ScheduleHour, Why } from "../api/schedule.ts";
 import {
   chosenHour,
   clockWords,
@@ -52,6 +52,18 @@ const names: Names = {
   problems: {},
 };
 
+/** A pick's record as the generator leaves it; the first in line, with no rule in its way. */
+const picked = (over: Partial<Why> = {}): Why => ({
+  pool: 12,
+  rank: 0,
+  lastPlayedAt: null,
+  broken: [],
+  passedOver: [],
+  passedOverMore: 0,
+  nextInLine: [],
+  ...over,
+});
+
 let made = 0;
 const entry = (over: Partial<ScheduleEntry> = {}): ScheduleEntry => {
   made += 1;
@@ -70,7 +82,7 @@ const entry = (over: Partial<ScheduleEntry> = {}): ScheduleEntry => {
     durationMs: 4 * MINUTE,
     reserve: false,
     locked: false,
-    why: { broken: [] },
+    why: picked(),
     ...over,
   };
 };
@@ -139,7 +151,7 @@ const planned = (): ScheduleHour =>
         itemId: "item_wall",
         offsetMs: 7 * MINUTE + 53 * SECOND,
         durationMs: 4 * MINUTE + 14 * SECOND,
-        why: { broken: ["artist_separation"] },
+        why: picked({ broken: ["artist_separation"] }),
       }),
       entry({
         origin: "fixed",
@@ -339,8 +351,8 @@ describe("the rows of an hour", () => {
       "From clock",
     ]);
     // The generator took it for its length: it ends where the next start takes over.
-    expect(checks({ why: { broken: [], fitted: true } })).toEqual(["Rules met", "Picked to fit"]);
-    expect(checks({ why: { broken: ["title_separation", "artist_separation", "day_part"] } })).toEqual([
+    expect(checks({ why: picked({ fitted: true }) })).toEqual(["Rules met", "Picked to fit"]);
+    expect(checks({ why: picked({ broken: ["title_separation", "artist_separation", "day_part"] }) })).toEqual([
       "Title separation",
       "Artist separation",
       "Outside its hours",
@@ -497,7 +509,7 @@ describe("what to look at in an hour", () => {
   });
 
   test("a pick that stood twice in its hour is said only as long as the other one is still there", () => {
-    const twice = entry({ offsetMs: 8 * MINUTE, why: { broken: ["same_hour"] } });
+    const twice = entry({ offsetMs: 8 * MINUTE, why: picked({ broken: ["same_hour"] }) });
     const full = (first: ScheduleEntry): ScheduleHour =>
       hour({
         endsWith: "overrun",

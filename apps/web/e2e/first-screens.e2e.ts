@@ -805,8 +805,8 @@ test("schedule: another item of the library is put in an entry's place, locked a
   await expect(hour).toContainText("An entry that is locked stays when its hour is generated again.");
   // The first song of the hour, whichever the generator picked: after the signal, the news and the break.
   const song = hour.getByRole("row").nth(4);
-  // "Replace" is a button of its own; the rest is behind "More".
-  await expect(song.getByRole("button")).toHaveText(["Replace", "More"]);
+  // "Replace" is a button of its own; the rest is behind "More". A pick also says why it is there.
+  await expect(song.getByRole("button")).toHaveText(["Why", "Replace", "More"]);
   const title = ((await song.getByRole("button", { name: /^Replace / }).getAttribute("aria-label")) ?? "").slice(
     "Replace ".length,
   );
@@ -1064,6 +1064,175 @@ test("schedule: a viewer reads the plan and changes nothing", async ({ page }) =
   await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=2026-02-30&hour=77`);
   await expect(page.getByText("Today", { exact: true })).toBeVisible();
   await expect(openHour(page)).toContainText("This hour is on air and stays as it is planned.");
+});
+
+/** What a button of the open hour's plan is about: its name without the word it starts with. */
+const saidOn = async (button: Locator, word: string): Promise<string> => {
+  const name = (await button.getAttribute("aria-label")) ?? "";
+  expect(name.startsWith(`${word} `)).toBe(true);
+  return name.slice(word.length + 1);
+};
+/** Why a pick of the open hour is there, as its panel says it under its row. */
+const whyOf = (page: Page, said: string) => openHour(page).getByRole("region", { name: `Why ${said}`, exact: true });
+/** How far a title stays from itself at Radio Dune, said on its Rules page. */
+const titlesApart = async (page: Page, minutes: number): Promise<void> => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/rules`);
+  await page.getByRole("button", { name: "Change the rules" }).click();
+  const form = page.getByRole("form", { name: "Change the rules" });
+  await form.getByLabel("Same title, minutes apart").fill(String(minutes));
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+};
+
+test("schedule: why a song was picked: its turn in the rotation, who would have played otherwise, and the song a rule passed over", async ({
+  page,
+}) => {
+  const arranged = await programmeIsMade(page);
+  // Two hours the generator filled, well after the ones the story plays and changes.
+  const fifth = inBrussels(new Date(arranged.getTime() + 5 * 60 * 60 * 1000));
+  const sixth = inBrussels(new Date(arranged.getTime() + 6 * 60 * 60 * 1000));
+  const planOf = (one: { day: string; hour: number }): string =>
+    `/o/${scene.org.slug}/s/dune/schedule?day=${one.day}&hour=${one.hour}`;
+  await page.goto(planOf(fifth));
+  await signIn(page, scene.owner, scene.password);
+  const hour = openHour(page);
+  await expect(hour).toContainText(`${fifth.hh}:00–`);
+
+  // From here on a title stays 65 minutes away from itself. The hour is generated with that
+  // rule, so every pick of it goes by the rotation as it stands now.
+  await titlesApart(page, 65);
+  await page.goto(planOf(fifth));
+  await regenerateOpenHour(page);
+  // The first song of the hour, whichever it is: after the signal, the news and the break.
+  const song = hour.getByRole("row").nth(4);
+  const why = song.getByRole("button", { name: /^Why / });
+  const title = await saidOn(why, "Why");
+  // What the clock names, the news and the break were not picked from a rotation.
+  await expect(planRow(page, "Time signal").getByRole("button", { name: /^Why / })).toHaveCount(0);
+  await expect(planRow(page, "News").getByRole("button")).toHaveCount(0);
+  await expect(planRow(page, "After the news").getByRole("button")).toHaveCount(0);
+  await expect(why).toHaveAttribute("aria-expanded", "false");
+  await why.click();
+  await expect(why).toHaveAttribute("aria-expanded", "true");
+  const panel = whyOf(page, title);
+  await expect(panel.getByRole("heading", { name: "Why this song" })).toBeVisible();
+  await expect(panel.getByRole("term")).toHaveText(["Picked from", "Its turn", "Before this", "Rules"]);
+  await expect(panel.getByRole("definition")).toHaveText([
+    /^Hits and Gold: \d+ items$/,
+    "First in line: it had rested the longest.",
+    /^Its last turn was on \w+ \d+ \w+ \d{4} at \d\d:\d\d\.$/,
+    "It broke none.",
+  ]);
+  // Nothing stood in its way; three others were next in line.
+  await expect(panel.getByRole("list", { name: "Passed over" })).toHaveCount(0);
+  await expect(panel.getByRole("list", { name: "Next in line" }).getByRole("listitem")).toHaveCount(3);
+  await expect(panel).toContainText("As the generator recorded it when it made this pick.");
+  await expect(panel.getByRole("link", { name: "Rules" })).toHaveAttribute("href", `/o/${scene.org.slug}/s/dune/rules`);
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(why).toHaveAttribute("aria-expanded", "false");
+
+  // The same song is put by hand at the start of the hour after: an hour later, so within the 65 minutes.
+  await page.goto(planOf(sixth));
+  await expect(hour).toContainText(`${sixth.hh}:00–`);
+  const opening = hour.getByRole("row").nth(4);
+  const there = await saidOn(opening.getByRole("button", { name: /^Replace / }), "Replace");
+  expect(there).not.toBe(title);
+  await opening.getByRole("button", { name: `Replace ${there}`, exact: true }).click();
+  const swap = hour.getByRole("form", { name: `Replace ${there}` });
+  await search(swap, "Item").fill(title.toLowerCase());
+  await swap
+    .getByRole("list", { name: "Item: what the search found" })
+    .getByRole("button")
+    .filter({ has: page.getByText(title, { exact: true }) })
+    .click();
+  const [swapped] = await Promise.all([
+    page.waitForResponse((reply) => reply.request().method() === "PATCH" && reply.url().includes("/schedule/entries/")),
+    swap.getByRole("button", { name: "Put it there" }).click(),
+  ]);
+  expect(swapped.status()).toBe(200);
+  await expect(swap).toHaveCount(0);
+  await expect(opening).toContainText(title);
+  await expect(opening.getByText("Placed by hand", { exact: true })).toBeVisible();
+  // What a person put there says nothing about a rotation.
+  await expect(opening.getByRole("button", { name: /^Why / })).toHaveCount(0);
+
+  // Generated again, the hour before passes that song over and says which rule stopped it.
+  await page.goto(planOf(fifth));
+  await regenerateOpenHour(page);
+  const other = await saidOn(why, "Why");
+  expect(other).not.toBe(title);
+  await why.click();
+  const told = whyOf(page, other);
+  await expect(told.getByRole("definition").nth(1)).toHaveText("Number 2 in line: 1 item had rested longer.");
+  await expect(told.getByRole("definition").nth(3)).toHaveText("It broke none.");
+  const passed = told.getByRole("list", { name: "Passed over" }).getByRole("listitem");
+  await expect(passed).toHaveCount(1);
+  await expect(passed).toContainText(title);
+  await expect(passed).toContainText("Too close to the same title");
+  await expect(told).toContainText("These had rested longer. A rule stopped each of them.");
+  await expect(told.getByRole("list", { name: "Next in line" }).getByRole("listitem")).toHaveCount(3);
+  await expect(told).toContainText("These would have played otherwise.");
+  // The pick itself met the rules, as its badge says.
+  await expect(song.getByText("Rules met", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1640 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "schedule-why-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "schedule-why-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // One thing is open under the plan at a time: the form that replaces the song takes the panel's place, and back.
+  await song.getByRole("button", { name: `Replace ${other}`, exact: true }).click();
+  await expect(told).toHaveCount(0);
+  await expect(hour.getByRole("form", { name: `Replace ${other}` })).toBeVisible();
+  await why.click();
+  await expect(hour.getByRole("form")).toHaveCount(0);
+  await expect(told).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // The station gets back the rules it had: no rule stands in the way of what the story plans next.
+  await titlesApart(page, 0);
+});
+
+test("schedule: a viewer reads why a song was picked, on a phone too, and in an hour that is on air", async ({
+  page,
+}) => {
+  const arranged = await programmeIsMade(page);
+  const fifth = inBrussels(new Date(arranged.getTime() + 5 * 60 * 60 * 1000));
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=${fifth.day}&hour=${fifth.hour}`);
+  await signIn(page, scene.viewer, viewerPassword);
+  const hour = openHour(page);
+  await expect(hour).toContainText(`${fifth.hh}:00–`);
+  // Nothing of the hour is theirs to change; why a pick is there is theirs to read.
+  await expect(hour.getByRole("button", { name: /^(Replace|More for) / })).toHaveCount(0);
+  await expect(hour.getByRole("button", { name: "Regenerate hour" })).toHaveCount(0);
+  const why = hour.getByRole("row").nth(4).getByRole("button", { name: /^Why / });
+  const said = await saidOn(why, "Why");
+  await why.click();
+  const panel = whyOf(page, said);
+  await expect(panel.getByRole("list", { name: "Passed over" }).getByRole("listitem")).toHaveText([
+    /Too close to the same title$/,
+  ]);
+  await expect(panel.getByRole("list", { name: "Next in line" }).getByRole("listitem")).toHaveCount(3);
+
+  // On a phone the panel is as wide as the screen, and nothing scrolls sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toBeVisible();
+  await noOverflow(page);
+  await panel.scrollIntoViewIfNeeded();
+  await shot(page, "schedule-why-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An hour on air stays as it is, and its picks still say why they are there.
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule`);
+  await expect(hour).toContainText("This hour is on air and stays as it is planned.");
+  const first = hour.getByRole("button", { name: /^Why / }).first();
+  const playing = await saidOn(first, "Why");
+  await first.click();
+  await expect(whyOf(page, playing).getByRole("term")).toHaveText(["Picked from", "Its turn", "Before this", "Rules"]);
 });
 
 /** The rows of the library's list, without the row of headings. */

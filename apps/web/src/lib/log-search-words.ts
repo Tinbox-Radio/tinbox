@@ -77,7 +77,7 @@ export const itemSaid = (item: { title: string; artists: readonly string[] }): s
   item.artists.length === 0 ? item.title : `${item.title} by ${listed(item.artists)}`;
 
 /** A moment on the station's clock, with its year: "Tue 8 Dec 2026 at 09:03". */
-function momentWords(at: string, timeZone: string): string {
+export function momentWords(at: string, timeZone: string): string {
   const zone = knownZone(timeZone);
   const moment = Date.parse(at);
   return `${dayWords(wallTime(moment, zone).day)} at ${clockTime(new Date(moment), zone)}`;

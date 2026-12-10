@@ -26,8 +26,10 @@ import {
   type HourRequest,
   type Library,
   type LibraryItem,
+  RULES,
   type PlannedHour,
   type Play,
+  type Rule,
   type Start,
 } from "@tinbox/scheduler";
 import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
@@ -892,8 +894,31 @@ export interface EntryJson {
   durationMs: number;
   reserve: boolean;
   locked: boolean;
-  /** Why this item, for a pick: see `Why` in @tinbox/scheduler. */
-  why: unknown;
+  /** Why this item, for a pick; null for what nobody picked from a rotation. */
+  why: WhyJson | null;
+}
+
+/**
+ * Why this item: what the generator recorded when it picked it for a slot (`Why` of
+ * @tinbox/scheduler), with its moment as the wire says moments.
+ */
+export interface WhyJson {
+  /** How many items the slot could draw from. */
+  pool: number;
+  /** The pick's place in the rotation: 0 had rested longest. */
+  rank: number;
+  /** When it last played before this, planned or aired; null if never. */
+  lastPlayedAt: string | null;
+  /** Rules the pick breaks because every candidate broke at least these. Normally empty. */
+  broken: Rule[];
+  /** Items that had rested longer and were passed over, each with the rule that stopped it. */
+  passedOver: { itemId: string; rule: Rule }[];
+  /** How many more were passed over than are listed. */
+  passedOverMore: number;
+  /** Who would have played otherwise: the next in line that break no rule. */
+  nextInLine: string[];
+  /** Taken a little further down the line for its length, which fits the time before the next start. */
+  fitted?: true;
 }
 
 export interface HourJson {
@@ -985,6 +1010,32 @@ async function namesOf(
   return names;
 }
 
+/** A pick's record as it is stored: the generator's own, with its moment as a number. */
+const StoredWhy = z.object({
+  pool: z.number(),
+  rank: z.number(),
+  lastPlayedAt: z.number().nullable(),
+  broken: z.array(z.enum(RULES)).default([]),
+  passedOver: z.array(z.object({ itemId: z.string(), rule: z.enum(RULES) })).default([]),
+  passedOverMore: z.number().default(0),
+  nextInLine: z.array(z.string()).default([]),
+  fitted: z.literal(true).optional(),
+});
+
+/** A stored record as the API says it; null for an entry without one, and for one that cannot be read. */
+function whyJson(stored: unknown): WhyJson | null {
+  const read = StoredWhy.safeParse(stored);
+  if (!read.success) return null;
+  const { lastPlayedAt, fitted, ...rest } = read.data;
+  const last = lastPlayedAt === null ? null : new Date(lastPlayedAt);
+  return {
+    ...rest,
+    // A moment no calendar has is no moment: the pick then says it never played.
+    lastPlayedAt: last === null || Number.isNaN(last.getTime()) ? null : last.toISOString(),
+    ...(fitted === true ? { fitted } : {}),
+  };
+}
+
 const entryJson = (row: EntryRow): EntryJson => ({
   id: row.id,
   position: row.position,
@@ -1000,13 +1051,7 @@ const entryJson = (row: EntryRow): EntryJson => ({
   durationMs: row.durationMs,
   reserve: row.reserve,
   locked: row.locked,
-  why: row.why,
-});
-
-/** The item ids a pick's record names. */
-const WhyIds = z.object({
-  passedOver: z.array(z.object({ itemId: z.string() })).default([]),
-  nextInLine: z.array(z.string()).default([]),
+  why: whyJson(row.why),
 });
 
 /** The item a warning names, when it names one. */
@@ -1073,9 +1118,10 @@ async function hoursJson(tx: Tx, orgId: string, rows: readonly HourRow[]): Promi
     categories: new Set<string>(),
   };
   for (const row of entries) {
+    const said = entryJson(row);
     const list = ofHour.get(row.hourId);
-    if (list) list.push(entryJson(row));
-    else ofHour.set(row.hourId, [entryJson(row)]);
+    if (list) list.push(said);
+    else ofHour.set(row.hourId, [said]);
     if (row.feedId !== null) named.feeds.add(row.feedId);
     if (row.breakTypeId !== null) named.breakTypes.add(row.breakTypeId);
     for (const id of row.categoryIds ?? []) named.categories.add(id);
@@ -1083,10 +1129,9 @@ async function hoursJson(tx: Tx, orgId: string, rows: readonly HourRow[]): Promi
       ids.add(row.itemId);
       plannedIds.add(row.itemId);
     }
-    const why = WhyIds.safeParse(row.why);
-    if (!why.success) continue;
-    for (const passed of why.data.passedOver) ids.add(passed.itemId);
-    for (const next of why.data.nextInLine) ids.add(next);
+    // The items a pick's record names are said by their titles too.
+    for (const passed of said.why?.passedOver ?? []) ids.add(passed.itemId);
+    for (const next of said.why?.nextInLine ?? []) ids.add(next);
   }
   // A warning can name an item that got no place in the hour: it is said by its title too.
   for (const row of rows) {
