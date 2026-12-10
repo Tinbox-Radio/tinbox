@@ -574,27 +574,35 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       expect(told.at(-1)?.kind).toBe("on_air");
       expect(entries.some((entry) => entry.at === told.at(-1)?.at)).toBe(false);
 
-      // And every song among them is a play of that item at this station, from when it went on
-      // air to when the next clip took over. (A bulletin is not a play of a library item.)
+      // And every one of them is a play at this station, from when it went on air to when the
+      // next clip took over: a song of its item, a bulletin of its feed.
       const songs = entries.filter((entry) => entry.editionId === null);
       expect(songs.length).toBeGreaterThan(0);
       const plays = await api.t.admin(
-        `select item_id, source_ref, started_at, ended_at from play
-       where org_id = $1 and station_id = $2 and source = 'box' order by started_at`,
+        `select item_id, feed_id, part::text as part, ending::text as ending, source_ref, started_at, ended_at
+           from play where org_id = $1 and station_id = $2 and source = 'box' order by started_at`,
         [org.orgId, station],
       );
       const library = await api.t.admin("select id from item where org_id = $1", [org.orgId]);
       const items = new Set(library.map((row) => row["id"]));
+      const arrived = await api.t.admin("select id, feed_id from feed_edition where org_id = $1", [org.orgId]);
+      const feedOf = new Map(arrived.map((row) => [row["id"], row["feed_id"]]));
       expect(
         plays.map((row) => ({
           itemId: row["item_id"],
+          feedId: row["feed_id"],
+          part: row["part"],
+          ending: row["ending"],
           ref: row["source_ref"],
           startedAt: z.date().parse(row["started_at"]).getTime(),
           endedAt: z.date().parse(row["ended_at"]).getTime(),
         })),
       ).toEqual(
-        songs.map((entry) => ({
-          itemId: entry.itemId,
+        entries.map((entry) => ({
+          itemId: entry.editionId === null ? entry.itemId : null,
+          feedId: entry.editionId === null ? null : feedOf.get(entry.editionId),
+          part: entry.part,
+          ending: entry.ending,
           ref: `${box.id}:${outbox}:${String(entry.seq)}`,
           startedAt: new Date(entry.at).getTime(),
           endedAt: new Date(entry.at).getTime() + entry.playedMs,

@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import {
   BOX_SOURCE,
   BoxMetric,
+  type AirPart,
+  type AsRunEntry,
   type EnrolReply,
   type EnrolRequest,
   type Manifest,
@@ -12,7 +14,17 @@ import {
   type TokenRequest,
 } from "@tinbox/contract";
 import { newId, type Db, type Tx } from "@tinbox/db";
-import { box, boxEntry, item, mediaFile, play, readingNow, station, type BoxRole } from "@tinbox/db/schema";
+import {
+  box,
+  boxEntry,
+  feedEdition,
+  item,
+  mediaFile,
+  play,
+  readingNow,
+  station,
+  type BoxRole,
+} from "@tinbox/db/schema";
 import { upSince } from "@tinbox/monitoring";
 import { stableJson } from "@tinbox/playout";
 import { and, asc, eq, inArray, isNull, max, sql } from "drizzle-orm";
@@ -497,9 +509,17 @@ export async function fileOf(tx: Tx, orgId: string, sha256: string): Promise<num
   return row?.bytes ?? null;
 }
 
-/** A clip that went on air and is an item of the library: what `play` keeps. */
-const airedItem = (entry: OutboxEntry): entry is OutboxEntry & { kind: "as_run" } =>
-  entry.kind === "as_run" && entry.editionId === null && entry.playedMs > 0;
+const isBulletin = (part: AirPart): part is "bulletin" | "stale_bulletin" =>
+  part === "bulletin" || part === "stale_bulletin";
+
+/**
+ * A clip that went on air and was heard: what `play` keeps, when it is an item of the library
+ * or a bulletin of the station. A box names a bulletin by its edition and says so in the part;
+ * an entry in which the two do not agree is nothing the play log could tell people the truth
+ * about.
+ */
+const sounded = (entry: OutboxEntry): entry is AsRunEntry =>
+  entry.kind === "as_run" && entry.playedMs > 0 && isBulletin(entry.part) === (entry.editionId !== null);
 
 const OWN_METRICS: ReadonlySet<string> = new Set(BoxMetric.options);
 
@@ -569,8 +589,9 @@ async function noteReadings(
 /**
  * Takes a batch of what a box reports. Every entry is kept once, under the box, its outbox and
  * the entry's sequence number, however often it is sent. What aired on the box on air also
- * becomes the station's play log: one `play` for every clip that is an item of the library (a
- * bulletin is not; it stays in the box's own entries). What the box measured about itself
+ * becomes the station's play log: one `play` for every clip that is an item of the library or
+ * a bulletin of one of the station's feeds, with the part of the plan it was and how it left
+ * the air. What the box measured about itself
  * becomes how it stands now (`reading_now`), and the batch's own time against this moment says
  * how far the box's clock is off. The answer is the highest sequence held of that outbox, which
  * the box may delete up to.
@@ -600,29 +621,56 @@ export async function takeOutbox(
     .returning({ seq: boxEntry.seq });
   const isNew = new Set(fresh.map((row) => row.seq));
 
-  const aired = caller.role === "on_air" ? batch.entries.filter(airedItem).filter((entry) => isNew.has(entry.seq)) : [];
+  const aired = caller.role === "on_air" ? batch.entries.filter(sounded).filter((entry) => isNew.has(entry.seq)) : [];
   if (aired.length > 0) {
-    const known = await tx
-      .select({ id: item.id })
-      .from(item)
-      .where(and(eq(item.orgId, caller.orgId), inArray(item.id, [...new Set(aired.map((entry) => entry.itemId))])));
+    const itemIds = [...new Set(aired.flatMap((entry) => (entry.editionId === null ? [entry.itemId] : [])))];
+    const editionIds = [...new Set(aired.flatMap((entry) => entry.editionId ?? []))];
+    const known =
+      itemIds.length === 0
+        ? []
+        : await tx
+            .select({ id: item.id })
+            .from(item)
+            .where(and(eq(item.orgId, caller.orgId), inArray(item.id, itemIds)));
     const inLibrary = new Set(known.map((row) => row.id));
-    const plays = aired
-      .filter((entry) => inLibrary.has(entry.itemId))
-      .map((entry) => {
-        const startedAt = new Date(entry.at);
-        return {
+    // A bulletin is its feed's in the log: editions come and go, the news stays the news.
+    const editions =
+      editionIds.length === 0
+        ? []
+        : await tx
+            .select({ id: feedEdition.id, feedId: feedEdition.feedId })
+            .from(feedEdition)
+            .where(
+              and(
+                eq(feedEdition.orgId, caller.orgId),
+                eq(feedEdition.stationId, caller.station.id),
+                inArray(feedEdition.id, editionIds),
+              ),
+            );
+    const feedOf = new Map(editions.map((row) => [row.id, row.feedId]));
+    const plays = aired.flatMap((entry): (typeof play.$inferInsert)[] => {
+      const feedId = entry.editionId === null ? null : feedOf.get(entry.editionId);
+      const itemId = entry.editionId === null && inLibrary.has(entry.itemId) ? entry.itemId : null;
+      // Neither an item of the library nor a bulletin of this station: nothing the log can name.
+      if (itemId === null && (feedId === null || feedId === undefined)) return [];
+      const startedAt = new Date(entry.at);
+      return [
+        {
           id: newId("play"),
           orgId: caller.orgId,
           stationId: caller.station.id,
-          itemId: entry.itemId,
+          itemId,
+          feedId: feedId ?? null,
+          part: entry.part,
+          ending: entry.ending,
           startedAt,
           endedAt: new Date(startedAt.getTime() + entry.playedMs),
           source: "box",
           sourceRef: `${caller.id}:${batch.outboxId}:${entry.seq}`,
           createdAt: now,
-        };
-      });
+        },
+      ];
+    });
     if (plays.length > 0) await tx.insert(play).values(plays).onConflictDoNothing();
   }
   await noteReadings(tx, caller, batch.entries, drivers, now);

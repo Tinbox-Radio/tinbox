@@ -801,8 +801,11 @@
   signature over the challenge. Every request looks the box up, so a revoked box, or one that
   enrolled again with another key, is refused whatever token it holds. Every way signing in can
   fail answers the same 401, and any box id gets a challenge, so nothing says which boxes exist.
-  Only the on-air box's reports become `play` rows (source `box`, library items that sounded);
-  a standby's are kept in `box_entry` and count for nothing. A play is made from an `as_run`
+  Only the on-air box's reports become `play` rows (source `box`): every clip that sounded and
+  is an item of the library, or a bulletin of one of the station's feeds (named by its edition;
+  the play is its feed's), with the `part` of the plan it was and its `ending`. An entry whose
+  part and edition do not agree about being a bulletin is kept and is no play. A standby's
+  are kept in `box_entry` and count for nothing. A play is made from an `as_run`
   entry, which comes when a clip has ended. An `on_air` entry comes when a clip starts and is
   only kept: the newest one of the on-air box, as long as the box has not said that this clip
   or a later one has left the air, is what the station plays now (see "On air" below). A reading of the box itself (source
@@ -828,6 +831,17 @@
   time has come: only the box says so. An item entry whose item cannot play (`notPlayable` of
   the playout service: the judgement a day log is made with) is not expected and says why
   (`problem`). A spot on air goes by its title, as in the breaks list; whose it is, is not said.
+- The play log: `GET .../stations/:stationId/log?day=` (`routes/log.ts`,
+  `services/play-log.ts`), for anyone who sees the station: the plays that started on one date
+  of the station's clock (today without `day`), oldest first, from the `play` table alone:
+  what the box on air reported and what an importer brought. A play says when it started, how
+  long it was on air (null where nobody said when it ended), what it was (`kind` `item` or
+  `bulletin`, `content`, the item's title and artists as the library has them now, or the
+  feed's name), and for a box's play its `part` and `ending`; `source` says who reported it.
+  The reply names the day's `hours` (23 or 25 when the clocks change) and where the whole log
+  starts and ends (`first`, `newest`). A day gives `MAX_DAY_PLAYS` at most and says `more`
+  beyond that. It never says whose spot a spot is. It is the record, not the plan: what was
+  planned and did not play is not in it.
 - Monitoring, for people: `.../stations/:stationId/monitoring` (`routes/monitoring.ts`,
   `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
   `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest
@@ -903,7 +917,7 @@
   local port: enrol, sign in, fetch a station's days and audio, a new bulletin, a revoked box. For
   what aired it also runs the built engine (`tinbox-engine`) for four seconds in real time on what
   the agent fetched, and checks that every clip that went on air and every clip that left it is a
-  `box_entry`, and every song that left it a `play`. It also lets the agent `run` until its own numbers show as the box's
+  `box_entry`, and every clip that left it a `play`. It also lets the agent `run` until its own numbers show as the box's
   health, and stops it as a service manager would. It is skipped where the agent is not built (that one test where the engine
   is not); CI's end-to-end job builds both and sets `TINBOX_REQUIRE_AGENT=1`. A change to
   `/box/v1` that the agent does not follow fails there.
