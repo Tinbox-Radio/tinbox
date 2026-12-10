@@ -3,7 +3,7 @@
  * answer, so a change on either side that the other does not follow fails in this file.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createTestApp, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
+import { createTestApp, newBoxKey, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
 import { readAdsBook, readBreaks, readBreaksFrom } from "./ads.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
@@ -60,6 +60,7 @@ import {
   weekGrid,
   weekWords,
 } from "../lib/campaign-words.ts";
+import { actsOf, askWords, boxesWords, listedBoxes, setupWords } from "../lib/box-words.ts";
 import {
   chosenClock,
   clockNotes,
@@ -117,7 +118,7 @@ import {
   type Scene,
 } from "../testing/scene.ts";
 import { askForPasswordReset, choosePassword, PASSWORD_MIN, readMe, RESET_PATH, signIn, signOut } from "./session.ts";
-import { readBoxes, readDevices, readStreams } from "./system.ts";
+import { changeBox, makeBox, newBoxCode, readBoxes, readDevices, readStreams, revokeBox } from "./system.ts";
 import { browser } from "../testing/browser.ts";
 
 const failure = async (run: Promise<unknown>): Promise<ApiError> => {
@@ -1442,6 +1443,122 @@ describe("the web app and the API", () => {
     const minigolf = client("Seaside Minigolf");
     expect(clientLine(null, minigolf.standing, 0)).toBe("1 over · 0 spots");
     expect(clientSpotRows(minigolf.one.id, book, minigolf.standing)).toEqual([]);
+  });
+
+  test("a station's boxes set up: a code that enrols one machine, once; which box is on air; access taken away", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const at = [owner, scene.orgId, polder.id] as const;
+    const boxes = () => readBoxes(...at);
+    const named = async (name: string) => {
+      const box = (await boxes()).find((one) => one.name === name);
+      if (!box) throw new Error(`no box called ${name}`);
+      return box;
+    };
+    const words = async (name: string) => setupWords(await named(name), polder.timezone, app.now());
+    /** A machine that enrols with a code: what the API answers it. */
+    const enrol = (code: string) =>
+      app.box("POST", "/enrol", { body: { code, publicKey: newBoxKey().publicKey, agentVersion: "2027.1.0" } });
+    const CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+
+    expect(boxesWords(await boxes())).toBe("No box yet");
+
+    // A station's first box is on air, and waits for its machine for a day.
+    const made = await makeBox(...at, "  Mast ");
+    expect(made.code).toMatch(CODE);
+    expect(made.box).toMatchObject({
+      name: "Mast",
+      role: "on_air",
+      state: "pending",
+      enrolledAt: null,
+      revokedAt: null,
+    });
+    expect(new Date(made.box.codeExpiresAt ?? 0).getTime() - app.now().getTime()).toBe(24 * 3_600_000);
+    expect(await words("Mast")).toMatchObject({ badge: "Waiting for its machine", tone: "neutral" });
+    expect(boxesWords(await boxes())).toBe("1 box · Mast is on air");
+    // What is read afterwards never holds the code.
+    expect(JSON.stringify(await boxes())).not.toContain(made.code);
+
+    // Another code: the first one enrols nothing any more, the new one does, once.
+    const again = await newBoxCode(...at, made.box.id);
+    expect(again.code).toMatch(CODE);
+    expect(again.code).not.toBe(made.code);
+    const stale = await enrol(made.code);
+    expect(stale.status).toBe(400);
+    expect(await stale.json()).toMatchObject({ error: { code: "code_not_valid" } });
+    // As a person types it: small letters, spaces where the dashes were.
+    expect((await enrol(again.code.toLowerCase().replaceAll("-", " "))).status).toBe(200);
+    expect((await enrol(again.code)).status).toBe(400);
+    const mast = await named("Mast");
+    expect(mast).toMatchObject({ state: "enrolled", codeExpiresAt: null, agentVersion: "2027.1.0" });
+    expect(mast.enrolledAt).toBe(app.now().toISOString());
+    expect(await words("Mast")).toEqual({ badge: "Enrolled", tone: "ok", said: null });
+
+    // A code for a box that has a machine: the machine keeps working, and the settings say what is out.
+    const third = await newBoxCode(...at, made.box.id);
+    expect(third.box).toMatchObject({ state: "enrolled" });
+    expect(third.box.codeExpiresAt).not.toBeNull();
+    expect((await words("Mast")).said).toMatch(
+      /^A new code is out until \d+ \w+ \d\d:\d\d\. The machine that uses it takes this box's place;/,
+    );
+
+    // A second box stands by until it is put on air; the one that was on air then stands by.
+    const spare = await makeBox(...at, "Spare");
+    expect(spare.box).toMatchObject({ role: "standby", state: "pending" });
+    expect(boxesWords(await boxes())).toBe("2 boxes · Mast is on air");
+    expect(actsOf(spare.box)).toEqual(["rename", "on_air", "code", "revoke"]);
+    expect(askWords("on_air", spare.box, await boxes()).said).toStartWith("Mast is on air now and will stand by.");
+    expect(await changeBox(...at, spare.box.id, { role: "on_air" })).toMatchObject({ role: "on_air" });
+    expect((await boxes()).map((box) => [box.name, box.role])).toEqual([
+      ["Mast", "standby"],
+      ["Spare", "on_air"],
+    ]);
+
+    // Another name; one that says nothing is refused.
+    expect(await changeBox(...at, spare.box.id, { name: "Spare rack" })).toMatchObject({ name: "Spare rack" });
+    const blank = await failure(changeBox(...at, spare.box.id, { name: "   " }));
+    expect([blank.status, blank.code]).toEqual([400, "invalid_request"]);
+    expect((await failure(makeBox(...at, ""))).status).toBe(400);
+
+    // No box on air: the next one made is on air again.
+    expect(await changeBox(...at, spare.box.id, { role: "standby" })).toMatchObject({ role: "standby" });
+    expect(boxesWords(await boxes())).toBe("2 boxes · none is on air");
+    expect(await changeBox(...at, made.box.id, { role: "on_air" })).toMatchObject({ role: "on_air" });
+
+    // Access taken away: for good, its code with it, and listed after the others.
+    const gone = await revokeBox(...at, made.box.id);
+    expect(gone).toMatchObject({ state: "revoked", codeExpiresAt: null });
+    expect(gone.revokedAt).toBe(app.now().toISOString());
+    expect((await enrol(third.code)).status).toBe(400);
+    expect(actsOf(gone)).toEqual([]);
+    expect(await words("Mast")).toMatchObject({ badge: "Access taken away" });
+    expect(listedBoxes(await boxes()).map((box) => box.name)).toEqual(["Spare rack", "Mast"]);
+    expect(boxesWords(await boxes())).toBe("1 box · none is on air");
+    const renamed = await failure(changeBox(...at, gone.id, { name: "Mast again" }));
+    expect([renamed.status, renamed.code]).toEqual([409, "box_revoked"]);
+    const coded = await failure(newBoxCode(...at, gone.id));
+    expect([coded.status, coded.code]).toEqual([409, "box_revoked"]);
+    // Taking it away twice changes nothing.
+    expect(await revokeBox(...at, gone.id)).toEqual(gone);
+
+    // Reading is for everybody at a station; setting up is an admin's.
+    const rack = scene.boxId;
+    const theirs = [viewer, scene.orgId, dune.id] as const;
+    expect((await failure(makeBox(...theirs, "Mine"))).status).toBe(403);
+    expect((await failure(changeBox(...theirs, rack, { name: "Mine" }))).status).toBe(403);
+    expect((await failure(changeBox(...theirs, rack, { role: "standby" }))).status).toBe(403);
+    expect((await failure(newBoxCode(...theirs, rack))).status).toBe(403);
+    expect((await failure(revokeBox(...theirs, rack))).status).toBe(403);
+    expect((await readBoxes(...theirs)).map((box) => [box.name, box.role, box.state])).toEqual([
+      ["Studio rack", "on_air", "enrolled"],
+    ]);
+    // A box of another station is not there, and neither is one nobody made.
+    expect((await failure(changeBox(...at, rack, { name: "Theirs" }))).status).toBe(404);
+    expect((await failure(revokeBox(...at, "box_00000000000000000000000000"))).status).toBe(404);
+    expect((await failure(newBoxCode(...at, "../../me"))).status).toBe(404);
   });
 
   test("nothing became a 500", () => {

@@ -1,0 +1,472 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Outlet, createRoute } from "@tanstack/react-router";
+import { Alert, Badge, Button, EmptyState, FormField, Mono, Panel } from "@tinbox/ui";
+import { useState, type FormEvent, type ReactNode } from "react";
+import type { Station } from "../api/orgs.ts";
+import { changeBox, makeBox, newBoxCode, revokeBox, type Box, type BoxWithCode } from "../api/system.ts";
+import { useApi } from "../app/context.tsx";
+import { boxesQuery, stationKey } from "../app/queries.ts";
+import {
+  ACT_WORDS,
+  actsOf,
+  addWords,
+  askWords,
+  boxesWords,
+  codeStanding,
+  enrolCommand,
+  listedBoxes,
+  nameProblem,
+  setupWords,
+  type BoxAct,
+  type CodedBox,
+} from "../lib/box-words.ts";
+import { whenWords } from "../lib/clock.ts";
+import { roleWords } from "../lib/system-words.ts";
+import { useNow } from "../lib/use-now.ts";
+import { errorWords } from "../lib/words.ts";
+import { useOrgHome } from "./org.tsx";
+import { NotFound } from "./root.tsx";
+import { StationScreen, stationRoute, useStation } from "./station.tsx";
+
+/**
+ * A station's settings.
+ *
+ *   .../settings     its boxes: add one and get the code that enrols a machine as it, rename
+ *                    it, say which one is on air, give a new code, take its access away
+ *
+ * For who holds `boxes.manage` at the station; everybody else sees how the boxes fare on the
+ * Devices screen. The API decides what a change does; the screen asks before each change that
+ * the station counts on (`src/lib/box-words.ts`). A code is in the answer that made it and
+ * nowhere after, so the screen shows it until it is put away and keeps it nowhere else.
+ */
+export const settingsRoute = createRoute({
+  getParentRoute: () => stationRoute,
+  path: "settings",
+  component: Outlet,
+});
+
+export const settingsBoxesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/",
+  component: BoxesScreen,
+});
+
+/** Who holds this at a station sets up its boxes. */
+export const MANAGE_BOXES = "boxes.manage";
+
+/** Where a station's settings are. */
+export const SETTINGS = "/o/$org/s/$station/settings";
+
+/** A code that was just made, for as long as the screen shows it, with its box as it was then. */
+interface Given {
+  box: CodedBox;
+  code: string;
+}
+
+const givenOf = (made: BoxWithCode): Given => ({ box: made.box, code: made.code });
+
+function BoxesScreen() {
+  const api = useApi();
+  const home = useOrgHome();
+  const station = useStation();
+  const params = stationRoute.useParams();
+  const now = useNow(30_000);
+  const [given, setGiven] = useState<Given | null>(null);
+  const may = station?.permissions.includes(MANAGE_BOXES) ?? false;
+  const asked = useQuery({ ...boxesQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null && may });
+  if (station === null) return <NotFound />;
+
+  const boxes = asked.data;
+  return (
+    <StationScreen station={station} steps={["Settings"]}>
+      {!may ? (
+        <Panel>
+          <EmptyState
+            title="The settings are an admin's"
+            action={
+              <Button asChild>
+                <Link to="/o/$org/s/$station/devices" params={params}>
+                  Open the devices
+                </Link>
+              </Button>
+            }
+          >
+            Setting up a station's boxes is for its admins. How the boxes fare shows to everybody at the station, on the
+            Devices screen.
+          </EmptyState>
+        </Panel>
+      ) : boxes === undefined ? (
+        asked.isError ? (
+          <Alert tone="error" title={errorWords(asked.error)} />
+        ) : (
+          <p className="m-0 text-text-muted">Reading the boxes…</p>
+        )
+      ) : (
+        <>
+          {asked.isError && (
+            <Alert tone="warning" title="The boxes could not be read just now">
+              What shows here may have changed since. {errorWords(asked.error)}
+            </Alert>
+          )}
+          {given !== null && (
+            <CodeGiven
+              given={given}
+              standing={codeStanding(
+                given.box,
+                boxes.find((box) => box.id === given.box.id),
+              )}
+              timeZone={station.timezone}
+              now={now}
+              onDone={() => setGiven(null)}
+            />
+          )}
+          <Panel
+            title="Boxes"
+            actions={
+              boxes.length === 0 ? null : <span className="text-label text-text-muted">{boxesWords(boxes)}</span>
+            }
+            padded={false}
+            aria-label="Boxes"
+          >
+            {boxes.length === 0 ? (
+              <EmptyState title="No box yet">
+                A box is the machine at the station that plays what is planned here, also when the line is down. Add one
+                below, then enrol the machine with the code it gets.
+              </EmptyState>
+            ) : (
+              <ul className="m-0 flex list-none flex-col p-0" aria-label="The station's boxes">
+                {listedBoxes(boxes).map((box) => (
+                  <BoxEntry key={box.id} station={station} box={box} boxes={boxes} now={now} onCode={setGiven} />
+                ))}
+              </ul>
+            )}
+          </Panel>
+          <AddBox station={station} boxes={boxes} onCode={setGiven} />
+        </>
+      )}
+    </StationScreen>
+  );
+}
+
+/** After a change to a station's boxes, everything read about the station is asked again. */
+function useStationChanged(station: Station): () => Promise<void> {
+  const home = useOrgHome();
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: stationKey(home.org.id, station.id) });
+}
+
+/**
+ * The code that enrols a machine, shown once, with what to do with it. Once a machine has used
+ * it the panel says so, which is how the person at the machine knows it worked; a code that is
+ * no longer good is not shown as if it were.
+ */
+function CodeGiven({
+  given,
+  standing,
+  timeZone,
+  now,
+  onDone,
+}: {
+  given: Given;
+  standing: ReturnType<typeof codeStanding>;
+  timeZone: string;
+  now: Date;
+  onDone: () => void;
+}) {
+  const { name, codeExpiresAt } = given.box;
+  const until = codeExpiresAt === null ? null : whenWords(new Date(codeExpiresAt), timeZone, now);
+  return (
+    <Panel
+      title={`The code for ${name}`}
+      actions={
+        <Button size="sm" onClick={onDone}>
+          {standing === "out" ? "I have it" : "Close"}
+        </Button>
+      }
+      aria-label="The code"
+    >
+      {standing === "used" ? (
+        <Alert tone="ok" title={`A machine has enrolled as ${name}`}>
+          The code is used up. How the box fares shows on the Devices screen from its first report on.
+        </Alert>
+      ) : standing === "over" ? (
+        <Alert tone="warning" title="This code no longer works">
+          It ran out, another code was made since, or the box's access was taken away. A box that still needs a machine
+          gets a new code below.
+        </Alert>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <p className="m-0">
+            <Mono className="text-display" aria-label="Enrolment code">
+              {given.code}
+            </Mono>
+          </p>
+          <p className="m-0 text-text-secondary">
+            It works once{until === null ? "" : `, until ${until}`}, and it shows only now: Tinbox keeps no copy of it.
+            A code that got lost is replaced by a new one.
+          </p>
+          <div className="flex flex-col gap-2">
+            <p className="m-0">On the machine that is to be {name}:</p>
+            <p className="m-0 rounded-control bg-subtle p-3">
+              <Mono className="wrap-anywhere">{enrolCommand(window.location.origin)}</Mono>
+            </p>
+            <p className="m-0 text-text-secondary">
+              It asks for the code. Capitals, dashes and spaces do not matter. The folder is where the box keeps its
+              audio and its key.
+            </p>
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function Facts({ children }: { children: ReactNode }) {
+  return <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1">{children}</dl>;
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-text-secondary">{label}</dt>
+      <dd className="m-0 min-w-0 wrap-anywhere">{children}</dd>
+    </>
+  );
+}
+
+type Change = { act: "rename"; name: string } | { act: Exclude<BoxAct, "rename"> };
+
+/** One box: how it stands, and what may be done to it. One thing is open at a time. */
+function BoxEntry({
+  station,
+  box,
+  boxes,
+  now,
+  onCode,
+}: {
+  station: Station;
+  box: Box;
+  boxes: readonly Box[];
+  now: Date;
+  onCode: (given: Given) => void;
+}) {
+  const api = useApi();
+  const home = useOrgHome();
+  const changed = useStationChanged(station);
+  const [open, setOpen] = useState<BoxAct | null>(null);
+  const change = useMutation({
+    // The code goes to the screen from here: what a change leaves behind never holds one.
+    mutationFn: async (what: Change): Promise<Box> => {
+      const at = [api, home.org.id, station.id, box.id] as const;
+      if (what.act === "rename") return changeBox(...at, { name: what.name });
+      if (what.act === "on_air" || what.act === "standby") return changeBox(...at, { role: what.act });
+      if (what.act === "revoke") return revokeBox(...at);
+      const made = await newBoxCode(...at);
+      onCode(givenOf(made));
+      return made.box;
+    },
+    onSuccess: async () => {
+      await changed();
+      setOpen(null);
+    },
+  });
+  const setup = setupWords(box, station.timezone, now);
+  const at = (moment: string | null): string | null =>
+    moment === null ? null : whenWords(new Date(moment), station.timezone, now);
+  const acts = actsOf(box);
+  const gone = box.state === "revoked";
+  const start = (act: BoxAct) => {
+    change.reset();
+    setOpen(act);
+  };
+  return (
+    <li className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0" aria-label={box.name}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className={`m-0 text-body font-semibold wrap-anywhere${gone ? " text-text-muted" : ""}`}>{box.name}</h3>
+          {!gone && <Badge tone={box.role === "on_air" ? "selected" : "neutral"}>{roleWords(box.role)}</Badge>}
+          <Badge tone={setup.tone}>{setup.badge}</Badge>
+        </div>
+        {open === null && acts.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {acts.map((act) => (
+              <Button key={act} size="sm" onClick={() => start(act)}>
+                {ACT_WORDS[act]}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+      {setup.said !== null && <p className="m-0 text-text-secondary">{setup.said}</p>}
+      {!gone && (
+        <Facts>
+          <Fact label="Last heard">{at(box.lastSeenAt) ?? <span className="text-text-muted">Never</span>}</Fact>
+          <Fact label="Machine enrolled">{at(box.enrolledAt) ?? <span className="text-text-muted">Not yet</span>}</Fact>
+          {box.agentVersion !== null && (
+            <Fact label="Software">
+              <Mono>{box.agentVersion}</Mono>
+            </Fact>
+          )}
+        </Facts>
+      )}
+      {gone && box.revokedAt !== null && (
+        <Facts>
+          <Fact label="Taken away">{at(box.revokedAt)}</Fact>
+        </Facts>
+      )}
+      {open === "rename" && (
+        <Rename
+          box={box}
+          busy={change.isPending}
+          onSave={(name) => change.mutate({ act: "rename", name })}
+          onLeave={() => setOpen(null)}
+        />
+      )}
+      {open !== null && open !== "rename" && (
+        <Ask
+          asked={askWords(open, box, boxes)}
+          busy={change.isPending}
+          onYes={() => change.mutate({ act: open })}
+          onNo={() => setOpen(null)}
+        />
+      )}
+      {change.isError && <Alert tone="error" title={errorWords(change.error)} />}
+    </li>
+  );
+}
+
+/** What is asked before a change the station counts on. */
+function Ask({
+  asked,
+  busy,
+  onYes,
+  onNo,
+}: {
+  asked: ReturnType<typeof askWords>;
+  busy: boolean;
+  onYes: () => void;
+  onNo: () => void;
+}) {
+  return (
+    <section
+      className="flex flex-wrap items-end justify-between gap-3 rounded-control bg-subtle p-3"
+      aria-label={asked.question}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="m-0 font-semibold">{asked.question}</p>
+        <p className="m-0 text-text-secondary">{asked.said}</p>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="primary" size="sm" disabled={busy} onClick={onYes}>
+          {busy ? asked.doing : asked.yes}
+        </Button>
+        <Button size="sm" disabled={busy} onClick={onNo}>
+          Leave it as it is
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** Another name for a box. */
+function Rename({
+  box,
+  busy,
+  onSave,
+  onLeave,
+}: {
+  box: Box;
+  busy: boolean;
+  onSave: (name: string) => void;
+  onLeave: () => void;
+}) {
+  const [name, setName] = useState(box.name);
+  const [tried, setTried] = useState(false);
+  const problem = nameProblem(name);
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    if (problem !== null) return;
+    if (name.trim() === box.name) onLeave();
+    else onSave(name.trim());
+  };
+  return (
+    <form className="flex flex-wrap items-end gap-3 rounded-control bg-subtle p-3" onSubmit={save} noValidate>
+      <FormField
+        className="min-w-0 grow basis-64"
+        label={`Another name for ${box.name}`}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        error={tried ? problem : null}
+        autoComplete="off"
+      />
+      <div className="flex gap-2">
+        <Button type="submit" variant="primary" size="sm" disabled={busy}>
+          {busy ? "Saving…" : "Save the name"}
+        </Button>
+        <Button type="button" size="sm" disabled={busy} onClick={onLeave}>
+          Leave it as it is
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** A new box: a name is all it takes. Its code shows once it is made. */
+function AddBox({
+  station,
+  boxes,
+  onCode,
+}: {
+  station: Station;
+  boxes: readonly Box[];
+  onCode: (given: Given) => void;
+}) {
+  const api = useApi();
+  const home = useOrgHome();
+  const changed = useStationChanged(station);
+  const [name, setName] = useState("");
+  const [tried, setTried] = useState(false);
+  const add = useMutation({
+    mutationFn: async (called: string): Promise<Box> => {
+      const made = await makeBox(api, home.org.id, station.id, called);
+      onCode(givenOf(made));
+      return made.box;
+    },
+    onSuccess: async () => {
+      await changed();
+      setName("");
+      setTried(false);
+    },
+  });
+  const problem = nameProblem(name);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    if (problem === null) add.mutate(name.trim());
+  };
+  return (
+    <Panel title="Add a box" aria-label="Add a box">
+      <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+        <p className="m-0 text-text-secondary">{addWords(boxes)}</p>
+        <div className="flex flex-wrap items-start gap-3">
+          <FormField
+            className="min-w-0 grow basis-64"
+            label="Name"
+            hint="After where the machine stands, such as Studio rack or Mast."
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            error={tried ? problem : null}
+            autoComplete="off"
+          />
+        </div>
+        {add.isError && <Alert tone="error" title={errorWords(add.error)} />}
+        <div>
+          <Button type="submit" variant="primary" disabled={add.isPending}>
+            {add.isPending ? "Adding…" : "Add the box"}
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}

@@ -19,7 +19,8 @@ export interface StationPage {
     | "/o/$org/s/$station/rules"
     | "/o/$org/s/$station/ads"
     | "/o/$org/s/$station/alerts"
-    | "/o/$org/s/$station/devices";
+    | "/o/$org/s/$station/devices"
+    | "/o/$org/s/$station/settings";
   /** The permission at the station without which the screen is not offered. Seeing the station is always needed. */
   needs?: string;
 }
@@ -33,6 +34,7 @@ export const STATION_PAGES: readonly StationPage[] = [
   { id: "ads", label: "Ads", group: "Commercial", to: "/o/$org/s/$station/ads" },
   { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
   { id: "devices", label: "Devices", group: "System", to: "/o/$org/s/$station/devices" },
+  { id: "settings", label: "Settings", group: "System", to: "/o/$org/s/$station/settings", needs: "boxes.manage" },
 ];
 
 /** Where a station opens: on what it plays now. */

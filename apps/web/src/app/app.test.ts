@@ -136,6 +136,10 @@ describe("a session that ends while a screen is open", () => {
   });
 });
 
+/** The screens offered to who holds these permissions, by their words in the sidebar. */
+const labelsFor = (permissions: string[]): string[] =>
+  pagesFor(permissions).flatMap((entry) => entry.pages.map((page) => page.label));
+
 describe("the screens of a station", () => {
   test("a station opens at what it plays, a screen that is offered to everyone who sees the station", () => {
     const first = STATION_PAGES.find((page) => page.to === FIRST_PAGE);
@@ -160,6 +164,11 @@ describe("the screens of a station", () => {
       const offered = pagesFor(page.needs === undefined ? [] : [page.needs]).flatMap((entry) => entry.pages);
       expect(offered).toContain(page);
     }
+  });
+
+  test("the settings are offered to who sets up a station's boxes, last of all", () => {
+    expect(labelsFor(["programming.edit", "ads.plan"])).not.toContain("Settings");
+    expect(labelsFor(["boxes.manage"]).slice(-3)).toEqual(["Alerts", "Devices", "Settings"]);
   });
 
   test("the open screen is told from the routes that match", () => {
@@ -189,6 +198,15 @@ describe("the screens of a station", () => {
       ])?.id,
     ).toBe("clocks");
     expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/rules"])?.id).toBe("rules");
+    expect(
+      currentPage([
+        "__root__",
+        "/o/$org",
+        "/o/$org/s/$station",
+        "/o/$org/s/$station/settings",
+        "/o/$org/s/$station/settings/",
+      ])?.id,
+    ).toBe("settings");
     expect(currentPage(["__root__", "/o/$org", "/o/$org/"])).toBeNull();
   });
 });

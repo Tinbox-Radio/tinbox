@@ -1,8 +1,9 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
- * the library, what it has on air, its ad breaks and campaigns, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
- * so they run in this order.
+ * the library, what it has on air, its ad breaks and campaigns, the settings of its boxes, the
+ * station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
+ * run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
  */
@@ -1959,6 +1960,208 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await page.getByRole("link", { name: "Open the breaks" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads`);
   await expect(breaksOfDay(page)).toBeVisible();
+});
+
+/** A station's boxes as its settings list them, one item each. */
+const boxesSetUp = (page: Page) => page.getByRole("list", { name: "The station's boxes" }).getByRole("listitem");
+const boxSetUp = (page: Page, name: string) =>
+  page.getByRole("list", { name: "The station's boxes" }).getByRole("listitem", { name, exact: true });
+/** The code that was just made, while the screen shows it. */
+const theCode = (page: Page) => page.getByRole("region", { name: "The code" });
+const A_CODE = /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
+
+const Enrolled = z.object({ enrolled: z.boolean() });
+
+/** A machine at the station is given a code (`serve.ts`), as a person types it into `tinbox-agent enrol`. */
+async function machineEnrols(page: Page, code: string): Promise<boolean> {
+  const reply = await page.request.post(`/__test/enrol?code=${encodeURIComponent(code)}`);
+  expect(reply.ok()).toBe(true);
+  return Enrolled.parse(await reply.json()).enrolled;
+}
+
+test("settings: a box is added, its code shows once, and a machine enrols with it", async ({ page }) => {
+  // A station without a box: its devices lead who may set one up to the settings, which say
+  // what a box is and what becomes of the first one.
+  await page.goto(`/o/${scene.org.slug}/s/polder/devices`);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("link", { name: "Add a box" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/settings`);
+  await expect(heading(page, "Settings")).toBeVisible();
+  await expect(page.getByText("No box yet", { exact: true })).toBeVisible();
+  await expect(page.getByText("The station has no box on air, so the new one is on air")).toBeVisible();
+  await shot(page, "settings-boxes-empty-light");
+
+  // The settings are in the menu of who may set a station up.
+  await page.goto(`/o/${scene.org.slug}/s/dune/devices`);
+  await menu(page).getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/settings`);
+  await expect(menu(page).getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
+  const list = page.getByRole("region", { name: "Boxes" });
+  await expect(list).toContainText("1 box · Studio rack is on air");
+  await expect(boxesSetUp(page)).toHaveCount(1);
+  const rack = boxSetUp(page, "Studio rack");
+  await expect(rack.getByText("On air", { exact: true })).toBeVisible();
+  await expect(rack.getByText("Enrolled", { exact: true })).toBeVisible();
+  await expect(rack.getByText("2027.1.0", { exact: true })).toBeVisible();
+
+  // A box needs a name.
+  const adding = page.getByRole("region", { name: "Add a box" });
+  await expect(adding).toContainText("Studio rack is on air, so a new box stands by until it is put on air");
+  await adding.getByRole("button", { name: "Add the box" }).click();
+  await expect(adding.getByText("Give the box a name.")).toBeVisible();
+  await expect(theCode(page)).toHaveCount(0);
+  await expect(boxesSetUp(page)).toHaveCount(1);
+
+  // Added: the code that enrols a machine as it, with what to type where.
+  await adding.getByLabel("Name").fill("Spare rack");
+  await adding.getByRole("button", { name: "Add the box" }).click();
+  await expect(theCode(page).getByRole("heading", { name: "The code for Spare rack" })).toBeVisible();
+  const shown = theCode(page).getByLabel("Enrolment code");
+  await expect(shown).toHaveText(A_CODE);
+  const code = await shown.innerText();
+  await expect(theCode(page)).toContainText(`tinbox-agent enrol --url ${new URL(page.url()).origin} --data <folder>`);
+  await expect(theCode(page)).toContainText(/It works once, until \d+ \w+ \d\d:\d\d, and it shows only now/);
+  await expect(adding.getByLabel("Name")).toHaveValue("");
+  await expect(list).toContainText("2 boxes · Studio rack is on air");
+  const spare = boxSetUp(page, "Spare rack");
+  await expect(spare.getByText("Standby", { exact: true })).toBeVisible();
+  await expect(spare.getByText("Waiting for its machine", { exact: true })).toBeVisible();
+  await expect(spare).toContainText(
+    /No machine has enrolled as this box yet\. Its code works until \d+ \w+ \d\d:\d\d\./,
+  );
+  await expect(spare).toContainText("Not yet");
+  await shot(page, "settings-boxes-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "settings-boxes-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(shown).toBeVisible();
+  await noOverflow(page);
+  await shot(page, "settings-boxes-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A machine is given the code, as a person types it. The screen says so by itself, which is
+  // how whoever stands at the machine knows it worked; the code is used up.
+  expect(await machineEnrols(page, code.toLowerCase().replaceAll("-", " "))).toBe(true);
+  await expect(theCode(page).getByText("A machine has enrolled as Spare rack")).toBeVisible({ timeout: 15_000 });
+  await expect(shown).toHaveCount(0);
+  await expect(spare.getByText("Enrolled", { exact: true })).toBeVisible();
+  await expect(spare.getByText("Waiting for its machine", { exact: true })).toHaveCount(0);
+  await expect(spare.getByText("2027.1.0", { exact: true })).toBeVisible();
+  await expect(spare.getByText("Standby", { exact: true })).toBeVisible();
+  await shot(page, "settings-boxes-enrolled-light");
+  expect(await machineEnrols(page, code)).toBe(false);
+
+  // What a code leaves on the screen is on the screen and nowhere else: a reload has lost it.
+  await page.reload();
+  await expect(boxesSetUp(page)).toHaveCount(2);
+  await expect(theCode(page)).toHaveCount(0);
+  await expect(spare.getByText("Enrolled", { exact: true })).toBeVisible();
+});
+
+test("settings: a box is renamed, given a new code, put on air and shut out, each after being asked", async ({
+  page,
+}) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(boxesSetUp(page)).toHaveCount(2);
+  const list = page.getByRole("region", { name: "Boxes" });
+
+  // Another name; one that says nothing is not sent.
+  await boxSetUp(page, "Spare rack").getByRole("button", { name: "Rename" }).click();
+  const name = page.getByLabel("Another name for Spare rack");
+  await expect(name).toHaveValue("Spare rack");
+  await name.fill("  ");
+  await page.getByRole("button", { name: "Save the name" }).click();
+  await expect(page.getByText("Give the box a name.")).toBeVisible();
+  await name.fill("Mast");
+  await page.getByRole("button", { name: "Save the name" }).click();
+  const mast = boxSetUp(page, "Mast");
+  await expect(mast).toBeVisible();
+  await expect(boxSetUp(page, "Spare rack")).toHaveCount(0);
+  await expect(page.getByLabel("Another name for Spare rack")).toHaveCount(0);
+
+  // A new code is asked for first: it tells what becomes of the machine that enrolled.
+  await mast.getByRole("button", { name: "New code" }).click();
+  const forCode = page.getByRole("region", { name: "Give Mast a new code?" });
+  await expect(forCode).toContainText("The machine that enrolled keeps working until another one uses the new code.");
+  // One thing is open at a time.
+  await expect(mast.getByRole("button", { name: "Rename" })).toHaveCount(0);
+  await forCode.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(forCode).toHaveCount(0);
+  await expect(theCode(page)).toHaveCount(0);
+  await mast.getByRole("button", { name: "New code" }).click();
+  await forCode.getByRole("button", { name: "Give a new code" }).click();
+  await expect(theCode(page).getByRole("heading", { name: "The code for Mast" })).toBeVisible();
+  await expect(theCode(page).getByLabel("Enrolment code")).toHaveText(A_CODE);
+  const code = await theCode(page).getByLabel("Enrolment code").innerText();
+  await expect(forCode).toHaveCount(0);
+  await expect(mast).toContainText(
+    /A new code is out until \d+ \w+ \d\d:\d\d\. The machine that uses it takes this box's place/,
+  );
+  await expect(mast.getByText("Enrolled", { exact: true })).toBeVisible();
+  // Put away by who has it.
+  await theCode(page).getByRole("button", { name: "I have it" }).click();
+  await expect(theCode(page)).toHaveCount(0);
+  await expect(page.getByText(code)).toHaveCount(0);
+
+  // On air: the question names who stands by from then on.
+  await mast.getByRole("button", { name: "Put on air" }).click();
+  const forAir = page.getByRole("region", { name: "Put Mast on air?" });
+  await expect(forAir).toContainText("Studio rack is on air now and will stand by.");
+  await shot(page, "settings-boxes-asked-light");
+  await forAir.getByRole("button", { name: "Put it on air" }).click();
+  await expect(list).toContainText("2 boxes · Mast is on air");
+  await expect(mast.getByText("On air", { exact: true })).toBeVisible();
+  const rack = boxSetUp(page, "Studio rack");
+  await expect(rack.getByText("Standby", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Add a box" })).toContainText("Mast is on air, so a new box stands by");
+  // And back, as the story has it.
+  await rack.getByRole("button", { name: "Put on air" }).click();
+  await page
+    .getByRole("region", { name: "Put Studio rack on air?" })
+    .getByRole("button", { name: "Put it on air" })
+    .click();
+  await expect(list).toContainText("2 boxes · Studio rack is on air");
+  await expect(mast.getByText("Standby", { exact: true })).toBeVisible();
+
+  // Access taken away: said to be for good before it is done; the box stays listed, last, with nothing left to do.
+  await mast.getByRole("button", { name: "Take access away" }).click();
+  const forGone = page.getByRole("region", { name: "Take Mast's access away?" });
+  await expect(forGone).toContainText("This cannot be undone");
+  await expect(forGone).not.toContainText("It is the box on air");
+  await forGone.getByRole("button", { name: "Take its access away" }).click();
+  await expect(mast.getByText("Access taken away", { exact: true })).toBeVisible();
+  await expect(list).toContainText("1 box · Studio rack is on air");
+  await expect(boxesSetUp(page)).toHaveCount(2);
+  await expect(boxesSetUp(page).last()).toContainText("Mast");
+  await expect(mast.getByRole("button")).toHaveCount(0);
+  await expect(mast.getByText("Standby", { exact: true })).toHaveCount(0);
+  await expect(rack.getByRole("button")).toHaveCount(4);
+  await shot(page, "settings-boxes-gone-light");
+  // The code that was out for it went with it.
+  expect(await machineEnrols(page, code)).toBe(false);
+
+  // The Devices screen tells the same story.
+  await menu(page).getByRole("link", { name: "Devices", exact: true }).click();
+  await expect(heading(page, "Devices")).toBeVisible();
+  await expect(things(page, "Boxes")).toHaveCount(1);
+  await expect(things(page, "Boxes")).toContainText("Studio rack");
+});
+
+test("settings: who is no admin of a station has no settings there", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(heading(page, "Settings")).toBeVisible();
+  await expect(page.getByText("The settings are an admin's")).toBeVisible();
+  await expect(menu(page).getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "The station's boxes" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Add a box" })).toHaveCount(0);
+  await shot(page, "settings-viewer-light");
+  await page.getByRole("link", { name: "Open the devices" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/devices`);
+  await expect(heading(page, "Devices")).toBeVisible();
 });
 
 test("nothing became a 500", async ({ request }) => {

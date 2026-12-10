@@ -16,6 +16,7 @@ import { resetPasswordRoute } from "./routes/reset-password.tsx";
 import { rulesRoute } from "./routes/rules.tsx";
 import { scheduleRoute } from "./routes/schedule.tsx";
 import { NotFound, rootRoute } from "./routes/root.tsx";
+import { settingsBoxesRoute, settingsRoute } from "./routes/settings.tsx";
 import { signInRoute } from "./routes/sign-in.tsx";
 import { stationIndexRoute, stationRoute } from "./routes/station.tsx";
 import { stationsRoute } from "./routes/stations.tsx";
@@ -53,6 +54,7 @@ const routeTree = rootRoute.addChildren([
         ]),
         alertsRoute.addChildren([openAlertsRoute, alertHistoryRoute, alertRoute]),
         devicesRoute,
+        settingsRoute.addChildren([settingsBoxesRoute]),
       ]),
     ]),
   ]),
