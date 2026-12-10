@@ -30,8 +30,8 @@ export interface TrailAsk {
   before?: bigint | undefined;
   /** Only what was changed at this station. */
   stationId?: string | undefined;
-  /** Only changes to this kind of thing, such as `clock`. */
-  entityType?: string | undefined;
+  /** Only changes to these kinds of thing, such as `clock`. */
+  entityType?: readonly string[] | undefined;
   /** Only changes to this one thing. */
   entityId?: string | undefined;
   /** Only what this person, box or job did. */
@@ -307,7 +307,7 @@ export async function readTrail(tx: Tx, orgId: string, ask: TrailAsk): Promise<T
         eq(auditLog.orgId, orgId),
         ask.before === undefined ? undefined : lt(auditLog.id, ask.before),
         ask.stationId === undefined ? undefined : eq(auditLog.stationId, ask.stationId),
-        ask.entityType === undefined ? undefined : eq(auditLog.entityType, ask.entityType),
+        ask.entityType === undefined ? undefined : inArray(auditLog.entityType, [...ask.entityType]),
         ask.entityId === undefined ? undefined : eq(auditLog.entityId, ask.entityId),
         ask.actorId === undefined ? undefined : eq(auditLog.actorId, ask.actorId),
         ask.until === undefined ? undefined : lt(auditLog.at, justAfter(ask.until)),

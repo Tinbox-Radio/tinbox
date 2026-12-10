@@ -40,9 +40,10 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *   .../settings/alerts    who is told about the station's alerts (`settings-alerts.tsx`)
  *   .../settings/people    who is in the organisation, and what they may do at its stations
  *                          (`settings-people.tsx`)
+ *   .../settings/changes   who changed what, and when (`settings-changes.tsx`)
  *
  * Each page is for who holds what it needs at the station (`boxes.manage`,
- * `monitoring.manage`); everybody else sees how things fare on the Devices screen. The people
+ * `monitoring.manage`, `audit.view`); everybody else sees how things fare on the Devices screen. The people
  * are the organisation's (`org.manage`: its owners), and the same at every station. The API
  * decides what a change does; a page asks before each change that the station counts on. A
  * box's code is in the answer that made it and nowhere after, so the screen shows it until it
@@ -67,6 +68,8 @@ export const MANAGE_MONITORING = "monitoring.manage";
 
 /** Who holds this in the organisation says who is in it, and what they may do at its stations. */
 export const MANAGE_ORG = "org.manage";
+/** Who holds this at a station reads who changed what there. */
+export const VIEW_CHANGES = "audit.view";
 
 /** Where a station's settings are, page by page. */
 export const SETTINGS = "/o/$org/s/$station/settings";
@@ -74,6 +77,7 @@ export const SETTINGS_STREAMS = "/o/$org/s/$station/settings/streams";
 export const SETTINGS_DEVICES = "/o/$org/s/$station/settings/devices";
 export const SETTINGS_ALERTS = "/o/$org/s/$station/settings/alerts";
 export const SETTINGS_PEOPLE = "/o/$org/s/$station/settings/people";
+export const SETTINGS_CHANGES = "/o/$org/s/$station/settings/changes";
 
 /** The first page stays the open one only at its own address: every other page lies below it. */
 const ITSELF = { exact: true } as const;
@@ -84,8 +88,9 @@ function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
   const boxes = station.permissions.includes(MANAGE_BOXES);
   const watching = station.permissions.includes(MANAGE_MONITORING);
   const people = home.permissions.includes(MANAGE_ORG);
-  // What is watched is three pages; the boxes and the people are one each.
-  if ((boxes ? 1 : 0) + (watching ? 3 : 0) + (people ? 1 : 0) < 2) return null;
+  const changes = station.permissions.includes(VIEW_CHANGES);
+  // What is watched is three pages; the boxes, the people and the changes are one each.
+  if ((boxes ? 1 : 0) + (watching ? 3 : 0) + (people ? 1 : 0) + (changes ? 1 : 0) < 2) return null;
   return (
     <Tabs aria-label="The pages of Settings">
       {boxes && (
@@ -118,6 +123,13 @@ function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
         <Tab asChild>
           <Link to={SETTINGS_PEOPLE} params={params}>
             People
+          </Link>
+        </Tab>
+      )}
+      {changes && (
+        <Tab asChild>
+          <Link to={SETTINGS_CHANGES} params={params}>
+            Changes
           </Link>
         </Tab>
       )}

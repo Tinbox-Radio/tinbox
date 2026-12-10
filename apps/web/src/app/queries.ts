@@ -19,6 +19,7 @@ import { readAlert, readAlertHistory, readMonitoring, readRecipients } from "../
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readInvitations, readMembers } from "../api/people.ts";
+import { readTrail, type TrailAsk } from "../api/trail.ts";
 import { readPool, readProgramme } from "../api/programme.ts";
 import { readScheduleDay } from "../api/schedule.ts";
 import { readMe } from "../api/session.ts";
@@ -125,6 +126,22 @@ export const invitationsQuery = (api: Api, orgId: string) =>
 
 /** Everything read about one station starts with this key: what a change there makes stale. */
 export const stationKey = (orgId: string, stationId: string) => ["org", orgId, "station", stationId] as const;
+
+/**
+ * A page of the audit trail: a station's, or without a station the whole organisation's. Every
+ * change makes it stale with what it changed (its key lies under the station's or the
+ * organisation's); while another page or another kind is read, the answer before stays on the
+ * screen.
+ */
+export const trailQuery = (api: Api, orgId: string, stationId: string | null, asked: TrailAsk) =>
+  queryOptions({
+    queryKey:
+      stationId === null
+        ? (["org", orgId, "trail", asked] as const)
+        : ([...stationKey(orgId, stationId), "trail", asked] as const),
+    queryFn: ({ signal }) => readTrail(api, orgId, stationId, asked, { signal }),
+    placeholderData: keepPreviousData,
+  });
 
 export const monitoringQuery = (api: Api, orgId: string, stationId: string) =>
   queryOptions({

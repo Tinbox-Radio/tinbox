@@ -46,7 +46,7 @@ export const STATION_PAGES: readonly StationPage[] = [
     label: "Settings",
     group: "System",
     to: "/o/$org/s/$station/settings",
-    needs: ["boxes.manage", "monitoring.manage"],
+    needs: ["boxes.manage", "monitoring.manage", "audit.view"],
   },
 ];
 

@@ -8,8 +8,8 @@ import { readTrail } from "../services/audit-trail.ts";
 /**
  * `/api/orgs/:orgId/stations/:stationId/audit`: who changed what at the station and when, the
  * newest first, a page at a time (`limit`, `before`), for who holds `audit.view` there. It can be
- * kept to one kind of thing (`entityType`), one thing (`entityId`), what one person or box did
- * (`actorId`) and what happened up to a moment (`until`).
+ * kept to one kind of thing or several (`entityType`, with commas between them), one thing
+ * (`entityId`), what one person or box did (`actorId`) and what happened up to a moment (`until`).
  *
  * Only what was changed at the station is in it. What the organisation's stations share (the
  * library, the clients and their campaigns, who is a member) is in the organisation's own trail,
