@@ -107,6 +107,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - A foreign key between tenant tables includes `org_id` on both sides (the target needs a
   `unique(org_id, id)`). Foreign keys are checked past row-level security; only the key itself stops
   a row from pointing into another organisation.
+- `schema/audit.ts`: `audit_log`, who changed what with the values before and after. It only
+  grows (`0002_audit_append_only` takes UPDATE and DELETE away from both roles), its ids are the
+  order things were written in, and it is read newest first within one organisation
+  (`audit_log_org_id_idx`) or for one thing (`audit_log_entity_idx`).
 - `db.withSystem(reason, ...)` sees every organisation. Reasons are a closed list in `client.ts`.
 - The `auth_*` tables (users, sessions, password hashes) carry only the system policy
   (`systemOnlyPolicies()`): a request can never read them. Better Auth reaches them through

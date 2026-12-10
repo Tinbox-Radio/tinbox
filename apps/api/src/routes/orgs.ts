@@ -1,6 +1,6 @@
 import { isForeignKeyViolation, isUniqueViolation, newId, type Tx } from "@tinbox/db";
-import { auditLog, authUser, invitation, member, org, station, stationRole } from "@tinbox/db/schema";
-import { and, asc, desc, eq, gt, isNull, lt } from "drizzle-orm";
+import { authUser, invitation, member, org, station, stationRole } from "@tinbox/db/schema";
+import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
@@ -8,6 +8,7 @@ import { conflict, invalid, jsonBody, notFound, queryParams } from "../http.ts";
 import { canAtStation, permissionsAtStation, permissionsInOrg } from "../permissions.ts";
 import { requireAtStation, requireInOrg, requireMember, requireUser, type OrgEnv } from "../principal.ts";
 import { AuditQuery, MemberUpdate, NewInvitation, NewStation, StationPatch } from "../schemas.ts";
+import { readTrail } from "../services/audit-trail.ts";
 import { createInvitation, sendInvitationMail } from "../services/invitations.ts";
 
 const stationJson = (row: typeof station.$inferSelect) => ({
@@ -223,6 +224,9 @@ export const orgRoutes = (deps: AppDeps) =>
           .where(and(eq(member.orgId, principal.orgId), eq(member.userId, userId)));
         if (!before) return false;
         if (before.role === "owner") await keepAnOwner(tx, principal.orgId, userId);
+        // Read while they are still a member: after this the organisation sees them no more, and
+        // the trail would not know who it was that made their changes.
+        const [person] = await tx.select({ name: authUser.name }).from(authUser).where(eq(authUser.id, userId));
         await tx.delete(member).where(and(eq(member.orgId, principal.orgId), eq(member.userId, userId)));
         await writeAudit(tx, {
           orgId: principal.orgId,
@@ -230,7 +234,7 @@ export const orgRoutes = (deps: AppDeps) =>
           action: "member.remove",
           entityType: "member",
           entityId: userId,
-          before: { role: before.role },
+          before: { role: before.role, ...(person === undefined ? {} : { name: person.name }) },
         });
         return true;
       });
@@ -338,22 +342,5 @@ export const orgRoutes = (deps: AppDeps) =>
       const principal = c.get("principal");
       requireInOrg(principal, "org.manage");
       const query = c.req.valid("query");
-      const rows = await deps.db.withOrg(principal.orgId, (tx) =>
-        tx
-          .select()
-          .from(auditLog)
-          .where(
-            and(
-              eq(auditLog.orgId, principal.orgId),
-              query.before === undefined ? undefined : lt(auditLog.id, query.before),
-            ),
-          )
-          .orderBy(desc(auditLog.id))
-          .limit(query.limit),
-      );
-      return c.json({
-        entries: rows.map((row) => ({ ...row, id: row.id.toString() })),
-        // Pass as `before` to read on; null when this was the last page.
-        next: rows.length === query.limit ? (rows.at(-1)?.id.toString() ?? null) : null,
-      });
+      return c.json(await deps.db.withOrg(principal.orgId, (tx) => readTrail(tx, principal.orgId, query)));
     });

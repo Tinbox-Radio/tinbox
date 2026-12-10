@@ -7,6 +7,7 @@ import { AUTH_BASE_PATH } from "./auth.ts";
 import type { AppDeps } from "./deps.ts";
 import type { ErrorBody } from "./http.ts";
 import { adsRoutes } from "./routes/ads.ts";
+import { auditRoutes } from "./routes/audit.ts";
 import { boxRoutes } from "./routes/box.ts";
 import { boxesRoutes } from "./routes/boxes.ts";
 import { bulletinRoutes } from "./routes/bulletins.ts";
@@ -33,7 +34,8 @@ import { stationAdsRoutes } from "./routes/station-ads.ts";
  * - `/api/me`: the caller and their organisations
  * - `/api/orgs/:orgId/...`: everything that belongs to one organisation; `.../library` is its library,
  *   `.../ads` its advertisers and campaigns, `.../stations/:stationId/...` a station's programming,
- *   schedule, breaks, bulletins, playout, boxes, alerts, what it plays now and what it played
+ *   schedule, breaks, bulletins, playout, boxes, alerts, what it plays now, what it played and
+ *   who changed what
  * - `/box/v1/...`: what the playout boxes themselves call (packages/contract)
  */
 export function createApp(deps: AppDeps) {
@@ -60,6 +62,7 @@ export function createApp(deps: AppDeps) {
     .route("/api/orgs/:orgId/stations/:stationId/devices", devicesRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/on-air", onAirRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/log", logRoutes(deps))
+    .route("/api/orgs/:orgId/stations/:stationId/audit", auditRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))
     .route("/api/orgs/:orgId", orgRoutes(deps))
     .route(BOX_API_PREFIX, boxRoutes(deps));

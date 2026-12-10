@@ -255,6 +255,8 @@ describe("stations, members and the audit trail", () => {
       expect((await as(viewer).get("/audit")).status).toBe(403);
       expect((await as(org.owner).get("/audit?limit=0")).status).toBe(400);
       expect((await as(org.owner).get("/audit?before=abc")).status).toBe(400);
+      // An id no entry can have is a bad query, not a number the database chokes on.
+      expect((await as(org.owner).get("/audit?before=99999999999999999999")).status).toBe(400);
     });
   });
 
