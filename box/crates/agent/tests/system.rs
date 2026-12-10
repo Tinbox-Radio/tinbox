@@ -1,0 +1,647 @@
+//! The box as a system: the files under `box/image/mkosi.extra` that make the engine and
+//! the agent services of a Debian box, held to the two programs they run.
+//!
+//! A unit that asks a program for something it does not take, names a folder nothing
+//! makes, or lets a service write where it should not, fails here and not at a station.
+//! systemd's own check reads the units too (`systemd-analyze`, on machines that have it;
+//! CI's must). What only a started box can show (that the services come up under these
+//! rules) is the image's start-up test.
+
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "tests report problems by panicking"
+)]
+
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+};
+
+use tinbox_agent::{
+    cli::{Folders, parse_keep},
+    identity::IDENTITY_FILE,
+};
+use tinbox_engine::{
+    cli::parse_run,
+    live::{Live, Sink},
+};
+use tinbox_testkit::Scratch;
+
+/// What the image is given on top of Debian: its root, as the box sees it.
+const TREE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../image/mkosi.extra");
+
+const ENGINE: &str = "tinbox-engine.service";
+const AGENT: &str = "tinbox-agent.service";
+
+/// Everything the player keeps is under this folder, on the box's data partition.
+const HOME: &str = "/var/lib/tinbox";
+/// The user both services run as.
+const USER: &str = "tinbox";
+
+fn in_tree(path: &str) -> PathBuf {
+    Path::new(TREE).join(path)
+}
+
+fn read(path: &str) -> String {
+    fs::read_to_string(in_tree(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// A unit file: every `Key=value` with its section, in the file's order. A line that ends
+/// in a backslash goes on on the next one.
+struct Unit {
+    name: &'static str,
+    lines: Vec<(String, String, String)>,
+}
+
+impl Unit {
+    fn read(name: &'static str) -> Self {
+        let text = read(&format!("usr/lib/systemd/system/{name}"));
+        let mut lines = Vec::new();
+        let mut section = String::new();
+        let mut open: Option<String> = None;
+        for line in text.lines() {
+            let line = line.trim();
+            let whole = match open.take() {
+                Some(begun) => format!("{begun} {line}"),
+                None if line.is_empty() || line.starts_with('#') || line.starts_with(';') => {
+                    continue;
+                }
+                None => line.to_owned(),
+            };
+            if let Some(more) = whole.strip_suffix('\\') {
+                open = Some(more.trim_end().to_owned());
+            } else if let Some(name) = whole.strip_prefix('[') {
+                name.trim_end_matches(']').clone_into(&mut section);
+            } else {
+                let (key, value) = whole
+                    .split_once('=')
+                    .unwrap_or_else(|| panic!("{name}: not a setting: {whole}"));
+                lines.push((section.clone(), key.to_owned(), value.to_owned()));
+            }
+        }
+        assert!(open.is_none(), "{name} ends in the middle of a line");
+        Self { name, lines }
+    }
+
+    /// Every value given for a key, in order.
+    fn all(&self, section: &str, key: &str) -> Vec<&str> {
+        self.lines
+            .iter()
+            .filter(|(in_section, name, _)| in_section == section && name == key)
+            .map(|(_, _, value)| value.as_str())
+            .collect()
+    }
+
+    /// The value of a key that is given once.
+    fn one(&self, section: &str, key: &str) -> &str {
+        match self.all(section, key)[..] {
+            [value] => value,
+            ref other => panic!("{}: {key} in [{section}] is {other:?}", self.name),
+        }
+    }
+
+    /// The words of every value of a key: a list such as `ReadWritePaths`.
+    fn words(&self, section: &str, key: &str) -> Vec<&str> {
+        self.all(section, key)
+            .into_iter()
+            .flat_map(str::split_whitespace)
+            .collect()
+    }
+
+    fn has(&self, section: &str, key: &str) -> bool {
+        !self.all(section, key).is_empty()
+    }
+
+    /// The program the service runs, and the words it is given.
+    fn command(&self) -> (&str, Vec<String>) {
+        let line = self.one("Service", "ExecStart");
+        // Words as the programs get them: nothing here needs quotes or systemd's own
+        // signs, and a test that split them differently from systemd would prove nothing.
+        assert!(
+            !line.contains(['"', '\'', '$', '%', ';']),
+            "{}: {line}",
+            self.name
+        );
+        let mut words = line.split_whitespace();
+        let program = words.next().unwrap();
+        (program, words.map(str::to_owned).collect())
+    }
+}
+
+/// What the engine's unit asks of the engine.
+fn engine_asks(unit: &Unit) -> Live {
+    let (program, words) = unit.command();
+    assert_eq!(program, "/usr/lib/tinbox/tinbox-engine");
+    assert_eq!(words[0], "run");
+    parse_run(words[1..].to_vec()).unwrap_or_else(|e| panic!("{}: {e}", unit.name))
+}
+
+/// What the agent's unit asks of the agent.
+fn agent_asks(unit: &Unit) -> Folders {
+    let (program, words) = unit.command();
+    assert_eq!(program, "/usr/lib/tinbox/tinbox-agent");
+    assert_eq!(words[0], "run");
+    parse_keep(words[1..].to_vec()).unwrap_or_else(|e| panic!("{}: {e}", unit.name))
+}
+
+/// Paths as a unit lists them, without the `-` that lets a missing one pass.
+fn paths<'a>(unit: &'a Unit, key: &str) -> BTreeSet<&'a Path> {
+    unit.words("Service", key)
+        .into_iter()
+        .map(|path| Path::new(path.trim_start_matches('-')))
+        .collect()
+}
+
+/// A time as these units write it.
+fn seconds(text: &str) -> u64 {
+    let number = |unit: &str| text.strip_suffix(unit).and_then(|n| n.parse::<u64>().ok());
+    number("min")
+        .map(|minutes| minutes * 60)
+        .or_else(|| number("s"))
+        .unwrap_or_else(|| panic!("{text} is not a time these tests read"))
+}
+
+#[test]
+fn the_units_ask_the_two_programs_for_what_they_take_on_the_same_folders() {
+    let live = engine_asks(&Unit::read(ENGINE));
+    let folders = agent_asks(&Unit::read(AGENT));
+
+    // What the agent writes is what the engine plays, and what the engine writes down is
+    // what the agent reports.
+    assert_eq!(live.state, folders.state);
+    assert_eq!(live.media, folders.media);
+    assert!(live.journal.is_some());
+    assert_eq!(live.journal, folders.journal);
+
+    // Four folders, each the player's own, none inside another.
+    let four = [
+        &folders.data,
+        &folders.state,
+        &folders.media,
+        live.journal.as_ref().unwrap(),
+    ];
+    for (n, folder) in four.iter().enumerate() {
+        assert_eq!(folder.parent(), Some(Path::new(HOME)), "{folder:?}");
+        assert!(!four[..n].contains(folder), "{folder:?} is named twice");
+    }
+
+    // The engine runs until it is stopped. It plays to nobody until the image brings the
+    // sound server: this line changes with it.
+    assert_eq!(live.run_for_ns, None);
+    assert_eq!(live.sink, Sink::Null);
+    // The agent keeps free what it keeps free by itself.
+    assert_eq!(folders.reserve_bytes, None);
+}
+
+#[test]
+fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
+    let (engine, agent) = (Unit::read(ENGINE), Unit::read(AGENT));
+    let folders = agent_asks(&agent);
+
+    // The user exists before anything runs as it.
+    let users = read("usr/lib/sysusers.d/tinbox.conf");
+    let made: Vec<&str> = users
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        .collect();
+    assert_eq!(made.len(), 1, "{users}");
+    let fields: Vec<&str> = made[0].split_whitespace().collect();
+    assert_eq!(fields[..3], ["u", USER, "-"], "{users}");
+    for unit in [&engine, &agent] {
+        assert_eq!(unit.one("Service", "User"), USER);
+        assert_eq!(unit.one("Service", "Group"), USER);
+        // And the disk the folders are on is there.
+        assert_eq!(unit.one("Unit", "RequiresMountsFor"), HOME);
+    }
+
+    // Each folder: a directory, the player's, closed to everybody else.
+    let folders_made: Vec<Vec<String>> = read("usr/lib/tmpfiles.d/tinbox.conf")
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        .map(|line| line.split_whitespace().map(str::to_owned).collect())
+        .collect();
+    let made = |path: &Path| -> &[String] {
+        folders_made
+            .iter()
+            .find(|fields| Path::new(&fields[1]) == path)
+            .unwrap_or_else(|| panic!("nothing makes {}", path.display()))
+    };
+    assert_eq!(
+        made(Path::new(HOME))[..5],
+        ["d", HOME, "0755", "root", "root"]
+    );
+    for folder in [&folders.state, &folders.media, &folders.journal.unwrap()] {
+        let fields = made(folder);
+        assert_eq!(fields[0], "d");
+        assert_eq!(fields[2..5], ["0750", USER, USER], "{folder:?}");
+    }
+    // Who the box is, with its key: the player's alone.
+    assert_eq!(made(&folders.data)[2..5], ["0700", USER, USER]);
+    // Nothing is made that no program uses.
+    assert_eq!(folders_made.len(), 5);
+}
+
+#[test]
+fn each_service_writes_where_it_must_and_nowhere_else() {
+    let (engine, agent) = (Unit::read(ENGINE), Unit::read(AGENT));
+    let folders = agent_asks(&agent);
+    let journal = folders.journal.as_deref().unwrap();
+
+    for unit in [&engine, &agent] {
+        // Everything is read-only but what is listed.
+        assert_eq!(unit.one("Service", "ProtectSystem"), "strict");
+        assert_eq!(unit.one("Service", "NoNewPrivileges"), "yes");
+        assert_eq!(unit.one("Service", "CapabilityBoundingSet"), "");
+    }
+
+    // The engine writes its journal. The agent's folder, with the box's key, it cannot
+    // even see, and it has no network at all.
+    assert_eq!(paths(&engine, "ReadWritePaths"), BTreeSet::from([journal]));
+    assert_eq!(
+        paths(&engine, "InaccessiblePaths"),
+        BTreeSet::from([folders.data.as_path()])
+    );
+    assert_eq!(engine.one("Service", "PrivateNetwork"), "yes");
+    assert_eq!(engine.one("Service", "RestrictAddressFamilies"), "AF_UNIX");
+
+    // The agent writes what the engine plays from and its own folder; the engine's
+    // journal it only reads. It keeps the network: that is its work.
+    assert_eq!(
+        paths(&agent, "ReadWritePaths"),
+        BTreeSet::from([
+            folders.data.as_path(),
+            folders.state.as_path(),
+            folders.media.as_path()
+        ])
+    );
+    assert!(!agent.has("Service", "PrivateNetwork"));
+    assert!(!agent.has("Service", "InaccessiblePaths"));
+    // It reads how the machine is doing from /proc, which `ProcSubset=pid` would hide.
+    assert!(!agent.has("Service", "ProcSubset"));
+}
+
+#[test]
+fn the_agent_starts_once_the_machine_is_a_stations_box_and_the_engine_waits_for_nothing() {
+    let (engine, agent) = (Unit::read(ENGINE), Unit::read(AGENT));
+    let folders = agent_asks(&agent);
+
+    // The file enrolling writes is the file the agent's start asks for.
+    assert_eq!(
+        Path::new(agent.one("Unit", "ConditionPathExists")),
+        folders.data.join(IDENTITY_FILE)
+    );
+    // A line that is down is the agent's to wait out: it does not wait to be started.
+    assert_eq!(agent.one("Unit", "After"), "network.target");
+    for key in ["Wants", "Requires", "BindsTo", "PartOf"] {
+        assert!(!agent.has("Unit", key), "the agent's unit has {key}");
+    }
+
+    // The engine plays what the box holds: no network, no agent, no clock set, nothing
+    // that could be late or missing stands before its start.
+    for key in [
+        "After",
+        "Wants",
+        "Requires",
+        "BindsTo",
+        "PartOf",
+        "ConditionPathExists",
+    ] {
+        assert!(!engine.has("Unit", key), "the engine's unit has {key}");
+    }
+}
+
+#[test]
+fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
+    let (engine, agent) = (Unit::read(ENGINE), Unit::read(AGENT));
+    for unit in [&engine, &agent] {
+        assert_eq!(unit.one("Service", "Restart"), "always");
+        // systemd's own limit (five starts in ten seconds, then never again) is off.
+        assert_eq!(unit.one("Unit", "StartLimitIntervalSec"), "0");
+        // Both programs say when they have started and that they are still going.
+        assert_eq!(unit.one("Service", "Type"), "notify");
+        assert_eq!(unit.one("Service", "NotifyAccess"), "main");
+        assert_eq!(unit.one("Install", "WantedBy"), "multi-user.target");
+        // Stopping is waited for longer than the program takes, and not for ever.
+        let stop = seconds(unit.one("Service", "TimeoutStopSec"));
+        assert!((5..=60).contains(&stop), "{}: {stop} s", unit.name);
+    }
+
+    // Dead air is counted in seconds: the engine is back within one, and an engine that
+    // went quiet is found within fifteen. Its stop is waited for longer than the five
+    // seconds the engine itself gives its output to let go.
+    assert_eq!(engine.one("Service", "RestartSec"), "200ms");
+    assert!(seconds(engine.one("Service", "WatchdogSec")) <= 15);
+    assert!(seconds(engine.one("Service", "TimeoutStopSec")) > 5);
+    // The agent is not in the sound's way: minutes will do.
+    assert!(seconds(agent.one("Service", "WatchdogSec")) <= 300);
+
+    // The engine goes before the agent in everything: time on the processor, and memory
+    // when it runs out. Both have a ceiling, so that a leak ends a service, not the box.
+    let number = |unit: &Unit, key: &str| unit.one("Service", key).parse::<i32>().unwrap();
+    assert!(number(&engine, "Nice") < 0 && number(&agent, "Nice") > 0);
+    assert!(number(&engine, "OOMScoreAdjust") < 0 && number(&agent, "OOMScoreAdjust") > 0);
+    for unit in [&engine, &agent] {
+        assert!(unit.has("Service", "MemoryMax"));
+    }
+
+    // A box runs both from its first start.
+    let preset = read("usr/lib/systemd/system-preset/80-tinbox.preset");
+    let enabled: Vec<&str> = preset
+        .lines()
+        .filter_map(|line| line.strip_prefix("enable "))
+        .collect();
+    assert_eq!(enabled, [ENGINE, AGENT]);
+}
+
+/// Copies a folder and what is in it.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A file that can be run and does `script` (for `sh`).
+fn program(path: &Path, script: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// The box's root in a scratch folder: the tree, with something to run where the two
+/// programs will be.
+fn root_of_a_box(name: &str) -> Scratch {
+    let scratch = Scratch::new(name).unwrap();
+    copy_tree(Path::new(TREE), scratch.path());
+    for unit in [ENGINE, AGENT] {
+        let unit = Unit::read(unit);
+        let (path, _) = unit.command();
+        program(&scratch.join(path.trim_start_matches('/')), "exit 0");
+    }
+    scratch
+}
+
+/// Whether this machine has systemd's own check. CI's must: there the units are never
+/// passed unread.
+fn has_systemd_analyze() -> bool {
+    let there = Command::new("systemd-analyze")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success());
+    assert!(
+        there || std::env::var_os("CI").is_none(),
+        "CI has no systemd-analyze: the box's units would go unread"
+    );
+    if !there {
+        eprintln!("no systemd-analyze on this machine: systemd has not read the units");
+    }
+    there
+}
+
+fn systemd_analyze(root: &Path, words: &[&str]) -> Output {
+    Command::new("systemd-analyze")
+        .arg(format!("--root={}", root.display()))
+        .args(words)
+        .output()
+        .unwrap()
+}
+
+fn said(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn systemd_reads_the_units_without_a_word() {
+    if !has_systemd_analyze() {
+        return;
+    }
+    let root = root_of_a_box("system-verify");
+    let verify = ["verify", "--recursive-errors=no", ENGINE, AGENT];
+    let output = systemd_analyze(root.path(), &verify);
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(said(&output), "");
+
+    // And it does read them: a word it does not know is a failure.
+    let unit = root.join("usr/lib/systemd/system").join(ENGINE);
+    let text = fs::read_to_string(&unit).unwrap();
+    fs::write(&unit, text.replace("Restart=always", "Restrat=always")).unwrap();
+    let output = systemd_analyze(root.path(), &verify);
+    assert!(!output.status.success());
+    assert!(said(&output).contains("Unknown key"), "{}", said(&output));
+}
+
+#[test]
+fn the_units_stay_as_closed_as_they_are() {
+    if !has_systemd_analyze() {
+        return;
+    }
+    let root = root_of_a_box("system-security");
+    // systemd's own measure of what a service could do to the system, from 0 (nothing)
+    // to 10, times ten. The engine stands at 0.7 and the agent, which has the network,
+    // at 1.5; a rule taken away shows here.
+    for (unit, at_most) in [(ENGINE, "12"), (AGENT, "20")] {
+        let threshold = format!("--threshold={at_most}");
+        let output = systemd_analyze(
+            root.path(),
+            &["security", "--offline=true", &threshold, unit],
+        );
+        assert!(output.status.success(), "{unit}:\n{}", said(&output));
+    }
+}
+
+/// Runs `tinbox-enrol` with stand-ins for the three programs it calls, each of which
+/// writes down what it was given. `uid` is who `id -u` says runs it; `agent_ends` is how
+/// the agent (behind `runuser`) ends.
+struct Enrol {
+    scratch: Scratch,
+}
+
+impl Enrol {
+    fn new(name: &str) -> Self {
+        let scratch = Scratch::new(name).unwrap();
+        let bin = scratch.join("bin");
+        program(&bin.join("id"), "echo \"${TEST_UID}\"");
+        program(
+            &bin.join("runuser"),
+            "printf '%s\\n' \"$@\" > \"$TEST_NOTES/runuser.words\"\n\
+             cat > \"$TEST_NOTES/runuser.input\"\n\
+             exit \"${TEST_AGENT_ENDS}\"",
+        );
+        program(
+            &bin.join("systemctl"),
+            "printf '%s\\n' \"$@\" > \"$TEST_NOTES/systemctl.words\"",
+        );
+        Self { scratch }
+    }
+
+    fn run(&self, words: &[&str], typed: &str, uid: &str, agent_ends: &str) -> Output {
+        for note in ["runuser.words", "runuser.input", "systemctl.words"] {
+            let _ = fs::remove_file(self.scratch.join(note));
+        }
+        let mut child = Command::new("sh")
+            .arg(in_tree("usr/bin/tinbox-enrol"))
+            .args(words)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.scratch.join("bin").display()),
+            )
+            .env("TEST_NOTES", self.scratch.path())
+            .env("TEST_UID", uid)
+            .env("TEST_AGENT_ENDS", agent_ends)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A run that ends before it asks for the code has closed its input by now.
+        let _ = child.stdin.take().unwrap().write_all(typed.as_bytes());
+        child.wait_with_output().unwrap()
+    }
+
+    /// What a stand-in wrote down; `None` when it was never called.
+    fn note(&self, name: &str) -> Option<String> {
+        fs::read_to_string(self.scratch.join(name)).ok()
+    }
+
+    fn words(&self, name: &str) -> Option<Vec<String>> {
+        self.note(name)
+            .map(|text| text.lines().map(str::to_owned).collect())
+    }
+}
+
+const CLOUD: &str = "https://tinbox.example";
+const CODE: &str = "K7QW-M2XD-P9RT";
+
+#[test]
+fn enrolling_hands_the_code_to_the_agent_on_its_input_and_starts_the_agent() {
+    let enrol = Enrol::new("system-enrol");
+    let unit = Unit::read(AGENT);
+    let folders = agent_asks(&unit);
+    let (agent, _) = unit.command();
+    let data = folders.data.to_str().unwrap();
+
+    let output = enrol.run(&[CLOUD], &format!("{CODE}\n"), "0", "0");
+    assert!(output.status.success(), "{}", said(&output));
+    // The agent runs as the player's user, so the key it makes is that user's; it is
+    // given the folder the agent's unit reads who the box is from.
+    assert_eq!(
+        enrol.words("runuser.words").unwrap(),
+        [
+            "-u", USER, "--", agent, "enrol", "--url", CLOUD, "--data", data
+        ]
+    );
+    // The code is on the agent's input and on no command line.
+    assert_eq!(enrol.note("runuser.input").unwrap(), format!("{CODE}\n"));
+    // Then the agent is started: the file its unit waits for is there now.
+    assert_eq!(enrol.words("systemctl.words").unwrap(), ["restart", AGENT]);
+    assert!(said(&output).contains("The code the web app shows"));
+    assert!(!said(&output).contains(CODE));
+
+    // A machine that is a box already is made another one only when that is asked for.
+    let output = enrol.run(&[CLOUD, "--replace"], &format!("{CODE}\n"), "0", "0");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        enrol.words("runuser.words").unwrap()[4..],
+        ["enrol", "--url", CLOUD, "--data", data, "--replace"]
+    );
+}
+
+#[test]
+fn an_enrolment_the_agent_refuses_starts_nothing_and_ends_badly() {
+    let enrol = Enrol::new("system-enrol-refused");
+    let output = enrol.run(&[CLOUD], &format!("{CODE}\n"), "0", "1");
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    assert!(enrol.note("runuser.words").is_some());
+    assert_eq!(enrol.note("systemctl.words"), None);
+    assert!(!said(&output).contains("The agent is started"));
+}
+
+#[test]
+fn enrolling_is_roots_and_takes_one_https_address() {
+    let enrol = Enrol::new("system-enrol-usage");
+
+    // Somebody else: told how, and nothing is run.
+    let output = enrol.run(&[CLOUD], "", "1000", "0");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(said(&output).contains(&format!("sudo tinbox-enrol {CLOUD}")));
+    assert_eq!(enrol.note("runuser.words"), None);
+
+    // No address, an address that is not https, or a word too many: how it is used.
+    for words in [
+        &[][..],
+        &["http://tinbox.example"],
+        &["https://"],
+        &["tinbox.example"],
+        &[CLOUD, "--replace", "more"],
+        &[CLOUD, "--force"],
+        &["--replace"],
+    ] {
+        let output = enrol.run(words, &format!("{CODE}\n"), "0", "0");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{words:?}: {}",
+            said(&output)
+        );
+        assert!(
+            said(&output).starts_with("usage: tinbox-enrol "),
+            "{words:?}"
+        );
+        assert_eq!(enrol.note("runuser.words"), None, "{words:?}");
+        assert_eq!(enrol.note("systemctl.words"), None, "{words:?}");
+    }
+}
+
+#[test]
+fn the_agent_itself_takes_the_words_enrolling_gives_it() {
+    let enrol = Enrol::new("system-enrol-real");
+    // A cloud nobody answers at, on this machine: the agent gets as far as asking it.
+    let nobody = "https://127.0.0.1:9";
+    let output = enrol.run(&[nobody], &format!("{CODE}\n"), "0", "0");
+    assert!(output.status.success(), "{}", said(&output));
+    let mut words = enrol.words("runuser.words").unwrap().split_off(4);
+    // Its own folder, for this test.
+    let data = words.iter().position(|word| word == "--data").unwrap() + 1;
+    words[data] = enrol.scratch.join("agent").display().to_string();
+
+    let mut agent = Command::new(env!("CARGO_BIN_EXE_tinbox-agent"))
+        .args(&words)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    agent
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(enrol.note("runuser.input").unwrap().as_bytes())
+        .unwrap();
+    let output = agent.wait_with_output().unwrap();
+    // Not a command line it does not understand (2): the cloud is what is missing.
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    assert!(
+        !said(&output).contains("tinbox-agent enrol --url"),
+        "{}",
+        said(&output)
+    );
+    assert!(!said(&output).contains(CODE));
+    // Nothing is left of a machine that did not become a box.
+    assert!(!enrol.scratch.join("agent").join(IDENTITY_FILE).exists());
+}

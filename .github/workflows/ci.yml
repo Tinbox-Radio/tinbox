@@ -209,4 +209,6 @@ jobs:
           fi
           tofu validate
       - name: The shell scripts
-        run: shellcheck infra/bootstrap/bootstrap.sh infra/envs/settings.sh scripts/try-image.sh
+        run: >-
+          shellcheck infra/bootstrap/bootstrap.sh infra/envs/settings.sh scripts/try-image.sh
+          box/image/mkosi.extra/usr/bin/tinbox-enrol

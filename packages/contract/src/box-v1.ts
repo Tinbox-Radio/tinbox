@@ -185,7 +185,7 @@ export const AirPart = z.enum(["clip", "intro", "bulletin", "stale_bulletin", "o
 export const AirEnding = z.enum(["complete", "trimmed", "failed"]).meta({
   id: "AirEnding",
   description:
-    "How a clip left the air: it reached its segue point, it was cut (by a fixed start, or the emergency list by the log coming back), or its file broke.",
+    "How a clip left the air: it reached its segue point, it was cut (by a fixed start, by the engine being told to stop, or the emergency list by the log coming back), or its file broke.",
 });
 
 export const AsRunEntry = z

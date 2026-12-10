@@ -1,0 +1,74 @@
+# The agent: the box's only line to the cloud. It keeps the engine's folders in step
+# with the station's plan and reports what aired and how the box is doing.
+#
+# The engine plays whether the agent runs or not.
+
+[Unit]
+Description=Tinbox agent (the box's line to the cloud)
+# A machine that is not a station's box yet has nothing to say to the cloud. `tinbox-enrol`
+# makes it one and starts the agent.
+ConditionPathExists=/var/lib/tinbox/agent/identity.json
+RequiresMountsFor=/var/lib/tinbox
+# Not network-online.target: the agent waits out a line that is down by itself. This
+# only puts its stop before the network's, so that its last report can leave.
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=tinbox
+Group=tinbox
+# The same three folders as the engine's unit, and the agent's own.
+ExecStart=/usr/lib/tinbox/tinbox-agent run \
+    --data /var/lib/tinbox/agent \
+    --state /var/lib/tinbox/state \
+    --media /var/lib/tinbox/media \
+    --journal /var/lib/tinbox/journal
+
+Restart=always
+RestartSec=5s
+# The agent says it is alive every minute and a half while its one thread turns. Quiet
+# for three minutes (a disk that does not answer), it is ended and started again.
+WatchdogSec=3min
+# Told to stop, it ends at once: a file is picked up where it stopped.
+TimeoutStopSec=30s
+
+# The agent gives way to the engine, and goes first when memory runs out.
+Nice=5
+OOMScoreAdjust=200
+MemoryHigh=768M
+MemoryMax=1G
+LimitCORE=0
+
+# The agent writes the folders the engine plays from and its own; the engine's journal
+# it only reads. It needs the network (the cloud, the station's devices) and how the
+# machine is doing (/proc, /sys), and nothing else of the system.
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/tinbox/agent -/var/lib/tinbox/state -/var/lib/tinbox/media
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

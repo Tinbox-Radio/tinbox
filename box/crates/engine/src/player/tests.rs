@@ -79,6 +79,14 @@ impl Rig {
         }
     }
 
+    /// The engine stops where the rendering is.
+    fn stop(&mut self) {
+        self.player.stop(self.at);
+        while let Some(event) = self.player.pop_event() {
+            self.events.push(event);
+        }
+    }
+
     /// The left sample of a frame, counted from the start of the test.
     fn left(&self, frame: u64) -> f32 {
         let index = usize::try_from(frame).unwrap() * CHANNELS;
@@ -783,6 +791,62 @@ fn a_file_that_breaks_while_playing_makes_room_at_once() {
     );
     assert_eq!(bits(rig.left(1_999)), bits(0.5));
     assert_eq!(bits(rig.left(2_000)), bits(0.25));
+}
+
+#[test]
+fn an_engine_told_to_stop_says_the_clip_on_air_was_cut_there() {
+    let mut shelf = Shelf::new();
+    shelf.put("a", Tone::new(Signal::Level(0.25), 5_000));
+    let entries = vec![
+        follow(clip("a", 0, 4_000, 5_000)),
+        follow(shelf.level("b", 0.5, 3_000)),
+        follow(shelf.level("c", 0.5, 3_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    // Half a thousand frames into b, with a's tail still playing out under it.
+    rig.run(4_500);
+    rig.stop();
+    assert_eq!(
+        rig.story(),
+        [
+            "0 start a",
+            "4000 end a 4000 complete",
+            "4000 start b",
+            "4500 end b 500 trimmed",
+        ]
+    );
+    assert_eq!(rig.player.on_air(), None);
+
+    // Said once.
+    rig.stop();
+    assert_eq!(rig.story().len(), 4);
+}
+
+#[test]
+fn an_engine_with_nothing_on_air_stops_without_a_word() {
+    let mut rig = Rig::new(Shelf::new(), Vec::new());
+    rig.stop();
+    assert_eq!(rig.story(), [] as [&str; 0]);
+
+    // Silence was said when nothing could play; stopping adds nothing to it.
+    rig.run(1_000);
+    rig.stop();
+    assert_eq!(rig.story(), ["0 silence"]);
+}
+
+#[test]
+fn a_bulletin_slot_cut_by_a_stop_ends_with_the_part_that_was_on_air() {
+    let mut shelf = Shelf::new();
+    let edition = shelf.level("ed1", 0.5, 4_000);
+    shelf.set_edition("belga", "edn_1", t(0), edition);
+    let entries = vec![slot(&mut shelf, None, Fallback::Skip)];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(500);
+    rig.stop();
+    // The intro was on air; the bulletin and the outro that waited never start.
+    assert_eq!(rig.story(), ["0 start in intro", "500 end in 500 trimmed"]);
+    rig.stop();
+    assert_eq!(rig.story().len(), 2);
 }
 
 #[test]

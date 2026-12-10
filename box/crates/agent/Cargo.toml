@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 tinbox-contract.workspace = true
 tinbox-control.workspace = true
+tinbox-system.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

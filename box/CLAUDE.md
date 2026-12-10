@@ -11,6 +11,10 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
 - `crates/control`: what the engine and the agent say to each other, and nothing either of them
   does: the local socket's messages (newline-delimited JSON) and the journal's lines (a clip
   that went on air, a clip that left it) and file names (`journal.rs`).
+- `crates/system`: what a program of the box says to the system that runs it (systemd's
+  `sd_notify`): that it has started, is still going, and stops. `Supervisor` is the socket systemd
+  names in a service's environment; nothing in it waits, and a program started by hand tells
+  nobody. `Listener` is the other end, for tests.
 - `crates/contract`: box <-> cloud types, generated at build time from
   `packages/contract/schema/box-v1.json` by typify. Never hand-edit; change the Zod schema instead.
 - `crates/audio`: the one decoder (Symphonia: MP3, MP2, WAV, AIFF, FLAC, Ogg Vorbis). The
@@ -49,6 +53,8 @@ everything that happens. `--output null` plays to nobody at the clock's pace; on
 PipeWire the command is `"pw-cat --playback --format=f32 --rate=48000 --channels=2 --latency=20ms -"`.
 With `--journal` every clip that goes on air and every clip that leaves it is written down for the
 agent to report.
+
+On a box both run as services of systemd, on fixed folders: see "The box as a system".
 
 ## The engine
 
@@ -123,12 +129,25 @@ In real time (`run`), two threads with a ring between them, and a third for the 
   sound; the engine plays without a journal as it does with one. No clock is in the names.
 - `live.rs`: the threads and the loop around `Feeder::step`. `tests/live.rs` runs it for three
   seconds on real files.
+  - Told to stop (`main.rs` sets `stop` on SIGTERM or SIGINT; `--seconds` ran out), the clip on
+    air ends there as cut (`Feeder::stop`, `Player::stop`): the journal gets its `ended` line
+    before it closes, so an orderly stop leaves nothing on air. `played` runs to the last frame
+    rendered, of which the half second still on its way to the output is heard by nobody. An
+    engine that is ended without being asked (a crash, the watchdog, the power) leaves its last
+    clip started and never ended.
+  - As a service it tells the `Supervisor` that it has started, and that it is still going as
+    often as the unit's `WatchdogSec` asks (`Pulse`). The thread that renders gives the sign, and
+    only when the output side has been offered a chunk since the last one: an output that hangs
+    in the middle of a chunk gets none, and systemd starts the engine again with a new output. An
+    output that refuses audio does move: the engine tries it again itself. `tests/service.rs`
+    runs the program as systemd does, hears what it says and stops it with a signal.
+  - `main.rs` is the only file that touches the process: its signals and its environment. What
+    systemd says to the service is kept from the output's command.
 - Not there yet: PipeWire without `pw-cat` in between (the latency through the pipe, about 200 ms,
   must be measured on the box and given as `--latency-ms`), the control socket beyond its
-  messages, stopping on a signal at a hard cut (today the process is ended, and the clip on air at
-  that moment is in the journal as started and never as ended), a second output for the stream
-  encoder, and
-  preloading the next file.
+  messages, stopping at a hard cut (a stop is taken at once, wherever the clip on air is), ending
+  an output that hangs without starting the whole engine again, a second output for the stream
+  encoder, and preloading the next file.
 
 ## The agent
 
@@ -243,7 +262,10 @@ real folder and tokio's paused clock.
   - An answer below what was sent removes nothing. An answer above any number the outbox ever
     gave means its name was in use (a copied disk): it goes on under a new name.
 - `cli.rs`: the commands, the only reading of the time of day (`time_of_day`), and the stop on
-  SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. `run`
+  SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. As a
+  service `run` tells the `Supervisor` that it has started and stops, and in between that it is
+  still going (`until_told`, which waits on the one thread next to the work: a sign of life
+  says that thread turns, and stops coming when it hangs in something without an end). `run`
   always reports (how the machine is doing and what its devices say; with `--journal` also
   what aired): keeping in step, reporting and reading the devices take turns on the one thread
   (`keep_going_reading`; `keep_going` is the same without devices), keeping in step first.
@@ -264,6 +286,46 @@ real folder and tokio's paused clock.
   control socket, updates,
   and a second try for an enrolment whose answer got lost on the way (the code is used up: make a
   new one in the web app).
+
+## The box as a system (`image/`)
+
+`image/mkosi.extra/` is what the box's image is given on top of Debian 13, as the box sees it from
+its root. Today it makes the two programs services of systemd. The image itself (mkosi), the sound
+server and system updates (RAUC) are to come; until the image brings the sound server the engine's
+unit plays to nobody (`--output null`).
+
+- The programs are `/usr/lib/tinbox/tinbox-engine` and `tinbox-agent`. Everything they keep is
+  under `/var/lib/tinbox`, on the box's data partition: `agent` (who the box is, its key, the
+  outbox), `state` and `media` (the agent writes, the engine plays), `journal` (the engine
+  writes, the agent reports). `usr/lib/tmpfiles.d/tinbox.conf` makes them at every start for the
+  user `tinbox` (`usr/lib/sysusers.d/tinbox.conf`), as which both services run.
+- `tinbox-engine.service` waits for nothing but its disk: no network, no agent, no clock that
+  is set. It is back 200 ms after it ended, whatever ended it, and is ended and started again
+  when it was quiet for ten seconds (`WatchdogSec`, see `Pulse`). It has no network at all, cannot
+  see the agent's folder, and writes only its journal.
+- `tinbox-agent.service` starts only on a machine that is a station's box (`ConditionPathExists`
+  of its `identity.json`), does not wait for the network (a line that is down is its own to wait
+  out), and is ended and started again when quiet for three minutes. It writes `agent`, `state`
+  and `media`, and only reads the journal.
+- Neither is ever given up on (`StartLimitIntervalSec=0`, `Restart=always`). The engine goes
+  before the agent in processor time and when memory runs out; both have a ceiling on memory, so
+  a leak ends a service and not the box.
+- `usr/bin/tinbox-enrol <https://...> [--replace]` is a person's one step at the box, as root:
+  it asks for the code the web app shows, hands it to `tinbox-agent enrol` on its standard input
+  (never on a command line) as the user `tinbox`, and starts the agent.
+- `crates/agent/tests/system.rs` holds these files to the two programs: each unit's command is
+  read by the program's own parser (`parse_run`, `parse_keep`), the folders are the same in both
+  units, made by tmpfiles and writable only where they must be, the agent waits for the file
+  enrolling writes, and `tinbox-enrol` runs against stand-ins and then the real agent. systemd
+  reads the units too (`systemd-analyze verify`, and `security` with a ceiling on how exposed each
+  may be); a machine without `systemd-analyze` skips those two, CI must have it.
+- A line that closes a service in (`ProtectSystem`, `PrivateNetwork`, the system call filter) is
+  only taken away with the reason written next to it. What only a started box can show, that the
+  services come up under these rules, is for the image's start-up test: these units have not run
+  under systemd yet.
+- Not there yet: the image (mkosi) and its start-up test, PipeWire as a system service and the
+  engine's `--output` into it, the hardware watchdog, chrony, WireGuard and SSH, RAUC, and the
+  player in versioned folders that the agent updates at a hard cut.
 
 ## The sound card
 

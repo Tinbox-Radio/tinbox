@@ -18,7 +18,7 @@
         "trimmed",
         "failed"
       ],
-      "description": "How a clip left the air: it reached its segue point, it was cut (by a fixed start, or the emergency list by the log coming back), or its file broke."
+      "description": "How a clip left the air: it reached its segue point, it was cut (by a fixed start, by the engine being told to stop, or the emergency list by the log coming back), or its file broke."
     },
     "AirPart": {
       "title": "AirPart",

@@ -298,6 +298,19 @@ fn cloud_that_listens(started: DateTime<Utc>) -> Server {
     ])
 }
 
+/// How many clips the engine said it started, and how many it said ended or were cut.
+fn begun_and_ended(report: &str) -> (usize, usize) {
+    let begun = report
+        .lines()
+        .filter(|line| line.contains(" started clip "))
+        .count();
+    let ended = report
+        .lines()
+        .filter(|line| line.contains(" ended clip ") || line.contains(" was cut clip "))
+        .count();
+    (begun, ended)
+}
+
 #[tokio::test]
 async fn what_the_engine_played_reaches_the_cloud() {
     let scratch = Scratch::new("agent-reports-engine").unwrap();
@@ -327,17 +340,11 @@ async fn what_the_engine_played_reaches_the_cloud() {
     assert!(server.asked().is_empty());
 
     let report = play(&state_folder, &media_folder, &journal);
-    let ended = report
-        .lines()
-        .filter(|line| line.contains(" ended clip ") || line.contains(" was cut clip "))
-        .count();
+    let (begun, ended) = begun_and_ended(&report);
     assert!(ended >= 1, "{report}");
-    let begun = report
-        .lines()
-        .filter(|line| line.contains(" started clip "))
-        .count();
-    // The one on air when the engine stopped began and did not end.
-    assert_eq!(begun, ended + 1, "{report}");
+    // Every clip that began ended: the one on air when the engine stopped was cut there.
+    assert_eq!(begun, ended, "{report}");
+    assert!(report.contains(" was cut clip "), "{report}");
     assert!(!report.contains("journal:"), "{report}");
 
     // The agent reports it, and has nothing left to say.
@@ -391,14 +398,17 @@ async fn what_the_engine_played_reaches_the_cloud() {
                 let its_start = on_air.take().unwrap();
                 assert_eq!(its_start["at"], entry["at"]);
                 assert_eq!(its_start["entryId"], entry["entryId"]);
+                // A whole tone, or the part of one the engine's stop left of it.
                 let played = entry["playedMs"].as_u64().unwrap();
-                assert!((1..=1_500).contains(&played), "{entry}");
+                assert!(played <= 1_500, "{entry}");
             }
             other => panic!("an entry of kind {other}: {entry}"),
         }
     }
-    // The newest thing the cloud knows is the clip that was on air when the engine stopped.
-    assert!(on_air.is_some(), "{entries:?}");
+    // Nothing is left on air: the newest thing the cloud knows is that the clip the
+    // engine's stop cut has left it.
+    assert!(on_air.is_none(), "{entries:?}");
+    assert_eq!(entries.last().unwrap()["ending"], "trimmed", "{entries:?}");
     assert!(
         entries
             .iter()

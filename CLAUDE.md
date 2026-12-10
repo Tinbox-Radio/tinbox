@@ -23,42 +23,43 @@ packages/bulletins News and weather feeds: freshness and deadlines (pure); readi
 packages/ads      Pure ads planner: campaign plays into breaks, daily files of other planners, proof of play
 packages/playout  Pure: a station's planned day made into the log its box plays, the emergency list, the newest bulletins
 packages/monitoring Pure: what a check found made into alerts, who is told, the words of a notice; listening to a public stream under ./probe
-box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), contract, audio, analyze, testkit
+box/crates/*      Rust: engine, agent, control (engine<->agent: socket, as-run journal), system (what a service says to systemd), contract, audio, analyze, testkit
 importers/caliope Reads a Caliope OnAir database into Tinbox (library, clocks, plays); safe to run again
 drivers/          One YAML file per model of studio device: what the box reads over SNMP and what it means
-box/image         mkosi + RAUC (planned)
+box/image         The box as a system: what its image is given on top of Debian (services, user, folders, tinbox-enrol); mkosi + RAUC to come
 infra/            Google Cloud as code (OpenTofu): the TEST environment, the one-time bootstrap, their tests
 Dockerfile        The cloud's one image: the API with the web app, the loops, a release's database step
 ```
 
 ## Commands
 
-| What                          | Command                                                                                        |
-| ----------------------------- | ---------------------------------------------------------------------------------------------- |
-| Install                       | `bun install` (also sets the git hooks path to `.githooks`)                                    |
-| Everything TypeScript         | `bun run check` (format, lint + types, generated files, tests)                                 |
-| Everything Rust               | `bun run check:box`                                                                            |
-| Format                        | `bun run fmt` / `cargo fmt --all`                                                              |
-| Lint + type check             | `bun run lint` (Oxlint type-aware with `--type-check`; this is the type check)                 |
-| Tests                         | `bun test` (one file: `bun test path/to/file.test.ts`) / `cargo nextest run --workspace`       |
-| Regenerate tokens + contract  | `bun run gen` (commit the result; CI fails on drift)                                           |
-| Postgres 18 for tests         | `bun run db:up` (Docker Compose; tests make and drop their own databases)                      |
-| New migration                 | change `packages/db/src/schema`, then `bun run --filter @tinbox/db gen -- --name <what>`       |
-| Design system preview         | `bun run design` -> http://localhost:4600                                                      |
-| Web app / API                 | `bun run dev:web` / `bun run dev:api`                                                          |
-| Web app in a real browser     | `bun run e2e` (builds the app, then Playwright in Chromium against the real API)               |
-| Audio analyser                | `cargo build --release -p tinbox-analyze` (the worker's tests use it when it is built)         |
-| Hear a day log                | `cargo run --release -p tinbox-engine -- render --log ... --media ... --out hour.wav`          |
-| Run the engine in real time   | `cargo run --release -p tinbox-engine -- run --state ... --media ... --output null`            |
-| Box agent and engine          | `cargo build --release -p tinbox-agent -p tinbox-engine` (`box-agent.test.ts` runs both)       |
-| Make a machine a box          | `tinbox-agent enrol --url https://... --data <folder>`, then `tinbox-agent run ...`            |
-| Watch stations, raise alerts  | `bun run --filter @tinbox/api watch` (needs `DATABASE_URL` and `PUBLIC_URL`)                   |
-| Listen to public streams      | `bun run --filter @tinbox/worker streams` (needs `DATABASE_URL` and the analyser)              |
-| All three loops as one        | `bun apps/worker/scripts/loops.ts` (the watch, the feeds, the streams; what a deployment runs) |
-| What a release does to the db | `DATABASE_OWNER_URL=... DATABASE_URL=... bun packages/db/scripts/release.ts`                   |
-| The cloud's image             | `docker build -t tinbox .`, then `scripts/try-image.sh tinbox` (needs `bun run db:up`)         |
-| The cloud environment's tests | `bun test infra` (the bootstrap against a stand-in for gcloud, the deploy workflow's rules)    |
-| Deploy to test                | Nobody does by hand: `.github/workflows/deploy-test.yml`, after each merge (see `infra/`)      |
+| What                          | Command                                                                                         |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| Install                       | `bun install` (also sets the git hooks path to `.githooks`)                                     |
+| Everything TypeScript         | `bun run check` (format, lint + types, generated files, tests)                                  |
+| Everything Rust               | `bun run check:box`                                                                             |
+| Format                        | `bun run fmt` / `cargo fmt --all`                                                               |
+| Lint + type check             | `bun run lint` (Oxlint type-aware with `--type-check`; this is the type check)                  |
+| Tests                         | `bun test` (one file: `bun test path/to/file.test.ts`) / `cargo nextest run --workspace`        |
+| Regenerate tokens + contract  | `bun run gen` (commit the result; CI fails on drift)                                            |
+| Postgres 18 for tests         | `bun run db:up` (Docker Compose; tests make and drop their own databases)                       |
+| New migration                 | change `packages/db/src/schema`, then `bun run --filter @tinbox/db gen -- --name <what>`        |
+| Design system preview         | `bun run design` -> http://localhost:4600                                                       |
+| Web app / API                 | `bun run dev:web` / `bun run dev:api`                                                           |
+| Web app in a real browser     | `bun run e2e` (builds the app, then Playwright in Chromium against the real API)                |
+| Audio analyser                | `cargo build --release -p tinbox-analyze` (the worker's tests use it when it is built)          |
+| Hear a day log                | `cargo run --release -p tinbox-engine -- render --log ... --media ... --out hour.wav`           |
+| Run the engine in real time   | `cargo run --release -p tinbox-engine -- run --state ... --media ... --output null`             |
+| Box agent and engine          | `cargo build --release -p tinbox-agent -p tinbox-engine` (`box-agent.test.ts` runs both)        |
+| Make a machine a box          | `tinbox-agent enrol --url https://... --data <folder>`, then `tinbox-agent run ...`             |
+| Make a box a station's box    | On the box, as root: `tinbox-enrol https://...` (asks for the web app's code, starts the agent) |
+| Watch stations, raise alerts  | `bun run --filter @tinbox/api watch` (needs `DATABASE_URL` and `PUBLIC_URL`)                    |
+| Listen to public streams      | `bun run --filter @tinbox/worker streams` (needs `DATABASE_URL` and the analyser)               |
+| All three loops as one        | `bun apps/worker/scripts/loops.ts` (the watch, the feeds, the streams; what a deployment runs)  |
+| What a release does to the db | `DATABASE_OWNER_URL=... DATABASE_URL=... bun packages/db/scripts/release.ts`                    |
+| The cloud's image             | `docker build -t tinbox .`, then `scripts/try-image.sh tinbox` (needs `bun run db:up`)          |
+| The cloud environment's tests | `bun test infra` (the bootstrap against a stand-in for gcloud, the deploy workflow's rules)     |
+| Deploy to test                | Nobody does by hand: `.github/workflows/deploy-test.yml`, after each merge (see `infra/`)       |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.
 
