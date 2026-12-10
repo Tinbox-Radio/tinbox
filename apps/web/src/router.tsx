@@ -12,7 +12,7 @@ import { clocksListRoute, clocksRoute, clocksWeekRoute } from "./routes/clocks.t
 import { devicesRoute } from "./routes/devices.tsx";
 import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
 import { inviteRoute } from "./routes/invite.tsx";
-import { libraryItemRoute, libraryItemsRoute, libraryRoute } from "./routes/library.tsx";
+import { libraryItemRoute, libraryItemsRoute, libraryNewRoute, libraryRoute } from "./routes/library.tsx";
 import { onAirRoute } from "./routes/on-air.tsx";
 import { homeRoute, orgRoute } from "./routes/org.tsx";
 import { resetPasswordRoute } from "./routes/reset-password.tsx";
@@ -50,7 +50,7 @@ const routeTree = rootRoute.addChildren([
         onAirRoute,
         scheduleRoute,
         clocksRoute.addChildren([clocksListRoute, clocksWeekRoute]),
-        libraryRoute.addChildren([libraryItemsRoute, libraryItemRoute]),
+        libraryRoute.addChildren([libraryItemsRoute, libraryNewRoute, libraryItemRoute]),
         rulesRoute,
         adsRoute.addChildren([
           adsBreaksRoute,

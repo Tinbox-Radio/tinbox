@@ -8,7 +8,16 @@ import { readAdsBook, readBreaks, readBreaksFrom } from "./ads.ts";
 import { readBulletins, readEditions, readSourceNow, sendBulletin } from "./bulletins.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
-import { readAudioCheck, readCategories, readItem, readItems } from "./library.ts";
+import {
+  changeItem,
+  makeItem,
+  readAttributes,
+  readAudioCheck,
+  readCategories,
+  readDayParts,
+  readItem,
+  readItems,
+} from "./library.ts";
 import {
   acknowledgeAlert,
   readAlert,
@@ -157,9 +166,23 @@ import { addressProblem, streamChange, streamsWords, unheardWords } from "../lib
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamWords } from "../lib/system-words.ts";
 import { errorWords, issueWords } from "../lib/words.ts";
 import {
+  awayWords,
+  blankItem,
+  cueProblems,
+  cuesChange,
+  itemChange,
+  itemProblems,
+  newItemOf,
+  saidOf,
+  typedCuesOf,
+  typedOf as typedItemOf,
+  type TypedItem,
+} from "../lib/item-form-words.ts";
+import {
   addAds,
   addBreakSetup,
   addBulletins,
+  addLibraryChoices,
   addProgramme,
   addStudio,
   boxComesBack,
@@ -838,6 +861,154 @@ describe("the web app and the API", () => {
 
     const error = await failure(readItem(viewer, scene.orgId, "itm_00000000000000000000000000"));
     expect(error.status).toBe(404);
+  });
+
+  test("the library changed: an item is added, changed in what differs, given cue points and put away, by who may", async () => {
+    programme ??= await addProgramme(app, scene);
+    await addLibraryChoices(app, scene);
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const at = [owner, scene.orgId] as const;
+    // Who may change the library is told with the organisation.
+    expect((await readOrg(...at)).permissions).toContain("library.edit");
+    expect((await readOrg(viewer, scene.orgId)).permissions).not.toContain("library.edit");
+
+    // What a form chooses from, for anyone who reads the library.
+    const categories = await readCategories(...at);
+    const gold = categories.find((category) => category.name === "Gold");
+    const hits = categories.find((category) => category.name === "Hits");
+    const [evenings] = await readDayParts(viewer, scene.orgId);
+    const [mood] = await readAttributes(viewer, scene.orgId);
+    if (!gold || !hits || !evenings || !mood)
+      throw new Error("the library has categories, a day part and an attribute");
+    expect(evenings.name).toBe("Evenings");
+    expect([mood.name, mood.values.map((value) => value.name)]).toEqual(["Mood", ["Calm", "Bright"]]);
+    const [calm, bright] = mood.values;
+    if (!calm || !bright) throw new Error("the mood has two values");
+
+    // A new item as the form sends it. Another spelling of an artist the library has is that artist.
+    const form: TypedItem = {
+      ...blankItem(),
+      title: " Lantern Street ",
+      artists: ["the tidelines", "Nora Quay", ""],
+      year: "1987",
+      album: "Night Ferry",
+      categoryIds: [gold.id],
+      dayPartId: evenings.id,
+      attributes: { [mood.id]: calm.id },
+    };
+    expect(itemProblems(blankItem())).toEqual({ title: "Give it a title." });
+    expect(itemProblems(form)).toEqual({});
+    const made = await makeItem(...at, newItemOf(form));
+    expect(made).toMatchObject({
+      kind: "song",
+      title: "Lantern Street",
+      artists: [{ name: "The Tidelines" }, { name: "Nora Quay" }],
+      categoryIds: [gold.id],
+      attributes: { [mood.id]: calm.id },
+      year: 1987,
+      album: "Night Ferry",
+      code: null,
+      dayPartId: evenings.id,
+      cues: null,
+      lengthMs: null,
+      audio: null,
+      archived: false,
+    });
+    expect(offAirWords(made)).toBe("No audio is stored for it.");
+    expect(saidOf(made, [mood])).toEqual([{ attribute: "Mood", value: "Calm" }]);
+    // The form of an item as it stands changes nothing, so nothing is sent.
+    expect(itemChange(made, typedItemOf(made))).toBeNull();
+
+    // A change sends only what differs, and the rest stays.
+    const change = itemChange(made, {
+      ...typedItemOf(made),
+      title: "Lantern Row",
+      artists: ["The Tidelines"],
+      categoryIds: [hits.id],
+      attributes: { [mood.id]: bright.id },
+      year: "",
+      code: "LS-1",
+    });
+    expect(change).toEqual({
+      title: "Lantern Row",
+      artists: ["The Tidelines"],
+      categoryIds: [hits.id],
+      attributes: { [mood.id]: bright.id },
+      year: null,
+      code: "LS-1",
+    });
+    const changed = await changeItem(...at, made.id, change ?? {});
+    expect(changed).toMatchObject({
+      title: "Lantern Row",
+      artists: [{ name: "The Tidelines" }],
+      categoryIds: [hits.id],
+      attributes: { [mood.id]: bright.id },
+      year: null,
+      code: "LS-1",
+      album: "Night Ferry",
+      dayPartId: evenings.id,
+    });
+    expect(await readItem(viewer, scene.orgId, made.id)).toEqual(changed);
+    // An attribute that is taken off, and any hour again.
+    const off = itemChange(changed, { ...typedItemOf(changed), attributes: { [mood.id]: "" }, dayPartId: "" });
+    expect(off).toEqual({ attributes: { [mood.id]: null }, dayPartId: null });
+    const plain = await changeItem(...at, made.id, off ?? {});
+    expect([plain.attributes, plain.dayPartId, plain.title]).toEqual([{}, null, "Lantern Row"]);
+
+    // Cue points as they are typed: places in the file. Whoever sets them is the one they are by.
+    const cues = cuesChange(plain, { ...typedCuesOf(plain), inMs: "0:01", introMs: "0:12.5", outMs: "3:40" });
+    expect(cues).toEqual({ inMs: 1000, introMs: 12_500, outroMs: null, segueMs: null, outMs: 220_000 });
+    const cued = await changeItem(...at, made.id, { cues: cues ?? null });
+    expect(cued.cues).toEqual({
+      inMs: 1000,
+      introMs: 12_500,
+      outroMs: null,
+      segueMs: null,
+      outMs: 220_000,
+      source: "manual",
+    });
+    expect(cued.lengthMs === null ? null : lengthWords(cued.lengthMs)).toBe("3:39");
+    expect(cueProblems(cued, typedCuesOf(cued))).toEqual({});
+    expect(cuesChange(cued, typedCuesOf(cued))).toBeUndefined();
+    // What the form says before sending, the API refuses too: an end before the start.
+    const backwards = { ...typedCuesOf(cued), inMs: "3:50" };
+    expect(cueProblems(cued, backwards)).toEqual({ outMs: "The end comes after the start." });
+    const refused = await failure(
+      changeItem(...at, made.id, {
+        cues: { inMs: 230_000, introMs: null, outroMs: null, segueMs: null, outMs: 220_000 },
+      }),
+    );
+    expect(refused.status).toBe(400);
+    // All of them taken away: the file would play from its first second to its last.
+    const none = cuesChange(cued, { inMs: "", introMs: "", outroMs: "", segueMs: "", outMs: "" });
+    expect(none).toBeNull();
+    expect((await changeItem(...at, made.id, { cues: null })).cues).toBeNull();
+
+    // A day part that is gone by the time the form is sent: the API says so, for its field.
+    const gone = await failure(changeItem(...at, made.id, { dayPartId: "dpt_00000000000000000000000000" }));
+    expect([gone.status, issueWords(gone, "dayPartId")]).toEqual([400, "Unknown day part."]);
+
+    // Reading is for anyone at a station; changing is a programmer's and an admin's.
+    expect((await failure(changeItem(viewer, scene.orgId, made.id, { title: "Mine" }))).status).toBe(403);
+    expect((await failure(makeItem(viewer, scene.orgId, newItemOf(form)))).status).toBe(403);
+
+    // Put away, it shows only when asked for, and is brought back as it was.
+    const ask = async (search: Parameters<typeof askedOf>[0]): Promise<string[]> =>
+      (await readItems(viewer, scene.orgId, itemsAsked(askedOf(search)))).items.map((item) => item.title);
+    expect(await ask({ q: "lantern" })).toEqual(["Lantern Row"]);
+    expect(awayWords(plain).yes).toBe("Put it away");
+    const away = await changeItem(...at, made.id, { archived: true });
+    expect(away.archived).toBe(true);
+    expect(awayWords(away).yes).toBe("Bring it back");
+    expect(await ask({ q: "lantern" })).toEqual([]);
+    expect(await ask({ show: "archived" })).toEqual(["Lantern Row"]);
+    expect((await changeItem(...at, made.id, { archived: false })).archived).toBe(false);
+    expect((await readAudioCheck(...at)).items).toBe(31);
+    // It stays put away: the tests that follow count the library that plays.
+    await changeItem(...at, made.id, { archived: true });
+    expect(await readAudioCheck(...at)).toMatchObject({ items: 30, withoutAudio: 1 });
   });
 
   // The last to look at a station: the clock moves on to the next hour here.

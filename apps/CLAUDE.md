@@ -59,9 +59,8 @@
   again after a change (everything under `stationKey` is asked again).
 - The library (`src/routes/library.tsx`): `.../library?q=&kind=&show=&category=&page=` lists
   the organisation's items fifty at a time, `.../library/$itemId` shows one with its file and
-  its cue points; both for anyone who sees the station, and reading only (changing an item
-  comes next). The library belongs to the organisation, so every station's screen shows the
-  same one. The address says what is asked (`askedOf`, `addressOf`, `itemsAsked` of
+  its cue points; both for anyone who sees the station. The library belongs to the
+  organisation, so every station's screen shows the same one. The address says what is asked (`askedOf`, `addressOf`, `itemsAsked` of
   `src/lib/library-words.ts`): words (title, artist, code; asked a moment after the last key,
   `useTyped`), a kind, a category with everything below it, and one of `no-audio`, `fault`,
   `shared`, `archived`. The figures above the list are the API's audio check; each leads to
@@ -70,6 +69,23 @@
   to be one), and why an item cannot go on air (`offAirWords`, the judgement of a day's log:
   no audio, a file that cannot be played or is silent, no length). A category's number is its
   own items and those of everything below it (`categoryTree`).
+- Changing the library (`src/routes/library-item-form.tsx`, `src/lib/item-form-words.ts`), for
+  who has `library.edit` (an organisation permission, so `home.permissions`; others see no
+  button, and `.../library/new` by its address says it is not theirs): `.../library/new` adds
+  an item (`AddItem`), an item's page has "Change" (`ChangeItem`), "Change the cue points"
+  (`ChangeCues`) and "Put away" / "Bring back" (asked first, `awayWords`); one of the three is
+  open at a time. The form is what was typed (`TypedItem`, `typedOf`); `itemProblems` says what
+  shows to be wrong before anything is sent, and `itemChange` sends only what differs from the
+  item (nothing differs: nothing is sent; an artist in another spelling is the same artist, as
+  the API's `nameKey` has it; categories are compared as sets; an attribute taken off is
+  null). Each artist has a field of their own, at most `MAX_ARTISTS`. Cue points are places in
+  the file, typed as `3:25`, `3:25.4` or seconds alone (`placeOf`); a field left as it was
+  keeps the item's exact milliseconds (`pointsOf`), `cueProblems` knows the file's length and
+  the order of the points, and `cuesChange` sends all five or null when every field is empty.
+  What the API refuses for a field it words for people is said at the form (`refusalWords`:
+  `dayPartId`, `categoryIds`, `attributes`). After any change everything of the organisation
+  is asked again (`useLibraryChanged`): an item's length and whether it plays reach every
+  station's screens. No audio is sent in here yet.
 - What a station sounds like (`src/routes/clocks.tsx`, `src/routes/rules.tsx`):
   `.../clocks?clock=` lists the station's clocks and shows one place by place,
   `.../clocks/week` which clock plays in which hour of the week, the days a week is made of
@@ -292,7 +308,8 @@
   have its box play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
   without the box; `programme` makes the library and the schedule alone and answers the hour
-  that starts next, `now` the API's time; `ads` gives the station clients, campaigns and a
+  that starts next, `now` the API's time; `library` gives the library a day part and an
+  attribute to choose from, `addLibraryChoices`; `ads` gives the station clients, campaigns and a
   second break in its clock, `addAds`, and answers the first day without a schedule; its
   campaigns beyond the first five play on no weekday of the story's week, and its last four
   clients are heard at the second station or nowhere, so the days the breaks tests count
