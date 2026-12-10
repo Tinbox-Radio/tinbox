@@ -107,7 +107,7 @@ const REFUSALS: Record<Exclude<PlacementChange["outcome"], "done" | "not_found">
   from_source: "An ad source placed this spot. Change it in that planner.",
   break_full: "The break holds as much as its type allows.",
   not_a_spot: "Only a spot or a promo from the library can go in a break.",
-  not_in_campaign: "The campaign does not run that day, or this is not one of its spots.",
+  not_in_campaign: "The campaign does not play this spot at this station that day.",
   planned_by_campaign: "A campaign asked for this play. Change the campaign instead.",
 };
 

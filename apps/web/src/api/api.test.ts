@@ -7,15 +7,18 @@ import { createTestApp, newBoxKey, TEST_PASSWORD, type TestApp } from "@tinbox/a
 import {
   bookCampaign,
   changeAdvertiser,
+  changePlacement,
   dropSpot,
   makeAdvertiser,
   makeSector,
+  placeSpot,
   readAdsBook,
   readBreaks,
   readBreaksFrom,
   removeCampaign,
   saveCampaign,
   saveSpot,
+  takeOutPlacement,
 } from "./ads.ts";
 import { readBulletins, readEditions, readSourceNow, sendBulletin } from "./bulletins.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
@@ -266,6 +269,26 @@ import {
   qualityOf,
 } from "../lib/library-words.ts";
 import { pickerAsked, resultLine } from "../lib/item-picker-words.ts";
+import {
+  LAST,
+  actsOf as spotActs,
+  addressOf,
+  blankPlacement,
+  breakId as breakKeyOf,
+  campaignsFor,
+  hasPlace,
+  isOpen,
+  moveOf,
+  moveProblem,
+  moveSaying,
+  moveTargets,
+  newPlacementOf,
+  placeChoices,
+  placedItemOf,
+  placementProblem,
+  unlockAsked,
+  withItem,
+} from "../lib/placement-words.ts";
 import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import { chosenOf, choicesOf, defaultWords, savingWords, toldWords, withChoice } from "../lib/recipient-words.ts";
 import { isRulesChanged, rulesOf, rulesProblems, shownRules, typedRulesOf } from "../lib/rules-form-words.ts";
@@ -2880,6 +2903,191 @@ describe("the web app and the API", () => {
     // The campaign has not started: removed, it leaves the breaks as they were.
     await removeCampaign(owner, scene.orgId, booked.id);
     expect((await readAdsBook(owner, scene.orgId)).campaigns.some((one) => one.id === booked.id)).toBe(false);
+  });
+
+  test("spots in a break by hand: one added, moved and taken out, a campaign's play locked and let go, by who plans the ads", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const zone = dune.timezone;
+    // The Wednesday of the story: no schedule yet, two breaks in every hour.
+    const day = dayFrom(todayAt(app.now(), zone), 2);
+    const book = await readAdsBook(owner, scene.orgId);
+    const read = async () => {
+      const view = await readBreaks(owner, scene.orgId, dune.id, day);
+      const columns = breakColumns(view);
+      const rows = breakRows(view, columns);
+      const at = (hour: number, column: number) => {
+        const found = rows[hour]?.cells[column];
+        if (found === undefined || found === null) throw new Error(`hour ${hour} has no break ${column}`);
+        return found;
+      };
+      return { view, columns, rows, at };
+    };
+    const before = await read();
+    const figures = dayStats(before.view, true);
+    const six = before.at(6, 0).of;
+    const evening = before.at(19, 0).of;
+    expect([six.spots, evening.spots, isOpen(six), hasPlace(six)]).toEqual([[], [], true, true]);
+
+    const find = async (title: string) => {
+      const [found] = (await readItems(owner, scene.orgId, pickerAsked(title))).items;
+      if (!found) throw new Error(`the scene has "${title}" in the library`);
+      return found;
+    };
+    const pocket = await find("Radio Dune in your pocket");
+    const spring = await find("Bakery spring");
+    const [song] = (await readItems(owner, scene.orgId, itemsAsked(askedOf({ kind: "song" })))).items;
+    if (!song) throw new Error("the scene has a song");
+
+    // A song is found by the search too: the form says it does not go in a break, and so does the API.
+    const wrong = { ...blankPlacement(), item: placedItemOf(song) };
+    expect(placementProblem(wrong, six)).toBe("Only a spot or a promo of the library goes in a break. This is a song.");
+    const body = newPlacementOf(wrong, six);
+    if (body === null) throw new Error("a chosen item makes a body");
+    const refused = await failure(placeSpot(owner, scene.orgId, dune.id, body));
+    expect([refused.status, refused.code]).toEqual([409, "not_a_spot"]);
+
+    // The station's own promo is nobody's campaign: it goes in the empty break, and is locked there.
+    expect(campaignsFor(pocket.id, day, dune.id, book)).toEqual([]);
+    const own = withItem(blankPlacement(), placedItemOf(pocket), []);
+    expect(placementProblem(own, six)).toBeNull();
+    const ownBody = newPlacementOf(own, six);
+    if (ownBody === null) throw new Error("a chosen item makes a body");
+    const promo = await placeSpot(owner, scene.orgId, dune.id, ownBody);
+    expect(promo).toMatchObject({
+      hourStartsAt: six.hourStartsAt,
+      origin: "manual",
+      locked: true,
+      position: 0,
+      campaignId: null,
+      ruleId: null,
+    });
+
+    // A client's spot may play for the campaign that plays it there that day: the form chooses it when it is the only one.
+    const fits = campaignsFor(spring.id, day, dune.id, book);
+    expect(fits.map((choice) => choice.label)).toEqual(["Fresh every morning · Crumb and Crust"]);
+    // At the second station the same spot plays for another campaign of theirs.
+    expect(campaignsFor(spring.id, day, polder.id, book).map((choice) => choice.label)).toEqual([
+      "Polder mornings · Crumb and Crust",
+    ]);
+    let now = await read();
+    const names = (hour: number, column: number): string[] => now.at(hour, column).names;
+    expect(placeChoices(names(6, 0))).toEqual([
+      { value: "0", label: "First, before Radio Dune in your pocket" },
+      { value: LAST, label: "Last, after Radio Dune in your pocket" },
+    ]);
+    const paid = { ...withItem(blankPlacement(), placedItemOf(spring), fits), place: "0" };
+    expect(paid.campaign).toBe(fits[0]?.value ?? "");
+    const paidBody = newPlacementOf(paid, now.at(6, 0).of);
+    if (paidBody === null) throw new Error("a chosen item makes a body");
+    const extra = await placeSpot(owner, scene.orgId, dune.id, paidBody);
+    expect(extra).toMatchObject({ origin: "manual", position: 0, campaignId: paid.campaign, ruleId: null });
+    now = await read();
+    // The spot put first stands first, and the one that stood there after it.
+    expect(names(6, 0)).toEqual(["Crumb and Crust", "Radio Dune in your pocket"]);
+    expect(
+      spotLines(now.at(6, 0).of, now.view, zone).map((line) => [line.campaign, line.checks.map((check) => check.word)]),
+    ).toEqual([
+      ["Fresh every morning", ["Placed by hand", "Locked"]],
+      [null, ["Placed by hand", "Locked"]],
+    ]);
+    // The campaign's own plays stay as they were planned: this one came on top.
+    expect(names(7, 0)).toEqual(["Crumb and Crust"]);
+    expect(dayStats(now.view, true).spots).toBe(figures.spots + 2);
+
+    // A spot placed by hand is moved and taken out, and has no lock of its own.
+    const here = now.at(6, 0).of;
+    expect(spotActs(promo, here, now.view)).toEqual({ move: true, lock: null, out: true });
+    // Moved to the first place of its break, only its place is sent.
+    const up = moveOf({ to: breakKeyOf(here), place: "0" }, promo, here, here);
+    expect(up).toEqual({ position: 0 });
+    if (up === null) throw new Error("another place is a move");
+    expect(await changePlacement(owner, scene.orgId, dune.id, promo.id, up)).toMatchObject({
+      position: 0,
+      locked: true,
+    });
+    now = await read();
+    expect(names(6, 0)).toEqual(["Radio Dune in your pocket", "Crumb and Crust"]);
+
+    // Moved to another break of the day, it goes last there, and the page can follow it.
+    const targets = moveTargets(now.at(6, 0).of, now.view, now.columns, zone);
+    const labelOf = (of: Parameters<typeof breakKeyOf>[0]) =>
+      targets.find((target) => target.value === breakKeyOf(of))?.label;
+    expect(labelOf(six)).toBe("06:00 · After the news · where it stands");
+    expect(labelOf(evening)).toBe("19:00 · After the news · 0 of 3 spots");
+    const there = { to: breakKeyOf(evening), place: LAST };
+    expect(moveProblem(there, promo, now.at(6, 0).of, targets)).toBeNull();
+    const across = moveOf(there, promo, now.at(6, 0).of, evening);
+    if (across === null) throw new Error("another break is a move");
+    expect(await changePlacement(owner, scene.orgId, dune.id, promo.id, across)).toMatchObject({
+      hourStartsAt: evening.hourStartsAt,
+      position: 0,
+      standsFor: null,
+    });
+    now = await read();
+    expect([names(6, 0), names(19, 0)]).toEqual([["Crumb and Crust"], ["Radio Dune in your pocket"]]);
+    expect(addressOf(evening, now.rows)).toEqual({ hour: "19", nr: 1 });
+
+    // A campaign's own play is locked where it stands and let go again; it comes out only through its campaign.
+    const seven = now.at(7, 0).of;
+    const [planned] = seven.spots;
+    if (!planned) throw new Error("the bakery plays at seven");
+    expect(spotActs(planned, seven, now.view)).toEqual({ move: true, lock: "lock", out: false });
+    const locked = await changePlacement(owner, scene.orgId, dune.id, planned.id, { locked: true });
+    if (locked === null) throw new Error("a locked play stays");
+    expect(locked).toMatchObject({ locked: true, hourStartsAt: seven.hourStartsAt, standsFor: null });
+    expect(spotActs(locked, seven, now.view).lock).toBe("unlock");
+    expect(unlockAsked(locked, "Crumb and Crust", zone)).toBeNull();
+    expect(await changePlacement(owner, scene.orgId, dune.id, planned.id, { locked: false })).toMatchObject({
+      id: planned.id,
+      locked: false,
+    });
+    const kept = await failure(takeOutPlacement(owner, scene.orgId, dune.id, planned.id));
+    expect([kept.status, kept.code]).toEqual([409, "planned_by_campaign"]);
+
+    // Moved to another hour it still is the play of the hour it was planned in: seven gets no other.
+    expect(moveSaying(planned, evening, zone)).toBe(
+      "It stays where you put it when the ads are planned again, and still counts as its campaign's play of 07:00: that hour gets no other in its place.",
+    );
+    const late = moveOf({ to: breakKeyOf(evening), place: "0" }, planned, seven, now.at(19, 0).of);
+    if (late === null) throw new Error("another break is a move");
+    const moved = await changePlacement(owner, scene.orgId, dune.id, planned.id, late);
+    if (moved === null) throw new Error("a moved play stays");
+    expect(moved).toMatchObject({
+      hourStartsAt: evening.hourStartsAt,
+      position: 0,
+      locked: true,
+      standsFor: seven.hourStartsAt,
+    });
+    now = await read();
+    expect([names(7, 0), names(19, 0)]).toEqual([[], ["Crumb and Crust", "Radio Dune in your pocket"]]);
+    expect(spotLines(now.at(19, 0).of, now.view, zone)[0]?.checks.map((check) => check.word)).toEqual([
+      "Locked",
+      "Moved from 07:00",
+    ]);
+    // Letting it go is asked first, because the planner then puts it back.
+    expect(unlockAsked(moved, "Crumb and Crust", zone)).toMatchObject({
+      question: "Unlock Crumb and Crust?",
+      said: "This play was moved here from 07:00. Unlocked, it is the planner's again, which puts it back in the hour its campaign asks for.",
+    });
+    expect(await changePlacement(owner, scene.orgId, dune.id, planned.id, { locked: false })).toBeNull();
+    now = await read();
+    expect([names(7, 0), names(19, 0)]).toEqual([["Crumb and Crust"], ["Radio Dune in your pocket"]]);
+
+    // Who only looks places nothing and takes nothing out.
+    expect((await failure(placeSpot(viewer, scene.orgId, dune.id, ownBody))).status).toBe(403);
+    expect((await failure(takeOutPlacement(viewer, scene.orgId, dune.id, promo.id))).status).toBe(403);
+
+    // Taken out, the two spots leave the day as it was.
+    await takeOutPlacement(owner, scene.orgId, dune.id, promo.id);
+    await takeOutPlacement(owner, scene.orgId, dune.id, extra.id);
+    expect((await failure(takeOutPlacement(owner, scene.orgId, dune.id, extra.id))).status).toBe(404);
+    now = await read();
+    expect([names(6, 0), names(19, 0)]).toEqual([[], []]);
+    expect(dayStats(now.view, true)).toEqual(figures);
   });
 
   test("how a station's ad breaks are set up: what a break may hold, where the breaks lie and who fills them", async () => {
