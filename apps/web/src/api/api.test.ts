@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestApp, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
-import { readBreaks } from "./ads.ts";
+import { readAdsBook, readBreaks, readBreaksFrom } from "./ads.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
 import { readAudioCheck, readCategories, readItem, readItems } from "./library.ts";
@@ -28,6 +28,29 @@ import {
   spotLines,
   standingWords,
 } from "../lib/ad-words.ts";
+import {
+  apartWords,
+  bookStats,
+  campaignLine,
+  campaignNotes,
+  campaignRows,
+  campaignsAt,
+  clientWords,
+  dateWords,
+  elsewhereWords,
+  mondayOf,
+  namesOf,
+  playCounts,
+  ruleDetail,
+  rulesAt,
+  runsWords,
+  showCounts,
+  spotRows,
+  stateOf,
+  weekAsked,
+  weekGrid,
+  weekWords,
+} from "../lib/campaign-words.ts";
 import {
   chosenClock,
   clockNotes,
@@ -1101,6 +1124,184 @@ describe("the web app and the API", () => {
     // Another organisation's station does not exist.
     const stranger = await failure(readBreaks(owner, scene.orgId, "stn_00000000000000000000000000", day));
     expect(stranger.status).toBe(404);
+  });
+
+  test("a station's campaigns: what is booked for whom, what each asks and where its plays stand", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const today = todayAt(app.now(), dune.timezone);
+    const monday = mondayOf(today);
+
+    // Nothing is asked that the breaks page does not ask too: the book, the break types, a week of breaks.
+    const book = await readAdsBook(owner, scene.orgId);
+    const { breakTypes } = await readProgramme(owner, scene.orgId, dune.id);
+    const week = await readBreaksFrom(owner, scene.orgId, dune.id, monday, 7);
+    const names = namesOf(book);
+    const plays = playCounts(week);
+    const here = campaignsAt(book.campaigns, dune.id);
+    const at = { stationId: dune.id, today, names, breakTypes, plays };
+    // The story starts on whichever Monday comes next: its dates are told from today.
+    const on = (days: number): string => dateWords(dayFrom(today, days), today);
+    const fromTo = (first: number, last: number): string => runsWords(dayFrom(today, first), dayFrom(today, last));
+
+    // The campaign of the second station alone is not this station's; the one nobody finished is everybody's.
+    expect(book.campaigns).toHaveLength(11);
+    expect(showCounts(here, today)).toEqual({ live: 8, ending: 1, over: 2, all: 10 });
+    expect(
+      campaignsAt(book.campaigns, polder.id)
+        .map((campaign) => campaign.name)
+        .toSorted(),
+    ).toEqual(["Back to school", "Polder mornings", "Spring collection"]);
+
+    // What runs first, the soonest to end on top; then what is to come; then what is over.
+    const rows = campaignRows(here, "all", at);
+    expect(rows.map((row) => [row.name, row.state.word, row.state.ends])).toEqual([
+      ["Weekend rides", "Running", "Ends in 6 days"],
+      ["Brunch", "Running", null],
+      ["Fresh every morning", "Running", null],
+      ["Open day", "Running", null],
+      ["Two for one", "Running", null],
+      ["Winter service", "Running", null],
+      ["Spring collection", `Starts ${on(21)}`, null],
+      ["Back to school", `Starts ${on(45)}`, null],
+      ["Harvest loaf", "Cancelled", null],
+      ["Summer terrace", `Ended ${on(-44)}`, null],
+    ]);
+    const row = (name: string) => {
+      const found = rows.find((one) => one.name === name);
+      if (found === undefined) throw new Error(`no campaign ${name}`);
+      return found;
+    };
+    const booked = (name: string) => {
+      const found = here.find((one) => one.name === name);
+      if (found === undefined) throw new Error(`no campaign ${name}`);
+      return found;
+    };
+    expect(row("Open day")).toMatchObject({
+      client: { name: "Wheelhouse Cycles", sector: "Bike shops", archived: false },
+      spots: "Bike shop open day · 0:25",
+      rules: [{ asks: "11 a day · After the news", hours: "08–18" }],
+      runs: fromTo(0, 60),
+      notes: [],
+    });
+    expect(row("Weekend rides")).toMatchObject({
+      rules: [{ asks: "3 at the weekend · After the ident", hours: "10 11 14" }],
+      plays: 6,
+      runs: fromTo(-21, 6),
+    });
+    // Booked before its audio came, three weeks off, or not finished: each says what is in its way.
+    expect(row("Two for one").notes.map((note) => note.badge)).toEqual(["No audio"]);
+    expect(row("Spring collection")).toMatchObject({
+      client: { name: "Clearview Opticians", sector: null },
+      // The spot that plays most names the campaign in the list.
+      spots: "New frames · 0:20 and 1 more",
+      rules: [{ asks: "4 on weekdays, 2 at the weekend · Any break", hours: "07–18" }],
+      plays: null,
+    });
+    expect(row("Spring collection").notes.map((note) => note.badge)).toEqual(["No audio"]);
+    expect(row("Back to school")).toMatchObject({ spots: "No spot yet", rules: [], plays: null });
+    expect(row("Back to school").notes.map((note) => note.badge)).toEqual(["No spot", "No rule"]);
+    // What is over plays nothing, and nothing is said against it.
+    expect(row("Harvest loaf")).toMatchObject({ plays: null, notes: [] });
+    expect(row("Summer terrace")).toMatchObject({ plays: null, notes: [], runs: fromTo(-150, -44) });
+    expect(campaignRows(here, "ending", at).map((one) => one.name)).toEqual(["Weekend rides"]);
+    expect(campaignRows(here, "over", at).map((one) => one.name)).toEqual(["Harvest loaf", "Summer terrace"]);
+
+    const stats = bookStats(here, names, plays, today);
+    expect(stats).toMatchObject({
+      running: 6,
+      toCome: 2,
+      endingSoon: 1,
+      firstEnds: dayFrom(today, 6),
+      toLookAt: 3,
+    });
+    expect(stats.plays).toBe(rows.reduce((sum, one) => sum + (one.plays ?? 0), 0));
+    expect(stats.plays).toBeGreaterThan(150);
+
+    // One campaign in the week: eleven hours a day, and today only the hours that had not started.
+    const openDay = booked("Open day");
+    expect(campaignLine(openDay, clientWords(openDay, names), rulesAt(openDay, dune.id).length)).toBe(
+      `Bike shops · ${fromTo(0, 60)} · 1 spot · 1 rule at this station`,
+    );
+    expect(stateOf(openDay, today)).toEqual({ word: "Running", tone: "ok", ends: null });
+    expect(elsewhereWords(openDay, dune.id, scene.stations)).toBeNull();
+    const [rule] = rulesAt(openDay, dune.id);
+    if (rule === undefined) throw new Error("the open day has no rule here");
+    expect(ruleDetail(rule, 1, breakTypes)).toMatchObject({
+      heading: "Rule 1 · 11 a day · After the news",
+      aWeek: 77,
+      breaks: "After the news",
+      place: "Any place in the break",
+      spread: "Once in every hour it names",
+      weeks: "Every week",
+    });
+    const grid = weekGrid(week, openDay.id, monday);
+    expect(grid.hours).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    expect(grid.days.map((day) => day.day)).toEqual(Array.from({ length: 7 }, (_, index) => dayFrom(monday, index)));
+    expect(grid.days.slice(1).map((day) => day.plays)).toEqual([11, 11, 11, 11, 11, 11]);
+    expect(grid.days[0]?.plays).toBeLessThan(11);
+    expect(grid.plays).toBe(row("Open day").plays ?? -1);
+    expect(grid.gaveUp).toBe(0);
+    // A play knows the break it stands in, as the Breaks page names it: tomorrow at eight, the hour's first.
+    expect(grid.days[1]?.cells[0]).toEqual([
+      {
+        id: expect.any(String),
+        day: dayFrom(monday, 1),
+        hourKey: "8",
+        nr: 1,
+        itemId: openDay.spots[0]?.itemId ?? "",
+        started: false,
+        dropped: [],
+      },
+    ]);
+
+    // The second bike shop meets the first at noon every day: each of those plays gave up standing apart.
+    const service = weekGrid(week, booked("Winter service").id, monday);
+    expect(service.hours).toEqual([12, 13]);
+    expect([service.plays, service.gaveUp]).toEqual([14, 14]);
+    expect(weekWords(service)).toBe("14 plays · 14 gave up a wish to get a place");
+    // And plays once more at the weekend, in the other break, until Sunday.
+    const rides = weekGrid(week, booked("Weekend rides").id, monday);
+    expect(rides.hours).toEqual([10, 11, 14]);
+    expect(rides.days.map((day) => day.plays)).toEqual([0, 0, 0, 0, 0, 3, 3]);
+    // After the ident is the second break of its hour on a day without a schedule.
+    expect(rides.days[5]?.cells.flat().map((play) => [play.hourKey, play.nr])).toEqual([
+      ["10", 2],
+      ["11", 2],
+      ["14", 2],
+    ]);
+
+    // A campaign that is still to come: two spots that share its plays, and a week of its own.
+    const spring = booked("Spring collection");
+    expect(
+      spotRows(spring, names, today).map((spot) => [spot.title, spot.code, spot.share, spot.runs, spot.problem]),
+    ).toEqual([
+      ["New frames", "CP6", 67, null, null],
+      ["Two for one", "CP5", 33, `from ${on(35)}`, "No audio"],
+    ]);
+    expect(campaignNotes(spring, names)).toEqual([
+      {
+        badge: "No audio",
+        said: "Two for one has no audio yet: its plays are planned, and a break plays on without it until the audio is there.",
+      },
+    ]);
+    expect(apartWords(spring)).toEqual([
+      "No second spot of the same client in a break",
+      "No spot with the same voice in a break",
+    ]);
+    expect(elsewhereWords(spring, dune.id, scene.stations)).toBe("Also plays at Radio Polder");
+    expect(weekGrid(week, spring.id, monday).plays).toBe(0);
+    const firstWeek = weekAsked(spring.startsOn, today);
+    expect(firstWeek).toBe(spring.startsOn);
+    const later = weekGrid(await readBreaksFrom(owner, scene.orgId, dune.id, firstWeek, 7), spring.id, firstWeek);
+    expect(later.days.map((day) => day.plays)).toEqual([4, 4, 4, 4, 4, 2, 2]);
+    expect([later.plays, later.toCome]).toEqual([24, 24]);
+
+    // Who has no part in the ads is told so by the API itself: the book is not theirs to read.
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    expect((await failure(readAdsBook(viewer, scene.orgId))).status).toBe(403);
   });
 
   test("nothing became a 500", () => {
