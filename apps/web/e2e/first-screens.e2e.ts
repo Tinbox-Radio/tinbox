@@ -718,7 +718,7 @@ test("schedule: the hours of a day, and one hour as it is planned, entry by entr
   ]);
 
   // Tall enough for the whole day: the sidebar stands beside all of it in the picture.
-  await page.setViewportSize({ width: 1440, height: 1240 });
+  await page.setViewportSize({ width: 1440, height: 1480 });
   await shot(page, "schedule-light");
   await page.emulateMedia({ colorScheme: "dark" });
   await shot(page, "schedule-dark");
@@ -749,7 +749,7 @@ test("schedule: an hour that has not started is generated again by who may, afte
 
   await hour.getByRole("button", { name: "Regenerate hour" }).click();
   await expect(hour).toContainText(`Regenerate ${after.hh}:00–`);
-  await expect(hour).toContainText("What is locked or was placed by hand stays.");
+  await expect(hour).toContainText("What is locked stays.");
   await hour.getByRole("button", { name: "Keep it as it is" }).click();
   await expect(hour.getByRole("button", { name: "Regenerate", exact: true })).toHaveCount(0);
 
@@ -764,6 +764,122 @@ test("schedule: an hour that has not started is generated again by who may, afte
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("schedule: another item of the library is put in an entry's place, locked and let go, by who programmes the station", async ({
+  page,
+}) => {
+  const arranged = await programmeIsMade(page);
+  // An hour the generator filled, well after the ones a box plays in this story.
+  const later = inBrussels(new Date(arranged.getTime() + 3 * 60 * 60 * 1000));
+  await page.goto(`/o/${scene.org.slug}/s/dune/schedule?day=${later.day}&hour=${later.hour}`);
+  await signIn(page, scene.owner, scene.password);
+  const hour = openHour(page);
+  await expect(hour).toContainText(`${later.hh}:00–`);
+
+  // An item's place is a person's to change. A bulletin and a break are filled by their own
+  // pages, and the clock's own time signal comes back with every generating: it has no lock.
+  await expect(planRow(page, "News").getByRole("button")).toHaveCount(0);
+  await expect(planRow(page, "After the news").getByRole("button")).toHaveCount(0);
+  await expect(planRow(page, "Time signal").getByRole("button")).toHaveText(["Replace"]);
+  await expect(hour).toContainText("An entry that is locked stays when its hour is generated again.");
+  // The first song of the hour, whichever the generator picked: after the signal, the news and the break.
+  const song = hour.getByRole("row").nth(4);
+  await expect(song.getByRole("button")).toHaveText(["Replace", "Lock"]);
+  const title = ((await song.getByRole("button", { name: /^Replace / }).getAttribute("aria-label")) ?? "").slice(
+    "Replace ".length,
+  );
+  expect(title).not.toBe("");
+  await expect(planRow(page, "Paper Boats")).toHaveCount(0);
+
+  // The form opens under the entry it is about, and nothing is sent before an item is chosen.
+  await song.getByRole("button", { name: `Replace ${title}` }).click();
+  const form = hour.getByRole("form", { name: `Replace ${title}` });
+  const put = form.getByRole("button", { name: "Put it there" });
+  await expect(song.getByRole("button", { name: /^Replace / })).toHaveCount(0);
+  // What is typed next is the search.
+  await expect(search(form, "Item")).toBeFocused();
+  await put.click();
+  await expect(form.getByRole("alert")).toHaveText(["Choose the item that plays here."]);
+  // A song whose audio is not stored yet may be planned by a person, and the form says what that means.
+  await search(form, "Item").fill("paper boats");
+  const found = form.getByRole("list", { name: "Item: what the search found" }).getByRole("button");
+  await expect(found).toHaveCount(1);
+  await found.click();
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await expect(form).toContainText("Juno Hale · Song · 3:20");
+  await expect(form).toContainText(
+    "It will not play as it is: no audio is stored for it. It keeps its place in the hour until it can.",
+  );
+  await expect(form).toContainText("It is locked in its place: it stays when the hour is generated again");
+  await page.setViewportSize({ width: 1440, height: 1640 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "schedule-replace-light");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await form.scrollIntoViewIfNeeded();
+  await shot(page, "schedule-replace-phone-light");
+  // Beside the sidebar and the hours a window of this width leaves the plan a narrow box: the
+  // buttons stand under the titles there too, and the plan does not scroll sideways.
+  await page.setViewportSize({ width: 1040, height: 900 });
+  await expect(planRow(page, "Time signal").getByRole("button")).toHaveText(["Replace"]);
+  const plan = hour.getByRole("table");
+  expect(
+    await plan.evaluate((table) => table.scrollWidth - (table.parentElement?.clientWidth ?? 0)),
+  ).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1440, height: 1640 });
+
+  const [swapped] = await Promise.all([
+    page.waitForResponse((reply) => reply.request().method() === "PATCH" && reply.url().includes("/schedule/entries/")),
+    put.click(),
+  ]);
+  expect(swapped.status()).toBe(200);
+  await expect(form).toHaveCount(0);
+  const boats = planRow(page, "Paper Boats");
+  await expect(boats).toContainText(`${later.hh}:`);
+  await expect(boats.getByText("No audio", { exact: true })).toBeVisible();
+  await expect(boats.getByText("Placed by hand", { exact: true })).toBeVisible();
+  await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
+  await expect(boats.getByRole("button")).toHaveText(["Replace", "Unlock"]);
+  await expect(hour.getByRole("list", { name: "To look at in this hour" })).toContainText(
+    "will not play: no audio is stored for it. The box goes on with what follows.",
+  );
+
+  // Let go and held again, at once.
+  await boats.getByRole("button", { name: "Unlock Paper Boats" }).click();
+  await expect(boats.getByRole("button")).toHaveText(["Replace", "Lock"]);
+  await expect(boats.getByText("Locked", { exact: true })).toHaveCount(0);
+  await expect(boats.getByText("Placed by hand", { exact: true })).toBeVisible();
+  await boats.getByRole("button", { name: "Lock Paper Boats" }).click();
+  await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "schedule-held-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // What is locked stays when the hour is generated again.
+  const regenerate = async (): Promise<void> => {
+    await hour.getByRole("button", { name: "Regenerate hour" }).click();
+    await expect(hour).toContainText("Every pick of this hour is made again. What is locked stays.");
+    const [answer] = await Promise.all([
+      page.waitForResponse((reply) => reply.url().endsWith("/regenerate")),
+      hour.getByRole("button", { name: "Regenerate", exact: true }).click(),
+    ]);
+    expect(answer.status()).toBe(200);
+    await expect(hour.getByRole("button", { name: "Regenerate hour" })).toBeVisible();
+  };
+  await regenerate();
+  await expect(boats.getByText("Locked", { exact: true })).toBeVisible();
+  // Let go, the generator picks for its place again: the hour is as the story found it.
+  await boats.getByRole("button", { name: "Unlock Paper Boats" }).click();
+  await expect(boats.getByRole("button", { name: "Lock Paper Boats" })).toBeVisible();
+  await regenerate();
+  await expect(boats).toHaveCount(0);
+  await expect(hour.getByText("Placed by hand", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
+
 test("schedule: a viewer reads the plan and changes nothing", async ({ page }) => {
   const arranged = await programmeIsMade(page);
   const next = inBrussels(arranged);
@@ -771,6 +887,9 @@ test("schedule: a viewer reads the plan and changes nothing", async ({ page }) =
   await signIn(page, scene.viewer, viewerPassword);
   await expect(planRow(page, "Harbour Wall")).toBeVisible();
   await expect(page.getByRole("button", { name: "Regenerate hour" })).toHaveCount(0);
+  // Nothing of the hour is theirs to change, and nothing says how it would be.
+  await expect(openHour(page).getByRole("button")).toHaveCount(0);
+  await expect(openHour(page)).not.toContainText("An entry that is locked stays");
 
   // A day nobody has generated, well after the ones that have a plan.
   const far = new Date(arranged.getTime() + 9 * 24 * 60 * 60 * 1000);

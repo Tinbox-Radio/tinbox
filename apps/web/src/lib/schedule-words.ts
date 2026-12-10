@@ -210,7 +210,9 @@ function checksOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">, nam
   if (isEmpty(entry)) return [{ word: entry.kind === "break" ? "Nothing booked" : "Nothing to play", tone: "neutral" }];
   const problem = problemOf(entry, names);
   const checks: Check[] = problem === null ? [] : [{ word: PROBLEMS[problem].badge, tone: "warning" }];
-  if (entry.reserve) return [...checks, { word: "Reserve", tone: "neutral" }];
+  // Whoever locked an entry holds on to it wherever it stands: also in reserve.
+  const held: Check[] = entry.kind === "item" && entry.locked ? [{ word: "Locked", tone: "neutral" }] : [];
+  if (entry.reserve) return [...checks, { word: "Reserve", tone: "neutral" }, ...held];
   if (entry.start.kind === "fixed") checks.push({ word: "Fixed start", tone: "neutral" });
   if (entry.start.kind === "soft") checks.push({ word: "Soft start", tone: "neutral" });
   if (entry.origin === "manual") {
@@ -220,11 +222,10 @@ function checksOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">, nam
     for (const rule of broken) checks.push({ word: RULE_BADGES[rule], tone: "warning" });
     if (broken.length === 0) checks.push({ word: "Rules met", tone: "ok" });
     if (entry.why?.fitted === true) checks.push({ word: "Picked to fit", tone: "neutral" });
-    if (entry.locked) checks.push({ word: "Locked", tone: "neutral" });
   } else if (entry.start.kind === "follow") {
     checks.push({ word: "From clock", tone: "neutral" });
   }
-  return checks;
+  return [...checks, ...held];
 }
 
 /** Less than this is not worth a word: a length is said to the second. */

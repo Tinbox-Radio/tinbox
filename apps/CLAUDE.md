@@ -45,7 +45,7 @@
   hour is its number (`2b` for the second 02:00 of an autumn night), and without one the hour
   on air opens, else the next to come. Who holds `programming.edit` generates a day that has
   no plan (today or later) and has an hour that has not started generated again, after being
-  asked. Changing single entries waits for the library screen. The words and sums are in
+  asked. The words and sums are in
   `src/lib/schedule-words.ts`: when an entry airs and for how long (`planRows`: a fixed start
   cuts what plays before it), the hour's figures (`hourStats`), and what to look at before it
   plays (`hourNotes`). The notes are told from the entries as they lie now, never from the
@@ -57,6 +57,27 @@
   next start takes over). An item that cannot play says so (`problems` of the reply). What is today
   and which hour is on air come from the browser's clock (`useNow`); the day is read once and
   again after a change (everything under `stationKey` is asked again).
+- Changing an entry of an hour (`src/routes/schedule.tsx`, `src/lib/entry-change-words.ts`),
+  for who holds `programming.edit`, in an hour that has not started; nobody else is shown a
+  button. An item's row has "Replace" and "Lock" / "Unlock" (`entryActsOf`: a bulletin and a
+  break are filled by their own pages; an item the clock names comes back with every
+  generating, so it has no lock until somebody puts another item there). "Replace" opens a
+  form in a row of its own under the entry, with the keyboard in its search: one item of the
+  library (`ItemPicker`), with what
+  the page can tell before the call (`swapProblem`: nothing chosen, the item that stands there
+  already, an item nothing says the length of or whose file cannot be played, which the API
+  refuses too), what to look at (`swapNotes`: it will not play as it is, it stands in the hour
+  already) and what its length does to what follows (`swapLengthNote`). The API locks what a
+  person puts in an hour; a lock is set and let go at once, and "Locked" shows on every entry
+  that is held, also one in reserve. Only what is locked stays when the hour is generated
+  again, and the question before that says so (`AGAIN_SAYING`). One of the question and the
+  form is open at a time (`Open`). An entry goes by its title on its buttons, with when it
+  starts where another entry of the hour has the same title (`entrySaid`). Which columns the
+  plan shows goes by the width of its own box (a container query on the box the table scrolls
+  in: `ROOMY`, `WIDE`, `WIDEST`), not the window: beside the sidebar and the hours a wide
+  window leaves the plan less room than a phone gives it. In a narrow box the artist and the
+  buttons stand under the title. The form stays as wide as that box and in sight when the
+  table is wider than it (`sticky`, `max-w-[100cqw]`).
 - The library (`src/routes/library.tsx`): `.../library?q=&kind=&show=&category=&page=` lists
   the organisation's items fifty at a time, `.../library/$itemId` shows one with its file and
   its cue points; both for anyone who sees the station. The library belongs to the

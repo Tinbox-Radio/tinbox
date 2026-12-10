@@ -61,7 +61,7 @@ import {
   saveSpecialDay,
   saveWeek,
 } from "./programme.ts";
-import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
+import { changeEntry, generateDay, readScheduleDay, regenerateHour, type Schedule } from "./schedule.ts";
 import {
   NEW_SECTOR,
   advertiserBodyOf,
@@ -268,6 +268,7 @@ import {
   offAirWords,
   qualityOf,
 } from "../lib/library-words.ts";
+import { entryActsOf, swapItemOf, swapNotes, swapOf, swapProblem } from "../lib/entry-change-words.ts";
 import { pickerAsked, resultLine } from "../lib/item-picker-words.ts";
 import {
   LAST,
@@ -433,6 +434,13 @@ const failure = async (run: Promise<unknown>): Promise<ApiError> => {
   );
   if (!isApiError(error)) throw new Error(`expected an ApiError, got ${String(error)}`);
   return error;
+};
+
+/** The badges of one entry, in the answer to a change: the one hour as it is afterwards. */
+const checksIn = (entry: { id: string }, of: Schedule): string[] => {
+  const [shown] = of.hours;
+  if (shown === undefined) throw new Error("the answer has its hour");
+  return (planRows(shown, of).find((row) => row.id === entry.id)?.checks ?? []).map((check) => check.word);
 };
 
 /** The hours of the week as a rule names them: these hours of the day, every day. */
@@ -886,11 +894,12 @@ describe("the web app and the API", () => {
     expect(songs.some((row) => standing(row) === "Placed by hand")).toBe(true);
     expect(songs.filter((row) => words(row)[0] === "No audio").map((row) => row.title)).toEqual(["Paper Boats"]);
     expect(rows.flatMap((row) => row.checks).find((check) => check.word === "No audio")?.tone).toBe("warning");
-    // The ident keeps its time: the song before it is cut, and the one after that waits in reserve.
-    expect(rows.slice(9, 12).map((row) => [row.title, into(row), words(row).at(-1)])).toEqual([
-      ["Glass Kites", 28 * minute + 8 * second, "Cut by 1:39"],
-      ["Ferris Wheel Summer", null, "Reserve"],
-      ["Station ident", 30 * minute, "Fixed start"],
+    // The ident keeps its time: the song before it is cut, and the one after that waits in
+    // reserve, held there by who put it in the hour.
+    expect(rows.slice(9, 12).map((row) => [row.title, into(row), words(row)])).toEqual([
+      ["Glass Kites", 28 * minute + 8 * second, ["Placed by hand", "Locked", "Cut by 1:39"]],
+      ["Ferris Wheel Summer", null, ["Reserve", "Locked"]],
+      ["Station ident", 30 * minute, ["Fixed start"]],
     ]);
     const stats = hourStats(hour, view);
     expect(stats).toMatchObject({
@@ -951,6 +960,125 @@ describe("the web app and the API", () => {
     const started = await failure(regenerateHour(owner, scene.orgId, dune.id, running.id));
     expect(started).toMatchObject({ status: 409, code: "hour_started" });
     expect(started.message).toBe("This hour is on air or over, so its schedule stays as it is.");
+  });
+
+  test("an entry of an hour to come: another item in its place, locked and let go, by who programmes the station", async () => {
+    const [dune] = scene.stations;
+    if (!dune || programme === null) throw new Error("the scene has a station with a programme");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const zone = dune.timezone;
+    // The Thursday the test before this one generated: none of its hours has started.
+    const far = dayFrom(todayAt(new Date(programme.hourStartsAt), zone), 3);
+    const view = await readScheduleDay(owner, scene.orgId, dune.id, far);
+    const hour = view.hours[5];
+    if (hour === undefined) throw new Error("the day has a sixth hour");
+    // A song's place is a person's to change. The clock's own item comes back with every
+    // generating, so it has no lock; a bulletin and a break are filled by their own pages.
+    const [signal, news, adBreak] = hour.entries;
+    const pickAt = hour.entries.findIndex((entry) => entry.origin === "category" && !entry.reserve);
+    const pick = hour.entries[pickAt];
+    const next = hour.entries[pickAt + 1];
+    if (!signal || !news || !adBreak || !pick || !next) throw new Error("the hour has its clock's entries");
+    expect([signal.kind, news.kind, adBreak.kind]).toEqual(["item", "bulletin", "break"]);
+    expect(entryActsOf(signal)).toEqual({ replace: true, lock: null });
+    expect(entryActsOf(news)).toEqual({ replace: false, lock: null });
+    expect(entryActsOf(adBreak)).toEqual({ replace: false, lock: null });
+    expect(entryActsOf(pick)).toEqual({ replace: true, lock: "lock" });
+
+    // Paper Boats has no audio stored, so the generator never picks it: no hour of the day has it.
+    const [boats] = (await readItems(owner, scene.orgId, pickerAsked("paper boats"))).items;
+    if (boats === undefined) throw new Error("the library has Paper Boats");
+    expect(Object.keys(view.items)).not.toContain(boats.id);
+    const chosen = swapItemOf(boats);
+    expect(chosen).toEqual({
+      id: boats.id,
+      title: "Paper Boats",
+      artists: ["Juno Hale"],
+      kind: "song",
+      lengthMs: 200_000,
+      problem: "no_audio",
+    });
+    // A person may plan it all the same, and the form says what that means.
+    expect(swapProblem(chosen, pick)).toBeNull();
+    expect(swapNotes(chosen, pick, hour, zone)).toEqual([
+      "It will not play as it is: no audio is stored for it. It keeps its place in the hour until it can.",
+    ]);
+    const body = swapOf(chosen, pick);
+    if (body === null) throw new Error("the choice can be sent");
+    expect(body).toEqual({ itemId: boats.id });
+
+    // Only who programmes the station changes its hours.
+    expect((await failure(changeEntry(viewer, scene.orgId, dune.id, pick.id, body))).status).toBe(403);
+    expect((await failure(changeEntry(viewer, scene.orgId, dune.id, pick.id, { locked: true }))).status).toBe(403);
+
+    // The answer is the hour as it is afterwards: the entry is the same entry, with the item a
+    // person put there, locked, and what follows moved by what the lengths differ.
+    const swapped = await changeEntry(owner, scene.orgId, dune.id, pick.id, body);
+    expect(swapped.hours).toHaveLength(1);
+    const [after] = swapped.hours;
+    const held = after?.entries.find((entry) => entry.id === pick.id);
+    const moved = after?.entries.find((entry) => entry.id === next.id);
+    if (!after || !held || !moved) throw new Error("the hour kept its entries");
+    expect([held.itemId, held.origin, held.locked, held.why, held.durationMs]).toEqual([
+      boats.id,
+      "manual",
+      true,
+      null,
+      200_000,
+    ]);
+    expect(after.revision).toBe(hour.revision + 1);
+    expect(next.start.kind).toBe("follow");
+    expect((moved.offsetMs ?? 0) - (next.offsetMs ?? 0)).toBe(200_000 - pick.durationMs);
+    expect(checksIn(held, swapped)).toEqual(["No audio", "Placed by hand", "Locked"]);
+    expect(hourNotes(after, swapped, zone)).toContainEqual(
+      expect.stringMatching(/^“Paper Boats” at \d\d:\d\d:\d\d will not play: no audio is stored for it\./),
+    );
+    expect(entryActsOf(held)).toEqual({ replace: true, lock: "unlock" });
+
+    // The item that stands there is not sent again; what the API refuses, it says in words for people.
+    expect(swapProblem(chosen, held)).toBe("This is the item that stands here already.");
+    expect(swapOf(chosen, held)).toBeNull();
+    const unknown = await failure(
+      changeEntry(owner, scene.orgId, dune.id, pick.id, { itemId: `${boats.id.slice(0, -4)}0000` }),
+    );
+    expect([unknown.status, issueWords(unknown, "itemId")]).toEqual([
+      400,
+      "This item is not in the library or has no known length.",
+    ]);
+    const notAnItem = await failure(changeEntry(owner, scene.orgId, dune.id, news.id, { locked: true }));
+    expect([notAnItem.status, issueWords(notAnItem, "")]).toEqual([
+      400,
+      "Only an item's place can be changed or locked.",
+    ]);
+
+    // Let go: the entry stays what a person put there, and can be held again.
+    const loose = await changeEntry(owner, scene.orgId, dune.id, pick.id, { locked: false });
+    const freed = loose.hours[0]?.entries.find((entry) => entry.id === pick.id);
+    if (!freed) throw new Error("the hour kept the entry");
+    expect([freed.itemId, freed.origin, freed.locked]).toEqual([boats.id, "manual", false]);
+    expect(checksIn(freed, loose)).toEqual(["No audio", "Placed by hand"]);
+    expect(entryActsOf(freed)).toEqual({ replace: true, lock: "lock" });
+
+    // Locked, it stays when the hour is generated again, as the same entry.
+    await changeEntry(owner, scene.orgId, dune.id, pick.id, { locked: true });
+    const kept = await regenerateHour(owner, scene.orgId, dune.id, hour.id);
+    const stayed = kept.hours[0]?.entries.find((entry) => entry.itemId === boats.id);
+    expect([stayed?.id, stayed?.origin, stayed?.locked]).toEqual([pick.id, "manual", true]);
+    // Let go, the generator picks for its place again.
+    await changeEntry(owner, scene.orgId, dune.id, pick.id, { locked: false });
+    const fresh = await regenerateHour(owner, scene.orgId, dune.id, hour.id);
+    expect(fresh.hours[0]?.entries.some((entry) => entry.itemId === boats.id)).toBe(false);
+    expect(fresh.hours[0]?.entries.every((entry) => entry.origin !== "manual")).toBe(true);
+
+    // The hour on air stays as it is.
+    const today = await readScheduleDay(owner, scene.orgId, dune.id, todayAt(app.now(), zone));
+    const running = today.hours.find((one) => Date.parse(one.startsAt) <= app.now().getTime());
+    const onAir = running?.entries.find((entry) => entry.kind === "item");
+    if (onAir === undefined) throw new Error("the hour on air has an item");
+    const started = await failure(changeEntry(owner, scene.orgId, dune.id, onAir.id, { locked: true }));
+    expect([started.status, started.code]).toEqual([409, "hour_started"]);
   });
 
   test("the library: its items with the file behind each, by words, kind, category and what is wrong", async () => {
