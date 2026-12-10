@@ -1,18 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, createRoute, useNavigate } from "@tanstack/react-router";
-import {
-  Alert,
-  Badge,
-  Button,
-  Cell,
-  EmptyState,
-  HeadCell,
-  Mono,
-  Panel,
-  Row,
-  SegmentedControl,
-  Table,
-} from "@tinbox/ui";
+import { Link, Outlet, createRoute } from "@tanstack/react-router";
+import { Alert, Badge, Button, Cell, EmptyState, HeadCell, Mono, Panel, Row, Tab, Table, Tabs } from "@tinbox/ui";
 import type { ReactNode } from "react";
 import { isApiError } from "../api/client.ts";
 import { acknowledgeAlert, type Alert as StationAlert } from "../api/monitoring.ts";
@@ -79,27 +67,25 @@ function useSeen(orgId: string, stationId: string) {
   });
 }
 
-/** Open or history: the two lists of a station's alerts. */
-function Views({ view }: { view: "open" | "history" }) {
-  const navigate = useNavigate();
+/** The Open tab is the page that shows only on the list of open alerts itself. */
+const EXACTLY = { exact: true } as const;
+
+/** Open alerts and the history are two pages of one screen, each with its own address. */
+function Views() {
   const params = stationRoute.useParams();
   return (
-    <div>
-      <SegmentedControl
-        aria-label="Which alerts"
-        value={view}
-        onValueChange={(next) =>
-          void navigate({
-            to: next === "open" ? "/o/$org/s/$station/alerts" : "/o/$org/s/$station/alerts/history",
-            params,
-          })
-        }
-        options={[
-          { value: "open", label: "Open" },
-          { value: "history", label: "History" },
-        ]}
-      />
-    </div>
+    <Tabs aria-label="Which alerts">
+      <Tab asChild>
+        <Link to="/o/$org/s/$station/alerts" params={params} activeOptions={EXACTLY}>
+          Open
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to="/o/$org/s/$station/alerts/history" params={params}>
+          History
+        </Link>
+      </Tab>
+    </Tabs>
   );
 }
 
@@ -124,7 +110,7 @@ function OpenAlerts() {
 
   return (
     <StationScreen station={station} steps={["Alerts"]}>
-      <Views view="open" />
+      <Views />
       <Panel title="Now" actions={light !== null && <Badge tone={light.tone}>{light.word}</Badge>}>
         {monitoring !== undefined ? (
           <p className="m-0 text-text-secondary">{standingWords(monitoring, station.name, station.timezone)}</p>
@@ -254,7 +240,7 @@ function AlertHistory() {
 
   return (
     <StationScreen station={station} steps={["Alerts"]}>
-      <Views view="history" />
+      <Views />
       <Panel
         title="Alerts that are over"
         actions={

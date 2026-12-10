@@ -4,7 +4,7 @@
  */
 import { giveAudio, newBoxKey, type Person, type TestApp } from "@tinbox/api/testing";
 import { sendDueNotices, watchOnce } from "@tinbox/api/watch";
-import { addDays, hoursOfDay, wallTime } from "@tinbox/scheduler";
+import { addDays, hoursOfDay, wallTime, weekdayOf } from "@tinbox/scheduler";
 import { z } from "zod";
 
 const Made = z.object({ id: z.string() });
@@ -41,21 +41,27 @@ export const SILENT_AFTER_MS = 2 * 60 * 1000 + 1000;
 const SETTLE_STEP_MS = 91 * 1000;
 const AGENT = "2027.1.0";
 
-/** The hour on the first station's wall clock at which the scene's story starts. */
+/** The scene's story starts on a Monday, at this hour on the first station's wall clock. */
 const STORY_STARTS_AT = 9;
+const MONDAY = 1;
 const FIRST_ZONE = "Europe/Brussels";
 
 /**
- * How long it is until the next nine in the morning on this clock; nothing at nine sharp.
+ * How long it is until the next Monday, nine in the morning, on this clock; nothing on a Monday
+ * at nine sharp.
  *
- * The scene's story starts there, at whatever hour the tests run. It moves the API's clock on by
- * an hour or two, and a story that crosses a midnight changes what a screen calls today halfway:
- * a time of two minutes ago is then written with its date. That broke the browser tests when
- * they ran at 23:58 at the station.
+ * The scene's story starts there, whenever the tests run. Nine, because the story moves the
+ * API's clock on by an hour or two, and one that crosses a midnight changes what a screen calls
+ * today halfway: a time of two minutes ago is then written with its date. That broke the browser
+ * tests when they ran at 23:58 at the station. A Monday, because a station's week names a day
+ * for every weekday: the same hours get the same clocks, and the pictures the same dates' names,
+ * on whatever day the tests run.
  */
-export function untilMorning(nowMs: number, timeZone: string): number {
+export function untilTheStory(nowMs: number, timeZone: string): number {
   const today = wallTime(nowMs, timeZone).day;
-  for (const day of [today, addDays(today, 1)]) {
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    const day = addDays(today, ahead);
+    if (weekdayOf(day) !== MONDAY) continue;
     const morning = hoursOfDay(day, timeZone).find((hour) => hour.hour === STORY_STARTS_AT);
     if (morning !== undefined && morning.startsAt >= nowMs) return morning.startsAt - nowMs;
   }
@@ -63,11 +69,11 @@ export function untilMorning(nowMs: number, timeZone: string): number {
 }
 
 /**
- * The organisation every test looks at. Making it moves the API's clock to the morning at the
- * first station (`untilMorning`), so make it before anything that reads the clock.
+ * The organisation every test looks at. Making it moves the API's clock to a Monday morning at
+ * the first station (`untilTheStory`), so make it before anything that reads the clock.
  */
 export async function makeScene(app: TestApp, slug = "horizon"): Promise<Scene> {
-  app.advance(untilMorning(app.now().getTime(), FIRST_ZONE));
+  app.advance(untilTheStory(app.now().getTime(), FIRST_ZONE));
   const org = await app.newOrg(slug);
   const asOwner = { cookie: org.owner.cookie };
   const stations: Scene["stations"] = [];
@@ -485,11 +491,45 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
       ...Array.from({ length: SONGS.length - SONGS_BEFORE_IDENT }, () => slot),
     ],
   });
-  const template = await made("making the day", "POST", `${station}/day-templates`, {
-    name: "Every day",
+  // The night plays music only: Gold up to the ident, which waits for the song on air at the half
+  // hour, and anything after it. It lists more than fits, as a clock from an older system does.
+  const night = await made("making the night clock", "POST", `${station}/clocks`, {
+    name: "Night",
+    elements: [
+      ...Array.from({ length: 9 }, () => ({ kind: "category", categoryIds: [categories.Gold] })),
+      { kind: "item", itemId: ident, start: { kind: "soft", offsetMs: 30 * MINUTE } },
+      ...Array.from({ length: 9 }, () => slot),
+    ],
+  });
+  // A clock nobody uses any more: put away, and too short for its hour.
+  await made("making the old clock", "POST", `${station}/clocks`, {
+    name: "Old breakfast",
+    elements: [
+      { kind: "item", itemId: timeSignal, start: { kind: "fixed", offsetMs: 0 } },
+      { kind: "bulletin", feedId: news },
+      ...Array.from({ length: 6 }, () => slot),
+    ],
+    archived: true,
+  });
+  // The story starts on a Monday and plans that day and the next: both are weekdays, all Daytime.
+  const template = await made("making the weekday", "POST", `${station}/day-templates`, {
+    name: "Weekday",
     hours: Array.from({ length: 24 }, () => clock),
   });
-  await made("setting the week", "PUT", `${station}/week`, { days: Array.from({ length: 7 }, () => template) }, 200);
+  const weekend = await made("making the weekend day", "POST", `${station}/day-templates`, {
+    name: "Weekend",
+    hours: Array.from({ length: 24 }, (_, hour) => (hour < 7 || hour >= 19 ? night : clock)),
+  });
+  await made(
+    "setting the week",
+    "PUT",
+    `${station}/week`,
+    { days: Array.from({ length: 7 }, (_, weekday) => (weekday < 5 ? template : weekend)) },
+    200,
+  );
+  // The Friday of next week plays as a weekend day does.
+  const holiday = addDays(dayAt(app.now(), first.timezone), 11);
+  await made("setting a special day", "PUT", `${station}/special-days/${holiday}`, { templateId: weekend }, 200);
   // No rule stands in the way of the hour that is arranged by hand below.
   const rules = { artistSeparationMin: 0, titleSeparationMin: 0, rotationSpreadPct: 0, enforceDayParts: false };
   await made("setting the rules", "PUT", `${station}/rules`, rules, 200);

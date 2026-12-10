@@ -2,7 +2,6 @@ import {
   HOUR_MS,
   type GenerateInput,
   type HourRequest,
-  type Library,
   type LibraryItem,
   type PlannedEntry,
   type PlannedHour,
@@ -12,6 +11,7 @@ import {
   type Warning,
   type Why,
 } from "./model.ts";
+import { poolKey, treeOf } from "./pools.ts";
 import { createRng, hash32 } from "./rng.ts";
 
 /**
@@ -78,28 +78,6 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   else map.set(key, [value]);
 };
 
-function treeOf(categories: Library["categories"]): Map<string, string[]> {
-  const children = new Map<string, string[]>();
-  for (const category of categories) {
-    if (category.parentId !== null) push(children, category.parentId, category.id);
-  }
-  const tree = new Map<string, string[]>();
-  for (const category of categories) {
-    // A walk with a visited set: a loop in the data must not hang the generator.
-    const seen = new Set<string>([category.id]);
-    const queue = [category.id];
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      for (const child of children.get(next) ?? []) {
-        if (seen.has(child)) continue;
-        seen.add(child);
-        queue.push(child);
-      }
-    }
-    tree.set(category.id, [...seen]);
-  }
-  return tree;
-}
-
 function createState(input: GenerateInput): State {
   const items = new Map<string, LibraryItem>();
   const inCategory = new Map<string, string[]>();
@@ -142,7 +120,7 @@ function anyIn(state: State, categoryIds: readonly string[]): boolean {
 }
 
 function poolFor(state: State, categoryIds: readonly string[]): Pool {
-  const key = categoryIds.toSorted().join(" ");
+  const key = poolKey(categoryIds);
   const known = state.pools.get(key);
   if (known) return known;
   const ids = new Set<string>();

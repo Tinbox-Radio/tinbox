@@ -5,6 +5,7 @@ import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } 
 import { readAlert, readAlertHistory, readMonitoring } from "../api/monitoring.ts";
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
+import { readProgramme } from "../api/programme.ts";
 import { readScheduleDay } from "../api/schedule.ts";
 import { readMe } from "../api/session.ts";
 import { readBoxes, readDevices, readStreams } from "../api/system.ts";
@@ -172,6 +173,16 @@ export const scheduleDayQuery = (api: Api, orgId: string, stationId: string, day
   queryOptions({
     queryKey: [...scheduleKey(orgId, stationId), day] as const,
     queryFn: ({ signal }) => readScheduleDay(api, orgId, stationId, day, { signal }),
+  });
+
+/**
+ * What the station sounds like: its clocks, its week and its rules. It changes when somebody
+ * changes it, so it is not asked again on a timer.
+ */
+export const programmeQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "programme"] as const,
+    queryFn: ({ signal }) => readProgramme(api, orgId, stationId, { signal }),
   });
 
 /** Everything read of an organisation's library starts with this key. */

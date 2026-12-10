@@ -34,6 +34,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - `Stats` with `Stat` (a label, a figure, a note) are a row of numbers about one thing, a
   `<dl>`. `ChoiceList` with `Choice` is a list to pick one of that leads somewhere (the hours of
   a day): the chosen one carries `aria-current`, and `asChild` takes a router's link.
+- `Tabs` with `Tab` are the pages of one screen (a station's clocks and its week, the open
+  alerts and their history): a row of links under the trail, each its own address, the open one
+  with `aria-current="page"` (`current`, or the router's link through `asChild`). A choice that
+  changes what a list shows without leaving the page stays a `SegmentedControl`.
 
 ## contract
 
@@ -244,6 +248,10 @@ seed, same hours.
 - `retime()` lays out an hour whose entries are known, after a person changed one. `calendar.ts`
   turns a station's date into its hours (23 or 25 on the days the clocks change), and
   `hourStartAt(at, zone)` says which hour of the station's wall clock an instant lies in.
+- `pools.ts`: `poolSizes(library, sets)` says of each set of categories a slot may name how many
+  items it picks from, their usual length (the middle one) and their kind, by `poolKey(ids)`.
+  It walks the same tree as the generator (`treeOf`), so a screen that shows a clock counts
+  what the generator would pick from.
 - Example tests in `generate.test.ts` use the builders in `testing.ts`; `generate.property.test.ts`
   checks the invariants with fast-check. A new rule needs both.
 
