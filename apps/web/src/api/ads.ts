@@ -214,3 +214,39 @@ export async function readAdsBook(api: Api, orgId: string, options?: CallOptions
   ]);
   return { campaigns, advertisers, sectors, spots };
 }
+
+// ---------- Changing who the station sells to: for who may edit the ads ----------
+
+/** A client as it is sent: whole. What is not known of them is null. */
+export interface AdvertiserBody {
+  name: string;
+  sectorId: string | null;
+  reference: string | null;
+  contactName: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  vatNumber: string | null;
+  accountManager: string | null;
+  notes: string | null;
+}
+
+/** A change to a client: what it leaves out stays. `archived` puts them away or brings them back. */
+export type AdvertiserChange = Partial<AdvertiserBody> & { archived?: boolean };
+
+const adsOf = (orgId: string): string => `/api/orgs/${encodeURIComponent(orgId)}/ads`;
+
+export const makeAdvertiser = (api: Api, orgId: string, body: AdvertiserBody): Promise<Advertiser> =>
+  api.send("POST", `${adsOf(orgId)}/advertisers`, body, Advertiser);
+
+export const changeAdvertiser = (
+  api: Api,
+  orgId: string,
+  advertiserId: string,
+  change: AdvertiserChange,
+): Promise<Advertiser> =>
+  api.send("PATCH", `${adsOf(orgId)}/advertisers/${encodeURIComponent(advertiserId)}`, change, Advertiser);
+
+/** A new sector: what the organisation calls a line of business, to keep its clients apart in a break. */
+export const makeSector = (api: Api, orgId: string, name: string): Promise<Sector> =>
+  api.send("POST", `${adsOf(orgId)}/sectors`, { name }, Sector);

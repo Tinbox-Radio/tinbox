@@ -3,7 +3,7 @@ import type { AppContext } from "./app/context.tsx";
 import { alertHistoryRoute, alertRoute, alertsRoute, openAlertsRoute } from "./routes/alerts.tsx";
 import { authedRoute } from "./routes/authed.tsx";
 import { bulletinsRoute } from "./routes/bulletins.tsx";
-import { adsAdvertiserRoute, adsAdvertisersRoute } from "./routes/ads-advertisers.tsx";
+import { adsAdvertiserNewRoute, adsAdvertiserRoute, adsAdvertisersRoute } from "./routes/ads-advertisers.tsx";
 import { adsCampaignRoute, adsCampaignsRoute } from "./routes/ads-campaigns.tsx";
 import { adsProofRoute, adsReportsRoute } from "./routes/ads-reports.tsx";
 import { adsSetupRoute } from "./routes/ads-setup.tsx";
@@ -58,6 +58,7 @@ const routeTree = rootRoute.addChildren([
           adsCampaignsRoute,
           adsCampaignRoute,
           adsAdvertisersRoute,
+          adsAdvertiserNewRoute,
           adsAdvertiserRoute,
           adsSetupRoute,
           adsReportsRoute,

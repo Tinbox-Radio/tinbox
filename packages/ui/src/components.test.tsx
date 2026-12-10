@@ -35,6 +35,7 @@ import {
   Tab,
   Table,
   Tabs,
+  TextAreaField,
   TopBar,
   Trail,
   initialsOf,
@@ -353,6 +354,24 @@ describe("components", () => {
     expect(wrong).toContain('aria-invalid="true"');
     expect(wrong).toContain('<p class="tb-form-error" id="model-note" role="alert">Pick a model.</p>');
     expect(wrong).not.toContain("As it says on the device.");
+  });
+
+  test("TextAreaField ties its label, its help and what is wrong to a text of several lines", () => {
+    const plain = html(
+      <TextAreaField label="Address" id="address" hint="As it goes on an invoice." defaultValue="Quay 1" />,
+    );
+    expect(plain).toContain('<label class="tb-form-label" for="address">Address</label>');
+    expect(plain).toContain('<div class="tb-field tb-field-text">');
+    expect(plain).toContain('<textarea id="address" rows="3" aria-describedby="address-note">Quay 1</textarea>');
+    expect(plain).toContain('<p class="tb-form-hint" id="address-note">As it goes on an invoice.</p>');
+
+    const wrong = html(
+      <TextAreaField label="Notes" id="notes" rows={5} hint="For the station only." error="Too long." />,
+    );
+    expect(wrong).toContain('<div class="tb-field tb-field-text" data-invalid="">');
+    expect(wrong).toContain('<textarea id="notes" rows="5" aria-invalid="true" aria-describedby="notes-note">');
+    expect(wrong).toContain('<p class="tb-form-error" id="notes-note" role="alert">Too long.</p>');
+    expect(wrong).not.toContain("For the station only.");
   });
 
   test("FileField is the browser's own file input as a field, with its help and what is wrong tied to it", () => {

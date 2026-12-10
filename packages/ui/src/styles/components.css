@@ -770,6 +770,28 @@
   pointer-events: none;
 }
 
+/* A text of several lines: the browser's own textarea, drawn as a field that is as tall as
+   its lines. Whoever types more pulls it taller, never wider than its form. */
+.tb-field-text {
+  height: auto;
+  padding: 0;
+}
+.tb-field textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tb-size-control);
+  padding: 6px 10px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--tb-text);
+  font: inherit;
+  resize: vertical;
+}
+.tb-field textarea::placeholder {
+  color: var(--tb-text-muted);
+}
+
 /* A file to send: the browser's own file input, drawn as a field. Its button is the browser's,
    in the browser's words, dressed as a small Grid button inside the field. */
 .tb-field-file {

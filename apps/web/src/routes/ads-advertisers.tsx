@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, createRoute, useNavigate } from "@tanstack/react-router";
 import {
   Alert,
   Badge,
+  Button,
   Cell,
   ContentMark,
   EmptyState,
@@ -15,11 +16,13 @@ import {
   Stats,
   Table,
 } from "@tinbox/ui";
+import { useState } from "react";
 import { z } from "zod";
-import type { AdsBook, Breaks } from "../api/ads.ts";
+import { changeAdvertiser, type AdsBook, type Breaks } from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
 import { useApi } from "../app/context.tsx";
 import { adsBookQuery, breaksWeekQuery, programmeQuery } from "../app/queries.ts";
+import { awayAdvertiserWords } from "../lib/advertiser-form-words.ts";
 import {
   CLIENT_SHOWS,
   CLIENT_SHOW_WORDS,
@@ -50,10 +53,22 @@ import { lengthWords } from "../lib/on-air-words.ts";
 import { todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { AdvertiserEditor, EDIT_CLIENTS, useAdsChanged } from "./ads-advertiser-form.tsx";
 import { AdsStep, CampaignLine, Fact, Facts, NotYours, State } from "./ads-campaigns.tsx";
-import { ADVERTISER, ADVERTISERS, AdsPages, CAMPAIGN, LOOK_EVERY_MS, PROOF, SEE_CLIENTS, adsRoute } from "./ads.tsx";
+import {
+  ADVERTISER,
+  ADVERTISERS,
+  AdsPages,
+  CAMPAIGN,
+  LOOK_EVERY_MS,
+  NEW_ADVERTISER,
+  PROOF,
+  SEE_CLIENTS,
+  adsRoute,
+} from "./ads.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { Ask } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
@@ -61,14 +76,18 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *
  *   .../ads/advertisers?show=           the organisation's clients: what each has booked, until
  *                                       when, and who has nothing booked
+ *   .../ads/advertisers/new             a new client, for who may edit the ads
  *   .../ads/advertisers/$advertiserId   one client: how to reach them, their campaigns and
  *                                       their spots
  *
- * Both are for who may see the clients (`ads.view`), and both only read. A client is the
- * organisation's, so every station's screen lists the same ones, and how a client stands is told
- * from all its campaigns; the plays of the week are this station's. No question of its own is
- * asked of the API: the book and a week of breaks are put together here
- * (`src/lib/advertiser-words.ts`).
+ * All are for who may see the clients (`ads.view`). A client is the organisation's, so every
+ * station's screen lists the same ones, and how a client stands is told from all its campaigns;
+ * the plays of the week are this station's. No question of its own is asked of the API: the
+ * book and a week of breaks are put together here (`src/lib/advertiser-words.ts`).
+ *
+ * Who may edit the ads (`ads.edit`) adds a client, changes one on its page, puts one away and
+ * brings one back; nobody else is shown a button. The form is `AdvertiserEditor`
+ * (`ads-advertiser-form.tsx`).
  */
 
 /** The address says which clients show: `?show=idle`. Without it, those with something booked. */
@@ -79,6 +98,13 @@ export const adsAdvertisersRoute = createRoute({
   path: "advertisers",
   validateSearch: (search) => ListSearch.parse(search),
   component: AdvertisersScreen,
+});
+
+/** A name of its own goes before a client's id: no client is called "new". */
+export const adsAdvertiserNewRoute = createRoute({
+  getParentRoute: () => adsRoute,
+  path: "advertisers/new",
+  component: NewAdvertiserScreen,
 });
 
 export const adsAdvertiserRoute = createRoute({
@@ -137,14 +163,22 @@ const NONE: Readonly<Record<ClientShow, string>> = {
 
 /** The organisation's clients: their figures, which of them show, and the list. */
 function Advertisers({ book, week, show, today }: { book: AdsBook; week: Breaks; show: ClientShow; today: string }) {
+  const home = useOrgHome();
   const params = stationRoute.useParams();
   const navigate = useNavigate();
+  const add = home.permissions.includes(EDIT_CLIENTS) ? (
+    <Button asChild size="sm">
+      <Link to={NEW_ADVERTISER} params={params}>
+        New advertiser
+      </Link>
+    </Button>
+  ) : undefined;
   if (book.advertisers.length === 0) {
     return (
       <Panel>
-        <EmptyState title="No advertiser yet">
+        <EmptyState title="No advertiser yet" action={add}>
           An advertiser is a client whose spots the station plays. Advertisers come in with the import from the planner
-          the station used; adding one here comes with the next step.
+          the station used{add === undefined ? "." : ", or are added one by one."}
         </EmptyState>
       </Panel>
     );
@@ -210,7 +244,12 @@ function Advertisers({ book, week, show, today }: { book: AdsBook; week: Breaks;
       </div>
       <Panel
         title="Advertisers"
-        actions={<Mono className="text-text-muted">{rows.length}</Mono>}
+        actions={
+          <span className="flex items-center gap-3">
+            <Mono className="text-text-muted">{rows.length}</Mono>
+            {add}
+          </span>
+        }
         padded={false}
         className="min-w-0"
         aria-label="Advertisers"
@@ -304,6 +343,74 @@ function ClientLine({ row }: { row: ClientRow }) {
   );
 }
 
+/** A new client, for who may edit the ads; anybody else is told whose that is. */
+function NewAdvertiserScreen() {
+  const api = useApi();
+  const home = useOrgHome();
+  const station = useStation();
+  const navigate = useNavigate();
+  const params = adsAdvertiserNewRoute.useParams();
+  const sees = home.permissions.includes(SEE_CLIENTS);
+  const edits = home.permissions.includes(EDIT_CLIENTS);
+  // The sectors to choose from are the book's: the page a new client joins is told from it too.
+  const book = useQuery({ ...adsBookQuery(api, home.org.id), enabled: station !== null && sees && edits });
+  if (station === null) return <NotFound />;
+
+  const all = (
+    <Link key="advertisers" to={ADVERTISERS} params={params}>
+      Advertisers
+    </Link>
+  );
+  return (
+    <StationScreen station={station} steps={[<AdsStep key="ads" />, all, "New advertiser"]}>
+      <AdsPages station={station} />
+      {!sees ? (
+        <NotYours what="Advertisers" />
+      ) : !edits ? (
+        <Panel title="New advertiser" padded={false}>
+          <EmptyState
+            title="Adding an advertiser is not yours"
+            action={
+              <Button asChild>
+                <Link to={ADVERTISERS} params={params}>
+                  Open the advertisers
+                </Link>
+              </Button>
+            }
+          >
+            An admin or who sells the ads of one of the organisation's stations adds advertisers.
+          </EmptyState>
+        </Panel>
+      ) : book.data === undefined ? (
+        book.error === null ? (
+          <p className="m-0 text-text-muted">Reading the sectors…</p>
+        ) : (
+          <Alert tone="error" title={errorWords(book.error)} />
+        )
+      ) : (
+        <Panel title="New advertiser" aria-label="New advertiser">
+          <div className="flex flex-col gap-4">
+            <p className="m-0 text-text-secondary">
+              An advertiser is a client whose spots the stations play. Only a name is needed: the rest can be filled in
+              later on their page, which opens next.
+            </p>
+            <AdvertiserEditor
+              sectors={book.data.sectors}
+              onDone={(made) =>
+                void navigate(
+                  made === undefined
+                    ? { to: ADVERTISERS, params }
+                    : { to: ADVERTISER, params: { ...params, advertiserId: made.id } },
+                )
+              }
+            />
+          </div>
+        </Panel>
+      )}
+    </StationScreen>
+  );
+}
+
 function AdvertiserScreen() {
   const api = useApi();
   const home = useOrgHome();
@@ -383,9 +490,25 @@ function OneAdvertiser({
   week: Breaks;
   today: string;
 }) {
+  const api = useApi();
   const home = useOrgHome();
   const params = stationRoute.useParams();
+  const changed = useAdsChanged();
   const { one, standing } = client;
+  // One thing is open at a time: the form that changes the client, or the question before they are put away.
+  const [open, setOpen] = useState<"change" | "away" | null>(null);
+  const away = useMutation({
+    mutationFn: (archived: boolean) => changeAdvertiser(api, home.org.id, one.id, { archived }),
+    onSuccess: async () => {
+      await changed();
+      setOpen(null);
+    },
+  });
+  const start = (what: "change" | "away" | null) => {
+    away.reset();
+    setOpen(what);
+  };
+  const edits = home.permissions.includes(EDIT_CLIENTS);
   const sector = one.sectorId === null ? null : (names.sectors.get(one.sectorId) ?? null);
   const contact = contactWords(one);
   const spots = clientSpotRows(one.id, book, standing);
@@ -402,55 +525,78 @@ function OneAdvertiser({
       <Panel
         title={one.name}
         actions={
-          <span className="flex flex-wrap items-center gap-1">
+          <span className="flex flex-wrap items-center justify-end gap-2">
             {one.archived && <Badge>Put away</Badge>}
             <State state={clientState(standing, today)} />
+            {edits && open === null && (
+              <>
+                <Button size="sm" onClick={() => start("change")}>
+                  Change
+                </Button>
+                <Button size="sm" onClick={() => start("away")}>
+                  {one.archived ? "Bring back" : "Put away"}
+                </Button>
+              </>
+            )}
           </span>
         }
         aria-label={one.name}
       >
-        <div className="flex flex-col gap-4">
-          <p className="m-0 text-text-secondary">{clientLine(sector, standing, spots.length)}</p>
-          <Facts>
-            <Fact label="Sector">
-              {sector ?? <span className="text-text-muted">None, so it is kept apart from no other client</span>}
-            </Fact>
-            <Fact label="Contact">{contact?.name ?? <span className="text-text-muted">Nobody is named</span>}</Fact>
-            {one.phone !== null && <Fact label="Phone">{one.phone}</Fact>}
-            {one.email !== null && (
-              <Fact label="Mail">
-                <a href={`mailto:${one.email}`}>{one.email}</a>
-              </Fact>
+        {open === "change" ? (
+          <AdvertiserEditor client={one} standing={standing} sectors={book.sectors} onDone={() => start(null)} />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {open === "away" && (
+              <Ask
+                asked={awayAdvertiserWords(one, standing)}
+                busy={away.isPending}
+                onYes={() => away.mutate(!one.archived)}
+                onNo={() => start(null)}
+              />
             )}
-            {one.address !== null && (
-              <Fact label="Address">
-                <span className="whitespace-pre-line">{one.address}</span>
+            {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+            <p className="m-0 text-text-secondary">{clientLine(sector, standing, spots.length)}</p>
+            <Facts>
+              <Fact label="Sector">
+                {sector ?? <span className="text-text-muted">None, so it is kept apart from no other client</span>}
               </Fact>
-            )}
-            {one.vatNumber !== null && (
-              <Fact label="VAT number">
-                <Mono>{one.vatNumber}</Mono>
-              </Fact>
-            )}
-            {one.reference !== null && (
-              <Fact label="Reference">
-                <Mono>{one.reference}</Mono>
-              </Fact>
-            )}
-            {one.accountManager !== null && <Fact label="Looked after by">{one.accountManager}</Fact>}
-            {one.notes !== null && (
-              <Fact label="Notes">
-                <span className="whitespace-pre-line">{one.notes}</span>
-              </Fact>
-            )}
-          </Facts>
-          {/* What of theirs went on air at this station: the report, with only their spots. */}
-          <p className="m-0">
-            <Link to={PROOF} params={{ org: params.org, station: params.station }} search={{ advertiser: one.id }}>
-              Proof of play this month
-            </Link>
-          </p>
-        </div>
+              <Fact label="Contact">{contact?.name ?? <span className="text-text-muted">Nobody is named</span>}</Fact>
+              {one.phone !== null && <Fact label="Phone">{one.phone}</Fact>}
+              {one.email !== null && (
+                <Fact label="Mail">
+                  <a href={`mailto:${one.email}`}>{one.email}</a>
+                </Fact>
+              )}
+              {one.address !== null && (
+                <Fact label="Address">
+                  <span className="whitespace-pre-line">{one.address}</span>
+                </Fact>
+              )}
+              {one.vatNumber !== null && (
+                <Fact label="VAT number">
+                  <Mono>{one.vatNumber}</Mono>
+                </Fact>
+              )}
+              {one.reference !== null && (
+                <Fact label="Reference">
+                  <Mono>{one.reference}</Mono>
+                </Fact>
+              )}
+              {one.accountManager !== null && <Fact label="Looked after by">{one.accountManager}</Fact>}
+              {one.notes !== null && (
+                <Fact label="Notes">
+                  <span className="whitespace-pre-line">{one.notes}</span>
+                </Fact>
+              )}
+            </Facts>
+            {/* What of theirs went on air at this station: the report, with only their spots. */}
+            <p className="m-0">
+              <Link to={PROOF} params={{ org: params.org, station: params.station }} search={{ advertiser: one.id }}>
+                Proof of play this month
+              </Link>
+            </p>
+          </div>
+        )}
       </Panel>
       <Panel
         title="Campaigns"

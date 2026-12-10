@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestApp, newBoxKey, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
-import { readAdsBook, readBreaks, readBreaksFrom } from "./ads.ts";
+import { changeAdvertiser, makeAdvertiser, makeSector, readAdsBook, readBreaks, readBreaksFrom } from "./ads.ts";
 import { readBulletins, readEditions, readSourceNow, sendBulletin } from "./bulletins.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
@@ -47,6 +47,19 @@ import {
   saveWeek,
 } from "./programme.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
+import {
+  NEW_SECTOR,
+  advertiserBodyOf,
+  advertiserChange,
+  advertiserProblems,
+  advertiserSavingWords,
+  awayAdvertiserWords,
+  blankAdvertiser,
+  isAdvertiserChanged,
+  newSectorHint,
+  sectorAsked,
+  typedAdvertiserOf,
+} from "../lib/advertiser-form-words.ts";
 import {
   awayTypeWords,
   blankBreakType,
@@ -2193,6 +2206,157 @@ describe("the web app and the API", () => {
     const minigolf = client("Seaside Minigolf");
     expect(clientLine(null, minigolf.standing, 0)).toBe("1 over · 0 spots");
     expect(clientSpotRows(minigolf.one.id, book, minigolf.standing)).toEqual([]);
+  });
+
+  test("a client added with a sector of their own, changed in what differs, put away and brought back, by who sells the ads", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const today = todayAt(app.now(), dune.timezone);
+    let book = await readAdsBook(owner, scene.orgId);
+
+    // The form as somebody fills it in: a name, a sector the organisation does not have, and how to reach them.
+    const typed = {
+      ...blankAdvertiser(),
+      name: "  Driftwood Gallery ",
+      sector: NEW_SECTOR,
+      newSector: " Galleries ",
+      contact: "Noor Peeters",
+      email: " noor@driftwood.test ",
+      address: "Zeedijk 4\n8400 Duinstad",
+    };
+    expect(advertiserProblems(typed)).toEqual({});
+    // A sector by the name of one that exists, in any spelling, is that one: nothing is made twice.
+    const bakeries = book.sectors.find((sector) => sector.name === "Bakeries");
+    if (!bakeries) throw new Error("the scene has bakeries");
+    expect(sectorAsked({ sector: NEW_SECTOR, newSector: "bakeries" }, book.sectors)).toEqual({
+      kind: "known",
+      id: bakeries.id,
+    });
+    expect(newSectorHint({ sector: NEW_SECTOR, newSector: "bakeries" }, book.sectors)).toBe(
+      '"Bakeries" is a sector already: the advertiser joins it.',
+    );
+    expect((await failure(makeSector(owner, scene.orgId, "bakeries"))).code).toBe("name_taken");
+
+    // The new sector is made first, then the client, whole.
+    const asked = sectorAsked(typed, book.sectors);
+    if (asked.kind !== "new") throw new Error("the sector is new");
+    const galleries = await makeSector(owner, scene.orgId, asked.name);
+    expect(galleries.name).toBe("Galleries");
+    const made = await makeAdvertiser(owner, scene.orgId, advertiserBodyOf(typed, galleries.id));
+    expect(made).toEqual({
+      id: made.id,
+      name: "Driftwood Gallery",
+      sectorId: galleries.id,
+      reference: null,
+      contactName: "Noor Peeters",
+      email: "noor@driftwood.test",
+      phone: null,
+      address: "Zeedijk 4\n8400 Duinstad",
+      vatNumber: null,
+      accountManager: null,
+      notes: null,
+      archived: false,
+    });
+
+    // The book has them, with nothing booked, and the form that opens on them says what was typed.
+    book = await readAdsBook(owner, scene.orgId);
+    expect(book.sectors.map((sector) => sector.name)).toContain("Galleries");
+    let gallery = clientsOf(book, today).find((client) => client.one.id === made.id);
+    if (!gallery) throw new Error("the book has the new client");
+    expect(clientState(gallery.standing, today).word).toBe("Nothing booked");
+    expect(typedAdvertiserOf(gallery.one)).toEqual({
+      ...blankAdvertiser(),
+      name: "Driftwood Gallery",
+      sector: galleries.id,
+      contact: "Noor Peeters",
+      email: "noor@driftwood.test",
+      address: "Zeedijk 4\n8400 Duinstad",
+    });
+    expect(isAdvertiserChanged(gallery.one, typedAdvertiserOf(gallery.one), book.sectors)).toBe(false);
+
+    // What the API alone can say lands where the form puts it: a name that is taken, a mail address that is none.
+    const taken = await failure(
+      makeAdvertiser(owner, scene.orgId, advertiserBodyOf({ ...typed, name: "driftwood gallery" }, null)),
+    );
+    expect([taken.status, nameRefused(taken)]).toEqual([409, "This name is in use already."]);
+    const noMail = await failure(changeAdvertiser(owner, scene.orgId, made.id, { email: "noor@driftwood" }));
+    expect(noMail.status).toBe(400);
+    expect(issueWords(noMail, "email")).not.toBeNull();
+    // An empty mail address is sent as none, never as an empty text, which the API refuses.
+    expect((await failure(changeAdvertiser(owner, scene.orgId, made.id, { email: "" }))).status).toBe(400);
+    const gone = await failure(
+      changeAdvertiser(owner, scene.orgId, made.id, { sectorId: "sec_00000000000000000000000000" }),
+    );
+    expect(gone.status).toBe(400);
+    expect(issueWords(gone, "sectorId") ?? issueWords(gone, "")).not.toBeNull();
+
+    // A change sends only what differs.
+    const next = {
+      ...typedAdvertiserOf(gallery.one),
+      name: "Driftwood Galleries",
+      email: "",
+      phone: "059 55 01 88",
+      sector: "",
+    };
+    const change = advertiserChange(gallery.one, next, null);
+    expect(change).toEqual({ name: "Driftwood Galleries", sectorId: null, email: null, phone: "059 55 01 88" });
+    if (change === null) throw new Error("something differs");
+    const saved = await changeAdvertiser(owner, scene.orgId, made.id, change);
+    expect(saved).toMatchObject({
+      name: "Driftwood Galleries",
+      sectorId: null,
+      email: null,
+      phone: "059 55 01 88",
+      contactName: "Noor Peeters",
+      address: "Zeedijk 4\n8400 Duinstad",
+    });
+    expect(advertiserChange(saved, next, null)).toBeNull();
+
+    // Another sector for a client with something booked says that their campaigns are planned again.
+    const bakery = clientsOf(book, today).find((client) => client.one.name === "Crumb and Crust");
+    if (!bakery) throw new Error("the scene has a bakery");
+    expect(
+      advertiserSavingWords(bakery.one, { sector: galleries.id, newSector: "" }, book.sectors, bakery.standing),
+    ).toBe(
+      "Another sector plans their 2 campaigns again at every station: which spots share a break with theirs follows the sector.",
+    );
+    expect(
+      advertiserSavingWords(saved, { sector: galleries.id, newSector: "" }, book.sectors, gallery.standing),
+    ).toBeNull();
+
+    // Put away and brought back, each after a question that says what becomes of what is booked.
+    expect(awayAdvertiserWords(saved, gallery.standing)).toMatchObject({
+      question: 'Put "Driftwood Galleries" away?',
+      said: "They leave the advertisers with nothing booked and show only under All. What aired for them stays in the reports.",
+    });
+    expect(awayAdvertiserWords(bakery.one, bakery.standing).said).toBe(
+      "Nothing changes on air: their 2 campaigns that run or are to come play on. They stay among the booked advertisers until then, and after that show only under All.",
+    );
+    expect((await changeAdvertiser(owner, scene.orgId, made.id, { archived: true })).archived).toBe(true);
+    book = await readAdsBook(owner, scene.orgId);
+    const clients = clientsOf(book, today);
+    gallery = clients.find((client) => client.one.id === made.id);
+    if (!gallery) throw new Error("a client put away is still in the book");
+    // Put away, they are no longer among who has nothing booked; All still lists them.
+    expect(clientShowCounts(clients, today)).toEqual({ booked: 6, ending: 1, idle: 2, all: 10 });
+    expect(awayAdvertiserWords(gallery.one, gallery.standing).question).toBe('Bring "Driftwood Galleries" back?');
+    expect((await changeAdvertiser(owner, scene.orgId, made.id, { archived: false })).archived).toBe(false);
+    expect(clientShowCounts(clientsOf(await readAdsBook(owner, scene.orgId), today), today).idle).toBe(3);
+
+    // Who only looks adds and changes nothing, and somebody else's client does not exist.
+    expect((await failure(makeSector(viewer, scene.orgId, "Museums"))).status).toBe(403);
+    expect((await failure(makeAdvertiser(viewer, scene.orgId, advertiserBodyOf(typed, null)))).status).toBe(403);
+    expect((await failure(changeAdvertiser(viewer, scene.orgId, made.id, { archived: true }))).status).toBe(403);
+    expect(
+      (await failure(changeAdvertiser(owner, scene.orgId, "adv_00000000000000000000000000", { name: "Nobody" })))
+        .status,
+    ).toBe(404);
+
+    // They stay put away: the lists of who is booked and who is not read as before.
+    await changeAdvertiser(owner, scene.orgId, made.id, { archived: true });
   });
 
   test("how a station's ad breaks are set up: what a break may hold, where the breaks lie and who fills them", async () => {

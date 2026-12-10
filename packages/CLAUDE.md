@@ -28,6 +28,8 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   `SegmentedControl`), `CheckField` (the browser's own checkbox with its label, for what is so
   or is not, of several that may all be so), `FileField` (the browser's own file input as a
   field, for one file to send; the browser holds the file, so empty it by resetting its form),
+  `TextAreaField` (the browser's own textarea as a field, for a text of several lines such as
+  an address or a note; three lines high unless `rows` says otherwise),
   `EmptyState`,
   and `Stage` for a screen that stands alone (sign in). A screen never has an `h1` of its own
   besides the one of `Trail` or `Stage`.

@@ -391,6 +391,9 @@ async function generateRun(
   return { entries: entryRows.length, hoursWithWarnings };
 }
 
+/** The most entries one statement moves: two values each, far below what a statement may carry. */
+const MOVED_AT_ONCE = 1000;
+
 /**
  * Lays an hour out again from what flows into it: every entry's planned start and what stands in
  * reserve. Returns what flows out of it. The hour's revision goes up, so a box fetches it again.
@@ -406,14 +409,24 @@ async function layOut(tx: Tx, orgId: string, hour: HourRow, carryInMs: number): 
     carryInMs,
     hour.endsWith,
   );
+  const moved: { id: string; offsetMs: number | null }[] = [];
   for (const [index, row] of entries.entries()) {
     const offsetMs = laidOut.offsets[index] ?? null;
-    if (offsetMs === row.offsetMs) continue;
+    if (offsetMs !== row.offsetMs) moved.push({ id: row.id, offsetMs });
+  }
+  // One statement for what moved, not one for each entry: another length early in an hour moves
+  // all that follows it, and a change to a feed or an item lays out every hour that plays it.
+  for (let from = 0; from < moved.length; from += MOVED_AT_ONCE) {
+    const places = sql.join(
+      moved.slice(from, from + MOVED_AT_ONCE).map((entry) => sql`(${entry.id}, ${entry.offsetMs}::integer)`),
+      sql`, `,
+    );
     // oxlint-disable-next-line no-await-in-loop
-    await tx
-      .update(scheduleEntry)
-      .set({ offsetMs, reserve: offsetMs === null })
-      .where(eq(scheduleEntry.id, row.id));
+    await tx.execute(
+      sql`update schedule_entry e set offset_ms = v.offset_ms, reserve = v.offset_ms is null
+            from (values ${places}) as v(id, offset_ms)
+           where e.org_id = ${orgId} and e.id = v.id`,
+    );
   }
   await tx
     .update(scheduleHour)

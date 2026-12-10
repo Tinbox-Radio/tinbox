@@ -206,8 +206,8 @@
   are not stored, so they are not shown; that comes with planning from the screen.
 - Who a station sells to (`src/routes/ads-advertisers.tsx`): `.../ads/advertisers?show=`
   lists the organisation's clients, `.../ads/advertisers/$advertiserId` shows one with how to
-  reach them, their campaigns and their spots; both only for who holds `ads.view`, reading
-  only, from the same book and week of breaks (`src/lib/advertiser-words.ts`). A client is the
+  reach them, their campaigns and their spots; both only for who holds `ads.view`, from the
+  same book and week of breaks (`src/lib/advertiser-words.ts`). A client is the
   organisation's: every station lists the same ones, and how a client stands is told from all
   its campaigns wherever they play (`standingOf`); only the plays of the week are the
   station's. `show` is `booked` (something runs or is to come, the default), `ending`
@@ -220,6 +220,29 @@
   that asks nothing of this station says where it plays (`elsewhereWords`). The paths of the
   Ads pages are constants of `ads.tsx` (`CAMPAIGN`, `ADVERTISER`), so that the pages can
   link to each other without importing each other.
+- Adding and changing a client (`src/routes/ads-advertiser-form.tsx`,
+  `src/lib/advertiser-form-words.ts`), for who holds `ads.edit` (an organisation permission,
+  so `home.permissions`; nobody else is shown a button, and `.../ads/advertisers/new` by its
+  address says it is not theirs): the list has "New advertiser", which opens
+  `.../ads/advertisers/new`, and a client's page has "Change" (the form opens in the panel)
+  and "Put away" / "Bring back" (asked first, `awayAdvertiserWords`); one of the two is open
+  at a time. The form is text until it is checked (`TypedAdvertiser`, `advertiserProblems`:
+  a name, a mail address that looks like one, no text longer than the API takes, `MOST`):
+  the name, the sector, how to reach them (contact, phone, mail, address) and what the
+  station keeps of them (VAT number, reference, who looks after them, notes). The address
+  and the notes are texts of several lines (`TextAreaField` of Grid). The sector is one of
+  the organisation's, none, or "A new sector…" with its name; a new sector by the name of
+  one that exists, in any spelling, is that one (`sectorAsked`, as the API's name key), and
+  the field says so. A sector that is new is made first, by a call of its own (`makeSector`),
+  and the form then names it, so a second try never makes it twice. A new client is sent
+  whole (`advertiserBodyOf`: a text left empty is null, never an empty text, which the API
+  refuses for a mail address), a change only what differs (`advertiserChange`; nothing
+  differs: nothing is sent). That a name is taken and that a mail address is none the API
+  says, at the field (`nameRefused`, `issueWords`). Another sector for a client with
+  something booked says before it is saved that their campaigns are planned again
+  (`advertiserSavingWords`). Putting a client away changes nothing on air: what is booked
+  for them plays on, and they only leave the list of who has nothing booked. After any
+  change everything of the organisation is asked again (`useAdsChanged`).
 - How a station's breaks are set up (`src/routes/ads-setup.tsx`, `.../ads/setup`): its break
   types with what a break may hold (most spots, most time, its usual length, the tunes it
   opens and closes with, the places a rule may ask for), how many breaks a day has, where the

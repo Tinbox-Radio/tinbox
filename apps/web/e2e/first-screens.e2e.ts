@@ -75,6 +75,8 @@ async function signIn(page: Page, email: string, password: string): Promise<void
 }
 
 const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { level: 1, name });
+/** A field by its whole label: "Name" is not "Name to sign in with". */
+const field = (within: Locator, label: string) => within.getByLabel(label, { exact: true });
 
 /** What is wrong at the station now, one item each. */
 const openAlerts = (page: Page) => page.getByRole("list", { name: "Open alerts" }).getByRole("listitem");
@@ -1131,12 +1133,12 @@ test("library: an item's audio is sent in from this computer, and replaced after
   await file.getByRole("button", { name: "Send a file in" }).click();
   await expect(page.getByRole("button", { name: "Change the cue points" })).toHaveCount(0);
   const form = page.getByRole("form", { name: "Audio for Lantern Row" });
-  const field = form.getByLabel("Audio file for Lantern Row");
+  const audio = form.getByLabel("Audio file for Lantern Row");
   await expect(form).toContainText("The cue points it has stay as they are.");
   await form.getByRole("button", { name: "Send it in" }).click();
   await expect(form.getByRole("alert")).toHaveText("Choose the audio file to send in.");
   // A page saved under a song's name: what is in a file only the API can tell, and it says so.
-  await field.setInputFiles(fileOf("lantern row.mp3", "audio/mpeg", "<html><body>Sign in to download</body></html>"));
+  await audio.setInputFiles(fileOf("lantern row.mp3", "audio/mpeg", "<html><body>Sign in to download</body></html>"));
   await expect(form.getByRole("alert")).toHaveCount(0);
   await form.getByRole("button", { name: "Send it in" }).click();
   await expect(form.getByRole("alert")).toHaveText("The file holds no audio that Tinbox can play.");
@@ -1149,7 +1151,7 @@ test("library: an item's audio is sent in from this computer, and replaced after
   // the item is on air for no longer than a box will play it.
   const take = fileOf("lantern row.mp3", "audio/mpeg", "audio: lantern row");
   await file.getByRole("button", { name: "Send a file in" }).click();
-  await field.setInputFiles(take);
+  await audio.setInputFiles(take);
   await form.getByRole("button", { name: "Send it in" }).click();
   await expect(file.getByText("The file is stored, and the item plays it from now on: 0:01 on air.")).toBeVisible();
   await expect(factOf(page, "Audio file", "Length")).toHaveText("0:02");
@@ -1167,7 +1169,7 @@ test("library: an item's audio is sent in from this computer, and replaced after
   await expect(file.getByText("The file is stored")).toHaveCount(0);
   const choice = form.getByLabel("Its cue points");
   await expect(choice).toHaveValue("");
-  await field.setInputFiles(take);
+  await audio.setInputFiles(take);
   await form.getByRole("button", { name: "Send it in" }).click();
   await expect(form.getByRole("alert")).toHaveText("Say what happens to the cue points.");
   // The very file it has, with its cue points kept: nothing changes.
@@ -1177,7 +1179,7 @@ test("library: an item's audio is sent in from this computer, and replaced after
   await expect(points.getByText("Somebody set them by hand.")).toBeVisible();
 
   await file.getByRole("button", { name: "Replace the file" }).click();
-  await field.setInputFiles(fileOf("lantern row (single).mp3", "audio/mpeg", "audio: lantern row, the single"));
+  await audio.setInputFiles(fileOf("lantern row (single).mp3", "audio/mpeg", "audio: lantern row, the single"));
   await choice.selectOption({ label: "Measure them from the new file" });
   await shot(page, "library-item-audio-replace-light");
   await page.emulateMedia({ colorScheme: "dark" });
@@ -2853,6 +2855,175 @@ test("ads: one client: how to reach them, their campaigns wherever they play, an
   await expect(page.getByText("This advertiser does not exist")).toBeVisible();
 });
 
+test("ads: a client is added with a sector of their own, changed, put away and brought back, by who sells the ads", async ({
+  page,
+}) => {
+  await adsAreBooked(page);
+  const list = `/o/${scene.org.slug}/s/dune/ads/advertisers`;
+  await page.goto(list);
+  await signIn(page, scene.owner, scene.password);
+  await page.getByRole("link", { name: "New advertiser", exact: true }).click();
+  await expect(page).toHaveURL(`${list}/new`);
+  await expect(heading(page, "New advertiser")).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveAttribute("aria-current", "page");
+
+  // Nothing typed: the form says what it needs, and nothing is sent.
+  const form = page.getByRole("form", { name: "New advertiser" });
+  const add = form.getByRole("button", { name: "Add the advertiser" });
+  await add.click();
+  await expect(form.getByRole("alert")).toHaveText(["Give the advertiser a name."]);
+  // What shows at a glance is said before anything is sent; that a name is taken, the API says.
+  await field(form, "Name").fill("crumb and crust");
+  await field(form, "Mail").fill("noor@driftwood");
+  await add.click();
+  await expect(form.getByRole("alert")).toHaveText(["This does not look like a mail address."]);
+  await field(form, "Mail").fill("noor@driftwood.test");
+  await add.click();
+  await expect(form.getByRole("alert")).toHaveText(["This name is in use already."]);
+  await field(form, "Name").fill("Driftwood Gallery");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+
+  // A sector the organisation has is joined, in whatever spelling; one it lacks is made with the client.
+  const sector = field(form, "Sector");
+  await expect(sector.getByRole("option")).toHaveText([
+    "No sector",
+    "Bakeries",
+    "Bike shops",
+    "Bookshops",
+    "Cafés and restaurants",
+    "Florists",
+    "A new sector…",
+  ]);
+  await sector.selectOption({ label: "A new sector…" });
+  await add.click();
+  await expect(form.getByRole("alert")).toHaveText(["Give the sector a name, or choose another."]);
+  await field(form, "Name of the new sector").fill("bakeries");
+  await expect(form).toContainText('"Bakeries" is a sector already: the advertiser joins it.');
+  await field(form, "Name of the new sector").fill("Galleries");
+  await expect(form).toContainText("It is made with the advertiser, for others to join.");
+  await field(form, "Contact").fill("Noor Peeters");
+  await field(form, "Address").fill("Zeedijk 4\n8400 Duinstad");
+  await field(form, "Looked after by").fill("Jonas");
+  await page.setViewportSize({ width: 1440, height: 1250 });
+  await page.mouse.move(0, 0);
+  await shot(page, "advertiser-new-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await add.click();
+
+  // Their page opens, with what was typed and nothing booked.
+  await expect(page).toHaveURL(/\/s\/dune\/ads\/advertisers\/adv_[0-9a-z]+$/);
+  await expect(heading(page, "Driftwood Gallery")).toBeVisible();
+  const about = page.getByRole("region", { name: "Driftwood Gallery", exact: true });
+  await expect(about.getByText("Nothing booked", { exact: true })).toBeVisible();
+  await expect(about).toContainText("Galleries · No campaign yet · 0 spots");
+  await expect(about).toContainText("Noor Peeters");
+  await expect(about.getByRole("link", { name: "noor@driftwood.test" })).toBeVisible();
+  await expect(about).toContainText("Zeedijk 4");
+  await expect(about).toContainText("8400 Duinstad");
+  await expect(about).toContainText("Jonas");
+  await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveText(/^Advertisers\s*9$/);
+
+  // The form opens on what is known. Saved as it is, it sends nothing and closes.
+  await about.getByRole("button", { name: "Change" }).click();
+  const change = page.getByRole("form", { name: "Change Driftwood Gallery" });
+  await expect(field(change, "Name")).toHaveValue("Driftwood Gallery");
+  await expect(field(change, "Sector").locator("option:checked")).toHaveText("Galleries");
+  await expect(field(change, "Address")).toHaveValue("Zeedijk 4\n8400 Duinstad");
+  // While the form is open nothing else is offered.
+  await expect(about.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(about.getByRole("button", { name: "Change" })).toBeVisible();
+
+  // Another name, a phone number, no mail address and no sector: on a phone and in the dark.
+  await about.getByRole("button", { name: "Change" }).click();
+  await field(change, "Name").fill("Driftwood Galleries");
+  await field(change, "Phone").fill("059 55 01 88");
+  await field(change, "Mail").fill("");
+  await field(change, "Sector").selectOption({ label: "No sector" });
+  await field(change, "Notes").fill("Opens a new room in spring.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "advertiser-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 1250 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "advertiser-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(heading(page, "Driftwood Galleries")).toBeVisible();
+  const renamed = page.getByRole("region", { name: "Driftwood Galleries", exact: true });
+  await expect(renamed).toContainText("No campaign yet · 0 spots");
+  await expect(renamed).toContainText("None, so it is kept apart from no other client");
+  await expect(renamed).toContainText("059 55 01 88");
+  await expect(renamed).toContainText("Opens a new room in spring.");
+  await expect(renamed.getByRole("link", { name: "noor@driftwood.test" })).toHaveCount(0);
+
+  // Put away after a question that says what it means; they then show only under All, last.
+  await renamed.getByRole("button", { name: "Put away" }).click();
+  const away = page.getByRole("region", { name: 'Put "Driftwood Galleries" away?' });
+  await expect(away).toContainText(
+    "They leave the advertisers with nothing booked and show only under All. What aired for them stays in the reports.",
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "advertiser-away-light");
+  await away.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(away).toHaveCount(0);
+  await renamed.getByRole("button", { name: "Put away" }).click();
+  await away.getByRole("button", { name: "Put them away" }).click();
+  await expect(renamed.getByText("Put away", { exact: true })).toBeVisible();
+  await expect(renamed.getByRole("button", { name: "Bring back" })).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveText(/^Advertisers\s*8$/);
+  await page.goto(`${list}?show=idle`);
+  await expect(advertiserNames(page)).toHaveText(["Seaside Minigolf", "Petal and Stem"]);
+  await page.goto(`${list}?show=all`);
+  await expect(advertiserNames(page)).toHaveCount(10);
+  await expect(advertiserNames(page).nth(8)).toHaveText("Driftwood Galleries");
+  await expect(advertiserNames(page).nth(9)).toHaveText("Harbour Lights Hotel");
+
+  // Brought back, they are among who has nothing booked again.
+  await advertiserNames(page).nth(8).click();
+  await renamed.getByRole("button", { name: "Bring back" }).click();
+  const back = page.getByRole("region", { name: 'Bring "Driftwood Galleries" back?' });
+  await expect(back).toContainText("They stand among the organisation's advertisers again");
+  await back.getByRole("button", { name: "Bring them back" }).click();
+  await expect(renamed.getByRole("button", { name: "Put away" })).toBeVisible();
+  await expect(renamed.getByText("Put away", { exact: true })).toHaveCount(1);
+  await page.goto(`${list}?show=idle`);
+  await expect(advertiserNames(page)).toHaveText(["Seaside Minigolf", "Driftwood Galleries", "Petal and Stem"]);
+
+  // A client with something booked: what another sector does is said before it is saved, and
+  // what putting them away does not do.
+  await page.goto(list);
+  await advertiserNames(page).filter({ hasText: "Crumb and Crust" }).click();
+  const bakery = page.getByRole("region", { name: "Crumb and Crust", exact: true });
+  await bakery.getByRole("button", { name: "Change" }).click();
+  const theirs = page.getByRole("form", { name: "Change Crumb and Crust" });
+  await expect(theirs).not.toContainText("Another sector plans");
+  await field(theirs, "Sector").selectOption({ label: "Florists" });
+  await expect(theirs).toContainText(
+    "Another sector plans their 2 campaigns again at every station: which spots share a break with theirs follows the sector.",
+  );
+  await theirs.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(bakery).toContainText("Bakeries · 2 running · 1 over · 1 spot");
+  await bakery.getByRole("button", { name: "Put away" }).click();
+  await expect(page.getByRole("region", { name: 'Put "Crumb and Crust" away?' })).toContainText(
+    "Nothing changes on air: their 2 campaigns that run or are to come play on.",
+  );
+  await page.getByRole("button", { name: "Leave it as it is" }).click();
+
+  // The new client stays put away, so the lists read as they did.
+  await page.goto(`${list}?show=idle`);
+  await advertiserNames(page).filter({ hasText: "Driftwood Galleries" }).click();
+  await renamed.getByRole("button", { name: "Put away" }).click();
+  await away.getByRole("button", { name: "Put them away" }).click();
+  await expect(renamed.getByRole("button", { name: "Bring back" })).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveText(/^Advertisers\s*8$/);
+});
+
 test("ads: who has no part in the ads has the breaks, and no campaigns to read", async ({ page }) => {
   await adsAreBooked(page);
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
@@ -2878,6 +3049,10 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await expect(page.getByText(/Wheelhouse Cycles|Crumb and Crust|Tidewater Books|Mila Claes|059 55/)).toHaveCount(0);
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers/adv_00000000000000000000000000`);
   await expect(page.getByText("Advertisers are not yours to see")).toBeVisible();
+  // Nor is adding one: the address of the form says the same, and shows no form.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers/new`);
+  await expect(page.getByText("Advertisers are not yours to see")).toBeVisible();
+  await expect(page.getByRole("form")).toHaveCount(0);
   await page.getByRole("link", { name: "Open the breaks" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads`);
   await expect(breaksOfDay(page)).toBeVisible();
@@ -4197,11 +4372,11 @@ test("bulletins: how each feed stands, a source read when asked, and a bulletin 
 
   // Nothing is sent without a file. A file that is chosen is sent as it is, and is the newest from then on.
   const sending = sendingIn(page);
-  const field = sending.getByLabel("Audio file for News");
+  const audio = sending.getByLabel("Audio file for News");
   await sending.getByRole("button", { name: "Send it in" }).click();
   await expect(sending.getByRole("alert")).toHaveText("Choose the audio file to send in.");
   const eleven = fileOf("news of eleven.mp3", "audio/mpeg", "audio: the news of eleven");
-  await field.setInputFiles(eleven);
+  await audio.setInputFiles(eleven);
   await expect(sending.getByRole("alert")).toHaveCount(0);
   await sending.getByRole("button", { name: "Send it in" }).click();
   await expect(sending.getByText("It is in, and the feed's newest bulletin from now on.")).toBeVisible();
@@ -4212,21 +4387,21 @@ test("bulletins: how each feed stands, a source read when asked, and a bulletin 
   await expect(page.getByRole("region", { name: "The newest bulletin" })).toContainText("news of eleven.mp3");
   await expect(news).toContainText(`The next airing has its bulletin: the one that came in at ${hh}:5`);
   // The form let go of the file: sending again asks for one.
-  await expect(field).toHaveValue("");
+  await expect(audio).toHaveValue("");
   await page.setViewportSize({ width: 1440, height: 2000 });
   await shot(page, "bulletins-news-light");
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The very file again is not news. What holds no audio is refused in the API's own words.
-  await field.setInputFiles(eleven);
+  await audio.setInputFiles(eleven);
   await sending.getByRole("button", { name: "Send it in" }).click();
   await expect(sending.getByText("The feed has this very file already, so nothing changed.")).toBeVisible();
   await expect(rowsOf(page, "What came in for News")).toHaveCount(2);
-  await field.setInputFiles(fileOf("news.html", "text/html", "<html><body>The news</body></html>"));
+  await audio.setInputFiles(fileOf("news.html", "text/html", "<html><body>The news</body></html>"));
   await expect(sending.getByText("The feed has this very file already")).toHaveCount(0);
   await sending.getByRole("button", { name: "Send it in" }).click();
   await expect(sending.getByRole("alert")).toHaveText("The file holds no audio that Tinbox can play.");
-  await field.setInputFiles(fileOf("empty.mp3", "audio/mpeg", ""));
+  await audio.setInputFiles(fileOf("empty.mp3", "audio/mpeg", ""));
   await sending.getByRole("button", { name: "Send it in" }).click();
   await expect(sending.getByRole("alert")).toHaveText("This file is empty.");
   await expect(rowsOf(page, "What came in for News")).toHaveCount(2);
@@ -4269,9 +4444,6 @@ test("bulletins: who does not edit them reads how the feeds stand, and sends not
   await page.goto(`/o/${scene.org.slug}/s/dune/bulletins?feed=fed_00000000000000000000000000`);
   await expect(theFeed(page, "News")).toBeVisible();
 });
-
-/** A field by its whole label: "Name" is not "Name to sign in with". */
-const field = (within: Locator, label: string) => within.getByLabel(label, { exact: true });
 
 test("bulletins: a feed is made with where its bulletins come from, changed, put away and brought back, by who programmes the station", async ({
   page,
