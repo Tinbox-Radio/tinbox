@@ -366,6 +366,18 @@
   `airTimeMs`) and its `audio` with how the file is coded (`format`, read from the stored
   analysis; null for a measurement that does not say). Reading needs `library.view` (a role at
   any station), changing `library.edit`.
+- An item's audio is sent in with `PUT items/:itemId/audio?cues=keep|measure` (the raw bytes,
+  name in `x-file-name`, 1 GB at most; `services/item-audio.ts`): measured and stored like any
+  file of the library (`takeFile`), then the item plays it. A file without audio or with nothing
+  to hear is refused (`not_audio`) and not stored; the file the item plays already changes
+  nothing (`changed: false`). Cue points follow `cuesForFile`: kept as an analysis keeps them,
+  or the file's own with `cues=measure`. A body sent as a file is read with `saveBody` and
+  `sentName` (`upload.ts`), for bulletins too.
+- An item whose time on air changes, or that is put away or brought back, is followed by what
+  the stations planned with it (`followItem`, `services/item-follow.ts`, in the transaction of
+  the change): its campaigns are planned again, the hours to come that play it take its length
+  (`syncItemEntries`) and so do the breaks that hold it or that it opens or closes. Hours that
+  have started stay. A new way to change an item's length or standing must call it too.
 - A station's programming lives under `/api/orgs/:orgId/stations/:stationId`: `clocks`, `feeds`,
   `break-types`, `day-templates`, `week`, `special-days`, `rules` (`routes/programming.ts`) and
   `schedule` (`routes/schedule.ts`: read days, `generate`, `hours/:id/regenerate`,

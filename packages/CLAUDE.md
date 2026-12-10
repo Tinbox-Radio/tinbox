@@ -169,7 +169,9 @@ Rules of the library as pure functions, shared by the API, the worker and later 
   A new fault needs a line in `FILE_FAULTS`, in `noFaultsCounted()` and a test at its limit.
 - `playbackGainDb(loudness, target)`: the gain to the station's loudness target, never past the
   true-peak ceiling. `cuesAfterAnalysis(item, cues)`: analysed cue points fill an item that has
-  none and never replace imported or hand-set ones. `pathKey(path)`: one spelling for a Windows path.
+  none and never replace imported or hand-set ones; `cuesForFile(item, cues, "keep" | "measure")`
+  is the rule for a file a person gives an item (`measure`: the file's own, whatever was set).
+  `pathKey(path)`: one spelling for a Windows path.
 
 ## media
 

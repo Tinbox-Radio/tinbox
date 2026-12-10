@@ -103,6 +103,9 @@ export const ItemQuery = z.strictObject({
   offset: z.coerce.number().int().min(0).max(10_000_000).default(0),
 });
 
+/** How an item's cue points follow the file it is given (`cuesForFile` of @tinbox/library). */
+export const ItemAudioQuery = z.strictObject({ cues: z.enum(["keep", "measure"]).default("keep") });
+
 export const NewCategory = z.strictObject({ name: LibraryName, parentId: idOf("category").nullable().default(null) });
 export const CategoryPatch = z.strictObject({
   name: LibraryName.optional(),

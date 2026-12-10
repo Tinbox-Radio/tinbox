@@ -44,3 +44,38 @@ export function cuesAfterAnalysis(current: ItemCues, analysed: AnalysedCues | nu
     next.cueSource === current.cueSource;
   return unchanged ? null : next;
 }
+
+/** What happens to an item's cue points when it is given a file. */
+export type CuesForFile =
+  /** The rule of an analysis: what a person or an import set stays, the rest follows the file. */
+  | "keep"
+  /** The file's own: whatever the item had was made for another recording. */
+  | "measure";
+
+/**
+ * An item's cue points once it plays the file that was analysed. `keep` is `cuesAfterAnalysis`.
+ * `measure` takes where the file's audio starts and ends and where the next item should start;
+ * the intro and outro marks go, because nothing says where they lie in this recording.
+ *
+ * Returns `null` when nothing changes.
+ */
+export function cuesForFile(current: ItemCues, analysed: AnalysedCues | null, how: CuesForFile): ItemCues | null {
+  if (how === "keep") return cuesAfterAnalysis(current, analysed);
+  if (analysed === null) return null;
+  const unchanged =
+    current.cueInMs === analysed.inMs &&
+    current.introMs === null &&
+    current.outroMs === null &&
+    current.segueMs === analysed.segueMs &&
+    current.cueOutMs === analysed.outMs &&
+    current.cueSource === "analysis";
+  if (unchanged) return null;
+  return {
+    cueInMs: analysed.inMs,
+    introMs: null,
+    outroMs: null,
+    segueMs: analysed.segueMs,
+    cueOutMs: analysed.outMs,
+    cueSource: "analysis",
+  };
+}
