@@ -25,6 +25,8 @@ export interface TestDatabase {
   db: Db;
   /** Connection string of the restricted login role. */
   url: string;
+  /** Connection string of the superuser to this database: for what only the schema's owner does. */
+  ownerUrl: string;
   /** Runs SQL as the superuser, past row-level security: for arranging and checking tests only. */
   admin(text: string, values?: unknown[]): Promise<Record<string, unknown>[]>;
   /** Closes connections and drops the database. Call in afterAll. */
@@ -127,6 +129,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   return {
     db,
     url,
+    ownerUrl: withDatabase(adminUrl(), name),
     async admin(text, values) {
       const result = await adminClient.query<Record<string, unknown>>(text, values);
       return result.rows;

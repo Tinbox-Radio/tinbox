@@ -1,6 +1,6 @@
 /**
- * The browser tests' server: the built web app and the real API behind one address, on a test
- * database, with a small organisation to look at (`src/testing/scene.ts`). Mail is kept in
+ * The browser tests' server: the real API, which hands out the built web app at its own address
+ * as it does when deployed, on a test database, with a small organisation to look at (`src/testing/scene.ts`). Mail is kept in
  * memory, and the API's clock stands still until a test moves it.
  *
  * `/__test/...` lets a test do what a person cannot: read a mail, read the API's clock, let time
@@ -11,7 +11,7 @@
  * this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
-import { join, normalize, sep } from "node:path";
+import { join } from "node:path";
 import {
   addAds,
   addBreakSetup,
@@ -42,13 +42,10 @@ import {
 
 const port = Number(process.env["TINBOX_E2E_PORT"] ?? "4173");
 const origin = `http://127.0.0.1:${port}`;
-const dist = join(import.meta.dir, "..", "dist");
-const index = Bun.file(join(dist, "index.html"));
-if (!(await index.exists())) {
-  throw new Error("The web app is not built: run `bun run --filter @tinbox/web build` first.");
-}
-
-const app = await createTestApp({ publicUrl: origin });
+// The API hands the built app out itself, as it does wherever Tinbox is deployed: the browser
+// tests then also see what a browser is allowed to load on a page (the API's headers). It
+// refuses to start when the app is not built.
+const app = await createTestApp({ publicUrl: origin, webDist: join(import.meta.dir, "..", "dist") });
 const scene = await makeScene(app);
 await look(app);
 /** The stream and the UPS of the first station, once a test has asked for them. */
@@ -234,26 +231,13 @@ async function control(request: Request, url: URL): Promise<Response> {
   return json({ error: "no such test path" }, 404);
 }
 
-/** A file of the built app, or the app's one page for every address that is a screen. */
-async function page(pathname: string): Promise<Response> {
-  // Built files carry a dot in their name; an address without one is a screen of the app.
-  if (!/\.[a-z0-9]+$/i.test(pathname)) {
-    return new Response(index, { headers: { "content-type": "text/html; charset=utf-8" } });
-  }
-  const wanted = normalize(join(dist, decodeURIComponent(pathname)));
-  const file = wanted.startsWith(dist + sep) ? Bun.file(wanted) : null;
-  if (file === null || !(await file.exists())) return new Response("Not found", { status: 404 });
-  return new Response(file);
-}
-
 const server = Bun.serve({
   port,
   hostname: "127.0.0.1",
   fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/")) return app.app.fetch(request);
     if (url.pathname.startsWith("/__test/")) return control(request, url);
-    return page(url.pathname);
+    return app.app.fetch(request);
   },
 });
 process.stdout.write(`the web app and its API are at ${origin}\n`);

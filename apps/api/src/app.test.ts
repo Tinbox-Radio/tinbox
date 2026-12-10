@@ -48,7 +48,9 @@ describe("api", () => {
   test("replies carry the standard security headers", async () => {
     const res = await api.app.request("/health");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    // No page of Tinbox is shown inside another page, not even one of its own.
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   });
 
   test("what a box asks for needs a box's token; a stranger learns nothing more", async () => {

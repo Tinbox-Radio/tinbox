@@ -22,6 +22,7 @@ import { loadDrivers } from "./drivers.ts";
 import { memoryMailer, type Mail } from "./mailer.ts";
 import { provisionOrg } from "./services/provision.ts";
 import type { WatchDeps } from "./watch.ts";
+import { createWebPages } from "./web-pages.ts";
 
 export const TEST_PUBLIC_URL = "https://app.tinbox.test";
 export const TEST_PASSWORD = "correct horse battery";
@@ -175,6 +176,10 @@ export interface TestAppOptions {
    * needs to say: sign-in refuses a browser that comes from anywhere else.
    */
   publicUrl?: string;
+  /** The folder of the built web app, for a test that has the API hand it out as when deployed. */
+  webDist?: string;
+  /** Which commit the API says it is at `/health`, as a built image does. */
+  revision?: string;
 }
 
 export async function createTestApp(settings: TestAppOptions = {}): Promise<TestApp> {
@@ -216,6 +221,8 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
     onError: (error: unknown) => {
       errors.push(error);
     },
+    ...(settings.webDist === undefined ? {} : { pages: await createWebPages(settings.webDist) }),
+    ...(settings.revision === undefined ? {} : { revision: settings.revision }),
   };
   const app = createApp(deps);
 

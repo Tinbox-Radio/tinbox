@@ -56,9 +56,21 @@ async function clockStandsAt(page: Page, reply: { ok(): boolean; json(): Promise
 const happens = async (page: Page, what: string): Promise<Date> =>
   clockStandsAt(page, await page.request.post(`/__test/${what}`));
 
+/**
+ * What breaks on a page: an error of the app's own, and anything the browser refused to load
+ * or run because the API's policy for its pages forbids it (`serve.ts` hands the app out as the
+ * deployed API does), which a browser only writes to its console.
+ */
+function watchForBreaks(page: Page): void {
+  page.on("pageerror", (error) => broken.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("Content Security Policy")) broken.push(message.text());
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   broken = [];
-  page.on("pageerror", (error) => broken.push(error.message));
+  watchForBreaks(page);
   await clockStandsAt(page, await page.request.get("/__test/now"));
 });
 
@@ -5634,7 +5646,7 @@ test("settings: the organisation's people: somebody is invited and joins, is giv
   const origin = new URL(link).origin;
   const herContext = await browser.newContext();
   const herPage = await herContext.newPage();
-  herPage.on("pageerror", (error) => broken.push(error.message));
+  watchForBreaks(herPage);
   await herPage.clock.setFixedTime(await clockStandsAt(page, await page.request.get("/__test/now")));
   await herPage.goto(firstLink);
   await expect(heading(herPage, "This invitation no longer works")).toBeVisible();

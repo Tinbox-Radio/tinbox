@@ -18,6 +18,16 @@ const Config = z.object({
   TINBOX_SECRET_KEY: z.string().min(1),
   /** Where uploads wait while they are measured; the system's temporary folder when not set. */
   TINBOX_SCRATCH: z.string().min(1).optional(),
+  /**
+   * The folder of the built web app (`apps/web/dist`), which the API then hands out at its own
+   * address: set wherever Tinbox is deployed. Not set in development, where Vite serves it.
+   */
+  TINBOX_WEB_DIST: z.string().min(1).optional(),
+  /** Which commit this build is; the image sets it, and `/health` repeats it. */
+  TINBOX_REVISION: z
+    .string()
+    .regex(/^[\w.-]{1,64}$/)
+    .optional(),
 });
 
 export type Config = z.infer<typeof Config>;

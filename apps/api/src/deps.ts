@@ -5,6 +5,7 @@ import type { Auth } from "./auth.ts";
 import type { BoxTokens } from "./box-auth.ts";
 import type { Drivers } from "./drivers.ts";
 import type { Mailer } from "./mailer.ts";
+import type { WebPages } from "./web-pages.ts";
 
 /**
  * Everything the API needs from outside. Tests pass a test database, an in-memory mailer, a
@@ -30,4 +31,14 @@ export interface AppDeps {
   drivers: Drivers;
   /** Told about every error that becomes a 500. */
   onError: (error: unknown) => void;
+  /**
+   * The built web app, where the API hands it out itself (`createWebPages`): wherever Tinbox is
+   * deployed. Without it every address outside the API's own is "not found".
+   */
+  pages?: WebPages;
+  /**
+   * Which commit runs, where a build says so (the image does): `/health` repeats it, so that a
+   * release can see that it is the one answering.
+   */
+  revision?: string;
 }
