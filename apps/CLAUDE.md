@@ -732,6 +732,22 @@
   scratch folder) with no I/O
   at import; tests call `app.request()`. `src/server.ts` is the only file that listens. It needs
   `TINBOX_MEDIA_ROOT`, `TINBOX_SECRET_KEY` and the analyser (`.env.example`).
+- The web app behind the API's own address (`src/web-pages.ts`, `deps.pages`): wherever
+  Tinbox is deployed, the API hands out the built app itself (`TINBOX_WEB_DIST`, which the
+  image sets), because people, the session cookie and the check of where a request comes from
+  know one address. Everything that is not the API's own (`isPagePath`: not `/api`, `/box`,
+  `/health`) is the app's: an address with a file's ending is that file or a 404, every other
+  one the app's page, whose router reads the address. Files under `/assets/` carry a hash in
+  their name and are kept by a browser for good; the page is asked for anew each time, so a
+  release shows at the next visit. Nothing outside the folder is handed out, however the
+  address spells it and wherever a link inside it leads. Every answer says what a browser may
+  load on a page (`CONTENT_SECURITY_POLICY` of `app.ts`: only what comes from Tinbox's own
+  address, no script written into a page) and that no site may frame it. A new thing a page
+  loads from elsewhere needs a line there; the browser tests run through the same handler
+  (`e2e/serve.ts`) and fail on anything the policy blocks. Development is unchanged: Vite
+  serves the app and passes `/api` on.
+- `/health` answers `{ ok: true }`, and which commit runs where a build says so
+  (`TINBOX_REVISION`, set by the image): a release reads it to see that it is the one answering.
 - Paths: `/api/auth/*` (Better Auth: sign-in, sessions, password reset), `/api/me`,
   `/api/orgs/:orgId/...` (everything of one organisation; `.../library` is its library),
   `/api/invitations/:token`, and `/box/v1` for boxes (`BOX_API_PREFIX`).
@@ -1100,6 +1116,12 @@
   and a direct way to the public internet, and writes only what it heard: the alert is the
   watch's. `streams-end-to-end.test.ts` runs the real listener and the real analyser against a
   stream server it starts itself: sound, silence, a pulled encoder.
+- `scripts/loops.ts` is what a deployment runs beside the API: the watch
+  (`apps/api/scripts/watch.ts`), the feed reader and the stream listener as three programs in
+  one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,
+  gives them eight seconds and ends what is left; when one ends by itself, however it ends,
+  it stops the others and ends with an error, so that whatever runs the container starts all
+  of it again and never a set with one loop missing.
 - The audio ingest (`src/ingest.ts`), run by hand with
   `scripts/ingest-folder.ts`. It walks a folder, and for every file that a live item names in
   `source_path`: hashes it, runs the analyser unless today's analysis is stored, copies it into the

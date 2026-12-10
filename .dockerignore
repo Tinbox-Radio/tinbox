@@ -1,0 +1,18 @@
+# What an image is not built from. Everything else of the repository is the build's context.
+.git
+.github
+**/node_modules
+**/dist
+/target
+**/.tsbuild
+**/*.tsbuildinfo
+.env
+**/.env
+**/.env.*
+!**/.env.example
+coverage
+apps/web/e2e/shots
+apps/web/e2e/results
+infra
+box/image
+**/.DS_Store

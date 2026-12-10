@@ -26,6 +26,27 @@ import { scheduleRoutes } from "./routes/schedule.ts";
 import { stationAdsRoutes } from "./routes/station-ads.ts";
 
 /**
+ * What a browser may load and do on a page of Tinbox: only what comes from Tinbox's own
+ * address. The web app is built with its scripts, styles and fonts as files of its own, so
+ * nothing written into a page (a title, a name) can run as a script. Styles set from the app's
+ * own code are allowed: the menus and dialogs place themselves that way.
+ */
+export const CONTENT_SECURITY_POLICY = {
+  defaultSrc: ["'self'"],
+  scriptSrc: ["'self'"],
+  styleSrc: ["'self'", "'unsafe-inline'"],
+  imgSrc: ["'self'", "data:", "blob:"],
+  mediaSrc: ["'self'", "blob:"],
+  // The build writes its smallest font files into the style sheet itself (`data:`).
+  fontSrc: ["'self'", "data:"],
+  connectSrc: ["'self'"],
+  objectSrc: ["'none'"],
+  baseUri: ["'self'"],
+  formAction: ["'self'"],
+  frameAncestors: ["'none'"],
+};
+
+/**
  * The API as a plain Hono app with no I/O at import time, so tests call app.request() directly.
  * server.ts is the only file that listens.
  *
@@ -37,14 +58,15 @@ import { stationAdsRoutes } from "./routes/station-ads.ts";
  *   schedule, breaks, bulletins, playout, boxes, alerts, what it plays now, what it played and
  *   who changed what
  * - `/box/v1/...`: what the playout boxes themselves call (packages/contract)
+ * - every other address: the web app's files and its page, where `deps.pages` hands them out
  */
 export function createApp(deps: AppDeps) {
   const app = new Hono()
-    .use(secureHeaders())
+    .use(secureHeaders({ contentSecurityPolicy: CONTENT_SECURITY_POLICY, xFrameOptions: "DENY" }))
     // A form posted from another site is refused. JSON from another site never gets this far:
     // the browser asks first (CORS), and this API allows no other origin.
     .use("/api/*", csrf({ origin: new URL(deps.publicUrl).origin }))
-    .get("/health", (c) => c.json({ ok: true }))
+    .get("/health", (c) => c.json(deps.revision === undefined ? { ok: true } : { ok: true, revision: deps.revision }))
     .on(["GET", "POST"], `${AUTH_BASE_PATH}/*`, (c) => deps.auth.handler(c.req.raw))
     .route("/api/invitations", invitationRoutes(deps))
     .route("/api/me", meRoutes(deps))
@@ -67,7 +89,12 @@ export function createApp(deps: AppDeps) {
     .route("/api/orgs/:orgId", orgRoutes(deps))
     .route(BOX_API_PREFIX, boxRoutes(deps));
 
-  app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found." } } satisfies ErrorBody, 404));
+  // Everything that is not the API's own is the web app's, where the API hands that out: one
+  // of its files, or its page for an address that is a screen (the app's router reads it).
+  app.notFound(async (c) => {
+    const page = deps.pages === undefined ? null : await deps.pages(c.req.raw);
+    return page ?? c.json({ error: { code: "not_found", message: "Not found." } } satisfies ErrorBody, 404);
+  });
 
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();

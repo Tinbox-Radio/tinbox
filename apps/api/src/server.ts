@@ -11,6 +11,7 @@ import { createBoxTokens } from "./box-auth.ts";
 import { readConfig } from "./config.ts";
 import { loadDrivers } from "./drivers.ts";
 import { consoleMailer } from "./mailer.ts";
+import { createWebPages } from "./web-pages.ts";
 
 const config = readConfig(process.env);
 // A bulletin sent in is measured before it is kept, so the API cannot run without the analyser.
@@ -46,6 +47,8 @@ const app = createApp({
   boxTokens: await createBoxTokens(config.TINBOX_SECRET_KEY),
   drivers: await loadDrivers(),
   onError: (error) => console.error(error),
+  ...(config.TINBOX_WEB_DIST === undefined ? {} : { pages: await createWebPages(config.TINBOX_WEB_DIST) }),
+  ...(config.TINBOX_REVISION === undefined ? {} : { revision: config.TINBOX_REVISION }),
 });
 
 const server = Bun.serve({ port: config.PORT, fetch: app.fetch });

@@ -112,6 +112,16 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   order things were written in, and it is read newest first within one organisation
   (`audit_log_org_id_idx`) or for one thing (`audit_log_entity_idx`).
 - `db.withSystem(reason, ...)` sees every organisation. Reasons are a closed list in `client.ts`.
+- Two roles reach a deployed database. The owner runs the migrations and owns the tables, so
+  row-level security does not apply to it: nothing but a release connects as it. The services
+  log in as a role the release makes itself (`ensureLoginRole` of `src/login-role.ts`, run by
+  `scripts/release.ts` after the migrations): a member of `tinbox_app` that may `SET ROLE
+  tinbox_system` and nothing more. It is made with SQL and not through a cloud's console or
+  API, where a new role is one of the provider's administrators. Its name and password are
+  those of the `DATABASE_URL` the services are started with, so the two cannot differ; the
+  password reaches the server only as its SCRAM verifier (`scramVerifier`), never in a
+  statement. `release.ts` is safe to repeat and ends by logging in as the role and running
+  `verifyRole()`.
 - The `auth_*` tables (users, sessions, password hashes) carry only the system policy
   (`systemOnlyPolicies()`): a request can never read them. Better Auth reaches them through
   `db.systemHandle("sign-in")`. A request sees an `auth_user` only if that user is a member of its
