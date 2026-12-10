@@ -11,7 +11,7 @@
   anyone), `/` (leads to the organisation looked at last), `/o/$org` (its stations) and
   `/o/$org/s/$station/<screen>`. `$org` and `$station` are slugs. A station's screens are listed
   in `src/app/pages.ts`; the sidebar offers a screen only once it is there, and only to who holds
-  the permission it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
+  one of the permissions it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
 - A station's alerts (`src/routes/alerts.tsx`): `.../alerts` is what is open, with "I have seen
   it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time
   (the two are `Tabs`, as every screen with pages of its own);
@@ -20,8 +20,8 @@
 - A station's devices (`src/routes/devices.tsx`, `.../devices`): its boxes with what they
   measure about themselves, the public streams as they were last heard and the studio devices
   with what the box read, for anyone who sees the station; changing them belongs to the
-  settings (boxes are there; streams and devices come next), which a station without a box
-  points to for who may add one. The screen holds no limit: a box's light is the worst open alert about it
+  settings (boxes and streams are there; studio devices come next), which a station without a box
+  or without a stream points to for who may add one. The screen holds no limit: a box's light is the worst open alert about it
   (`standingOf`; unknown when the watch is late), a stream's and a device's are the API's
   `state`, a reading carries the driver's level, and each thing links to the alerts about it
   (`alertsAbout` by the alert's `subject`). Its words are in `src/lib/system-words.ts`; sizes
@@ -136,7 +136,11 @@
   Ads pages are constants of `ads.tsx` (`CAMPAIGN`, `ADVERTISER`), so that the pages can
   link to each other without importing each other.
 - A station's settings (`src/routes/settings.tsx`, `.../settings`, in the menu only for who
-  holds `boxes.manage`; everybody else is told so and led to the devices). Its first page is
+  holds `boxes.manage` or `monitoring.manage`; everybody else is told so and led to the
+  devices). The settings have pages (`Tabs`): the boxes, `.../settings/streams` and
+  `.../settings/alerts`. A page is a file of its own (`settings-streams.tsx`,
+  `settings-alerts.tsx`) inside `SettingsScreen`, which names the permission the page needs
+  and shows the page, or that the settings are an admin's. Its first page is
   the boxes: add one, rename it, say which one is on air, give a new code, take its access
   away. The API decides what a change does; the words around it are in
   `src/lib/box-words.ts`: where a box stands between being made and playing (`setupWords`),
@@ -151,6 +155,19 @@
   says so instead of the code, which is how the person at the machine knows it worked, and a
   code that ran out or was replaced is not shown as if it were good. The command to type on
   the machine names this site's own address (`enrolCommand(window.location.origin)`).
+  The streams page adds a public stream by its address, changes its name or address, has it
+  listened to now and ends the listening (after being asked). The API judges an address; the
+  screen says before sending what shows without asking (`src/lib/stream-words.ts`: no name, no
+  http(s), a name and password in it), and puts the API's own words under the field
+  (`issueWords(error, "url")`: where an address lies only the API knows) until something
+  else is typed. A stream that was just added or got another address is listened to at once,
+  so that whoever typed the address sees whether it works; a stream's state is said in the
+  Devices screen's words (`streamWords`). The alerts page is who is told: one choice per
+  person who can see the station (not told, errors, warnings and errors), saved together
+  (`src/lib/recipient-words.ts`). While nobody is chosen the API tells the organisation's
+  owners and the station's admins, so the form starts from who is told as things stand
+  (`choicesOf`), says so (`defaultWords`), and says that choosing nobody gives the choice
+  back to them (`savingWords`): nobody told at all cannot be.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -175,7 +192,9 @@
 - Browser tests: `bun run e2e` builds the app and runs `e2e/*.e2e.ts` with Playwright in
   Chromium against `e2e/serve.ts`: the built app and the real API behind one address, on a test
   database. `/__test/...` there lets a test read a mail, let the box fall silent, give the first
-  station a stream and a UPS (`studio`), cut its power (`power?is=out|back`), have a machine
+  station a stream and a UPS (`studio`), cut its power (`power?is=out|back`), say what every
+  stream sounds like to who listens next (`stream?is=sound|silent|down`, eleven seconds
+  later: a stream is not listened to twice within ten), have a machine
   enrol with a code read off the settings (`enrol?code=`, `machineEnrols` of the scene), or
   have its box play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass

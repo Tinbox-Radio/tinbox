@@ -4,8 +4,8 @@
  * memory, and the API's clock stands still until a test moves it.
  *
  * `/__test/...` lets a test do what a person cannot: read a mail, read the API's clock, let time
- * pass, have a box play an hour, have a machine enrol with a code. Those paths exist in this file
- * only; nothing that is deployed has them.
+ * pass, have a box play an hour, have a machine enrol with a code, say what the streams sound
+ * like. Those paths exist in this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
@@ -22,6 +22,7 @@ import {
   mailGoesOut,
   makeScene,
   streamIsHeard,
+  streamsSound,
   studioRunsFor,
   type Ads,
   type Programme,
@@ -129,6 +130,15 @@ async function control(request: Request, url: URL): Promise<Response> {
   if (what === "POST /__test/enrol") {
     // A machine at a station is given the code a person read off the settings.
     return json({ enrolled: await machineEnrols(app, url.searchParams.get("code") ?? "") });
+  }
+  if (what === "POST /__test/stream") {
+    // What every stream sounds like to who listens from here on. Eleven seconds pass first: a
+    // stream is not listened to twice within ten.
+    const is = url.searchParams.get("is");
+    if (is !== "sound" && is !== "silent" && is !== "down") return json({ error: "is: sound, silent or down" }, 400);
+    app.advance(11 * 1000);
+    streamsSound(app, is);
+    return told();
   }
   if (what === "POST /__test/invite") {
     // What an owner does on the screen for members, which is still to be built.

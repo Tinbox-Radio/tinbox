@@ -2150,6 +2150,233 @@ test("settings: a box is renamed, given a new code, put on air and shut out, eac
   await expect(things(page, "Boxes")).toContainText("Studio rack");
 });
 
+/** The pages the settings are made of. */
+const settingsPages = (page: Page) => page.getByRole("navigation", { name: "The pages of Settings" });
+/** A station's streams as its settings list them, one item each. */
+const streamsSetUp = (page: Page) => page.getByRole("list", { name: "The station's streams" }).getByRole("listitem");
+const streamSetUp = (page: Page, name: string) =>
+  page.getByRole("list", { name: "The station's streams" }).getByRole("listitem", { name, exact: true });
+
+test("settings: a stream is added by its address and listened to at once, changed, and let go after being asked", async ({
+  page,
+}) => {
+  // The settings have pages; the boxes are the first of them.
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(settingsPages(page).getByRole("link")).toHaveText(["Boxes", "Streams", "Who is told"]);
+  await expect(settingsPages(page).getByRole("link", { name: "Boxes" })).toHaveAttribute("aria-current", "page");
+  await settingsPages(page).getByRole("link", { name: "Streams" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/settings/streams`);
+  await expect(heading(page, "Streams")).toBeVisible();
+  await expect(settingsPages(page).getByRole("link", { name: "Streams" })).toHaveAttribute("aria-current", "page");
+  await expect(settingsPages(page).getByRole("link", { name: "Boxes" })).not.toHaveAttribute("aria-current", "page");
+  await expect(menu(page).getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
+
+  // The station's stream was last listened to hours ago, which says nothing of now. Listened to
+  // when asked, it is heard; asked again at once, Tinbox says to wait.
+  const list = page.getByRole("region", { name: "Streams" });
+  await expect(list).toContainText("1 stream");
+  await expect(streamsSetUp(page)).toHaveCount(1);
+  const main = streamSetUp(page, "Radio Dune 128");
+  await expect(main).toContainText("https://stream.radiodune.test/live.mp3");
+  await expect(main.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(main).toContainText("Tinbox has not listened to it lately, so nothing can be said of it now.");
+  await main.getByRole("button", { name: "Listen now" }).click();
+  await expect(main.getByText("Sound", { exact: true })).toBeVisible();
+  await expect(main).not.toContainText("Tinbox has not listened to it lately");
+  await expect(main).toContainText("MP3, 98 kbps, 44.1 kHz, stereo");
+  await main.getByRole("button", { name: "Listen now" }).click();
+  await expect(main.getByText("The stream was listened to a moment ago. Try again in a few seconds.")).toBeVisible();
+
+  // A stream needs a name and an address a player can open; what is neither is not sent.
+  const adding = page.getByRole("region", { name: "Add a stream" });
+  await adding.getByRole("button", { name: "Add the stream" }).click();
+  await expect(adding.getByText("Give the stream a name.")).toBeVisible();
+  await expect(adding.getByText("Give the address a player opens to hear the stream.")).toBeVisible();
+  await adding.getByLabel("Name").fill("Radio Dune 64");
+  await adding.getByLabel("Address").fill("stream.radiodune.test/64.mp3");
+  await expect(adding.getByText("An address starts with http:// or https://.")).toBeVisible();
+  // Where an address lies only the API knows: it says so of the address it was sent.
+  await adding.getByLabel("Address").fill("http://192.168.1.20:8000/64.mp3");
+  await adding.getByRole("button", { name: "Add the stream" }).click();
+  await expect(adding.getByText("This address is not on the public internet.")).toBeVisible();
+  await expect(streamsSetUp(page)).toHaveCount(1);
+  await adding.getByLabel("Address").fill("https://stream.radiodune.test/64.mp3");
+  await expect(adding.getByText("This address is not on the public internet.")).toHaveCount(0);
+
+  // Added, and listened to at once: whoever typed the address sees whether it works. This one does not.
+  await happens(page, "stream?is=down");
+  await adding.getByRole("button", { name: "Add the stream" }).click();
+  const low = streamSetUp(page, "Radio Dune 64");
+  await expect(low.getByText("Down", { exact: true })).toBeVisible();
+  await expect(low).toContainText("https://stream.radiodune.test/64.mp3");
+  await expect(low).toContainText("The stream's server says there is no stream at this address.");
+  await expect(low).toContainText("Wrong since");
+  await expect(list).toContainText("2 streams · 1 is not well");
+  await expect(adding.getByLabel("Name")).toHaveValue("");
+  await expect(adding.getByLabel("Address")).toHaveValue("");
+  await expect(main.getByText("Sound", { exact: true })).toBeVisible();
+  await shot(page, "settings-streams-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "settings-streams-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(low).toBeVisible();
+  await noOverflow(page);
+  await shot(page, "settings-streams-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Up but without sound, and then as it should be.
+  await happens(page, "stream?is=silent");
+  await low.getByRole("button", { name: "Listen now" }).click();
+  await expect(low.getByText("Silent", { exact: true })).toBeVisible();
+  await expect(low).not.toContainText("there is no stream at this address");
+  await happens(page, "stream?is=sound");
+  await low.getByRole("button", { name: "Listen now" }).click();
+  await expect(low.getByText("Sound", { exact: true })).toBeVisible();
+  await expect(low).not.toContainText("Wrong since");
+  await expect(list).not.toContainText("not well");
+
+  // Changed: one thing is open at a time, and what the API refuses is said where it belongs.
+  await low.getByRole("button", { name: "Change" }).click();
+  await expect(low.getByRole("button", { name: "Listen now" })).toHaveCount(0);
+  const name = page.getByLabel("Name of Radio Dune 64");
+  const address = page.getByLabel("Address of Radio Dune 64");
+  await expect(name).toHaveValue("Radio Dune 64");
+  await expect(address).toHaveValue("https://stream.radiodune.test/64.mp3");
+  await name.fill("Radio Dune 128");
+  await low.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(low.getByText("Another stream of this station has this name.")).toBeVisible();
+  await name.fill("Radio Dune low");
+  await expect(low.getByText("Another stream of this station has this name.")).toHaveCount(0);
+  await address.fill("https://dj:secret@stream.radiodune.test/low.mp3");
+  await low.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(low.getByText("Leave the name and password out: a public stream has none.")).toBeVisible();
+  await address.fill("http://10.0.0.7/low.mp3");
+  await low.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(low.getByText("This address is not on the public internet.")).toBeVisible();
+  await shot(page, "settings-streams-change-light");
+  // Another address is another stream to the ear: it is listened to at once, however lately the old one was.
+  await address.fill("https://stream.radiodune.test/low.mp3");
+  await low.getByRole("button", { name: "Save", exact: true }).click();
+  const renamed = streamSetUp(page, "Radio Dune low");
+  await expect(renamed).toContainText("https://stream.radiodune.test/low.mp3");
+  await expect(renamed.getByText("Sound", { exact: true })).toBeVisible();
+  await expect(streamSetUp(page, "Radio Dune 64")).toHaveCount(0);
+  await expect(page.getByLabel("Name of Radio Dune 64")).toHaveCount(0);
+  await expect(renamed.getByRole("button", { name: "Listen now" })).toBeVisible();
+
+  // Let go, after being asked what that means.
+  await renamed.getByRole("button", { name: "Stop listening" }).click();
+  const forStop = page.getByRole("region", { name: "Stop listening to Radio Dune low?" });
+  await expect(forStop).toContainText("it leaves the Devices screen");
+  await forStop.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(forStop).toHaveCount(0);
+  await expect(streamsSetUp(page)).toHaveCount(2);
+  await renamed.getByRole("button", { name: "Stop listening" }).click();
+  await forStop.getByRole("button", { name: "Stop listening" }).click();
+  await expect(streamsSetUp(page)).toHaveCount(1);
+  await expect(list).toContainText("1 stream");
+  await expect(list).not.toContainText("streams");
+
+  // The Devices screen tells the same story.
+  await menu(page).getByRole("link", { name: "Devices", exact: true }).click();
+  await expect(heading(page, "Devices")).toBeVisible();
+  await expect(things(page, "Streams")).toHaveCount(1);
+  await expect(things(page, "Streams")).toContainText("Radio Dune 128");
+  await expect(things(page, "Streams").getByText("Sound", { exact: true })).toBeVisible();
+
+  // A station that is not listened to leads who may change that from its devices to this page,
+  // which says what listening is for.
+  await page.goto(`/o/${scene.org.slug}/s/polder/devices`);
+  await page.getByRole("link", { name: "Add a stream" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/settings/streams`);
+  await expect(heading(page, "Streams")).toBeVisible();
+  await expect(page.getByText("No stream is listened to")).toBeVisible();
+  await expect(page.getByRole("list", { name: "The station's streams" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Add a stream" })).toBeVisible();
+  await shot(page, "settings-streams-empty-light");
+});
+
+/** Who can be told about a station's alerts, one item each, and one person's choice. */
+const whoCanBeTold = (page: Page) => page.getByRole("list", { name: "Who can be told" }).getByRole("listitem");
+const told = (page: Page, who: string, what: "Not told" | "Errors" | "Warnings and errors") =>
+  page
+    .getByRole("radiogroup", { name: `What ${who} is told`, exact: true })
+    .getByRole("radio", { name: what, exact: true });
+
+test("settings: who is told about a station's alerts is chosen person by person, and given back to its owners and admins", async ({
+  page,
+}) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
+  await signIn(page, scene.owner, scene.password);
+  await settingsPages(page).getByRole("link", { name: "Who is told" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/settings/alerts`);
+  await expect(heading(page, "Who is told")).toBeVisible();
+  await expect(settingsPages(page).getByRole("link", { name: "Who is told" })).toHaveAttribute("aria-current", "page");
+
+  // Nobody is chosen: the owners and admins hear of everything, and the page says who that is.
+  const panel = page.getByRole("region", { name: "Who is told" });
+  const byDefault = "Nobody is chosen for this station, so the organisation's owners and the station's admins hear of";
+  await expect(panel).toContainText("1 person is told");
+  await expect(panel).toContainText("Tinbox mails these people when an alert at Radio Dune opens");
+  await expect(panel).toContainText(byDefault);
+  await expect(panel).toContainText("That is owner now.");
+  await expect(whoCanBeTold(page)).toHaveCount(2);
+  await expect(told(page, "owner", "Warnings and errors")).toHaveAttribute("aria-checked", "true");
+  await expect(told(page, "viewer", "Not told")).toHaveAttribute("aria-checked", "true");
+  await expect(panel.getByRole("button", { name: "Leave it to the owners and admins" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Undo the changes" })).toHaveCount(0);
+
+  // A choice is a change until it is saved, and can be undone.
+  await told(page, "viewer", "Errors").click();
+  await expect(told(page, "viewer", "Errors")).toHaveAttribute("aria-checked", "true");
+  await panel.getByRole("button", { name: "Undo the changes" }).click();
+  await expect(told(page, "viewer", "Not told")).toHaveAttribute("aria-checked", "true");
+  await expect(panel.getByRole("button", { name: "Undo the changes" })).toHaveCount(0);
+  await told(page, "viewer", "Errors").click();
+  await shot(page, "settings-alerts-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "settings-alerts-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.mouse.move(0, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(told(page, "viewer", "Errors")).toBeVisible();
+  await noOverflow(page);
+  await shot(page, "settings-alerts-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Saved: both are chosen from now on, which a reload shows too.
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(panel).toContainText("2 people are told");
+  await expect(panel).not.toContainText(byDefault);
+  await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await shot(page, "settings-alerts-chosen-light");
+  await page.reload();
+  await expect(panel).toContainText("2 people are told");
+  await expect(told(page, "owner", "Warnings and errors")).toHaveAttribute("aria-checked", "true");
+  await expect(told(page, "viewer", "Errors")).toHaveAttribute("aria-checked", "true");
+  await expect(panel.getByText("Saved.", { exact: true })).toHaveCount(0);
+
+  // Nobody told at all cannot be: the page says what choosing nobody means before it is saved.
+  await told(page, "owner", "Not told").click();
+  await told(page, "viewer", "Not told").click();
+  await expect(panel).toContainText("With nobody chosen, the organisation's owners and the station's admins are told");
+  await panel.getByRole("button", { name: "Undo the changes" }).click();
+  await expect(panel).not.toContainText("With nobody chosen");
+  await expect(told(page, "viewer", "Errors")).toHaveAttribute("aria-checked", "true");
+
+  // Given back: the owners and admins again, whoever they are.
+  await panel.getByRole("button", { name: "Leave it to the owners and admins" }).click();
+  await expect(panel).toContainText(byDefault);
+  await expect(panel).toContainText("1 person is told");
+  await expect(told(page, "owner", "Warnings and errors")).toHaveAttribute("aria-checked", "true");
+  await expect(told(page, "viewer", "Not told")).toHaveAttribute("aria-checked", "true");
+  await expect(panel.getByRole("button", { name: "Leave it to the owners and admins" })).toHaveCount(0);
+});
+
 test("settings: who is no admin of a station has no settings there", async ({ page }) => {
   await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
   await signIn(page, scene.viewer, viewerPassword);
@@ -2162,6 +2389,18 @@ test("settings: who is no admin of a station has no settings there", async ({ pa
   await page.getByRole("link", { name: "Open the devices" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/devices`);
   await expect(heading(page, "Devices")).toBeVisible();
+
+  // Nor do the other pages of the settings show them anything, by whatever address.
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings/streams`);
+  await expect(heading(page, "Streams")).toBeVisible();
+  await expect(page.getByText("The settings are an admin's")).toBeVisible();
+  await expect(settingsPages(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Add a stream" })).toHaveCount(0);
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings/alerts`);
+  await expect(heading(page, "Who is told")).toBeVisible();
+  await expect(page.getByText("The settings are an admin's")).toBeVisible();
+  await expect(settingsPages(page)).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Who can be told" })).toHaveCount(0);
 });
 
 test("nothing became a 500", async ({ request }) => {

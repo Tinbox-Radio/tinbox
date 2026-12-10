@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, createRoute } from "@tanstack/react-router";
-import { Alert, Badge, Button, EmptyState, FormField, Mono, Panel } from "@tinbox/ui";
+import { Alert, Badge, Button, EmptyState, FormField, Mono, Panel, Tab, Tabs } from "@tinbox/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Station } from "../api/orgs.ts";
 import { changeBox, makeBox, newBoxCode, revokeBox, type Box, type BoxWithCode } from "../api/system.ts";
@@ -17,6 +17,7 @@ import {
   listedBoxes,
   nameProblem,
   setupWords,
+  type Asked,
   type BoxAct,
   type CodedBox,
 } from "../lib/box-words.ts";
@@ -31,13 +32,17 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
 /**
  * A station's settings.
  *
- *   .../settings     its boxes: add one and get the code that enrols a machine as it, rename
- *                    it, say which one is on air, give a new code, take its access away
+ *   .../settings           its boxes: add one and get the code that enrols a machine as it,
+ *                          rename it, say which one is on air, give a new code, take its
+ *                          access away
+ *   .../settings/streams   the public streams Tinbox listens to (`settings-streams.tsx`)
+ *   .../settings/alerts    who is told about the station's alerts (`settings-alerts.tsx`)
  *
- * For who holds `boxes.manage` at the station; everybody else sees how the boxes fare on the
- * Devices screen. The API decides what a change does; the screen asks before each change that
- * the station counts on (`src/lib/box-words.ts`). A code is in the answer that made it and
- * nowhere after, so the screen shows it until it is put away and keeps it nowhere else.
+ * Each page is for who holds what it needs at the station (`boxes.manage`,
+ * `monitoring.manage`); everybody else sees how things fare on the Devices screen. The API
+ * decides what a change does; a page asks before each change that the station counts on. A
+ * box's code is in the answer that made it and nowhere after, so the screen shows it until it
+ * is put away and keeps it nowhere else.
  */
 export const settingsRoute = createRoute({
   getParentRoute: () => stationRoute,
@@ -53,33 +58,80 @@ export const settingsBoxesRoute = createRoute({
 
 /** Who holds this at a station sets up its boxes. */
 export const MANAGE_BOXES = "boxes.manage";
+/** Who holds this at a station says what Tinbox watches there, and who hears of it. */
+export const MANAGE_MONITORING = "monitoring.manage";
 
-/** Where a station's settings are. */
+/** Where a station's settings are, page by page. */
 export const SETTINGS = "/o/$org/s/$station/settings";
+export const SETTINGS_STREAMS = "/o/$org/s/$station/settings/streams";
+export const SETTINGS_ALERTS = "/o/$org/s/$station/settings/alerts";
 
-/** A code that was just made, for as long as the screen shows it, with its box as it was then. */
-interface Given {
-  box: CodedBox;
-  code: string;
+/** The first page stays the open one only at its own address: every other page lies below it. */
+const ITSELF = { exact: true } as const;
+
+/** The pages of the settings a person has, side by side. One page alone is no row of pages. */
+function SettingsPages({ station }: { station: Station }) {
+  const params = stationRoute.useParams();
+  const boxes = station.permissions.includes(MANAGE_BOXES);
+  const watching = station.permissions.includes(MANAGE_MONITORING);
+  if (!boxes || !watching) return null;
+  return (
+    <Tabs aria-label="The pages of Settings">
+      <Tab asChild>
+        <Link to={SETTINGS} params={params} activeOptions={ITSELF}>
+          Boxes
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={SETTINGS_STREAMS} params={params}>
+          Streams
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={SETTINGS_ALERTS} params={params}>
+          Who is told
+        </Link>
+      </Tab>
+    </Tabs>
+  );
 }
 
-const givenOf = (made: BoxWithCode): Given => ({ box: made.box, code: made.code });
+/** The way back to the settings' first page, as a step of the trail. */
+export function SettingsStep() {
+  const params = stationRoute.useParams();
+  return (
+    <Link to={SETTINGS} params={params}>
+      Settings
+    </Link>
+  );
+}
 
-function BoxesScreen() {
-  const api = useApi();
-  const home = useOrgHome();
+/**
+ * A page of the settings: the frame around it, the row of pages, and the page itself for who
+ * holds what it needs. Everybody else is told whose it is and led to the devices.
+ */
+export function SettingsScreen({
+  needs,
+  page,
+  children,
+}: {
+  needs: string;
+  /** The page's own name in the trail; none for the first page. */
+  page?: string;
+  children: (station: Station) => ReactNode;
+}) {
   const station = useStation();
   const params = stationRoute.useParams();
-  const now = useNow(30_000);
-  const [given, setGiven] = useState<Given | null>(null);
-  const may = station?.permissions.includes(MANAGE_BOXES) ?? false;
-  const asked = useQuery({ ...boxesQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null && may });
   if (station === null) return <NotFound />;
-
-  const boxes = asked.data;
+  const steps = page === undefined ? ["Settings"] : [<SettingsStep key="settings" />, page];
   return (
-    <StationScreen station={station} steps={["Settings"]}>
-      {!may ? (
+    <StationScreen station={station} steps={steps}>
+      {station.permissions.includes(needs) ? (
+        <>
+          <SettingsPages station={station} />
+          {children(station)}
+        </>
+      ) : (
         <Panel>
           <EmptyState
             title="The settings are an admin's"
@@ -91,65 +143,86 @@ function BoxesScreen() {
               </Button>
             }
           >
-            Setting up a station's boxes is for its admins. How the boxes fare shows to everybody at the station, on the
-            Devices screen.
+            Setting up what a station runs on is for its admins. How its boxes, streams and devices fare shows to
+            everybody at the station, on the Devices screen.
           </EmptyState>
         </Panel>
-      ) : boxes === undefined ? (
-        asked.isError ? (
-          <Alert tone="error" title={errorWords(asked.error)} />
-        ) : (
-          <p className="m-0 text-text-muted">Reading the boxes…</p>
-        )
-      ) : (
-        <>
-          {asked.isError && (
-            <Alert tone="warning" title="The boxes could not be read just now">
-              What shows here may have changed since. {errorWords(asked.error)}
-            </Alert>
-          )}
-          {given !== null && (
-            <CodeGiven
-              given={given}
-              standing={codeStanding(
-                given.box,
-                boxes.find((box) => box.id === given.box.id),
-              )}
-              timeZone={station.timezone}
-              now={now}
-              onDone={() => setGiven(null)}
-            />
-          )}
-          <Panel
-            title="Boxes"
-            actions={
-              boxes.length === 0 ? null : <span className="text-label text-text-muted">{boxesWords(boxes)}</span>
-            }
-            padded={false}
-            aria-label="Boxes"
-          >
-            {boxes.length === 0 ? (
-              <EmptyState title="No box yet">
-                A box is the machine at the station that plays what is planned here, also when the line is down. Add one
-                below, then enrol the machine with the code it gets.
-              </EmptyState>
-            ) : (
-              <ul className="m-0 flex list-none flex-col p-0" aria-label="The station's boxes">
-                {listedBoxes(boxes).map((box) => (
-                  <BoxEntry key={box.id} station={station} box={box} boxes={boxes} now={now} onCode={setGiven} />
-                ))}
-              </ul>
-            )}
-          </Panel>
-          <AddBox station={station} boxes={boxes} onCode={setGiven} />
-        </>
       )}
     </StationScreen>
   );
 }
 
-/** After a change to a station's boxes, everything read about the station is asked again. */
-function useStationChanged(station: Station): () => Promise<void> {
+/** A code that was just made, for as long as the screen shows it, with its box as it was then. */
+interface Given {
+  box: CodedBox;
+  code: string;
+}
+
+const givenOf = (made: BoxWithCode): Given => ({ box: made.box, code: made.code });
+
+function BoxesScreen() {
+  return <SettingsScreen needs={MANAGE_BOXES}>{(station) => <Boxes station={station} />}</SettingsScreen>;
+}
+
+function Boxes({ station }: { station: Station }) {
+  const api = useApi();
+  const home = useOrgHome();
+  const now = useNow(30_000);
+  const [given, setGiven] = useState<Given | null>(null);
+  const asked = useQuery(boxesQuery(api, home.org.id, station.id));
+  const boxes = asked.data;
+  if (boxes === undefined) {
+    return asked.isError ? (
+      <Alert tone="error" title={errorWords(asked.error)} />
+    ) : (
+      <p className="m-0 text-text-muted">Reading the boxes…</p>
+    );
+  }
+  return (
+    <>
+      {asked.isError && (
+        <Alert tone="warning" title="The boxes could not be read just now">
+          What shows here may have changed since. {errorWords(asked.error)}
+        </Alert>
+      )}
+      {given !== null && (
+        <CodeGiven
+          given={given}
+          standing={codeStanding(
+            given.box,
+            boxes.find((box) => box.id === given.box.id),
+          )}
+          timeZone={station.timezone}
+          now={now}
+          onDone={() => setGiven(null)}
+        />
+      )}
+      <Panel
+        title="Boxes"
+        actions={boxes.length === 0 ? null : <span className="text-label text-text-muted">{boxesWords(boxes)}</span>}
+        padded={false}
+        aria-label="Boxes"
+      >
+        {boxes.length === 0 ? (
+          <EmptyState title="No box yet">
+            A box is the machine at the station that plays what is planned here, also when the line is down. Add one
+            below, then enrol the machine with the code it gets.
+          </EmptyState>
+        ) : (
+          <ul className="m-0 flex list-none flex-col p-0" aria-label="The station's boxes">
+            {listedBoxes(boxes).map((box) => (
+              <BoxEntry key={box.id} station={station} box={box} boxes={boxes} now={now} onCode={setGiven} />
+            ))}
+          </ul>
+        )}
+      </Panel>
+      <AddBox station={station} boxes={boxes} onCode={setGiven} />
+    </>
+  );
+}
+
+/** After a change to a station's settings, everything read about the station is asked again. */
+export function useStationChanged(station: Station): () => Promise<void> {
   const home = useOrgHome();
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: stationKey(home.org.id, station.id) });
@@ -221,11 +294,11 @@ function CodeGiven({
   );
 }
 
-function Facts({ children }: { children: ReactNode }) {
+export function Facts({ children }: { children: ReactNode }) {
   return <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1">{children}</dl>;
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
       <dt className="text-text-secondary">{label}</dt>
@@ -335,14 +408,14 @@ function BoxEntry({
   );
 }
 
-/** What is asked before a change the station counts on. */
-function Ask({
+/** What is asked before a change the station counts on, inside the entry of what it changes. */
+export function Ask({
   asked,
   busy,
   onYes,
   onNo,
 }: {
-  asked: ReturnType<typeof askWords>;
+  asked: Asked;
   busy: boolean;
   onYes: () => void;
   onNo: () => void;

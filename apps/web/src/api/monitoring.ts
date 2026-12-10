@@ -99,3 +99,40 @@ export const readAlert = (
 /** "I have seen it." The alert stays open until it is over; the first to say so is kept. */
 export const acknowledgeAlert = (api: Api, orgId: string, stationId: string, alertId: string): Promise<Alert> =>
   api.send("POST", `${alertsOf(orgId, stationId)}/${encodeURIComponent(alertId)}/acknowledge`, undefined, Alert);
+
+/** Someone who can see the station. */
+export const Person = z.object({ userId: z.string(), name: z.string() });
+export type Person = z.infer<typeof Person>;
+
+/** Someone who hears of the station's alerts, with the mildest one they hear of. */
+export const Recipient = Person.extend({ minSeverity: Severity });
+export type Recipient = z.infer<typeof Recipient>;
+
+export const Recipients = z.object({
+  /** The people chosen for the station. Empty: nobody is chosen, and `told` are who is told instead. */
+  recipients: z.array(Recipient),
+  /** Who is told as things stand: the chosen ones, or the organisation's owners and the station's admins. */
+  told: z.array(Recipient),
+  /** Everyone who can be chosen: who can see the station. */
+  candidates: z.array(Person),
+});
+export type Recipients = z.infer<typeof Recipients>;
+
+const recipientsOf = (orgId: string, stationId: string): string =>
+  `/api/orgs/${orgId}/stations/${stationId}/monitoring/recipients`;
+
+/** Who hears of a station's alerts, and who could. */
+export const readRecipients = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  options?: CallOptions,
+): Promise<Recipients> => api.get(recipientsOf(orgId, stationId), Recipients, options);
+
+/** Says who hears of a station's alerts from now on: the whole list. An empty one leaves it to the owners and admins. */
+export const writeRecipients = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  recipients: readonly { userId: string; minSeverity: Severity }[],
+): Promise<Recipients> => api.send("PUT", recipientsOf(orgId, stationId), { recipients }, Recipients);

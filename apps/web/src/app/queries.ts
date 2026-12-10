@@ -3,7 +3,7 @@ import { readAdsBook, readBreaks, readBreaksFrom } from "../api/ads.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readInvitation } from "../api/invitations.ts";
 import { readAudioCheck, readCategories, readItem, readItems, type ItemsAsked } from "../api/library.ts";
-import { readAlert, readAlertHistory, readMonitoring } from "../api/monitoring.ts";
+import { readAlert, readAlertHistory, readMonitoring, readRecipients } from "../api/monitoring.ts";
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readProgramme } from "../api/programme.ts";
@@ -101,6 +101,13 @@ export const monitoringQuery = (api: Api, orgId: string, stationId: string) =>
     queryKey: [...stationKey(orgId, stationId), "monitoring"] as const,
     queryFn: ({ signal }) => readMonitoring(api, orgId, stationId, { signal }),
     refetchInterval: LIVE_EVERY_MS,
+  });
+
+/** Who hears of the station's alerts, and who could: asked when its page opens and after a change. */
+export const recipientsQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "recipients"] as const,
+    queryFn: ({ signal }) => readRecipients(api, orgId, stationId, { signal }),
   });
 
 /** The alerts that are over, a page at a time, the newest first. */
