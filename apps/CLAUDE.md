@@ -77,7 +77,7 @@
   when the hour is generated (an item without audio, a slot with nothing to pick, a feed or
   break without length), and `clockNotes` says so, with a hole before a fixed start (half a
   minute or more) and places that end before the hour does. A clock's figures count within
-  the hour. Without `clock` the first clock that plays in the week opens (`chosenClock`). The
+  the hour. Without `clock` the first clock that is not put away opens (`chosenClock`). The
   week's table joins the hours a clock plays in a row (`weekTable`); a day none of the week
   names is still listed.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
