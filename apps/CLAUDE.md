@@ -98,6 +98,21 @@
   nothing to judge say why and lead to days that have something (`nothingJudgedWords`:
   nothing ever aired, before the log starts, after its newest play); a report that stopped
   looking says where (`stoppedWords`).
+- Looking something up in the log (`src/routes/log-search.tsx`,
+  `.../log/search?q=&item=&days=&page=`), the Log's third page: every time a title, an
+  artist, a code or a bulletin aired at the station, the newest first, fifty at a time, for
+  anyone who sees the station (`logSearchQuery`, the API's `log/search`). The address says
+  what is looked for (`searchAskedOf`, `searchAddressOf`, `logSearchAsked` of
+  `src/lib/log-search-words.ts`): words (asked a moment after the last key, `useTyped`), one
+  item of the library by its id (`item`: only its plays; an item's page leads here with
+  "When it aired"), and the days it is kept to (`days`: 7, 30 or 365 that end today, else
+  all the log has). Without words and without an item nothing is asked. The API finds and
+  counts; the page says how often it aired and from when to when (`foundWords`), lists the
+  plays with the cells the Plays page has (`PlayCells` of `log.tsx`), each with its day and
+  time leading to its hour of the log (`foundRows`; `logPlaces` of `log-words.ts`, which the
+  quality page uses too), and says why nothing shows, with the way on (`nothingFoundWords`:
+  nothing aired, an item that never aired or that the library does not have, words beside an
+  item that do not fit it, a page past the last; within days the way leads to all the log).
 - Changing an entry of an hour (`src/routes/schedule.tsx`, `src/lib/entry-change-words.ts`),
   for who holds `programming.edit`, in an hour that has not started; nobody else is shown a
   button. An item's row has "Replace" and a "More" menu (`Menu` of Grid) with "Move", "Lock" /
@@ -643,7 +658,8 @@
   cannot ask the box to play that hour again), and one more comes after `reports`, for the gap
   the outage leaves, and one for what the quality page makes of it (it holds no count of the
   bulletins that are missing: the silent hour has the weather only when the bulletins tests
-  ran before); the ads tests come after the on-air ones, because
+  ran before); the search test reads that first hour too, before the ads tests give the
+  station more spots; the ads tests come after the on-air ones, because
   from `ads` on every screen of the station's hours shows spots. A date a test reads on a
   screen is told from the story's today (`dayPlus`, `dateSaid`), never written out: the story
   starts on whichever Monday comes next. The tests share one organisation and run in order. Each screen is kept as a picture

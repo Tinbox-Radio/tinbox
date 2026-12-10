@@ -14,6 +14,7 @@ import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
 import { inviteRoute } from "./routes/invite.tsx";
 import { libraryItemRoute, libraryItemsRoute, libraryNewRoute, libraryRoute } from "./routes/library.tsx";
 import { logQualityRoute } from "./routes/log-quality.tsx";
+import { logSearchRoute } from "./routes/log-search.tsx";
 import { logDayRoute, logRoute } from "./routes/log.tsx";
 import { onAirRoute } from "./routes/on-air.tsx";
 import { homeRoute, orgRoute } from "./routes/org.tsx";
@@ -52,7 +53,7 @@ const routeTree = rootRoute.addChildren([
         stationIndexRoute,
         onAirRoute,
         scheduleRoute,
-        logRoute.addChildren([logDayRoute, logQualityRoute]),
+        logRoute.addChildren([logDayRoute, logQualityRoute, logSearchRoute]),
         clocksRoute.addChildren([clocksListRoute, clocksNewRoute, clocksWeekRoute]),
         libraryRoute.addChildren([libraryItemsRoute, libraryNewRoute, libraryItemRoute]),
         rulesRoute,

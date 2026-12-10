@@ -132,6 +132,8 @@ export const libraryNewRoute = createRoute({
 const LIBRARY = "/o/$org/s/$station/library";
 const ITEM = "/o/$org/s/$station/library/$itemId";
 const NEW_ITEM = "/o/$org/s/$station/library/new";
+/** The Log's Search page, which lists every time one item aired at the station. */
+const LOG_SEARCH = "/o/$org/s/$station/log/search";
 
 function ItemsScreen() {
   const api = useApi();
@@ -602,6 +604,13 @@ function OneItem() {
           <span className="flex flex-wrap items-center justify-end gap-2">
             {item.archived && <Badge>Put away</Badge>}
             <Badge>{kindWords(item.kind)}</Badge>
+            {open === null && (
+              <Button asChild size="sm">
+                <Link to={LOG_SEARCH} params={{ org: params.org, station: params.station }} search={{ item: item.id }}>
+                  When it aired
+                </Link>
+              </Button>
+            )}
             {edits && open === null && (
               <>
                 <Button size="sm" onClick={() => start("change")}>

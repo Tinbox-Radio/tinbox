@@ -43,7 +43,7 @@ import {
   writeRecipients,
 } from "./monitoring.ts";
 import { changeFeed, makeFeed, readFeeds } from "./feeds.ts";
-import { readLog, readQuality } from "./log.ts";
+import { readLog, readQuality, searchLog } from "./log.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
@@ -313,7 +313,15 @@ import {
   unlockAsked,
   withItem,
 } from "../lib/placement-words.ts";
-import { wallClock } from "../lib/clock.ts";
+import { clockTime, wallClock } from "../lib/clock.ts";
+import {
+  foundRows,
+  foundWords,
+  itemSaid,
+  logSearchAsked,
+  nothingFoundWords,
+  type SearchAsked,
+} from "../lib/log-search-words.ts";
 import {
   chosenLogHour,
   daySaid,
@@ -2377,6 +2385,104 @@ describe("the web app and the API", () => {
     const bare = await readQuality(owner, scene.orgId, polder.id, from, 7);
     expect([bare.log, bare.covered]).toEqual([null, null]);
     expect(nothingJudgedWords(bare, today)?.title).toBe("Nothing has been on air yet");
+  });
+
+  test("looking something up in a station's log: every time a title, an artist or a bulletin aired, and why nothing shows", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    if (programme === null) throw new Error("the box has played an hour");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const second = 1000;
+    const minute = 60 * second;
+    const zone = dune.timezone;
+    const { hourStartsAt } = programme;
+    const now = app.now();
+    const today = todayAt(now, zone);
+    const at = (intoHourMs: number): string => new Date(hourStartsAt + intoHourMs).toISOString();
+    const time = (intoHourMs: number): string => wallClock(new Date(hourStartsAt + intoHourMs), zone).time;
+    const plain: SearchAsked = { q: "", item: null, days: null, page: 1 };
+    const find = (asked: Partial<SearchAsked>, as = owner, station = dune) =>
+      searchLog(as, scene.orgId, station.id, logSearchAsked({ ...plain, ...asked }, today));
+
+    // Words from the artist and the title together find the song, with when it aired.
+    const found = await find({ q: "Breakwaters low" });
+    expect([found.q, found.words, found.item, found.from, found.to, found.timeZone, found.now]).toEqual([
+      "Breakwaters low",
+      ["breakwaters", "low"],
+      null,
+      null,
+      null,
+      zone,
+      now.toISOString(),
+    ]);
+    const aired = at(3 * minute + 50 * second);
+    expect([found.total, found.first, found.newest]).toEqual([1, aired, aired]);
+    expect(foundWords(found, plain)).toEqual({
+      title: "1 play",
+      text: `It aired on ${dayWords(today)} at ${clockTime(new Date(aired), zone)}.`,
+    });
+    const [row] = foundRows(found);
+    if (!row) throw new Error("the song is in the log");
+    expect([row.day, row.time, row.log.day, playTitle(row.play), artistWords(row.play.artists)]).toEqual([
+      dayWords(today),
+      time(3 * minute + 50 * second),
+      today,
+      "Low Tide",
+      "The Breakwaters",
+    ]);
+    // The hour it leads to is the hour of the log the box played.
+    const open = logHours(await readLog(owner, scene.orgId, dune.id, today)).find((hour) => hour.plays.length > 0);
+    expect(row.log.hour).toBe(open?.key ?? "");
+
+    // A bulletin goes by its feed's name; a jingle that has the word is found beside it, the newest first.
+    const news = await find({ q: "news", days: 7 });
+    expect([news.from, news.to]).toEqual([dayFrom(today, -6), today]);
+    expect(foundRows(news).map((line) => [line.time, playTitle(line.play), line.play.kind])).toEqual([
+      [time(10 * second), "News", "bulletin"],
+      [time(5 * second), "News intro", "item"],
+    ]);
+    expect(foundWords(news, { days: 7 })).toEqual({
+      title: "2 plays in the last 7 days",
+      text: `The first on ${dayWords(today)} at ${clockTime(new Date(at(5 * second)), zone)}, the newest on ${dayWords(today)} at ${clockTime(new Date(at(10 * second)), zone)}.`,
+    });
+
+    // One item by its id is named, and has its own plays alone.
+    const itemId = row.play.itemId;
+    if (itemId === null) throw new Error("a song is an item of the library");
+    const one = await find({ item: itemId });
+    expect(one.item).toEqual({
+      id: itemId,
+      kind: "song",
+      title: "Low Tide",
+      artists: ["The Breakwaters"],
+      archived: false,
+    });
+    expect(one.item === null ? null : itemSaid(one.item)).toBe("Low Tide by The Breakwaters");
+    expect(one.plays).toEqual(found.plays);
+    const beside = await find({ item: itemId, q: "regulars" });
+    expect(nothingFoundWords(beside, { ...plain, item: itemId, q: "regulars" })).toMatchObject({
+      title: "Nothing like that aired",
+      go: { label: "Look for the words alone" },
+    });
+
+    // What never aired says so, and a page past the last one leads back.
+    const never = await find({ q: "zeppelin", days: 30 });
+    expect([never.total, never.first, never.newest, never.plays]).toEqual([0, null, null, []]);
+    expect(nothingFoundWords(never, { ...plain, q: "zeppelin", days: 30 })).toMatchObject({
+      title: "Nothing like that aired in the last 30 days",
+      go: { label: "Look in all the log" },
+    });
+    const past = await find({ q: "news", page: 3 });
+    expect([past.total, past.plays]).toEqual([2, []]);
+    expect(nothingFoundWords(past, { ...plain, q: "news", page: 3 }).title).toBe("There is no such page");
+
+    // Anyone who sees the station looks things up in its log, and nobody at a station they have no role at.
+    expect((await find({ q: "news" }, viewer)).plays).toEqual((await find({ q: "news" })).plays);
+    expect((await failure(find({ q: "news" }, viewer, polder))).status).toBe(404);
+    expect((await find({ q: "news" }, owner, polder)).total).toBe(0);
+    expect((await failure(find({})))?.status).toBe(400);
   });
 
   // From here on Radio Dune has clients and campaigns: every screen of its hours shows spots.

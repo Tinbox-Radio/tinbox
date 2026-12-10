@@ -2416,7 +2416,7 @@ const twoDigits = (hour: number): string => String(hour).padStart(2, "0");
 /** What the open hour of the log says there is to look at. */
 const logNotes = (page: Page) =>
   logHour(page).getByRole("list", { name: "To look at in this hour" }).getByRole("listitem");
-/** The pages of the Log, side by side: the plays of a day, and how the station sounded. */
+/** The pages of the Log, side by side: the plays of a day, how the station sounded, and looking something up. */
 const logPages = (page: Page) => page.getByRole("navigation", { name: "The pages of the Log" });
 /** The quality report: its figures, its days one by one, and everything that happened in them. */
 const qualityFigures = (page: Page) => page.getByRole("region", { name: "The days in figures" });
@@ -2669,6 +2669,159 @@ test("log: how the station sounded over the last days: what the log has of them,
   await expect(page.getByText("Nothing has been on air yet")).toBeVisible();
   await expect(page.getByText("The report fills by itself once a box is on air at the station")).toBeVisible();
   await expect(qualityFigures(page)).toHaveCount(0);
+});
+
+/** What a search of the log found, and its plays, the newest first. */
+const whatWasFound = (page: Page) => page.getByRole("region", { name: "What was found" });
+const foundPlays = (page: Page) => whatWasFound(page).locator("tbody").getByRole("row");
+const inWhichDays = (page: Page, days: "All the log" | "7 days" | "30 days" | "A year") =>
+  page.getByRole("radio", { name: days, exact: true });
+
+test("log: a title, an artist or a bulletin is looked up: every time it aired, each leading to its hour of the log and to its item", async ({
+  page,
+}) => {
+  const played = inBrussels(await programmeIsMade(page));
+  const hh = played.hh;
+  const today = fullDaySaid(played.day);
+  const searching = `/o/${scene.org.slug}/s/dune/log/search`;
+  await page.goto(`/o/${scene.org.slug}/s/dune/log`);
+  // The log names no client: anyone who sees the station looks things up in it.
+  await signIn(page, scene.viewer, viewerPassword);
+  await logPages(page).getByRole("link", { name: "Search" }).click();
+  await expect(page).toHaveURL(searching);
+  await expect(heading(page, "Search")).toBeVisible();
+  await expect(logPages(page).getByRole("link", { name: "Search" })).toHaveAttribute("aria-current", "page");
+  await expect(logPages(page).getByRole("link", { name: "Plays" })).not.toHaveAttribute("aria-current");
+  await expect(menu(page).getByRole("link", { name: "Log" })).toHaveAttribute("aria-current", "page");
+  // Nothing is looked for yet, so nothing is asked.
+  await expect(page.getByText("Look something up in the log")).toBeVisible();
+  await expect(whatWasFound(page)).toHaveCount(0);
+  await expect(inWhichDays(page, "All the log")).toHaveAttribute("aria-checked", "true");
+
+  // Typing asks, a moment after the last key: words of the artist and of the title together.
+  const words = search(page.getByRole("main"), "Search the log");
+  await words.fill("breakwaters low");
+  await expect(foundPlays(page)).toHaveCount(1);
+  await expect(page).toHaveURL(/[?&]q=breakwaters(\+|%20)low$/);
+  await expect(whatWasFound(page).getByText("1 play", { exact: true })).toBeVisible();
+  await expect(whatWasFound(page)).toContainText(`It aired on ${today} at ${hh}:03.`);
+  const song = foundPlays(page).first();
+  await expect(song).toContainText(today);
+  await expect(song).toContainText(`${hh}:03:50`);
+  await expect(song).toContainText("Low Tide");
+  await expect(song).toContainText("The Breakwaters");
+  await expect(song).toContainText("3:58");
+  await expect(whatWasFound(page).getByText("1–1 of 1")).toBeVisible();
+  // The address says what is looked for: a reload asks the same.
+  await page.reload();
+  await expect(words).toHaveValue("breakwaters low");
+  await expect(foundPlays(page)).toHaveCount(1);
+
+  // A bulletin goes by its feed's name, and the jingle that has the word stands beside it, the newest first.
+  await words.fill("news");
+  await expect(foundPlays(page)).toHaveCount(2);
+  await expect(whatWasFound(page).getByText("2 plays", { exact: true })).toBeVisible();
+  await expect(whatWasFound(page)).toContainText(
+    `The first on ${today} at ${hh}:00, the newest on ${today} at ${hh}:00.`,
+  );
+  const bulletin = foundPlays(page).first();
+  await expect(bulletin).toContainText(`${hh}:00:10`);
+  await expect(bulletin).toContainText("2:52");
+  // A bulletin is no item of the library: only its time leads somewhere.
+  await expect(bulletin.getByRole("link")).toHaveCount(1);
+  await expect(foundPlays(page).last()).toContainText(`${hh}:00:05`);
+  await expect(foundPlays(page).last().getByRole("link", { name: "News intro" })).toBeVisible();
+
+  // The days it is kept to are in the address and in what is said.
+  await inWhichDays(page, "7 days").click();
+  await expect(page).toHaveURL(`${searching}?q=news&days=7`);
+  await expect(whatWasFound(page).getByText("2 plays in the last 7 days", { exact: true })).toBeVisible();
+  // What never aired says so, and leads from the days to all the log.
+  await words.fill("zeppelin");
+  await expect(whatWasFound(page).getByText("Nothing like that aired in the last 7 days")).toBeVisible();
+  await expect(foundPlays(page)).toHaveCount(0);
+  await whatWasFound(page).getByRole("link", { name: "Look in all the log" }).click();
+  await expect(page).toHaveURL(`${searching}?q=zeppelin`);
+  await expect(whatWasFound(page).getByText("Nothing like that aired", { exact: true })).toBeVisible();
+  await expect(whatWasFound(page).getByText("0 plays", { exact: true })).toBeVisible();
+  await expect(inWhichDays(page, "All the log")).toHaveAttribute("aria-checked", "true");
+
+  // One word that three artists have.
+  await words.fill("the");
+  await expect(foundPlays(page)).toHaveCount(3);
+  await expect(foundPlays(page).nth(0)).toContainText("Harbour Wall");
+  await expect(foundPlays(page).nth(1)).toContainText("Rosa and the Regulars");
+  await expect(foundPlays(page).nth(2)).toContainText("Low Tide");
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await shot(page, "log-search-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "log-search-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  // On a phone the artist stands under the title, and nothing is wider than the phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(foundPlays(page).nth(0)).toContainText("The Tidelines");
+  await noOverflow(page);
+  await shot(page, "log-search-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // When it aired leads to that hour of the log.
+  await foundPlays(page)
+    .nth(0)
+    .getByRole("link", { name: new RegExp(`${hh}:20:26$`) })
+    .click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/log?hour=${played.hour}`);
+  await expect(logRow(page, "Harbour Wall")).toContainText(`${hh}:20:26`);
+  await page.goBack();
+  // Its title leads to its item, and the item's page back to every time it aired.
+  await foundPlays(page).nth(0).getByRole("link", { name: "Harbour Wall" }).click();
+  await expect(heading(page, "Harbour Wall")).toBeVisible();
+  await page.getByRole("link", { name: "When it aired" }).click();
+  await expect(page).toHaveURL(new RegExp(`${searching}\\?item=itm_[0-9a-z]{26}$`));
+  await expect(heading(page, "Search")).toBeVisible();
+  await expect(page.getByText("Only the plays of")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Harbour Wall by The Tidelines" })).toBeVisible();
+  await expect(words).toHaveValue("");
+  await expect(foundPlays(page)).toHaveCount(1);
+  await expect(foundPlays(page).first()).toContainText(`${hh}:20:26`);
+  await shot(page, "log-search-item-light");
+  // Words beside it narrow it down further, and words it does not have lead to the words alone.
+  await words.fill("rosa");
+  await expect(whatWasFound(page).getByText("Nothing like that aired", { exact: true })).toBeVisible();
+  await whatWasFound(page).getByRole("link", { name: "Look for the words alone" }).click();
+  await expect(page).toHaveURL(`${searching}?q=rosa`);
+  await expect(foundPlays(page)).toHaveCount(1);
+  await expect(foundPlays(page).first()).toContainText("Dance Hall Sunday");
+
+  // An item that never aired says so: Paper Boats has no audio.
+  await page.goto(`/o/${scene.org.slug}/s/dune/library?q=paper+boats`);
+  await itemRow(page, "Paper Boats").getByRole("link", { name: "Paper Boats" }).click();
+  await page.getByRole("link", { name: "When it aired" }).click();
+  await expect(whatWasFound(page).getByText("It has not aired here", { exact: true })).toBeVisible();
+  await expect(whatWasFound(page)).toContainText("The log of this station has no play of Paper Boats by Juno Hale.");
+  await page.getByRole("link", { name: "Search everything" }).click();
+  await expect(page).toHaveURL(searching);
+  await expect(page.getByText("Look something up in the log")).toBeVisible();
+
+  // An address that names no item, no period the page offers and no page looks for the words alone.
+  await page.goto(`${searching}?q=tide&item=boats&days=14&page=0`);
+  await expect(foundPlays(page)).toHaveCount(2);
+  await expect(inWhichDays(page, "All the log")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText("Only the plays of")).toHaveCount(0);
+  // A page past the last one leads back to the first.
+  await page.goto(`${searching}?q=tide&page=4`);
+  await expect(whatWasFound(page).getByText("There is no such page")).toBeVisible();
+  await whatWasFound(page).getByRole("link", { name: "To the first page" }).click();
+  await expect(page).toHaveURL(`${searching}?q=tide`);
+  await expect(foundPlays(page)).toHaveCount(2);
+
+  // The other station has had no box on air: the same words find nothing there.
+  await page.getByRole("button", { name: /your account/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await page.goto(`/o/${scene.org.slug}/s/polder/log/search?q=tide`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Search")).toBeVisible();
+  await expect(whatWasFound(page).getByText("Nothing like that aired", { exact: true })).toBeVisible();
 });
 
 // From here on Radio Dune has clients and campaigns, and every screen of its hours shows spots.
