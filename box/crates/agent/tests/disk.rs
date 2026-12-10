@@ -176,6 +176,10 @@ fn mkosi_makes_the_disk_from_the_files_the_box_reads_at_every_start() {
         one(&output, "RepartDirectories"),
         "mkosi.extra/usr/lib/repart.d"
     );
+    // The disk is all that the build hands out. Left to itself mkosi also lays the kernel
+    // and the initrd next to it, and to find them it reads each kernel with a tool that
+    // the machine that builds need not have.
+    assert_eq!(output.get("SplitArtifacts"), Some(&Vec::new()));
     // mkosi's own boot loader and kernel image would be a second way to start the disk.
     let content = settings(&recipe, "Content");
     assert_eq!(one(&content, "Bootable"), "no");
