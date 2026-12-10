@@ -2,6 +2,7 @@ import { createRouter } from "@tanstack/react-router";
 import type { AppContext } from "./app/context.tsx";
 import { alertHistoryRoute, alertRoute, alertsRoute, openAlertsRoute } from "./routes/alerts.tsx";
 import { authedRoute } from "./routes/authed.tsx";
+import { bulletinsRoute } from "./routes/bulletins.tsx";
 import { adsAdvertiserRoute, adsAdvertisersRoute } from "./routes/ads-advertisers.tsx";
 import { adsCampaignRoute, adsCampaignsRoute } from "./routes/ads-campaigns.tsx";
 import { adsBreaksRoute, adsRoute } from "./routes/ads.tsx";
@@ -56,6 +57,7 @@ const routeTree = rootRoute.addChildren([
           adsAdvertisersRoute,
           adsAdvertiserRoute,
         ]),
+        bulletinsRoute,
         alertsRoute.addChildren([openAlertsRoute, alertHistoryRoute, alertRoute]),
         devicesRoute,
         settingsRoute.addChildren([

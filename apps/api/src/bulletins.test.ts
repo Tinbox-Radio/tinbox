@@ -29,7 +29,7 @@ const Edition = z.object({
   receivedAt: z.string(),
   origin: z.enum(["fetch", "upload"]),
   fileName: z.string().nullable(),
-  uploadedBy: z.string().nullable(),
+  uploadedBy: z.object({ userId: z.string(), name: z.string().nullable() }).nullable(),
   sourceModifiedAt: z.string().nullable(),
   durationMs: z.number().nullable(),
   bytes: z.number(),
@@ -384,14 +384,16 @@ describe("a station's bulletins", () => {
       });
     });
 
-    test("the day lists every airing: what is behind played the fallback", async () => {
+    test("the day lists its airings from the hour on air on: an hour that ended without a schedule aired nothing", async () => {
       const { feed } = await statusOf(viewer);
-      const hours = hoursOfDay(day, ZONE);
+      // Ten past ten, and no hour of today was ever planned. What the clocks would have played
+      // before ten never played; the hour on air and the hours to come are read from their clocks.
+      const hours = hoursOfDay(day, ZONE).filter((hour) => hour.startsAt >= ten);
+      expect(hours.length).toBeLessThan(hoursOfDay(day, ZONE).length);
       const airings = feed("Nieuws").airings;
       expect(airings.map((airing) => airing.airsAt)).toEqual(hours.map((hour) => iso(hour.startsAt)));
-      const behind = airings.filter((airing) => new Date(airing.airsAt).getTime() <= ten);
-      expect(behind.every((airing) => airing.state === "fallback" && airing.plays === "item")).toBe(true);
-      expect(airings.slice(behind.length).every((airing) => airing.state === "waiting")).toBe(true);
+      expect(airings[0]).toMatchObject({ airsAt: iso(ten), state: "fallback", plays: "item" });
+      expect(airings.slice(1).every((airing) => airing.state === "waiting")).toBe(true);
       expect(feed("Weer").airings.map((airing) => airing.airsAt)).toEqual(
         hours.map((hour) => iso(hour.startsAt + 30 * MINUTE)),
       );
@@ -401,7 +403,7 @@ describe("a station's bulletins", () => {
       const { status, feed } = await statusOf(viewer, `?from=${day}&days=2`);
       expect(status.days).toBe(2);
       expect(feed("Nieuws").airings).toHaveLength(
-        hoursOfDay(day, ZONE).length + hoursOfDay(addDays(day, 1), ZONE).length,
+        hoursOfDay(day, ZONE).filter((hour) => hour.startsAt >= ten).length + hoursOfDay(addDays(day, 1), ZONE).length,
       );
       expect((await at(main, viewer).get("/bulletins?days=8")).status).toBe(400);
       expect((await at(main, viewer).get("/bulletins?from=tomorrow")).status).toBe(400);
@@ -434,7 +436,8 @@ describe("a station's bulletins", () => {
           receivedAt: iso(ten + 50 * MINUTE),
           origin: "upload",
           fileName: "nieuws 11u.mp3",
-          uploadedBy: editor.userId,
+          // Who sent it in is told by name, as an alert tells who has seen it.
+          uploadedBy: { userId: editor.userId, name: "editor" },
           sourceModifiedAt: null,
           bytes: audio("news of eleven").byteLength,
         },
@@ -463,7 +466,10 @@ describe("a station's bulletins", () => {
       const analysed = api.analysed.length;
       const reply = await sendIn(programmer, news, audio("news of eleven"), "again.mp3");
       expect(reply.status).toBe(200);
-      expect(Sent.parse(reply.body)).toMatchObject({ added: false, edition: { id: first, uploadedBy: editor.userId } });
+      expect(Sent.parse(reply.body)).toMatchObject({
+        added: false,
+        edition: { id: first, uploadedBy: { userId: editor.userId } },
+      });
       // It was not measured again either: the file is known by its hash.
       expect(api.analysed).toHaveLength(analysed);
       expect(await count("select count(*)::int as n from feed_edition where feed_id = $1", [news])).toBe(1);

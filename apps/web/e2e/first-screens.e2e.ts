@@ -2,7 +2,7 @@
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
  * the library, what it has on air, its ad breaks and campaigns, its settings and the
- * organisation's people, the station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
+ * organisation's people, its bulletins, the station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
  * run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
@@ -2801,6 +2801,225 @@ test("settings: who is no admin of a station has no settings there", async ({ pa
   await expect(settingsPages(page)).toHaveCount(0);
   await expect(page.getByRole("list", { name: "The organisation's people" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Invite somebody" })).toHaveCount(0);
+});
+
+/** The station's feeds, one link each, to choose one from. */
+const feedsOfStation = (page: Page) => page.getByRole("navigation", { name: "Feeds of the station" }).getByRole("link");
+const feedInList = (page: Page, name: string) => feedsOfStation(page).filter({ hasText: new RegExp(`^${name}`) });
+const theFeed = (page: Page, name: string) => page.getByRole("region", { name: `The feed ${name}` });
+const theSource = (page: Page) => page.getByRole("region", { name: "The source" });
+const sendingIn = (page: Page) => page.getByRole("region", { name: "Send a bulletin in" });
+
+/** A file on this computer, as the browser hands it to a page. */
+const fileOf = (name: string, mimeType: string, text: string) => ({ name, mimeType, buffer: Buffer.from(text) });
+
+test("bulletins: how each feed stands, a source read when asked, and a bulletin sent in from this computer", async ({
+  page,
+}) => {
+  // Radio Dune has a weather feed since a moment ago, which Tinbox reads from a web address. It is
+  // five to the hour and nothing came in: the weather of the next hour had to be in at seventeen to.
+  const now = await happens(page, "bulletins");
+  const hh = hourOf(now);
+  const next = hourOf(new Date(now.getTime() + 60 * 60 * 1000));
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Alerts")).toBeVisible();
+  await menu(page).getByRole("link", { name: "Bulletins", exact: true }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/bulletins`);
+  await expect(heading(page, "Bulletins")).toBeVisible();
+  await expect(menu(page).getByRole("link", { name: "Bulletins", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  // The feeds with how each stands. The page opens on the one that needs somebody.
+  await expect(feedsOfStation(page)).toHaveCount(2);
+  await expect(feedInList(page, "News")).toContainText(`News · next ${next}:00`);
+  await expect(feedInList(page, "News").getByText("Ready", { exact: true })).toBeVisible();
+  await expect(feedInList(page, "Weather")).toContainText(`Weather · next ${next}:03`);
+  await expect(feedInList(page, "Weather").getByText("Late", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Feeds" })).toContainText("1 to look at");
+  await expect(feedInList(page, "Weather")).toHaveAttribute("aria-current", "true");
+  const weather = theFeed(page, "Weather");
+  await expect(weather.getByText("Late", { exact: true })).toBeVisible();
+  await expect(weather.getByText(`${next}:03`, { exact: true })).toBeVisible();
+  await expect(weather.getByText("None", { exact: true })).toBeVisible();
+  await expect(weather).toContainText(`The next airing has no fresh bulletin, and one had to be in by ${hh}:43`);
+  await expect(weather).toContainText("No bulletin has come in. Unless one arrives, the slot is skipped.");
+  // What the feed goes by is read here, and never where it is read from.
+  await expect(weather).toContainText("Tinbox reads it from a web address");
+  await expect(weather).toContainText("What came in at most 2 h before it airs");
+  await expect(weather).toContainText("20 min before it airs");
+  await expect(weather).toContainText("The last bulletin plays, however old");
+  await expect(page.getByText("radiodune.test")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "The newest bulletin" })).toContainText(
+    "No bulletin has come in for this feed yet. Tinbox brings one in when it reads the source.",
+  );
+  await expect(page.getByRole("region", { name: "What came in" })).toContainText(
+    "Nothing has come in for this feed yet.",
+  );
+  // The day hour by hour: the airing that comes next is the one that is late.
+  const comingUp = rowsOf(page, "Today's airings of Weather").filter({ hasText: `${next}:03` });
+  await expect(comingUp).toContainText("next");
+  await expect(comingUp.getByText("Late", { exact: true })).toBeVisible();
+  await expect(comingUp).toContainText("None is in, and it had to be by now.");
+  await expect(comingUp).toContainText(`${hh}:43`);
+  // The watch has seen it too, and its alert is a step away.
+  await expect(weather.getByRole("link", { name: 'No fresh bulletin for "Weather"' })).toHaveAttribute(
+    "href",
+    /\/s\/dune\/alerts\/alr_[0-9a-z]+$/,
+  );
+  // Tall enough for the whole day: the sidebar stands beside all of it in the picture.
+  await page.setViewportSize({ width: 1440, height: 2000 });
+  await shot(page, "bulletins-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "bulletins-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(weather).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, "bulletins-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The source is read when asked. It does not answer: the page says so in the fetcher's words,
+  // and asked again at once, Tinbox says to wait.
+  const source = theSource(page);
+  await expect(source).toContainText("The source has not been read yet.");
+  await happens(page, "source?gives=down");
+  await source.getByRole("button", { name: "Read it now" }).click();
+  await expect(source.getByRole("alert")).toContainText(
+    "The source could not be read. The server could not be reached.",
+  );
+  await expect(source).toContainText(`Last read at ${hh}:55: it could not be read.`);
+  await source.getByRole("button", { name: "Read it now" }).click();
+  await expect(source.getByRole("alert")).toContainText(
+    "The source was read a moment ago. Try again in a few seconds.",
+  );
+  await page.setViewportSize({ width: 1440, height: 2000 });
+  await shot(page, "bulletins-source-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Then the weather is there: read, measured, and good for the airing that waited for it.
+  await happens(page, "source?gives=new");
+  await source.getByRole("button", { name: "Read it now" }).click();
+  await expect(source.getByText("A new bulletin came in.", { exact: true })).toBeVisible();
+  await expect(source).toContainText(`Last read at ${hh}:55: a new bulletin came in.`);
+  await expect(feedInList(page, "Weather").getByText("Ready", { exact: true })).toBeVisible();
+  await expect(weather.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(weather).toContainText(`The next airing has its bulletin: the one that came in at ${hh}:55`);
+  await expect(weather).toContainText("Read from the source");
+  await expect(page.getByRole("region", { name: "Feeds" })).not.toContainText("to look at");
+  await expect(page.getByRole("region", { name: "The newest bulletin" })).toContainText("today.mp3");
+  await expect(rowsOf(page, "What came in for Weather")).toHaveCount(1);
+  await expect(rowsOf(page, "What came in for Weather")).toContainText(["Read from the source"]);
+  await expect(comingUp.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(comingUp).toContainText("A fresh bulletin is in.");
+  // What the source has is the very file: nothing new. A web page where the audio should be is no bulletin.
+  await happens(page, "source?gives=same");
+  await source.getByRole("button", { name: "Read it now" }).click();
+  await expect(
+    source.getByText("Nothing new: the source still has the bulletin there is.", { exact: true }),
+  ).toBeVisible();
+  await happens(page, "source?gives=page");
+  await source.getByRole("button", { name: "Read it now" }).click();
+  await expect(source.getByRole("alert")).toContainText(
+    "What the source gave is no bulletin. The file holds no audio that Tinbox can play.",
+  );
+  await expect(rowsOf(page, "What came in for Weather")).toHaveCount(1);
+  // The watch looks again, and its alert is over.
+  await happens(page, "watch");
+  await page.reload();
+  // Nothing needs anybody now, so the page opens on the first feed.
+  await expect(theFeed(page, "News")).toBeVisible();
+  await feedInList(page, "Weather").click();
+  await expect(page).toHaveURL(/\/s\/dune\/bulletins\?feed=fed_[0-9a-z]+$/);
+  await expect(weather.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(weather.getByRole("link", { name: 'No fresh bulletin for "Weather"' })).toHaveCount(0);
+
+  // The news is sent in by people: one bulletin is in, and there is no source to read.
+  await feedInList(page, "News").click();
+  await expect(page).toHaveURL(/\/s\/dune\/bulletins\?feed=fed_[0-9a-z]+$/);
+  const news = theFeed(page, "News");
+  await expect(news.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(news).toContainText("The next airing has its bulletin: the one that came in");
+  await expect(news).toContainText("Sent in by owner");
+  await expect(news).toContainText("People send it in");
+  await expect(news).toContainText("Whatever came in last");
+  await expect(news).toContainText("15 min before it airs");
+  await expect(news).toContainText("The slot is skipped");
+  await expect(theSource(page)).toHaveCount(0);
+  await expect(rowsOf(page, "What came in for News")).toHaveCount(1);
+
+  // Nothing is sent without a file. A file that is chosen is sent as it is, and is the newest from then on.
+  const sending = sendingIn(page);
+  const field = sending.getByLabel("Audio file for News");
+  await sending.getByRole("button", { name: "Send it in" }).click();
+  await expect(sending.getByRole("alert")).toHaveText("Choose the audio file to send in.");
+  const eleven = fileOf("news of eleven.mp3", "audio/mpeg", "audio: the news of eleven");
+  await field.setInputFiles(eleven);
+  await expect(sending.getByRole("alert")).toHaveCount(0);
+  await sending.getByRole("button", { name: "Send it in" }).click();
+  await expect(sending.getByText("It is in, and the feed's newest bulletin from now on.")).toBeVisible();
+  await expect(rowsOf(page, "What came in for News")).toHaveCount(2);
+  await expect(rowsOf(page, "What came in for News").first()).toContainText("news of eleven.mp3");
+  await expect(rowsOf(page, "What came in for News").first()).toContainText("Sent in by owner");
+  await expect(rowsOf(page, "What came in for News").first()).toContainText("newest");
+  await expect(page.getByRole("region", { name: "The newest bulletin" })).toContainText("news of eleven.mp3");
+  await expect(news).toContainText(`The next airing has its bulletin: the one that came in at ${hh}:5`);
+  // The form let go of the file: sending again asks for one.
+  await expect(field).toHaveValue("");
+  await page.setViewportSize({ width: 1440, height: 2000 });
+  await shot(page, "bulletins-news-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The very file again is not news. What holds no audio is refused in the API's own words.
+  await field.setInputFiles(eleven);
+  await sending.getByRole("button", { name: "Send it in" }).click();
+  await expect(sending.getByText("The feed has this very file already, so nothing changed.")).toBeVisible();
+  await expect(rowsOf(page, "What came in for News")).toHaveCount(2);
+  await field.setInputFiles(fileOf("news.html", "text/html", "<html><body>The news</body></html>"));
+  await expect(sending.getByText("The feed has this very file already")).toHaveCount(0);
+  await sending.getByRole("button", { name: "Send it in" }).click();
+  await expect(sending.getByRole("alert")).toHaveText("The file holds no audio that Tinbox can play.");
+  await field.setInputFiles(fileOf("empty.mp3", "audio/mpeg", ""));
+  await sending.getByRole("button", { name: "Send it in" }).click();
+  await expect(sending.getByRole("alert")).toHaveText("This file is empty.");
+  await expect(rowsOf(page, "What came in for News")).toHaveCount(2);
+
+  // A station without feeds says what a feed is.
+  await page.goto(`/o/${scene.org.slug}/s/polder/bulletins`);
+  await expect(heading(page, "Bulletins")).toBeVisible();
+  await expect(page.getByText("This station has no feeds yet")).toBeVisible();
+  await expect(feedsOfStation(page)).toHaveCount(0);
+  await shot(page, "bulletins-empty-light");
+});
+
+test("bulletins: who does not edit them reads how the feeds stand, and sends nothing in", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/dune/bulletins`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(heading(page, "Bulletins")).toBeVisible();
+  // Nothing needs anybody now: the page opens on the first feed.
+  await expect(feedsOfStation(page)).toHaveCount(2);
+  await expect(theFeed(page, "News")).toBeVisible();
+  await expect(theFeed(page, "News")).toContainText("Sent in by owner");
+  await expect(rowsOf(page, "What came in for News")).toHaveCount(2);
+  await expect(sendingIn(page)).toHaveCount(0);
+
+  await feedInList(page, "Weather").click();
+  await expect(theFeed(page, "Weather")).toBeVisible();
+  await expect(theSource(page)).toContainText("what it gave is no bulletin.");
+  await expect(theSource(page)).toContainText("The file holds no audio that Tinbox can play.");
+  await expect(theSource(page).getByRole("button", { name: "Read it now" })).toHaveCount(0);
+  await expect(sendingIn(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send it in" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1800 });
+  await shot(page, "bulletins-viewer-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A feed the station does not have is not found by its address either: the first one shows.
+  await page.goto(`/o/${scene.org.slug}/s/dune/bulletins?feed=fed_00000000000000000000000000`);
+  await expect(theFeed(page, "News")).toBeVisible();
 });
 
 test("nothing became a 500", async ({ request }) => {

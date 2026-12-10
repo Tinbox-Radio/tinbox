@@ -15,6 +15,7 @@ import {
 import { selectEditions, type EditionInfo } from "@tinbox/bulletins/ingest";
 import type { Tx } from "@tinbox/db";
 import {
+  authUser,
   feed,
   feedEdition,
   scheduleEntry,
@@ -27,7 +28,7 @@ import {
   type FeedSourceKind,
 } from "@tinbox/db/schema";
 import { addDays, hoursOfDay, wallTime, type DayHour } from "@tinbox/scheduler";
-import { and, asc, eq, gte, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { StationContext } from "../principal.ts";
 import { clockFor, loadProgramme } from "./programme.ts";
 import { sourceOf } from "./programming.ts";
@@ -43,8 +44,11 @@ export interface EditionJson {
   receivedAt: string;
   origin: EditionOrigin;
   fileName: string | null;
-  /** The member who sent it in; null for a bulletin Tinbox fetched. */
-  uploadedBy: string | null;
+  /**
+   * The member who sent it in; null for a bulletin Tinbox fetched. Their name is null once their
+   * account is gone.
+   */
+  uploadedBy: { userId: string; name: string | null } | null;
   sourceModifiedAt: string | null;
   durationMs: number | null;
   bytes: number;
@@ -52,7 +56,40 @@ export interface EditionJson {
   faults: string[];
 }
 
-export const editionJson = (edition: EditionInfo): EditionJson => ({
+/** The names of people, by user id. */
+type Names = ReadonlyMap<string, string>;
+
+/** The names of whoever sent any of these bulletins in. */
+export async function namesOfSenders(tx: Tx, editions: readonly EditionInfo[]): Promise<Names> {
+  const ids = [...new Set(editions.flatMap((edition) => (edition.uploadedBy === null ? [] : [edition.uploadedBy])))];
+  if (ids.length === 0) return new Map();
+  const people = await tx
+    .select({ id: authUser.id, name: authUser.name })
+    .from(authUser)
+    .where(inArray(authUser.id, ids));
+  return new Map(people.map((person) => [person.id, person.name]));
+}
+
+/** An edition as a reply tells it; `names` are those of `namesOfSenders` for it. */
+export const editionJson = (edition: EditionInfo, names: Names): EditionJson => ({
+  id: edition.id,
+  receivedAt: edition.receivedAt.toISOString(),
+  origin: edition.origin,
+  fileName: edition.fileName,
+  uploadedBy:
+    edition.uploadedBy === null ? null : { userId: edition.uploadedBy, name: names.get(edition.uploadedBy) ?? null },
+  sourceModifiedAt: edition.sourceModifiedAt?.toISOString() ?? null,
+  durationMs: edition.durationMs,
+  bytes: edition.bytes,
+  faults: edition.faults,
+});
+
+/** One edition as a reply tells it, with the name of who sent it in. */
+export const editionReply = async (tx: Tx, edition: EditionInfo): Promise<EditionJson> =>
+  editionJson(edition, await namesOfSenders(tx, [edition]));
+
+/** An edition as the audit trail keeps it: what arrived and from whom, by id. */
+export const editionRecord = (edition: EditionInfo): Record<string, unknown> => ({
   id: edition.id,
   receivedAt: edition.receivedAt.toISOString(),
   origin: edition.origin,
@@ -137,7 +174,8 @@ export interface BulletinStatusJson {
 /** How far ahead "the next airing" is looked for. */
 const AHEAD_DAYS = 7;
 const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 
 const freshRuleOf = (row: { freshRule: FeedFreshRule; maxAgeMin: number | null }): FreshRule => {
   if (row.freshRule === "max_age") return { rule: "max_age", minutes: row.maxAgeMin ?? 0 };
@@ -154,13 +192,15 @@ const lookBackMs = (rule: FreshRule): number => {
 /**
  * When each feed airs in these hours. An hour that has a schedule says so to the millisecond;
  * an hour without one is read from its clock, where a bulletin counts from the last fixed start
- * before it.
+ * before it. An hour that ended without ever getting a schedule has no airings: nothing that
+ * was planned played in it, so nothing is said of it.
  */
 async function airingsOf(
   tx: Tx,
   orgId: string,
   stationId: string,
   hours: readonly DayHour[],
+  nowMs: number,
 ): Promise<Map<string, number[]>> {
   const airings = new Map<string, number[]>();
   const add = (feedId: string, at: number): void => {
@@ -196,7 +236,7 @@ async function airingsOf(
 
   const programme = await loadProgramme(tx, orgId, stationId);
   for (const hour of hours) {
-    if (stored.has(hour.startsAt)) continue;
+    if (stored.has(hour.startsAt) || hour.startsAt + HOUR_MS <= nowMs) continue;
     const clock = clockFor(programme, hour);
     if (clock === null) continue;
     for (const [feedId, offsets] of bulletinOffsets(clock.elements)) {
@@ -255,7 +295,7 @@ async function feedStandings(
     .where(and(eq(feed.orgId, orgId), eq(feed.stationId, station.id), isNull(feed.archivedAt)))
     .orderBy(asc(feed.nameKey));
   if (rows.length === 0) return [];
-  const airings = await airingsOf(tx, orgId, station.id, hours);
+  const airings = await airingsOf(tx, orgId, station.id, hours, now.getTime());
   const earliest = hours[0]?.startsAt ?? now.getTime();
 
   const standings: FeedStanding[] = [];
@@ -309,8 +349,14 @@ export async function bulletinStatus(
   const hours = [...days].toSorted().flatMap((day) => hoursOfDay(day, station.timezone));
   const inListedDays = (at: number): boolean => listed.has(wallTime(at, station.timezone).day);
 
+  const standings = await feedStandings(tx, orgId, station, hours, now);
+  // Only each feed's newest bulletin is told here, so only its sender is looked up.
+  const names = await namesOfSenders(
+    tx,
+    standings.flatMap((standing) => standing.editions.slice(0, 1)),
+  );
   const feeds: FeedStatusJson[] = [];
-  for (const standing of await feedStandings(tx, orgId, station, hours, now)) {
+  for (const standing of standings) {
     const { row, rules, editions, times, next } = standing;
     const check =
       row.checkedAt === null || row.checkOutcome === null
@@ -334,7 +380,7 @@ export async function bulletinStatus(
       leadMin: row.leadMin,
       fallback: row.fallback,
       fallbackItemId: row.fallbackItemId,
-      edition: newest ? editionJson(newest) : null,
+      edition: newest ? editionJson(newest, names) : null,
       check,
       next: next && airingJson(next),
       airings: airingStatuses(rules, times, standing.airings.filter(inListedDays), now.getTime(), station.timezone).map(
@@ -363,11 +409,13 @@ export async function feedAtStation(
 
 /** What arrived for a feed, newest first. */
 export async function listEditions(tx: Tx, orgId: string, feedId: string, limit: number): Promise<EditionJson[]> {
-  return (await selectEditions(tx, orgId, eq(feedEdition.feedId, feedId), limit)).map(editionJson);
+  const editions = await selectEditions(tx, orgId, eq(feedEdition.feedId, feedId), limit);
+  const names = await namesOfSenders(tx, editions);
+  return editions.map((edition) => editionJson(edition, names));
 }
 
 /** One edition by its id; null when the organisation has none such. */
 export async function findEdition(tx: Tx, orgId: string, editionId: string): Promise<EditionJson | null> {
   const [edition] = await selectEditions(tx, orgId, eq(feedEdition.id, editionId), 1);
-  return edition ? editionJson(edition) : null;
+  return edition ? editionReply(tx, edition) : null;
 }

@@ -8,6 +8,7 @@ export * from "./components/CheckField.tsx";
 export * from "./components/ChoiceList.tsx";
 export * from "./components/EmptyState.tsx";
 export * from "./components/Field.tsx";
+export * from "./components/FileField.tsx";
 export * from "./components/FormField.tsx";
 export * from "./components/Frame.tsx";
 export * from "./components/HourBar.tsx";

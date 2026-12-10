@@ -6,6 +6,7 @@ import {
   Brand,
   Button,
   CheckField,
+  FileField,
   ChoiceList,
   Choice,
   Cell,
@@ -480,6 +481,7 @@ function Forms() {
             <option value="ups">UPS (standard UPS-MIB)</option>
             <option value="other">Any SNMP device</option>
           </SelectField>
+          <FileField label="Audio file" name="bulletin" accept="audio/*" hint="MP3, WAV or FLAC, 100 MB at most." />
           <fieldset className="pv-row">
             <legend className="pv-label">Roles at Radio Dune</legend>
             <CheckField label="Programmer" name="programmer" defaultChecked />

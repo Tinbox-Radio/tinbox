@@ -135,6 +135,22 @@
   that asks nothing of this station says where it plays (`elsewhereWords`). The paths of the
   Ads pages are constants of `ads.tsx` (`CAMPAIGN`, `ADVERTISER`), so that the pages can
   link to each other without importing each other.
+- A station's bulletins (`src/routes/bulletins.tsx`, `.../bulletins?feed=`): the station's
+  feeds with how each stands, and one feed: its next airing, what it goes by, its newest
+  bulletin, today's airings and what came in; for anyone who sees the station. Who holds
+  `bulletins.edit` sends a file in as the feed's newest bulletin (`FileField`, `sendFile`:
+  the raw bytes, never read into the page) and has a source read now where Tinbox reads one;
+  nobody else is shown either. The API judges everything (what is fresh, how an airing
+  stands, what a file holds); the screen's words are in `src/lib/bulletin-words.ts`, told on
+  the API's `now` and asked again every half minute, and they are the alerts' words: a
+  bulletin is "fresh", a slot is "skipped". A feed's light is a warning when its next airing
+  is late or its source keeps failing (`feedLight`), as both alerts are warnings. Without
+  `feed` the page opens on the first feed that needs somebody (`chosenFeed`) and stays with
+  it while it is open (`Feeds` keeps where it opened): which feed needs somebody changes
+  under the eyes of who is dealing with it. An airing names its bulletin by when it came in,
+  if the page has read it (`bulletinOf`: the newest and the last twenty; none for an airing
+  that still waits). Where a source is read from is programming and is not shown: the reply
+  tells only its kind. A feed's settings are read here and changed with the programming.
 - A station's settings (`src/routes/settings.tsx`, `.../settings`, in the menu only for who
   holds `boxes.manage` or `monitoring.manage`; everybody else is told so and led to the
   devices). The settings have pages (`Tabs`, each shown to who holds what it needs): the boxes,
@@ -207,7 +223,7 @@
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
   organisation among the member's own and answers "does not exist" for any other, as the API does.
-- The API is read through `src/api/`: `createApi(fetcher)` gives `get` and `send`, and every
+- The API is read through `src/api/`: `createApi(fetcher)` gives `get`, `send` and `sendFile` (a file as it is, its name in `x-file-name`), and every
   reply goes through a Zod schema of the web app's own (`src/api/<what>.ts`). A reply the schema
   does not know is an `ApiError` (`unreadable_reply`), like a refusal (the API's `code` and
   words) and no answer at all (`unreachable`, status 0). A screen shows `errorWords(error)`, never
@@ -238,7 +254,11 @@
   second break in its clock, `addAds`, and answers the first day without a schedule; its
   campaigns beyond the first five play on no weekday of the story's week, and its last four
   clients are heard at the second station or nowhere, so the days the breaks tests count
-  stay as they are); nothing deployed has those paths. The API's clock is the
+  stay as they are; `bulletins` gives the station a weather feed that Tinbox reads itself,
+  `addBulletins`, plans the hours to come anew and goes to five to the hour, when the watch
+  finds the weather late; `source?gives=new|same|down|page` says what every feed's source has
+  for who reads it next, eleven seconds later; `watch` has the watch look at the bulletins
+  again); nothing deployed has those paths. The API's clock is the
   tests' own: `makeScene` moves it to the next Monday at nine in the morning at the first
   station (`untilTheStory`), so the story never crosses a midnight at whatever hour the tests
   run, a week that differs by weekday reads the same on every run, and it stands still until a
@@ -253,7 +273,9 @@
   `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for
   its own trouble and calls none silent. Only boxes with a machine that are not shut out
-  count; the settings tests come last, enrol one more and take its access away again.
+  count; the settings tests come late, enrol one more and take its access away again. The
+  bulletins tests come last of all: from `bulletins` on the clock has another place and the
+  station an alert, and the watch has looked at a box that has long been quiet.
 - `bun run dev:web` (port 5173; `/api` is passed on to `bun run dev:api` on port 8080, whose
   `PUBLIC_URL` must be `http://localhost:5173`), `bun run --filter @tinbox/web build`. Locally
   Chromium comes with `bun run --filter @tinbox/web e2e:browser`.
@@ -350,7 +372,10 @@
   last look at the source, next airing, the airings of up to 7 days, alerts), `GET
   :feedId/editions`, `PUT :feedId/edition` (the raw bytes, name in `x-file-name`) and `POST
   :feedId/check` (read the source now). The last two need `bulletins.edit` (admin, programmer,
-  bulletin editor). Airings come from the stored hours where there are any, else from the clock.
+  bulletin editor). Airings come from the stored hours where there are any, else from the clock;
+  an hour that ended without a schedule has none, because nothing that was planned played in it.
+  An edition says who sent it in by id and name (`uploadedBy`, as an alert says who saw it);
+  the audit trail keeps the id.
   An upload is streamed to the scratch folder, never held in memory.
 - Playout: what a station's boxes are given, under `.../stations/:stationId/playout`
   (`routes/playout.ts`, `services/playout.ts`). `GET` is the overview (settings, the days with

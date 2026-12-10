@@ -5,12 +5,14 @@
  *
  * `/__test/...` lets a test do what a person cannot: read a mail, read the API's clock, let time
  * pass, have a box play an hour, have a machine enrol with a code, say what the streams sound
- * like. Those paths exist in this file only; nothing that is deployed has them.
+ * like and what a feed's source has, and have the watch look at the bulletins. Those paths exist
+ * in this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
 import {
   addAds,
+  addBulletins,
   addProgramme,
   addStudio,
   boxComesBack,
@@ -18,13 +20,17 @@ import {
   boxPlaysTo,
   boxTells,
   look,
+  lookAtFeeds,
   machineEnrols,
   mailGoesOut,
   makeScene,
+  sourceGives,
   streamIsHeard,
   streamsSound,
   studioRunsFor,
+  untilMinute,
   type Ads,
+  type Feeds,
   type Programme,
   type Studio,
 } from "../src/testing/scene.ts";
@@ -48,6 +54,9 @@ let programme: Programme | null = null;
 
 /** The clients and campaigns of the first station, once a test has asked for them. */
 let ads: Ads | null = null;
+
+/** The weather feed of the first station, once a test has asked for it. */
+let feeds: Feeds | null = null;
 
 /** Longer than a reading must stay right before its alert is over (five minutes after the first good look). */
 const SETTLED_AFTER_MS = 7 * 60 * 1000;
@@ -138,6 +147,33 @@ async function control(request: Request, url: URL): Promise<Response> {
     if (is !== "sound" && is !== "silent" && is !== "down") return json({ error: "is: sound, silent or down" }, 400);
     app.advance(11 * 1000);
     streamsSound(app, is);
+    return told();
+  }
+  if (what === "POST /__test/bulletins") {
+    // The first station gets a weather feed that Tinbox reads itself, with a place in the day's
+    // clock; the hours to come are planned anew. Then it is five to the hour: the weather of the
+    // next hour had to be in a quarter of an hour ago, and the watch has seen it. The tests that
+    // ask for it come last.
+    programme ??= await addProgramme(app, scene);
+    feeds ??= await addBulletins(app, scene, programme);
+    app.advance(untilMinute(app.now().getTime(), 55));
+    await lookAtFeeds(app);
+    return told();
+  }
+  if (what === "POST /__test/source") {
+    // What every feed's source has for who reads it from here on. Eleven seconds pass first: a
+    // source is not read twice within ten.
+    const gives = url.searchParams.get("gives");
+    if (gives !== "new" && gives !== "same" && gives !== "down" && gives !== "page") {
+      return json({ error: "gives: new, same, down or page" }, 400);
+    }
+    app.advance(11 * 1000);
+    sourceGives(app, gives);
+    return told();
+  }
+  if (what === "POST /__test/watch") {
+    // The watch looks at every station's bulletins again, as it does every minute where Tinbox runs.
+    await lookAtFeeds(app);
     return told();
   }
   if (what === "POST /__test/invite") {

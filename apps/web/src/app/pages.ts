@@ -18,6 +18,7 @@ export interface StationPage {
     | "/o/$org/s/$station/library"
     | "/o/$org/s/$station/rules"
     | "/o/$org/s/$station/ads"
+    | "/o/$org/s/$station/bulletins"
     | "/o/$org/s/$station/alerts"
     | "/o/$org/s/$station/devices"
     | "/o/$org/s/$station/settings";
@@ -35,6 +36,7 @@ export const STATION_PAGES: readonly StationPage[] = [
   { id: "library", label: "Library", group: "Programming", to: "/o/$org/s/$station/library" },
   { id: "rules", label: "Rules", group: "Programming", to: "/o/$org/s/$station/rules" },
   { id: "ads", label: "Ads", group: "Commercial", to: "/o/$org/s/$station/ads" },
+  { id: "bulletins", label: "Bulletins", group: "Commercial", to: "/o/$org/s/$station/bulletins" },
   { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
   { id: "devices", label: "Devices", group: "System", to: "/o/$org/s/$station/devices" },
   {

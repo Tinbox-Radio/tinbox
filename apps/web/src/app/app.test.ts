@@ -10,6 +10,7 @@ const signedOut = () => new ApiError(401, "unauthorized", "Sign in first.");
 const closedApi: Api = {
   get: () => Promise.reject(signedOut()),
   send: () => Promise.reject(signedOut()),
+  sendFile: () => Promise.reject(signedOut()),
 };
 
 describe("what the app has read", () => {
@@ -99,6 +100,7 @@ describe("the alerts that are over, a page at a time", () => {
         return Promise.resolve(reply.parse(pages[asked.length - 1]));
       },
       send: () => Promise.reject(signedOut()),
+      sendFile: () => Promise.reject(signedOut()),
     };
     const queries = createQueries();
     const read = await queries.client.fetchInfiniteQuery({ ...alertHistoryQuery(api, "org_1", "sta_1"), pages: 5 });
@@ -157,6 +159,7 @@ describe("the screens of a station", () => {
       "Library",
       "Rules",
       "Ads",
+      "Bulletins",
       "Alerts",
       "Devices",
     ]);
@@ -179,6 +182,9 @@ describe("the screens of a station", () => {
       "devices",
     );
     expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/on-air"])?.id).toBe("on-air");
+    expect(currentPage(["__root__", "/o/$org", "/o/$org/s/$station", "/o/$org/s/$station/bulletins"])?.id).toBe(
+      "bulletins",
+    );
     // One item of the library is still the library.
     expect(
       currentPage([

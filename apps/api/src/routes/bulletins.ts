@@ -14,7 +14,14 @@ import {
   type StationEnv,
 } from "../principal.ts";
 import { BulletinStatusQuery, EditionsQuery } from "../schemas-bulletins.ts";
-import { bulletinStatus, editionJson, feedAtStation, findEdition, listEditions } from "../services/bulletins.ts";
+import {
+  bulletinStatus,
+  editionRecord,
+  editionReply,
+  feedAtStation,
+  findEdition,
+  listEditions,
+} from "../services/bulletins.ts";
 
 /** Nobody needs a source read more often than this by hand; it is someone else's server. */
 const CHECK_AGAIN_AFTER_MS = 10_000;
@@ -131,13 +138,14 @@ export const bulletinRoutes = (deps: AppDeps) => {
                   action: "feed_edition.upload",
                   entityType: "feed_edition",
                   entityId: added.id,
-                  after: { feedId, ...editionJson(added) },
+                  after: { feedId, ...editionRecord(added) },
                 }),
             },
           );
           if (taken.kind === "no_feed") throw notFound();
           if (taken.kind === "refused") throw refused("not_a_bulletin", taken.message);
-          const edition = editionJson(taken.edition);
+          const arrived = taken.edition;
+          const edition = await deps.db.withOrg(orgId, (tx) => editionReply(tx, arrived));
           if (taken.kind === "same") return c.json({ added: false, edition });
           return c.json({ added: true, edition }, 201);
         } finally {

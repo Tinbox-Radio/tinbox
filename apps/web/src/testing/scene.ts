@@ -129,6 +129,11 @@ export async function look(app: TestApp): Promise<void> {
   await watchOnce(app.watch, { feeds: "never" });
 }
 
+/** The watch looks at every station's bulletins too, as it does every minute where Tinbox runs. */
+export async function lookAtFeeds(app: TestApp): Promise<void> {
+  await watchOnce(app.watch, { feeds: "always" });
+}
+
 /** Time passes without a word from the box, and the watch notices: the first station has an error. */
 export async function boxFallsSilent(app: TestApp): Promise<void> {
   app.advance(SILENT_AFTER_MS);
@@ -402,8 +407,8 @@ export interface Programme {
   clips: readonly Clip[];
   /** How many of them the box has said went on air, and how many it has said left it. */
   told: { started: number; ended: number };
-  /** What `addAds` builds on: the break after the news, the day's clock and the two spots. */
-  made: { breakTypeId: string; clockId: string; spotIds: readonly string[] };
+  /** What `addAds` and `addBulletins` build on: the break after the news, the day's clock, the two spots and the news feed. */
+  made: { breakTypeId: string; clockId: string; spotIds: readonly string[]; feedId: string };
 }
 
 const Planned = z.object({
@@ -622,7 +627,7 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
     hourStartsAt,
     clips,
     told: { started: 0, ended: 0 },
-    made: { breakTypeId: adBreak, clockId: clock, spotIds: spots },
+    made: { breakTypeId: adBreak, clockId: clock, spotIds: spots, feedId: news },
   };
 }
 
@@ -894,6 +899,117 @@ export async function addAds(app: TestApp, scene: Scene, programme: Programme): 
   });
   await send("locking the promo", "PATCH", `${station}/ads/placements/${placed}`, { locked: true }, 200);
   return { day };
+}
+
+/** What `addBulletins` made at the first station, for a test to look at. */
+export interface Feeds {
+  /** The news, which people send in: made by `addProgramme`, with one bulletin in. */
+  newsId: string;
+  /** The weather, which Tinbox reads from a web address itself. */
+  weatherId: string;
+}
+
+const WEATHER_SLOT_MS = 45 * SECOND;
+/** How long before it airs the weather must be in. */
+export const WEATHER_LEAD_MIN = 20;
+
+/**
+ * The first station gets a second feed, after `addProgramme`: the weather, which Tinbox reads
+ * from a web address, good for two hours, due twenty minutes before it airs, with the last one
+ * played when none is good. It gets a place in the day's clock after the news, and the hours of
+ * today and tomorrow that have not started are generated again, so the weather airs from the
+ * next hour on. Nothing has been read yet; the address is made up, and what is there is what a
+ * test says (`sourceGives`).
+ *
+ * The tests that ask for it come last: every hour from here on is planned anew.
+ */
+export async function addBulletins(app: TestApp, scene: Scene, programme: Programme): Promise<Feeds> {
+  const asOwner = { cookie: scene.owner.cookie };
+  const [first] = scene.stations;
+  if (first === undefined) throw new Error("the scene has no station");
+  const station = firstStation(scene);
+  const send = async (what: string, method: string, path: string, body: unknown, status: number): Promise<unknown> => {
+    const reply = await app.call(method, path, { ...asOwner, body });
+    if (reply.status !== status) throw new Error(`${what} answered ${reply.status}`);
+    return reply.body;
+  };
+  const weather = Made.parse(
+    await send(
+      "adding the weather feed",
+      "POST",
+      `${station}/feeds`,
+      {
+        name: "Weather",
+        kind: "weather",
+        expectedMs: WEATHER_SLOT_MS,
+        source: { kind: "http", url: "https://weather.radiodune.test/today.mp3" },
+        checkEveryMin: 10,
+        freshRule: "max_age",
+        maxAgeMin: 120,
+        leadMin: WEATHER_LEAD_MIN,
+        fallback: "stale",
+      },
+      201,
+    ),
+  ).id;
+  const clockPath = `${station}/clocks/${programme.made.clockId}`;
+  const read = await app.call("GET", clockPath, asOwner);
+  if (read.status !== 200) throw new Error(`reading the clock answered ${read.status}`);
+  const clock = StoredClock.parse(read.body);
+  // The weather follows the news, which is the clock's one bulletin so far.
+  const news = clock.elements.findIndex((element) => element.kind === "bulletin");
+  await send(
+    "putting the weather in the clock",
+    "PUT",
+    clockPath,
+    {
+      name: clock.name,
+      elements: [
+        ...clock.elements.slice(0, news + 1),
+        { kind: "bulletin", feedId: weather },
+        ...clock.elements.slice(news + 1),
+      ],
+    },
+    200,
+  );
+  const today = dayAt(app.now(), first.timezone);
+  await send(
+    "planning the hours to come again",
+    "POST",
+    `${station}/schedule/generate`,
+    { from: today, days: 2, replace: true },
+    200,
+  );
+  return { newsId: programme.made.feedId, weatherId: weather };
+}
+
+/**
+ * What every feed's source has for whoever reads it from here on: another bulletin (`new`: its
+ * bytes say the moment, so each is another file), the file it had (`same`), no answer at all
+ * (`down`) or a web page where the audio should be (`page`).
+ */
+export function sourceGives(app: TestApp, what: "new" | "same" | "down" | "page"): void {
+  const answer: TestApp["sources"]["answers"][number] =
+    what === "same"
+      ? "unchanged"
+      : what === "down"
+        ? { fail: "unreachable", message: "The server could not be reached." }
+        : {
+            bytes: new TextEncoder().encode(
+              what === "page"
+                ? "<html><body>Sign in</body></html>"
+                : `audio: the weather as of ${app.now().toISOString()}`,
+            ),
+            fileName: what === "page" ? "today.html" : "today.mp3",
+          };
+  app.sources.answers.splice(0, Number.POSITIVE_INFINITY, answer);
+}
+
+/** How long it is until the clock next says this minute past the hour; nothing when it says so now. */
+export function untilMinute(nowMs: number, minute: number): number {
+  const into = nowMs % HOUR;
+  const wanted = minute * MINUTE;
+  return into <= wanted ? wanted - into : HOUR - into + wanted;
 }
 
 /**

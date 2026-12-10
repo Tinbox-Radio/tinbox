@@ -6,6 +6,7 @@ import {
   Brand,
   Button,
   CheckField,
+  FileField,
   Choice,
   ChoiceList,
   ContentMark,
@@ -343,6 +344,20 @@ describe("components", () => {
     expect(wrong).toContain('aria-invalid="true"');
     expect(wrong).toContain('<p class="tb-form-error" id="model-note" role="alert">Pick a model.</p>');
     expect(wrong).not.toContain("As it says on the device.");
+  });
+
+  test("FileField is the browser's own file input as a field, with its help and what is wrong tied to it", () => {
+    const plain = html(<FileField label="Audio file" id="audio" accept="audio/*" hint="100 MB at most." />);
+    expect(plain).toContain('<label class="tb-form-label" for="audio">Audio file</label>');
+    expect(plain).toContain('<div class="tb-field tb-field-file">');
+    expect(plain).toContain('<input type="file" id="audio" aria-describedby="audio-note" accept="audio/*"/>');
+    expect(plain).toContain('<p class="tb-form-hint" id="audio-note">100 MB at most.</p>');
+
+    const wrong = html(<FileField label="Audio file" id="audio" hint="100 MB at most." error="This file is empty." />);
+    expect(wrong).toContain('<div class="tb-field tb-field-file" data-invalid="">');
+    expect(wrong).toContain('aria-invalid="true"');
+    expect(wrong).toContain('<p class="tb-form-error" id="audio-note" role="alert">This file is empty.</p>');
+    expect(wrong).not.toContain("100 MB at most.");
   });
 
   test("CheckField is the browser's own checkbox with a label that ticks it, and its hint tied to it", () => {
