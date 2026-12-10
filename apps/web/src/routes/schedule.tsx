@@ -12,7 +12,6 @@ import {
   EmptyState,
   HeadCell,
   HourBar,
-  Icon,
   Mono,
   Panel,
   Row,
@@ -32,7 +31,6 @@ import {
   chosenHour,
   clockWords,
   dayAsked,
-  dayFrom,
   daySummary,
   dayWords,
   filledWords,
@@ -44,7 +42,6 @@ import {
   hourStats,
   keyedHours,
   longDayWords,
-  nearWords,
   planRows,
   todayAt,
   type KeyedHour,
@@ -52,6 +49,7 @@ import {
 } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { DayBar, dayInAddress } from "./day-bar.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
@@ -100,7 +98,7 @@ function ScheduleScreen() {
   const view = asked.data;
   return (
     <StationScreen station={station} steps={["Schedule"]}>
-      <DayBar day={day} today={today} />
+      <DayBar day={day} today={today} to={SCHEDULE} />
       {view === undefined ? (
         asked.isError ? (
           <Alert tone="error" title={errorWords(asked.error)} />
@@ -129,41 +127,6 @@ function ScheduleScreen() {
         </>
       )}
     </StationScreen>
-  );
-}
-
-/** The day in the address: today is not written, so the plain address always opens today. */
-const dayInAddress = (day: string, today: string): string | undefined => (day === today ? undefined : day);
-
-/** Which day shows, and the way to the days around it. */
-function DayBar({ day, today }: { day: string; today: string }) {
-  const params = stationRoute.useParams();
-  const near = nearWords(day, today);
-  const to = (other: string) => ({ day: dayInAddress(other, today) });
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2">
-        <Button asChild iconOnly aria-label="The day before">
-          <Link to={SCHEDULE} params={params} search={to(dayFrom(day, -1))}>
-            <Icon name="chevronLeft" />
-          </Link>
-        </Button>
-        <Button asChild iconOnly aria-label="The day after">
-          <Link to={SCHEDULE} params={params} search={to(dayFrom(day, 1))}>
-            <Icon name="chevronRight" />
-          </Link>
-        </Button>
-        <h2 className="m-0 ml-2 text-title">{dayWords(day)}</h2>
-        {near !== null && <Badge>{near}</Badge>}
-      </div>
-      {day !== today && (
-        <Button asChild>
-          <Link to={SCHEDULE} params={params} search={{}}>
-            Today
-          </Link>
-        </Button>
-      )}
-    </div>
   );
 }
 

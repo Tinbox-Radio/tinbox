@@ -10,6 +10,7 @@
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
 import {
+  addAds,
   addProgramme,
   addStudio,
   boxComesBack,
@@ -21,6 +22,7 @@ import {
   makeScene,
   streamIsHeard,
   studioRunsFor,
+  type Ads,
   type Programme,
   type Studio,
 } from "../src/testing/scene.ts";
@@ -41,6 +43,9 @@ let studio: Studio | null = null;
 
 /** The hour the first station's box plays, once a test has asked for it. */
 let programme: Programme | null = null;
+
+/** The clients and campaigns of the first station, once a test has asked for them. */
+let ads: Ads | null = null;
 
 /** Longer than a reading must stay right before its alert is over (five minutes after the first good look). */
 const SETTLED_AFTER_MS = 7 * 60 * 1000;
@@ -107,6 +112,13 @@ async function control(request: Request, url: URL): Promise<Response> {
     programme ??= await addProgramme(app, scene);
     await boxPlaysTo(app, scene, programme, at * 1000);
     return told();
+  }
+  if (what === "POST /__test/ads") {
+    // The first station gets clients, campaigns and a second break in its clock. The tests that
+    // ask for it come last: every screen of the station's hours shows spots from here on.
+    programme ??= await addProgramme(app, scene);
+    ads ??= await addAds(app, scene, programme);
+    return json({ now: app.now().toISOString(), day: ads.day });
   }
   if (what === "POST /__test/quiet") {
     // A minute and a second pass without a word from the box: it is no longer heard.

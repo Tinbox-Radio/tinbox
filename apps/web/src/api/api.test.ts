@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestApp, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
+import { readBreaks } from "./ads.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
 import { readAudioCheck, readCategories, readItem, readItems } from "./library.ts";
@@ -12,6 +13,21 @@ import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { readProgramme } from "./programme.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
+import {
+  breakColumns,
+  breakHeading,
+  breakNotes,
+  breakRows,
+  chosenBreak,
+  clientsWords,
+  dayStats,
+  emptyWords,
+  filledWords,
+  roomWords,
+  shownBreaks,
+  spotLines,
+  standingWords,
+} from "../lib/ad-words.ts";
 import {
   chosenClock,
   clockNotes,
@@ -53,6 +69,7 @@ import {
 } from "../lib/schedule-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords } from "../lib/system-words.ts";
 import {
+  addAds,
   addProgramme,
   addStudio,
   boxComesBack,
@@ -893,6 +910,197 @@ describe("the web app and the API", () => {
     const quiet = await readOnAir(owner, scene.orgId, dune.id);
     expect(quiet.box).toMatchObject({ heard: false, lastSeenAt: after.now });
     expect(quiet.current).toMatchObject({ title: "Glass Kites" });
+  });
+
+  // From here on Radio Dune has clients and campaigns: every screen of its hours shows spots.
+  test("a station's ad breaks: a day hour by hour, whose spots stand where, and what to look at", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const zone = dune.timezone;
+    const second = 1000;
+    const minute = 60 * second;
+
+    // A station whose hours play no clock has no breaks.
+    const bare = await readBreaks(owner, scene.orgId, polder.id, todayAt(app.now(), polder.timezone));
+    expect(bare.breaks).toEqual([]);
+    expect(breakRows(bare, breakColumns(bare))).toEqual([]);
+
+    programme ??= await addProgramme(app, scene);
+    const { day } = await addAds(app, scene, programme);
+    const today = todayAt(app.now(), zone);
+
+    // The day after tomorrow has no schedule: its hours take their breaks from the clock, two each.
+    const view = await readBreaks(owner, scene.orgId, dune.id, day);
+    const columns = breakColumns(view);
+    expect(columns.map((column) => [column.title, column.limits])).toEqual([
+      ["After the news", "Up to 3 spots, 1:30"],
+      ["After the ident", "Up to 4 spots, 2:00"],
+    ]);
+    const rows = breakRows(view, columns);
+    expect(rows.map((row) => row.key)).toEqual(Array.from({ length: 24 }, (_, hour) => String(hour)));
+    expect(rows.every((row) => !row.started && row.cells.every((cell) => cell !== null))).toBe(true);
+    const cell = (hour: number, column: number) => {
+      const found = rows[hour]?.cells[column];
+      if (found === undefined || found === null) throw new Error(`hour ${hour} has no break ${column}`);
+      return found;
+    };
+    // Which spot comes first in a break is the planner's to say: the names are compared in a fixed order.
+    const names = (hour: number, column: number): string[] => cell(hour, column).names.toSorted();
+    expect(names(6, 0)).toEqual([]);
+    expect(names(7, 0)).toEqual(["Crumb and Crust"]);
+    expect(names(8, 0)).toEqual(["Crumb and Crust", "Wheelhouse Cycles"]);
+    expect(names(12, 0)).toEqual(["Spoke and Saddle", "Wheelhouse Cycles"]);
+    expect(names(18, 0)).toEqual(["Wheelhouse Cycles"]);
+    expect(names(19, 0)).toEqual([]);
+    expect(names(8, 1)).toEqual([]);
+    expect(names(9, 1)).toEqual(["Café Luna"]);
+    expect(names(10, 1)).toEqual(["Café Luna", "Radio Dune in your pocket"]);
+    expect(names(16, 1)).toEqual(["Café Luna", "Clearview Opticians"]);
+    expect([cell(12, 0).count, cell(12, 0).nr, cell(16, 1).count, cell(16, 1).nr]).toEqual(["2/3", 1, "2/4", 2]);
+
+    const stats = dayStats(view, true);
+    expect(stats).toEqual({
+      breaks: 48,
+      used: 21,
+      spots: 28,
+      clients: 5,
+      ownSpots: 1,
+      spotMs: 10 * minute + 10 * second,
+      maxMs: 84 * minute,
+      toCome: null,
+      flagged: 4,
+    });
+    expect(clientsWords(stats)).toBe("5 clients and 1 of the station's own");
+    expect(emptyWords(stats)).toBe("27 empty");
+
+    // Nothing in the address: the first break with spots opens. The day has no schedule yet.
+    const first = chosenBreak(rows, columns, undefined, undefined);
+    if (first === null) throw new Error("no break opens");
+    expect(breakHeading(first, zone)).toBe("07:00 · After the news");
+    expect(first.cell.of).toMatchObject({ scheduled: false, plannedAt: null, started: false });
+    expect(standingWords(first.cell.of, zone)).toBe(
+      "The hour has no schedule yet: the break plays where the hour's clock puts it",
+    );
+    expect(filledWords(first.cell.of)).toBe("1 of 3 spots · 0:20 of 1:30");
+    expect(roomWords(first.cell.of)).toBe("2 places and 1:10 free");
+    expect(spotLines(first.cell.of, view, zone)).toEqual([
+      {
+        id: expect.any(String),
+        place: 1,
+        title: "Bakery spring",
+        code: "CP1",
+        client: "Crumb and Crust",
+        sector: "Bakeries",
+        campaign: "Fresh every morning",
+        lengthMs: 20 * second,
+        checks: [],
+      },
+    ]);
+    // The break after the news opens with a tune; the one after the ident has none.
+    expect(view.breakTypes[first.cell.of.breakTypeId]).toEqual({
+      name: "After the news",
+      opensWith: { title: "Ads open", lengthMs: 3 * second },
+      closesWith: null,
+      archived: false,
+    });
+    expect(view.breakTypes[cell(9, 1).of.breakTypeId]).toMatchObject({ opensWith: null, closesWith: null });
+
+    // Two bike shops in one break: the one booked last gave up its wish to stand apart.
+    const noon = chosenBreak(rows, columns, "12", 1);
+    if (noon === null) throw new Error("no break at noon");
+    expect(breakNotes(noon.cell.of, view)).toEqual([
+      "Spoke and Saddle shares the break with a spot of the same sector.",
+    ]);
+    const saddle = spotLines(noon.cell.of, view, zone).find((line) => line.client === "Spoke and Saddle");
+    expect(saddle).toMatchObject({ title: "Winter service", sector: "Bike shops", campaign: "Winter service" });
+    expect(saddle?.checks).toEqual([{ word: "Same sector twice", tone: "warning" }]);
+
+    // A spot that was booked before its audio arrived: the plan has it, and says the box will not play it.
+    const four = chosenBreak(rows, columns, "16", 2);
+    if (four === null) throw new Error("no second break at four");
+    expect(breakHeading(four, zone)).toBe("16:00 · After the ident");
+    expect(Object.values(view.problems)).toEqual(["no_audio"]);
+    expect(breakNotes(four.cell.of, view)).toEqual(["Clearview Opticians will not play: no audio is stored for it."]);
+    const optician = spotLines(four.cell.of, view, zone).find((line) => line.title === "Two for one");
+    expect(optician).toMatchObject({ client: "Clearview Opticians", sector: null, lengthMs: 35 * second });
+    expect(optician?.checks).toEqual([{ word: "No audio", tone: "warning" }]);
+
+    // The station's own promo, put there by hand and locked: it is nobody's.
+    const ten = chosenBreak(rows, columns, "10", 2);
+    if (ten === null) throw new Error("no second break at ten");
+    const promo = spotLines(ten.cell.of, view, zone).find((line) => line.title === "Radio Dune in your pocket");
+    expect(promo).toMatchObject({ client: null, sector: null, campaign: null, code: null, lengthMs: 10 * second });
+    expect(promo?.checks).toEqual([
+      { word: "Placed by hand", tone: "neutral" },
+      { word: "Locked", tone: "neutral" },
+    ]);
+    expect(filledWords(ten.cell.of)).toBe("2 of 4 spots · 0:25 of 2:00");
+
+    // A break nobody booked: it will not play. An address that names no break opens the first.
+    const three = chosenBreak(rows, columns, "3", 1);
+    expect(three?.cell.of.spots).toEqual([]);
+    expect(three && standingWords(three.cell.of, zone)).toBe("Empty: it will not play");
+    expect(chosenBreak(rows, columns, "77", 9)).toEqual(first);
+
+    // Who has no part in the ads reads the same breaks, with the spots by their own titles.
+    const plain = await readBreaks(viewer, scene.orgId, dune.id, day);
+    expect([plain.campaigns, plain.advertisers, plain.sectors]).toEqual([{}, {}, {}]);
+    const plainRows = breakRows(plain, breakColumns(plain));
+    expect(plainRows[12]?.cells[0]?.names.toSorted()).toEqual(["Bike shop open day", "Winter service"]);
+    expect(plainRows[12]?.cells[0]?.notes).toBe(1);
+    expect(dayStats(plain, false)).toMatchObject({ spots: 28, clients: null, ownSpots: null, flagged: 4 });
+    expect(clientsWords(dayStats(plain, false))).toBeNull();
+    const plainNoon = chosenBreak(plainRows, breakColumns(plain), "12", 1);
+    if (plainNoon === null) throw new Error("no break at noon");
+    expect(breakNotes(plainNoon.cell.of, plain)).toEqual([
+      "Winter service shares the break with a spot of the same sector.",
+    ]);
+    expect(spotLines(plainNoon.cell.of, plain, zone).map((line) => [line.client, line.campaign])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+
+    // Tomorrow was generated before the second break came into the clock: it keeps the breaks it has.
+    const tomorrow = await readBreaks(owner, scene.orgId, dune.id, dayFrom(today, 1));
+    const stored = breakColumns(tomorrow);
+    expect(stored.map((column) => column.title)).toEqual(["After the news"]);
+    const storedRows = breakRows(tomorrow, stored);
+    expect(storedRows).toHaveLength(24);
+    const eight = chosenBreak(storedRows, stored, "8", 1);
+    if (eight === null) throw new Error("tomorrow has no break at eight");
+    expect(eight.cell.names.toSorted()).toEqual(["Crumb and Crust", "Wheelhouse Cycles"]);
+    expect(eight.cell.of).toMatchObject({ scheduled: true, started: false });
+    // The schedule gives it a time, and the hour's entry is as long as its tune and its spots.
+    expect(standingWords(eight.cell.of, zone)).toMatch(/^Planned at 08:0\d:\d\d$/);
+    expect(eight.cell.of.lengthMs).toBe(48 * second);
+    expect(dayStats(tomorrow, true)).toMatchObject({ breaks: 24, toCome: null, clients: 3, ownSpots: 0 });
+
+    // Today the hours that started stay as they were, and what is still to come is counted apart.
+    // The hours before the station's first schedule played nothing: they had no breaks to show.
+    const told = await readBreaks(owner, scene.orgId, dune.id, today);
+    expect(told.breaks.some((one) => one.started && !one.scheduled)).toBe(true);
+    const now = shownBreaks(told);
+    const nowColumns = breakColumns(now);
+    expect(nowColumns.map((column) => column.title)).toEqual(["After the news"]);
+    const nowRows = breakRows(now, nowColumns);
+    expect(nowRows.every((row) => row.cells[0]?.of.scheduled === true)).toBe(true);
+    const running = nowRows.findLast((row) => row.started);
+    const next = chosenBreak(nowRows, nowColumns, undefined, undefined);
+    if (running === undefined || next === null) throw new Error("today has no hour on air");
+    expect(running.cells[0]?.names.toSorted()).toEqual(["Crumb and Crust", "Wheelhouse Cycles"]);
+    expect(running.cells[0] && standingWords(running.cells[0].of, zone)).toBe("On air or over");
+    expect(running.cells[0] && roomWords(running.cells[0].of)).toBeNull();
+    expect(next.row.started).toBe(false);
+    expect(Date.parse(next.row.startsAt)).toBe(Date.parse(running.startsAt) + 60 * minute);
+    expect(next.cell.names).toEqual(["Wheelhouse Cycles"]);
+    expect(dayStats(now, true)).toMatchObject({ breaks: nowRows.length, used: 9, spots: 12, toCome: 10 });
+
+    // Another organisation's station does not exist.
+    const stranger = await failure(readBreaks(owner, scene.orgId, "stn_00000000000000000000000000", day));
+    expect(stranger.status).toBe(404);
   });
 
   test("nothing became a 500", () => {

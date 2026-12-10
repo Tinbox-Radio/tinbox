@@ -80,6 +80,25 @@
   the hour. Without `clock` the first clock that is not put away opens (`chosenClock`). The
   week's table joins the hours a clock plays in a row (`weekTable`); a day none of the week
   names is still listed.
+- A station's ad breaks (`src/routes/ads.tsx`, `.../ads?day=&hour=&nr=`): a day as a grid, a
+  row per hour and a column per break an hour can have, and one break spot by spot; for
+  anyone who sees the station, reading only (placing and moving spots, campaigns and clients
+  come next). The address names the day like the schedule's (`DayBar` of
+  `src/routes/day-bar.tsx`, shared by both) and a break by its hour and which break of the hour
+  it is (`nr`, from 1, in the order they play); without one the next break that holds a spot
+  opens (`chosenBreak`). The API plans the spots; the screen's words and sums are in
+  `src/lib/ad-words.ts`: the columns stand where a break usually plays in its hours and a
+  type that comes twice an hour is numbered (`breakColumns`), a break says how full it is by
+  its type's limits (`filledWords`, `roomWords`; spot time counts the spots, a break's time on
+  air its tunes too) and what there is to look at in it (`breakNotes`: a spot that cannot
+  play, by the `problems` of the reply; a wish its campaign gave up, `dropped`; more than its
+  type allows; an ad source's file that has not come). An hour that started without ever
+  getting a schedule and holds no spot is left out (`shownBreaks`): nothing of Tinbox's played
+  in it. Whose a spot is shows only to who holds `ads.view` in the organisation
+  (`home.permissions`): the API leaves the clients out for everyone else, and the screen then
+  names a spot by its own title. Below `xl` the grid is a box that scrolls and brings the open
+  break's hour into itself. A box that scrolls sideways is `relative`: words for screen
+  readers (`sr-only`) inside it are positioned, and would widen the page otherwise.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -108,14 +127,16 @@
   play an hour (`on-air?at=<seconds into the hour>`: a library, a schedule and what the box
   says of it, from `addProgramme` and `boxPlaysTo` of the scene; `quiet` lets a minute pass
   without the box; `programme` makes the library and the schedule alone and answers the hour
-  that starts next, `now` the API's time); nothing deployed has those paths. The API's clock is the
+  that starts next, `now` the API's time; `ads` gives the station clients, campaigns and a
+  second break in its clock, `addAds`, and answers the first day without a schedule); nothing deployed has those paths. The API's clock is the
   tests' own: `makeScene` moves it to the next Monday at nine in the morning at the first
   station (`untilTheStory`), so the story never crosses a midnight at whatever hour the tests
   run, a week that differs by weekday reads the same on every run, and it stands still until a
   test moves it. The browser's clock is put there before every test and after every
   step that moves time (`clockStandsAt`, `happens`: `page.clock.setFixedTime`), or a screen
   that reads today from the browser would be on another day than the API. The on-air tests
-  move the clock into the next hour and come last. The tests share one organisation and run in order. Each screen is kept as a picture
+  move the clock into the next hour and come late; the ads tests come after them, because
+  from `ads` on every screen of the station's hours shows spots. The tests share one organisation and run in order. Each screen is kept as a picture
   under `e2e/shots/` (CI uploads them as `screens`). The files are named
   `.e2e.ts` so that `bun test` leaves them alone. A new screen gets a test and a picture there.
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for
@@ -172,7 +193,13 @@
   `placements`, `sources`, and `sources/:id/days/:day` for a planner's daily file (the raw bytes).
   Seeing clients needs `ads.view`, saving them `ads.edit` plus `ads.plan` at every station a
   campaign plays on; ad sources need `programming.edit`. Anyone who sees the station sees its
-  breaks, without the clients' names.
+  breaks, without the clients' names. The breaks reply (`readBreaks` of
+  `services/ad-breaks.ts`) carries what its breaks point at, so that a screen asks once:
+  `breakTypes` (name and the tunes a break opens and closes with), `sources`, `items`, and
+  `problems` (the placed items that cannot play, `notPlayable`), and only with `ads.view`
+  `campaigns`, `advertisers` (with `sectorId`) and `sectors`. A break says `plannedAt`: when
+  its hour's schedule has it go on air, null without a schedule and for a break that does
+  not play.
 - `services/ad-plan.ts` plans (`planAds`): one `planDay()` per day from today to 400 days ahead,
   seeded by station and day, so planning again with nothing changed changes nothing. Kept are spots
   in hours that started and spots a person locked or placed. A stored hour's breaks are its own

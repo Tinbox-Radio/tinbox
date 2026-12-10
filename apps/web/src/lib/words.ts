@@ -34,3 +34,14 @@ export const levelWords = (level: Level): LevelWords => LEVELS[level];
 
 /** "1 alert", "3 alerts": a count with its noun. */
 export const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** Why a library item cannot go on air as it is: the judgement a day's log is made with. */
+export type NotPlayable = "no_audio" | "bad_file" | "no_length" | "unknown_item";
+
+/** That judgement as a badge and as the end of a sentence. */
+export const NOT_PLAYABLE: Readonly<Record<NotPlayable, { badge: string; said: string }>> = {
+  no_audio: { badge: "No audio", said: "no audio is stored for it" },
+  bad_file: { badge: "Bad file", said: "its file cannot be played" },
+  no_length: { badge: "No length", said: "its cue points leave nothing to play" },
+  unknown_item: { badge: "Item gone", said: "it is no longer in the library" },
+};

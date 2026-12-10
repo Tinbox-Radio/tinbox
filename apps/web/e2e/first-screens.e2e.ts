@@ -1,12 +1,12 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
- * the library, what it has on air, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
+ * the library, what it has on air, its ad breaks, the station switcher and the look. One organisation is shared by all tests (`serve.ts`),
  * so they run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { z } from "zod";
 
 /** What `serve.ts` says about the organisation it made. */
@@ -529,6 +529,16 @@ function inBrussels(at: Date): { day: string; hour: number; hh: string } {
   return { day: `${parts["year"] ?? ""}-${parts["month"] ?? ""}-${parts["day"] ?? ""}`, hour: Number(hh), hh };
 }
 
+/** A row of a list that scrolls by itself lies within what the list shows of itself. */
+const showsInItsList = (row: Locator): Promise<boolean> =>
+  row.evaluate((element) => {
+    const list = element.closest("nav")?.parentElement;
+    if (!list) return false;
+    const shown = list.getBoundingClientRect();
+    const own = element.getBoundingClientRect();
+    return own.top >= shown.top - 1 && own.bottom <= shown.bottom + 1;
+  });
+
 const hoursOfDay = (page: Page) => page.getByRole("navigation", { name: "Hours of the day" }).getByRole("link");
 /** The hour that is open beside the list. */
 const openHour = (page: Page) => page.getByRole("region", { name: /^The hour \d\d:00–\d\d:00$/ });
@@ -663,7 +673,8 @@ test("schedule: the hours of a day, and one hour as it is planned, entry by entr
   // On a phone the hours are a short list that scrolls, with the open hour in sight.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(planRow(page, "Harbour Wall")).toBeVisible();
-  await expect(hoursOfDay(page).filter({ hasText: `${next.hh}:00` })).toBeInViewport();
+  // The page's menu stands above all this on a phone, so it is the list's own box that counts.
+  await expect.poll(() => showsInItsList(hoursOfDay(page).filter({ hasText: `${next.hh}:00` }))).toBe(true);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, "schedule-phone-light");
@@ -1184,6 +1195,224 @@ test("on air: a box that is not heard is not called live", async ({ page }) => {
   await expect(hourRow(page, "Glass Kites").getByText("Last heard", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1240 });
   await shot(page, "on-air-unheard-light");
+});
+
+// From here on Radio Dune has clients and campaigns, and every screen of its hours shows spots.
+
+const Ads = z.object({ now: z.iso.datetime(), day: z.string() });
+
+/** Radio Dune has clients, campaigns and a second break in its clock; answers the first day without a schedule. */
+async function adsAreBooked(page: Page): Promise<string> {
+  const reply = await page.request.post("/__test/ads");
+  expect(reply.ok()).toBe(true);
+  const told = Ads.parse(await reply.json());
+  await page.clock.setFixedTime(new Date(told.now));
+  return told.day;
+}
+
+const figures = (page: Page) => page.getByRole("region", { name: "The day in figures" });
+/** The grid of the day: a row for every hour, a cell for every break. */
+const breaksOfDay = (page: Page) => page.getByRole("table", { name: /^The ad breaks of / });
+/** A break in the grid, by its hour and what it is called. */
+const breakAt = (page: Page, hour: string, name: string) =>
+  breaksOfDay(page).getByRole("link", { name: new RegExp(`^${hour}, ${name}: \\d+ spots?$`) });
+/** A break of the grid lies within what the grid's box shows of itself, top to bottom. */
+const showsInItsBox = (cell: Locator): Promise<boolean> =>
+  cell.evaluate((element) => {
+    const box = element.closest("table")?.parentElement;
+    if (!box) return false;
+    const shown = box.getBoundingClientRect();
+    const own = element.getBoundingClientRect();
+    return own.top >= shown.top - 1 && own.bottom <= shown.bottom + 1;
+  });
+
+/** The break that is open beside the grid. */
+const openBreak = (page: Page) => page.getByRole("region", { name: /^The break of \d\d:00 · / });
+/** The row of the open break with this spot or tune. */
+const spotRow = (page: Page, name: string) =>
+  openBreak(page)
+    .getByRole("row")
+    .filter({ has: page.getByText(name, { exact: true }) });
+
+test("ads: a day's breaks hour by hour with whose spots stand in them, and one break spot by spot", async ({
+  page,
+}) => {
+  const day = await adsAreBooked(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+  await menu(page).getByRole("link", { name: "Ads", exact: true }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads`);
+  await expect(heading(page, "Ads")).toBeVisible();
+
+  // Today: the hour on air is marked, and the next break that holds a spot is open.
+  await expect(page.getByText("Today", { exact: true })).toBeVisible();
+  const live = breaksOfDay(page).getByRole("row").filter({ hasText: "Now" });
+  await expect(live).toHaveCount(1);
+  await expect(live).toContainText("Crumb and Crust");
+  await expect(live).toContainText("Wheelhouse Cycles");
+  await expect(openBreak(page)).toContainText("After the news");
+  await expect(openBreak(page)).toContainText(/Planned at \d\d:03:10/);
+  await expect(openBreak(page)).toContainText("1 of 3 spots · 0:25 of 1:30 · 2 places and 1:05 free");
+  await expect(openBreak(page)).toContainText("On air for 0:28, with the tunes around its spots");
+  await expect(spotRow(page, "Ads open")).toContainText("Opens the break");
+  await expect(spotRow(page, "Wheelhouse Cycles")).toContainText("Bike shops");
+  await expect(spotRow(page, "Wheelhouse Cycles")).toContainText("Bike shop open day · CP2 · Open day");
+  await expect(figures(page)).toContainText("Still to come");
+  await expect(figures(page)).toContainText("in hours that have not started");
+  // The hours before the station's first schedule played nothing of Tinbox's: they are not listed.
+  await expect(breaksOfDay(page).getByRole("columnheader")).toHaveText(["Hour", /^After the news/]);
+  await expect(breaksOfDay(page).locator("tbody").getByRole("row").first()).toContainText("09:00");
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-today-light");
+
+  // Tomorrow was generated when the clock had one break: it keeps that one.
+  await page.getByRole("link", { name: "The day after" }).click();
+  await expect(page.getByText("Tomorrow", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/ads\?day=\d{4}-\d\d-\d\d$/);
+  await expect(breaksOfDay(page).getByRole("columnheader")).toHaveText(["Hour", /^After the news/]);
+  await expect(breaksOfDay(page).locator("tbody").getByRole("row")).toHaveCount(24);
+  await expect(figures(page)).not.toContainText("Still to come");
+
+  // The day after has no schedule yet: its hours take the clock's two breaks.
+  await page.getByRole("link", { name: "The day after" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads?day=${day}`);
+  await expect(breaksOfDay(page).getByRole("columnheader")).toHaveText([
+    "Hour",
+    "After the newsUp to 3 spots, 1:30",
+    "After the identUp to 4 spots, 2:00",
+  ]);
+  await expect(breaksOfDay(page).locator("tbody").getByRole("row")).toHaveCount(24);
+  await expect(figures(page)).toContainText("28");
+  await expect(figures(page)).toContainText("5 clients and 1 of the station's own");
+  await expect(figures(page)).toContainText("10:10");
+  await expect(figures(page)).toContainText("of 1:24:00 at most");
+  await expect(figures(page)).toContainText("21 / 48");
+  await expect(figures(page)).toContainText("27 empty");
+  await expect(figures(page)).toContainText("To look at4breaks");
+
+  // Nothing is asked for: the first break that holds a spot is open.
+  await expect(openBreak(page)).toContainText("07:00 · After the news");
+  await expect(breakAt(page, "07:00", "After the news")).toHaveAttribute("aria-current", "true");
+  await expect(openBreak(page)).toContainText(
+    "The hour has no schedule yet: the break plays where the hour's clock puts it",
+  );
+  await expect(spotRow(page, "Crumb and Crust")).toContainText("Bakeries");
+  await expect(spotRow(page, "Crumb and Crust")).toContainText("Bakery spring · CP1 · Fresh every morning");
+  await expect(spotRow(page, "Crumb and Crust")).toContainText("0:20");
+
+  // Two bike shops in one break: the grid flags it, and the break says which spot gave way.
+  const noon = breakAt(page, "12:00", "After the news");
+  await expect(noon).toContainText("Wheelhouse Cycles");
+  await expect(noon).toContainText("Spoke and Saddle");
+  await expect(noon).toContainText("1 to look at");
+  await expect(noon).toContainText("2/3");
+  await noon.click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads?day=${day}&hour=12&nr=1`);
+  await expect(openBreak(page)).toContainText("12:00 · After the news");
+  await expect(openBreak(page).getByText("1 thing to look at in this break")).toBeVisible();
+  await expect(
+    openBreak(page).getByRole("list", { name: "To look at in this break" }).getByRole("listitem"),
+  ).toHaveText(["Spoke and Saddle shares the break with a spot of the same sector."]);
+  await expect(spotRow(page, "Spoke and Saddle").getByText("Same sector twice", { exact: true })).toBeVisible();
+  await expect(spotRow(page, "Spoke and Saddle")).toContainText("Winter service · CP3 · Winter service");
+  await expect(openBreak(page).getByRole("row")).toHaveCount(4);
+
+  // A spot booked before its audio arrived stands in the plan, and says it will not play.
+  await breakAt(page, "16:00", "After the ident").click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads?day=${day}&hour=16&nr=2`);
+  await expect(openBreak(page)).toContainText("16:00 · After the ident");
+  await expect(openBreak(page).getByRole("listitem")).toHaveText([
+    "Clearview Opticians will not play: no audio is stored for it.",
+  ]);
+  await expect(spotRow(page, "Clearview Opticians").getByText("No audio", { exact: true })).toBeVisible();
+  await expect(spotRow(page, "Clearview Opticians")).toContainText("Two for one · CP5 · Two for one");
+  // This break has no tune around its spots.
+  await expect(openBreak(page).getByText("Opens the break")).toHaveCount(0);
+  await expect(openBreak(page).getByRole("row")).toHaveCount(3);
+
+  // The station's own promo, placed by hand and locked: nobody's spot.
+  await breakAt(page, "10:00", "After the ident").click();
+  const promo = spotRow(page, "Radio Dune in your pocket");
+  await expect(promo).toContainText("the station's own");
+  await expect(promo.getByText("Placed by hand", { exact: true })).toBeVisible();
+  await expect(promo.getByText("Locked", { exact: true })).toBeVisible();
+  await expect(openBreak(page)).toContainText("2 of 4 spots · 0:25 of 2:00 · 2 places and 1:35 free");
+
+  // Tall enough for the whole day: the sidebar stands beside all of it in the picture.
+  await noon.click();
+  await expect(openBreak(page)).toContainText("12:00 · After the news");
+  await page.setViewportSize({ width: 1440, height: 1440 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await breakAt(page, "16:00", "After the ident").click();
+  await expect(openBreak(page)).toContainText("16:00 · After the ident");
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-no-audio-light");
+
+  // A break nobody booked does not play.
+  await breakAt(page, "03:00", "After the news").click();
+  await expect(openBreak(page)).toContainText("Empty: it will not play");
+  await expect(openBreak(page)).toContainText("0 of 3 spots · 0:00 of 1:30 · 3 places and 1:30 free");
+  await expect(
+    openBreak(page).getByText("No spot stands in this break, so it does not play: the music goes on."),
+  ).toBeVisible();
+  await expect(openBreak(page).getByRole("table")).toHaveCount(0);
+
+  // On a phone the grid is a box that scrolls both ways, the open break shows below it with its
+  // hour in sight, and the page stays as wide as the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await breakAt(page, "23:00", "After the news").click();
+  await expect(openBreak(page)).toContainText("23:00 · After the news");
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads?day=${day}&hour=12&nr=1`);
+  await expect(openBreak(page)).toContainText("12:00 · After the news");
+  await expect.poll(() => showsInItsBox(breakAt(page, "12:00", "After the news"))).toBe(true);
+  await expect.poll(() => showsInItsBox(breakAt(page, "23:00", "After the news"))).toBe(false);
+  await noOverflow(page);
+  await shot(page, "ads-phone-light");
+});
+
+test("ads: who has no part in the ads reads the spots by their titles, never whose they are", async ({ page }) => {
+  const day = await adsAreBooked(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads?day=${day}&hour=12&nr=1`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(heading(page, "Ads")).toBeVisible();
+  await expect(openBreak(page)).toContainText("12:00 · After the news");
+  await expect(spotRow(page, "Bike shop open day")).toContainText("CP2");
+  await expect(spotRow(page, "Winter service").getByText("Same sector twice", { exact: true })).toBeVisible();
+  await expect(openBreak(page).getByRole("listitem")).toHaveText([
+    "Winter service shares the break with a spot of the same sector.",
+  ]);
+  await expect(breakAt(page, "12:00", "After the news")).toContainText("Bike shop open day");
+  await expect(breakAt(page, "10:00", "After the ident")).toContainText("Radio Dune in your pocket");
+  await expect(figures(page)).toContainText("28");
+  await expect(figures(page)).not.toContainText("client");
+  // No client and no sector anywhere on the page.
+  await expect(page.getByText(/Wheelhouse Cycles|Spoke and Saddle|Crumb and Crust|Café Luna|Bike shops/)).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("the station's own")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1440 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-viewer-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An address that names no real day or break opens today, on the next break that holds a spot.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads?day=2026-02-30&hour=77&nr=9`);
+  await expect(page.getByText("Today", { exact: true })).toBeVisible();
+  await expect(openBreak(page)).toContainText(/Planned at \d\d:03:10/);
+  await expect(spotRow(page, "Bike shop open day")).toBeVisible();
+});
+
+test("ads: a station whose hours have no break says so", async ({ page }) => {
+  await page.goto(`/o/${scene.org.slug}/s/polder/ads`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Ads")).toBeVisible();
+  await expect(page.getByText(/^No ad breaks on \w{3} \d{1,2} \w{3} \d{4}$/)).toBeVisible();
+  await expect(breaksOfDay(page)).toHaveCount(0);
+  await shot(page, "ads-empty-light");
 });
 
 test("nothing became a 500", async ({ request }) => {

@@ -44,6 +44,19 @@ const Breaks = z.object({
   campaigns: z.record(z.string(), z.object({ name: z.string(), advertiserId: z.string() })),
   advertisers: z.record(z.string(), z.object({ name: z.string() })),
 });
+const Tune = z.object({ title: z.string(), lengthMs: z.number() });
+/** The same reply with what its breaks are of. */
+const NamedBreaks = z.object({
+  breaks: z.array(Break.extend({ plannedAt: z.string().nullable() })),
+  breakTypes: z.record(
+    z.string(),
+    z.object({ name: z.string(), opensWith: Tune.nullable(), closesWith: Tune.nullable(), archived: z.boolean() }),
+  ),
+  sources: z.record(z.string(), z.object({ name: z.string() })),
+  problems: z.record(z.string(), z.string()),
+  advertisers: z.record(z.string(), z.object({ name: z.string(), sectorId: z.string().nullable() })),
+  sectors: z.record(z.string(), z.object({ name: z.string() })),
+});
 const Unplaced = z.object({
   campaignId: z.string(),
   ruleId: z.string(),
@@ -815,6 +828,47 @@ describe("ads in a station's breaks", () => {
       expect(view.campaigns).toEqual({});
       expect(view.advertisers).toEqual({});
       expect(Object.keys((await breaksOf(main, day(2), programmer)).campaigns)).toContain(alfaCampaign);
+    });
+
+    test("the breaks say what they are of: their type and its tune, a client's sector, the time the schedule gives them", async () => {
+      const read = async (person: Person) => ok(NamedBreaks, await at(main, person).get(`/ads/breaks?from=${day(2)}`));
+      const view = await read(sales);
+      expect(view.breakTypes[top]).toEqual({
+        name: "After the news",
+        opensWith: { title: "Ads open", lengthMs: OPEN_MS },
+        closesWith: null,
+        archived: false,
+      });
+      expect(view.breakTypes[mid]).toEqual({ name: "In the hour", opensWith: null, closesWith: null, archived: false });
+      expect(view.sources).toEqual({});
+      expect(view.advertisers[alfa]?.name).toBe("Optiek Alfa");
+      expect(view.sectors[view.advertisers[alfa]?.sectorId ?? ""]).toEqual({ name: "Opticians" });
+
+      // A break that plays has the time of its entry in the hour's schedule; one that does not has none.
+      const playing = view.breaks.find((entry) => entry.scheduled && entry.spots.length > 0);
+      if (playing === undefined) throw new Error("no scheduled break has a spot");
+      const nth = view.breaks.filter((entry) => entry.hourStartsAt === playing.hourStartsAt).indexOf(playing);
+      const planned = (await hourOf(main, playing.day, playing.hour)).entries.filter((entry) => entry.kind === "break");
+      const offsetMs = planned[nth]?.offsetMs;
+      if (offsetMs === null || offsetMs === undefined) throw new Error("the break has no time in the schedule");
+      expect(playing.plannedAt).toBe(new Date(Date.parse(playing.hourStartsAt) + offsetMs).toISOString());
+      for (const entry of view.breaks) {
+        if (!entry.scheduled || entry.lengthMs === 0) expect(entry.plannedAt).toBeNull();
+      }
+
+      // No audio was brought in for any spot here: the reply says of each placed one that it
+      // will not play, by the judgement a day's log is made with, and of nothing else.
+      const placed = new Set(view.breaks.flatMap((entry) => entry.spots.map((spot) => spot.itemId)));
+      expect(placed.size).toBeGreaterThan(0);
+      expect(Object.keys(view.problems).toSorted()).toEqual([...placed].toSorted());
+      expect(new Set(Object.values(view.problems))).toEqual(new Set(["no_audio"]));
+
+      // Who does not see the clients sees the breaks' types all the same, and no sector.
+      const plain = await read(viewer);
+      expect(plain.breakTypes).toEqual(view.breakTypes);
+      expect(plain.problems).toEqual(view.problems);
+      expect(plain.advertisers).toEqual({});
+      expect(plain.sectors).toEqual({});
     });
 
     test("the sales team plans; the programmer sets up where the ads come from", async () => {

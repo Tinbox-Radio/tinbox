@@ -382,6 +382,8 @@ export interface Programme {
   clips: readonly Clip[];
   /** How many of them the box has said went on air, and how many it has said left it. */
   told: { started: number; ended: number };
+  /** What `addAds` builds on: the break after the news, the day's clock and the two spots. */
+  made: { breakTypeId: string; clockId: string; spotIds: readonly string[] };
 }
 
 const Planned = z.object({
@@ -596,7 +598,166 @@ export async function addProgramme(app: TestApp, scene: Scene): Promise<Programm
     // The box was never given the song without audio: it goes on to the next one.
     if (one.audio !== false) plays(songEntry(index), songs[index] ?? "", one.onAirMs);
   }
-  return { hourStartsAt, clips, told: { started: 0, ended: 0 } };
+  return {
+    hourStartsAt,
+    clips,
+    told: { started: 0, ended: 0 },
+    made: { breakTypeId: adBreak, clockId: clock, spotIds: spots },
+  };
+}
+
+/** What `addAds` planned at the first station, for a test to look at. */
+export interface Ads {
+  /**
+   * The first day without a schedule, a Wednesday: its hours take their breaks from the clock,
+   * so every hour has the break after the news and the new one after the ident.
+   */
+  day: string;
+}
+
+const StoredClock = z.object({ name: z.string(), elements: z.array(z.looseObject({ kind: z.string() })) });
+
+/** The hours of the day (0 to 23) on every day of the week, as a campaign's rule names them. */
+const everyDayAt = (hours: readonly number[]): string =>
+  Array.from({ length: 168 }, (_, index) => (hours.includes(index % 24) ? "1" : "0")).join("");
+const fromTo = (first: number, last: number): number[] =>
+  Array.from({ length: last - first + 1 }, (_, index) => first + index);
+
+/**
+ * The first station gets clients and campaigns, after `addProgramme`. All of it is made up.
+ *
+ * Five clients, two of them bike shops; a second break in the day's clock, after the ident on
+ * the half hour; and campaigns that play once an hour in the hours and the break they name, so
+ * what lands where does not depend on the planner's dice:
+ *
+ * - the bakery after the news at 07, 08 and 09;
+ * - the first bike shop after the news from 08 to 18;
+ * - the second bike shop after the news at 12 and 13, where it meets the first: one sector twice
+ *   in a break, the wish the planner gives up first;
+ * - the café in the break after the ident from 09 to 17;
+ * - the optician there at 16 and 17, with a spot whose audio never arrived;
+ * - a promo of the station that somebody put after the ident at 10 on the Wednesday, and locked.
+ *
+ * The days that have a schedule keep the breaks they were generated with: there the break after
+ * the ident starts on the first day without one.
+ */
+export async function addAds(app: TestApp, scene: Scene, programme: Programme): Promise<Ads> {
+  const asOwner = { cookie: scene.owner.cookie };
+  const [first] = scene.stations;
+  if (first === undefined) throw new Error("the scene has no station");
+  const station = firstStation(scene);
+  const org = `/api/orgs/${scene.orgId}`;
+  const send = async (what: string, method: string, path: string, body: unknown, status: number): Promise<unknown> => {
+    const reply = await app.call(method, path, { ...asOwner, body });
+    if (reply.status !== status) throw new Error(`${what} answered ${reply.status}`);
+    return reply.body;
+  };
+  const made = async (what: string, path: string, body: unknown): Promise<string> =>
+    Made.parse(await send(what, "POST", path, body, 201)).id;
+
+  const sectors = {
+    bakeries: await made("naming a sector", `${org}/ads/sectors`, { name: "Bakeries" }),
+    bikes: await made("naming a sector", `${org}/ads/sectors`, { name: "Bike shops" }),
+    eating: await made("naming a sector", `${org}/ads/sectors`, { name: "Cafés and restaurants" }),
+  };
+  const client = (name: string, sectorId: string | null): Promise<string> =>
+    made(`adding the client ${name}`, `${org}/ads/advertisers`, { name, sectorId });
+  const bakery = await client("Crumb and Crust", sectors.bakeries);
+  const wheelhouse = await client("Wheelhouse Cycles", sectors.bikes);
+  const saddle = await client("Spoke and Saddle", sectors.bikes);
+  const cafe = await client("Café Luna", sectors.eating);
+  const optician = await client("Clearview Opticians", null);
+
+  const item = async (kind: "spot" | "promo", title: string, lengthMs: number, code: string | null, audio: boolean) => {
+    const id = await made(`adding ${title}`, `${org}/library/items`, { kind, title, cues: { outMs: lengthMs }, code });
+    if (audio) await giveAudio(app, scene.orgId, id, lengthMs, { loudnessLufs: -14.1, format: WAV });
+    return id;
+  };
+  const [bakerySpot, wheelhouseSpot] = programme.made.spotIds;
+  if (bakerySpot === undefined || wheelhouseSpot === undefined) throw new Error("the programme has no spots");
+  const saddleSpot = await item("spot", "Winter service", 30 * SECOND, "CP3", true);
+  const cafeSpot = await item("spot", "Brunch at Luna", 15 * SECOND, "CP4", true);
+  // Booked and planned, but nobody sent the audio yet.
+  const opticianSpot = await item("spot", "Two for one", 35 * SECOND, "CP5", false);
+  const promo = await item("promo", "Radio Dune in your pocket", 10 * SECOND, null, true);
+  for (const [itemId, advertiserId] of [
+    [bakerySpot, bakery],
+    [wheelhouseSpot, wheelhouse],
+    [saddleSpot, saddle],
+    [cafeSpot, cafe],
+    [opticianSpot, optician],
+  ]) {
+    await send("saying whose spot it is", "PUT", `${org}/ads/spots/${itemId}`, { advertiserId }, 200);
+  }
+
+  const afterNews = programme.made.breakTypeId;
+  await send(
+    "limiting the break after the news",
+    "PATCH",
+    `${station}/break-types/${afterNews}`,
+    { maxSpots: 3, maxMs: 90 * SECOND },
+    200,
+  );
+  const afterIdent = await made("adding the second break", `${station}/break-types`, {
+    name: "After the ident",
+    expectedMs: MINUTE,
+    maxSpots: 4,
+    maxMs: 2 * MINUTE,
+  });
+  const clockPath = `${station}/clocks/${programme.made.clockId}`;
+  const read = await app.call("GET", clockPath, asOwner);
+  if (read.status !== 200) throw new Error(`reading the clock answered ${read.status}`);
+  const clock = StoredClock.parse(read.body);
+  // The ident on the half hour is the clock's second named item, after the time signal.
+  const ident = clock.elements.findLastIndex((element) => element.kind === "item");
+  await send(
+    "putting the second break in the clock",
+    "PUT",
+    clockPath,
+    {
+      name: clock.name,
+      elements: [
+        ...clock.elements.slice(0, ident + 1),
+        { kind: "break", breakTypeId: afterIdent },
+        ...clock.elements.slice(ident + 1),
+      ],
+    },
+    200,
+  );
+
+  const today = dayAt(app.now(), first.timezone);
+  const hourly = (
+    name: string,
+    advertiserId: string,
+    itemId: string,
+    hours: readonly number[],
+    breakTypeId: string,
+  ): Promise<string> =>
+    made(`booking the campaign ${name}`, `${org}/ads/campaigns`, {
+      advertiserId,
+      name,
+      startsOn: today,
+      endsOn: addDays(today, 60),
+      spots: [{ itemId }],
+      rules: [{ stationId: first.id, spread: "every_hour", hours: everyDayAt(hours), breakTypeIds: [breakTypeId] }],
+    });
+  await hourly("Fresh every morning", bakery, bakerySpot, fromTo(7, 9), afterNews);
+  await hourly("Open day", wheelhouse, wheelhouseSpot, fromTo(8, 18), afterNews);
+  await hourly("Winter service", saddle, saddleSpot, [12, 13], afterNews);
+  await hourly("Brunch", cafe, cafeSpot, fromTo(9, 17), afterIdent);
+  await hourly("Two for one", optician, opticianSpot, [16, 17], afterIdent);
+
+  const day = addDays(today, 2);
+  const ten = hoursOfDay(day, first.timezone).find((hour) => hour.hour === 10);
+  if (ten === undefined) throw new Error("the day has no ten o'clock");
+  const placed = await made("placing the promo", `${station}/ads/placements`, {
+    hourStartsAt: new Date(ten.startsAt).toISOString(),
+    breakTypeId: afterIdent,
+    ordinal: 0,
+    itemId: promo,
+  });
+  await send("locking the promo", "PATCH", `${station}/ads/placements/${placed}`, { locked: true }, 200);
+  return { day };
 }
 
 /**

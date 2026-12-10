@@ -4,7 +4,7 @@ import type { OnAirContent } from "../api/on-air.ts";
 import type { Rule, Schedule, ScheduleEntry, ScheduleHour } from "../api/schedule.ts";
 import { knownZone, wallClock, whenWords } from "./clock.ts";
 import { contentWords, hourWords, lengthWords, markOf } from "./on-air-words.ts";
-import { counted, type LevelWords } from "./words.ts";
+import { counted, NOT_PLAYABLE, type LevelWords } from "./words.ts";
 
 /**
  * What the Schedule screen says about a day and its hours. The API plans; nothing here decides
@@ -120,12 +120,7 @@ export type Names = Pick<Schedule, "items" | "clocks" | "feeds" | "breakTypes" |
 type Problem = Schedule["problems"][string];
 
 /** Why a planned item will not go on air, as a badge and as the end of a sentence. */
-const PROBLEMS: Readonly<Record<Problem, { badge: string; said: string }>> = {
-  no_audio: { badge: "No audio", said: "no audio is stored for it" },
-  bad_file: { badge: "Bad file", said: "its file cannot be played" },
-  no_length: { badge: "No length", said: "its cue points leave nothing to play" },
-  unknown_item: { badge: "Item gone", said: "it is no longer in the library" },
-};
+const PROBLEMS: Readonly<Record<Problem, { badge: string; said: string }>> = NOT_PLAYABLE;
 
 /** Why the entry's item cannot play; null for one that can, and for what is not an item. */
 const problemOf = (entry: ScheduleEntry, names: Names): Problem | null =>
