@@ -243,9 +243,12 @@ export async function listSpots(
 
 export type SpotChange =
   | { outcome: "done"; before: SpotJson | null; after: SpotJson }
-  | { outcome: "not_found" | "not_a_spot" };
+  | { outcome: "not_found" | "not_a_spot" | "in_a_campaign" };
 
-/** Makes a library item an advertiser's spot, or changes whose it is and who speaks it. */
+/**
+ * Makes a library item an advertiser's spot, or changes whose it is and who speaks it. A spot
+ * that a campaign plays stays its advertiser's: the campaign would play another client's spot.
+ */
 export async function putSpot(
   tx: Tx,
   orgId: string,
@@ -262,6 +265,14 @@ export async function putSpot(
   // Music and jingles are not sold; a promo is the station advertising itself.
   if (found.kind !== "spot" && found.kind !== "promo") return { outcome: "not_a_spot" };
   const [before] = await listSpots(tx, orgId, { itemId });
+  if (before && before.advertiserId !== body.advertiserId) {
+    const [held] = await tx
+      .select({ campaignId: campaignSpot.campaignId })
+      .from(campaignSpot)
+      .where(and(eq(campaignSpot.orgId, orgId), eq(campaignSpot.itemId, itemId)))
+      .limit(1);
+    if (held) return { outcome: "in_a_campaign" };
+  }
   const voiceKey = body.voice === null ? null : nameKey(body.voice);
   const voice = voiceKey === null || voiceKey === "" ? null : body.voice;
   const values = { advertiserId: body.advertiserId, voice, voiceKey: voice === null ? null : voiceKey };

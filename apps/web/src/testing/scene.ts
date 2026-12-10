@@ -885,6 +885,8 @@ export async function addAds(app: TestApp, scene: Scene, programme: Programme): 
     rules: [{ stationId: second.id, playsPerDay: [2, 2, 2, 2, 2, 4, 4], hours: everyDayAt(fromTo(10, 19)) }],
   });
   await client("Petal and Stem", sectors.flowers, { contactName: "Ada Vos", email: "ada@petalandstem.test" });
+  // Their spot lies in the library, and nobody has said whose it is.
+  await item("spot", "Flowers for mum", 20 * SECOND, "CP8", true);
   const hotel = await client("Harbour Lights Hotel", null);
   await send("putting a client away", "PATCH", `${org}/ads/advertisers/${hotel}`, { archived: true }, 200);
 

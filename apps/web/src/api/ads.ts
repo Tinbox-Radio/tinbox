@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Api, CallOptions } from "./client.ts";
+import { Anything, type Api, type CallOptions } from "./client.ts";
 import { NotPlayable } from "./library.ts";
 
 /**
@@ -250,3 +250,21 @@ export const changeAdvertiser = (
 /** A new sector: what the organisation calls a line of business, to keep its clients apart in a break. */
 export const makeSector = (api: Api, orgId: string, name: string): Promise<Sector> =>
   api.send("POST", `${adsOf(orgId)}/sectors`, { name }, Sector);
+
+/** Whose spot an item of the library is and who speaks it, as it is sent. */
+export interface SpotBody {
+  advertiserId: string;
+  voice: string | null;
+}
+
+/**
+ * Makes an item of the library a client's spot, or says anew whose it is and who speaks it.
+ * Only a spot or a promo can be one, and a spot that a campaign names stays its client's.
+ */
+export const saveSpot = (api: Api, orgId: string, itemId: string, body: SpotBody): Promise<Spot> =>
+  api.send("PUT", `${adsOf(orgId)}/spots/${encodeURIComponent(itemId)}`, body, Spot);
+
+/** The item is nobody's spot any more; it stays in the library. Refused while a campaign names it. */
+export const dropSpot = async (api: Api, orgId: string, itemId: string): Promise<void> => {
+  await api.send("DELETE", `${adsOf(orgId)}/spots/${encodeURIComponent(itemId)}`, undefined, Anything);
+};

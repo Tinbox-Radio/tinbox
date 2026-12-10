@@ -243,6 +243,19 @@
   (`advertiserSavingWords`). Putting a client away changes nothing on air: what is booked
   for them plays on, and they only leave the list of who has nothing booked. After any
   change everything of the organisation is asked again (`useAdsChanged`).
+- A client's spots (`src/routes/ads-spots.tsx`, `src/lib/spot-form-words.ts`), the Spots
+  panel of a client's page, changed by who holds `ads.edit`; nobody else is shown a button.
+  "Add a spot" finds an item of the library (`ItemPicker`) and takes who speaks it; a row's
+  "Change" says another voice, "Take away" asks first (`takeAwayWords`); one of those is open
+  at a time, the forms in place of the table. Only a spot or a promo can be a client's spot,
+  what is theirs already is not added twice, and a spot that a campaign names stays its
+  client's: the form says each as soon as the item is chosen (`spotProblems`), and the API
+  to who sends it anyway. Somebody else's spot that no campaign names goes over, and the
+  form says whose it is before it is added (`movesFromWords`). The voice field names the
+  voices the organisation's other spots have (`voiceHint`), so one person is spelled one
+  way: voices are kept apart by their name. A form that says the voice the spot has sends
+  nothing. A spot is taken away only while no campaign names it, whatever the campaign's
+  standing (`canTakeAway`): such a row has no button, and the panel says why.
 - How a station's breaks are set up (`src/routes/ads-setup.tsx`, `.../ads/setup`): its break
   types with what a break may hold (most spots, most time, its usual length, the tunes it
   opens and closes with, the places a rule may ask for), how many breaks a day has, where the
@@ -558,7 +571,9 @@
   ad sources under `.../stations/:stationId/ads` (`routes/station-ads.ts`): `breaks`, `plan`,
   `placements`, `sources`, and `sources/:id/days/:day` for a planner's daily file (the raw bytes).
   Seeing clients needs `ads.view`, saving them `ads.edit` plus `ads.plan` at every station a
-  campaign plays on; ad sources need `programming.edit`. Anyone who sees the station sees its
+  campaign plays on; ad sources need `programming.edit`. A spot (`PUT spots/:itemId`) is a
+  library item of kind spot or promo; one that a campaign names stays its advertiser's
+  (409 `in_use` for another advertiser, as for taking it away). Anyone who sees the station sees its
   breaks, without the clients' names. The breaks reply (`readBreaks` of
   `services/ad-breaks.ts`) carries what its breaks point at, so that a screen asks once:
   `breakTypes` (name and the tunes a break opens and closes with), `sources`, `items`, and

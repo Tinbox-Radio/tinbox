@@ -373,6 +373,22 @@ describe("advertisers, spots and campaigns", () => {
       expect((await ads(sales).send("PUT", `/spots/${spotB}`, { advertiserId: alfa })).status).toBe(200);
     });
 
+    test("a spot that a campaign plays stays its advertiser's; one that no campaign plays goes over", async () => {
+      const beta = made(await ads(sales).send("POST", "/advertisers", { name: "Beta" }));
+      expect(await ads(sales).send("PUT", `/spots/${spotA}`, { advertiserId: beta })).toMatchObject({
+        status: 409,
+        body: { error: { code: "in_use" } },
+      });
+      // Who speaks it is still said anew.
+      const spoken = await ads(sales).send("PUT", `/spots/${spotA}`, { advertiserId: alfa, voice: "Bo" });
+      expect(ok(Spot, spoken)).toMatchObject({ advertiserId: alfa, voice: "Bo" });
+      expect((await ads(sales).send("PUT", `/spots/${spotA}`, { advertiserId: alfa, voice: "An" })).status).toBe(200);
+      const over = await ads(sales).send("PUT", `/spots/${spotB}`, { advertiserId: beta });
+      expect(ok(Spot, over)).toMatchObject({ advertiserId: beta });
+      expect((await ads(sales).send("PUT", `/spots/${spotB}`, { advertiserId: alfa })).status).toBe(200);
+      expect((await ads(sales).send("DELETE", `/advertisers/${beta}`)).status).toBe(204);
+    });
+
     test("a campaign that never aired can be removed", async () => {
       const short = made(await ads(sales).send("POST", "/campaigns", booking({ name: "Short" })));
       expect((await ads(sales).send("DELETE", `/campaigns/${short}`)).status).toBe(204);

@@ -5,7 +5,6 @@ import {
   Badge,
   Button,
   Cell,
-  ContentMark,
   EmptyState,
   HeadCell,
   Mono,
@@ -49,12 +48,12 @@ import {
   type BookNames,
   type BreakTypeNames,
 } from "../lib/campaign-words.ts";
-import { lengthWords } from "../lib/on-air-words.ts";
 import { todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
 import { AdvertiserEditor, EDIT_CLIENTS, useAdsChanged } from "./ads-advertiser-form.tsx";
 import { AdsStep, CampaignLine, Fact, Facts, NotYours, State } from "./ads-campaigns.tsx";
+import { ClientSpots } from "./ads-spots.tsx";
 import {
   ADVERTISER,
   ADVERTISERS,
@@ -633,61 +632,7 @@ function OneAdvertiser({
           </div>
         )}
       </Panel>
-      <Panel
-        title="Spots"
-        actions={<Mono className="text-text-muted">{spots.length}</Mono>}
-        padded={false}
-        className="min-w-0"
-        aria-label="Spots"
-      >
-        {spots.length === 0 ? (
-          <EmptyState title="No spot yet">
-            A client's spots are the library's items that are theirs; a campaign plays the spots it is given.
-          </EmptyState>
-        ) : (
-          <div className="relative overflow-x-auto">
-            <Table aria-label={`The spots of ${one.name}`}>
-              <thead>
-                <tr>
-                  <HeadCell>Spot</HeadCell>
-                  <HeadCell className="max-sm:hidden">Voice</HeadCell>
-                  <HeadCell align="right">Length</HeadCell>
-                  <HeadCell className="w-full">Plays</HeadCell>
-                </tr>
-              </thead>
-              <tbody>
-                {spots.map((spot) => (
-                  <Row key={spot.itemId}>
-                    <Cell>
-                      <span className="flex items-center gap-2 py-1">
-                        <ContentMark type="ads" />
-                        <span className="flex min-w-0 flex-col gap-0.5">
-                          <span className="whitespace-nowrap">{spot.title}</span>
-                          {spot.code !== null && (
-                            <span className="text-label font-normal text-text-muted">{spot.code}</span>
-                          )}
-                          {spot.problem !== null && (
-                            <span className="pt-0.5">
-                              <Badge tone="warning">{spot.problem}</Badge>
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                    </Cell>
-                    <Cell className="whitespace-nowrap max-sm:hidden">{spot.voice}</Cell>
-                    <Cell align="right">
-                      <Mono>{spot.lengthMs === null ? "?" : lengthWords(spot.lengthMs)}</Mono>
-                    </Cell>
-                    <Cell className="whitespace-nowrap">
-                      <span className={spot.inUse ? undefined : "text-text-muted"}>{spot.used}</span>
-                    </Cell>
-                  </Row>
-                ))}
-              </tbody>
-            </Table>
-          </div>
-        )}
-      </Panel>
+      <ClientSpots client={one} standing={standing} book={book} />
     </>
   );
 }

@@ -4,7 +4,16 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestApp, newBoxKey, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
-import { changeAdvertiser, makeAdvertiser, makeSector, readAdsBook, readBreaks, readBreaksFrom } from "./ads.ts";
+import {
+  changeAdvertiser,
+  dropSpot,
+  makeAdvertiser,
+  makeSector,
+  readAdsBook,
+  readBreaks,
+  readBreaksFrom,
+  saveSpot,
+} from "./ads.ts";
 import { readBulletins, readEditions, readSourceNow, sendBulletin } from "./bulletins.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
@@ -224,6 +233,16 @@ import { pickerAsked, resultLine } from "../lib/item-picker-words.ts";
 import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import { chosenOf, choicesOf, defaultWords, savingWords, toldWords, withChoice } from "../lib/recipient-words.ts";
 import { isRulesChanged, rulesOf, rulesProblems, shownRules, typedRulesOf } from "../lib/rules-form-words.ts";
+import {
+  canTakeAway,
+  isVoiceChanged,
+  movesFromWords,
+  spotItemOf,
+  spotProblems,
+  takeAwayWords,
+  voiceHint,
+  voiceOf,
+} from "../lib/spot-form-words.ts";
 import {
   clockWords as hourClockWords,
   dayFrom,
@@ -2357,6 +2376,122 @@ describe("the web app and the API", () => {
 
     // They stay put away: the lists of who is booked and who is not read as before.
     await changeAdvertiser(owner, scene.orgId, made.id, { archived: true });
+  });
+
+  test("a client's spot added from the library, spoken by another voice and taken away, by who sells the ads", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const today = todayAt(app.now(), dune.timezone);
+    const second = 1000;
+    let book = await readAdsBook(owner, scene.orgId);
+    const clients = clientsOf(book, today);
+    const florist = clients.find((client) => client.one.name === "Petal and Stem");
+    const cafe = clients.find((client) => client.one.name === "Café Luna");
+    if (!florist || !cafe) throw new Error("the scene has a florist and a café");
+    expect(clientSpotRows(florist.one.id, book, florist.standing)).toEqual([]);
+
+    // The library finds the item as the form's search asks for it, and it is nobody's spot yet.
+    const [flowers] = (await readItems(owner, scene.orgId, pickerAsked("Flowers for mum"))).items;
+    if (!flowers) throw new Error("the scene has the florist's spot in the library");
+    const typed = { item: spotItemOf(flowers), voice: " Ada " };
+    expect(spotProblems(typed, florist.one.id, book)).toEqual({});
+    expect(movesFromWords(typed, florist.one.id, book)).toBeNull();
+
+    // A song is found too. The form says it cannot be sold, and so does the API to who sends it anyway.
+    const [song] = (await readItems(owner, scene.orgId, itemsAsked(askedOf({ kind: "song" })))).items;
+    if (!song) throw new Error("the scene has a song");
+    expect(spotProblems({ item: spotItemOf(song), voice: "" }, florist.one.id, book).item).toBe(
+      "Only a spot or a promo of the library can be a client's spot. This is a song.",
+    );
+    const notSold = await failure(saveSpot(owner, scene.orgId, song.id, { advertiserId: florist.one.id, voice: null }));
+    expect([notSold.status, notSold.code]).toEqual([409, "not_a_spot"]);
+
+    // Added: the spot is theirs, with who speaks it.
+    const added = await saveSpot(owner, scene.orgId, flowers.id, {
+      advertiserId: florist.one.id,
+      voice: voiceOf(typed.voice),
+    });
+    expect(added).toEqual({
+      itemId: flowers.id,
+      advertiserId: florist.one.id,
+      voice: "Ada",
+      title: "Flowers for mum",
+      code: "CP8",
+      durationMs: 20 * second,
+      hasAudio: true,
+      archived: false,
+    });
+    book = await readAdsBook(owner, scene.orgId);
+    expect(clientSpotRows(florist.one.id, book, florist.standing)).toEqual([
+      {
+        itemId: flowers.id,
+        title: "Flowers for mum",
+        code: "CP8",
+        voice: "Ada",
+        lengthMs: 20 * second,
+        used: "In no campaign",
+        inUse: false,
+        problem: null,
+      },
+    ]);
+    expect(spotProblems(typed, florist.one.id, book).item).toBe("This is a spot of theirs already.");
+    expect(voiceHint(book)).toBe(
+      "Who speaks it, spelled as on the other spots (Ada). A campaign can keep spots with one voice out of the same break.",
+    );
+
+    // Somebody else's spot that no campaign names goes over, and the form says so beforehand.
+    expect(movesFromWords(typed, cafe.one.id, book)).toBe(
+      "This is a spot of Petal and Stem now, in no campaign. Adding it here takes it away from them.",
+    );
+    // One that a campaign names stays its client's: the form says so, and the API to who sends it anyway.
+    const brunch = book.spots.find((spot) => spot.title === "Brunch at Luna");
+    if (!brunch) throw new Error("the scene has the café's spot");
+    const theirs = { id: brunch.itemId, title: brunch.title, kind: "spot" as const, code: brunch.code, lengthMs: null };
+    expect(spotProblems({ item: theirs, voice: "" }, florist.one.id, book).item).toBe(
+      "This is a spot of Café Luna, and a campaign of theirs names it: it stays theirs.",
+    );
+    const held = await failure(
+      saveSpot(owner, scene.orgId, brunch.itemId, { advertiserId: florist.one.id, voice: null }),
+    );
+    expect([held.status, held.code]).toEqual([409, "in_use"]);
+    expect(errorWords(held)).toBe("A campaign of its advertiser plays this spot, so it stays theirs.");
+
+    // Who speaks it is said anew; a form that says what is known sends nothing.
+    expect(isVoiceChanged(added, " Ada ")).toBe(false);
+    expect(isVoiceChanged(added, "Noor")).toBe(true);
+    const spoken = await saveSpot(owner, scene.orgId, flowers.id, {
+      advertiserId: florist.one.id,
+      voice: voiceOf("Noor"),
+    });
+    expect(spoken.voice).toBe("Noor");
+    const unspoken = await saveSpot(owner, scene.orgId, flowers.id, {
+      advertiserId: florist.one.id,
+      voice: voiceOf("  "),
+    });
+    expect(unspoken.voice).toBeNull();
+
+    // Taken away only while no campaign names it: the screen offers it for no other spot.
+    expect(canTakeAway(flowers.id, book)).toBe(true);
+    expect(canTakeAway(brunch.itemId, book)).toBe(false);
+    const kept = await failure(dropSpot(owner, scene.orgId, brunch.itemId));
+    expect([kept.status, kept.code]).toEqual([409, "in_use"]);
+    expect(takeAwayWords(added, florist.one).question).toBe('Take "Flowers for mum" away from Petal and Stem?');
+
+    // Who only looks changes nothing.
+    expect(
+      (await failure(saveSpot(viewer, scene.orgId, flowers.id, { advertiserId: florist.one.id, voice: null }))).status,
+    ).toBe(403);
+    expect((await failure(dropSpot(viewer, scene.orgId, flowers.id))).status).toBe(403);
+
+    // Taken away, it is nobody's spot again and stays in the library.
+    await dropSpot(owner, scene.orgId, flowers.id);
+    book = await readAdsBook(owner, scene.orgId);
+    expect(book.spots.some((spot) => spot.itemId === flowers.id)).toBe(false);
+    expect((await readItems(owner, scene.orgId, pickerAsked("Flowers for mum"))).total).toBe(1);
+    expect((await failure(dropSpot(owner, scene.orgId, flowers.id))).status).toBe(404);
   });
 
   test("how a station's ad breaks are set up: what a break may hold, where the breaks lie and who fills them", async () => {
