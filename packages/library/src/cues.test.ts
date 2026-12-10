@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cuesAfterAnalysis, type ItemCues } from "./cues.ts";
+import { cuesAfterAnalysis, cuesForFile, type ItemCues } from "./cues.ts";
 
 const none: ItemCues = {
   cueInMs: null,
@@ -76,5 +76,40 @@ describe("cuesAfterAnalysis", () => {
       cueOutMs: 204_000,
       cueSource: "analysis",
     });
+  });
+});
+
+describe("cuesForFile", () => {
+  const byHand: ItemCues = {
+    cueInMs: 0,
+    introMs: 12_000,
+    outroMs: 180_000,
+    segueMs: 199_000,
+    cueOutMs: 203_000,
+    cueSource: "manual",
+  };
+
+  test("keeping is the rule of an analysis: what a person set stays, an item without cue points gets the file's", () => {
+    expect(cuesForFile(byHand, analysed, "keep")).toBeNull();
+    expect(cuesForFile(none, analysed, "keep")).toEqual(cuesAfterAnalysis(none, analysed));
+  });
+
+  test("measuring takes the file's own start, end and hand-over, and drops the marks made for another recording", () => {
+    expect(cuesForFile(byHand, analysed, "measure")).toEqual({
+      cueInMs: 120,
+      introMs: null,
+      outroMs: null,
+      segueMs: 201_500,
+      cueOutMs: 204_000,
+      cueSource: "analysis",
+    });
+    expect(cuesForFile({ ...byHand, cueSource: "import" }, analysed, "measure")?.cueSource).toBe("analysis");
+  });
+
+  test("measuring the same file again changes nothing, and a file without a measurement takes nothing away", () => {
+    const measured = cuesForFile(byHand, analysed, "measure");
+    if (measured === null) throw new Error("measuring changes cue points set by hand");
+    expect(cuesForFile(measured, analysed, "measure")).toBeNull();
+    expect(cuesForFile(byHand, null, "measure")).toBeNull();
   });
 });

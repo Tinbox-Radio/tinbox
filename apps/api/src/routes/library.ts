@@ -1,17 +1,20 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { isUniqueViolation, nameKey, newId, postgresError } from "@tinbox/db";
 import { artist, attribute, category, dayPart } from "@tinbox/db/schema";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
-import { conflict, invalid, jsonBody, notFound, queryParams } from "../http.ts";
-import { requireInOrg, requireMember, requireUser, type OrgEnv } from "../principal.ts";
+import { conflict, invalid, jsonBody, notFound, queryParams, refused } from "../http.ts";
+import { idParam, requireInOrg, requireMember, requireUser, type OrgEnv } from "../principal.ts";
 import {
   ArtistPatch,
   ArtistQuery,
   AttributePatch,
   CategoryPatch,
   DayPartPatch,
+  ItemAudioQuery,
   ItemPatch,
   ItemQuery,
   NewAttribute,
@@ -19,6 +22,8 @@ import {
   NewDayPart,
   NewItem,
 } from "../schemas-library.ts";
+import { audioRecord, giveItemAudio, MAX_ITEM_AUDIO_BYTES } from "../services/item-audio.ts";
+import { followItem } from "../services/item-follow.ts";
 import {
   asInvalidReference,
   audioCheck,
@@ -34,6 +39,9 @@ import {
   updateItem,
   wouldLoop,
 } from "../services/library.ts";
+import { saveBody, sentName } from "../upload.ts";
+
+const TOO_LARGE = "The file is larger than an item's audio can be (1 GB).";
 
 /** A row that other rows still point at cannot be removed (SQLSTATE 23503 on delete). */
 const isInUse = (error: unknown): boolean => postgresError(error)?.code === "23503";
@@ -110,12 +118,72 @@ export const libraryRoutes = (deps: AppDeps) =>
             before: change.before,
             after: change.after,
           });
+          // Other cue points, put away or brought back: what the stations planned with it follows.
+          if (change.before.lengthMs !== change.after.lengthMs || change.before.archived !== change.after.archived) {
+            await followItem(tx, principal.orgId, itemId, deps.now());
+          }
           return change.after;
         });
         if (!changed) throw notFound();
         return c.json(changed);
       } catch (error) {
         throw asInvalidReference(error);
+      }
+    })
+
+    /**
+     * The item's audio, sent as it is (`application/octet-stream`) with its name in the
+     * `x-file-name` header. The file is measured and stored, and the item plays it from then on:
+     * `changed: true` with the item as it is now. The very file the item plays already changes
+     * nothing (`changed: false`). A file without audio, or with nothing to hear, is refused
+     * (`not_audio`). `cues=measure` takes the item's cue points from the file; without it they
+     * are kept as an analysis keeps them.
+     */
+    .put("/items/:itemId/audio", queryParams(ItemAudioQuery), async (c) => {
+      const principal = c.get("principal");
+      requireInOrg(principal, "library.edit");
+      const { orgId } = principal;
+      const itemId = idParam(c, "itemId", "item");
+      const { cues } = c.req.valid("query");
+      const found = await deps.db.withOrg(orgId, (tx) => getItem(tx, orgId, itemId));
+      if (!found) throw notFound();
+      if (Number(c.req.header("content-length") ?? 0) > MAX_ITEM_AUDIO_BYTES) {
+        throw invalid([{ path: "", message: TOO_LARGE }]);
+      }
+
+      const folder = await mkdtemp(join(deps.bulletins.scratch, "upload-"));
+      try {
+        const path = join(folder, "upload");
+        const bytes = await saveBody(c.req.raw.body, path, MAX_ITEM_AUDIO_BYTES, TOO_LARGE);
+        if (bytes === 0) throw invalid([{ path: "", message: "Send the audio file as the body of the request." }]);
+        const fileName = sentName(c.req.header("x-file-name"));
+        const given = await giveItemAudio(
+          { db: deps.db, now: deps.now, store: deps.bulletins.store, analyzer: deps.bulletins.analyzer },
+          orgId,
+          itemId,
+          { path, name: fileName },
+          cues,
+          {
+            // The audit entry and what the stations planned are written with the file, or not at all.
+            given: async (tx, before, after) => {
+              await writeAudit(tx, {
+                orgId,
+                actor: { kind: "user", id: principal.userId },
+                action: "item.audio",
+                entityType: "item",
+                entityId: itemId,
+                before: audioRecord(before),
+                after: { ...audioRecord(after), fileName },
+              });
+              if (before.lengthMs !== after.lengthMs) await followItem(tx, orgId, itemId, deps.now());
+            },
+          },
+        );
+        if (given.kind === "no_item") throw notFound();
+        if (given.kind === "refused") throw refused("not_audio", given.message);
+        return c.json({ changed: given.kind === "given", item: given.item });
+      } finally {
+        await rm(folder, { recursive: true, force: true });
       }
     })
 

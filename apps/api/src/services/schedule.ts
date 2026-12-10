@@ -30,7 +30,7 @@ import {
   type Play,
   type Start,
 } from "@tinbox/scheduler";
-import { and, asc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { NotPlayable } from "@tinbox/playout";
 import type { StationContext } from "../principal.ts";
@@ -43,7 +43,7 @@ import {
   type PlanOutcome,
   type PlanRange,
 } from "./ad-plan.ts";
-import { airTimeMs, playable } from "./item-length.ts";
+import { airTimeMs, itemLengths, playable } from "./item-length.ts";
 import { clockFor, endOf, loadProgramme, lockSchedule, type Programme } from "./programme.ts";
 import { readRules } from "./programming.ts";
 
@@ -544,6 +544,59 @@ export async function syncBreaksFrom(
     programme,
     now,
   );
+}
+
+/**
+ * Gives the entries that play an item, in the hours of every station that are still to come, the
+ * time on air the item has now, and lays those hours out again. For after an item got another
+ * file or other cue points: its hours were planned with the length it had then. An item of which
+ * nothing says how long it is leaves the plan as it was. The caller holds the stations' locks.
+ */
+export async function syncItemEntries(tx: Tx, orgId: string, itemId: string, now: Date): Promise<void> {
+  const length = (await itemLengths(tx, orgId, [itemId])).get(itemId);
+  if (length === undefined) return;
+  const stale = await tx
+    .select({ id: scheduleEntry.id, hourId: scheduleEntry.hourId })
+    .from(scheduleEntry)
+    .innerJoin(
+      scheduleHour,
+      and(eq(scheduleHour.orgId, scheduleEntry.orgId), eq(scheduleHour.id, scheduleEntry.hourId)),
+    )
+    .where(
+      and(
+        eq(scheduleEntry.orgId, orgId),
+        eq(scheduleEntry.kind, "item"),
+        eq(scheduleEntry.itemId, itemId),
+        ne(scheduleEntry.durationMs, length),
+        gt(scheduleHour.startsAt, now),
+      ),
+    )
+    .orderBy(asc(scheduleHour.stationId), asc(scheduleHour.startsAt));
+  if (stale.length === 0) return;
+  await tx
+    .update(scheduleEntry)
+    .set({ durationMs: length })
+    .where(
+      and(
+        eq(scheduleEntry.orgId, orgId),
+        inArray(
+          scheduleEntry.id,
+          stale.map((row) => row.id),
+        ),
+      ),
+    );
+  for (const hourId of new Set(stale.map((row) => row.hourId))) {
+    // One hour after the other, in the order of time: each may move the start of the next.
+    // oxlint-disable-next-line no-await-in-loop
+    const [current] = await tx.select().from(scheduleHour).where(eq(scheduleHour.id, hourId));
+    if (!current) continue;
+    // oxlint-disable-next-line no-await-in-loop
+    const carryOutMs = await layOut(tx, orgId, current, current.carryInMs);
+    if (carryOutMs !== current.carryOutMs) {
+      // oxlint-disable-next-line no-await-in-loop
+      await flowOn(tx, orgId, current.stationId, current.startsAt.getTime(), carryOutMs);
+    }
+  }
 }
 
 /**

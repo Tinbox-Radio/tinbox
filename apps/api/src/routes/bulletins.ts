@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { checkFeed, cleanFileName, MAX_EDITION_BYTES, takeEdition, type BulletinDeps } from "@tinbox/bulletins/ingest";
+import { checkFeed, MAX_EDITION_BYTES, takeEdition, type BulletinDeps } from "@tinbox/bulletins/ingest";
 import { Hono } from "hono";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
@@ -22,43 +22,12 @@ import {
   findEdition,
   listEditions,
 } from "../services/bulletins.ts";
+import { saveBody, sentName } from "../upload.ts";
 
 /** Nobody needs a source read more often than this by hand; it is someone else's server. */
 const CHECK_AGAIN_AFTER_MS = 10_000;
 
 const TOO_LARGE = "The file is larger than a bulletin can be (100 MB).";
-
-/** Writes a request's body to a file as it comes in, and gives up past `maxBytes`. */
-async function saveBody(body: ReadableStream<Uint8Array> | null, path: string, maxBytes: number): Promise<number> {
-  const sink = Bun.file(path).writer();
-  let bytes = 0;
-  try {
-    if (body !== null) {
-      for await (const chunk of body) {
-        bytes += chunk.byteLength;
-        if (bytes > maxBytes) throw invalid([{ path: "", message: TOO_LARGE }]);
-        // Wait for the disk, so a large file is never held in memory.
-        // oxlint-disable-next-line no-await-in-loop
-        await sink.write(chunk);
-        // oxlint-disable-next-line no-await-in-loop
-        await sink.flush();
-      }
-    }
-  } finally {
-    await sink.end();
-  }
-  return bytes;
-}
-
-/** The file's name as the sender gave it: plain, or percent-encoded when it has letters a header cannot carry. */
-function sentName(header: string | undefined): string | null {
-  if (header === undefined) return null;
-  try {
-    return cleanFileName(decodeURIComponent(header));
-  } catch {
-    return cleanFileName(header);
-  }
-}
 
 /**
  * A station's bulletins, under `/api/orgs/:orgId/stations/:stationId/bulletins`: how every feed
@@ -115,7 +84,7 @@ export const bulletinRoutes = (deps: AppDeps) => {
         const folder = await mkdtemp(join(deps.bulletins.scratch, "upload-"));
         try {
           const path = join(folder, "upload");
-          const bytes = await saveBody(c.req.raw.body, path, MAX_EDITION_BYTES);
+          const bytes = await saveBody(c.req.raw.body, path, MAX_EDITION_BYTES, TOO_LARGE);
           if (bytes === 0) throw invalid([{ path: "", message: "Send the audio file as the body of the request." }]);
           const taken = await takeEdition(
             bulletinDeps,
