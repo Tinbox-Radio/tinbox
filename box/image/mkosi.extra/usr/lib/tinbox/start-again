@@ -1,0 +1,20 @@
+#!/bin/sh
+# What a box does when its start cannot go on (emergency.service): it says what failed, on
+# the screen and on the serial port, waits half a minute for a person to read it, and
+# starts the machine again.
+#
+# A start that fails every time goes round like this for as long as it takes someone to
+# come: once a minute the box tries again, and its screen says why it could not.
+
+wait=30
+
+printf '\n\ntinbox: this start cannot go on. What failed:\n'
+systemctl list-units --failed --no-legend --plain 2>/dev/null | while read -r unit _; do
+    printf 'tinbox:   %s\n' "$unit"
+done
+printf 'tinbox: The machine starts again in %s seconds.\n' "$wait"
+sleep "$wait"
+# Without asking each service to stop first: what runs here is what could still be
+# started, and one of them hanging must not keep the box from starting again. What is
+# mounted is still put away in order.
+exec systemctl reboot --force

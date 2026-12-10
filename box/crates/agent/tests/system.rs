@@ -45,6 +45,8 @@ const AGENT: &str = "tinbox-agent.service";
 const SOUND: &str = "tinbox-sound.service";
 const SOUND_SOCKET: &str = "tinbox-sound.socket";
 const SESSION: &str = "tinbox-sound-session.service";
+/// Asks for the driver of the machine's own watchdog (held to its rules in `alone.rs`).
+const WATCHDOG_DRIVER: &str = "tinbox-watchdog.service";
 
 /// Everything the player keeps is under this folder, on the box's data partition.
 const HOME: &str = "/var/lib/tinbox";
@@ -397,7 +399,21 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         .lines()
         .filter_map(|line| line.strip_prefix("enable "))
         .collect();
-    assert_eq!(enabled, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
+    let (players, systems): (Vec<&str>, Vec<&str>) = enabled
+        .iter()
+        .partition(|unit| **unit != WATCHDOG_DRIVER && unit.starts_with("tinbox-"));
+    assert_eq!(players, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
+    // And with it what a box left alone needs from the system: a network, names, the
+    // right time, the machine's own watchdog (`alone.rs` holds those to their rules).
+    assert_eq!(
+        systems,
+        [
+            "systemd-networkd.service",
+            "systemd-resolved.service",
+            "chrony.service",
+            WATCHDOG_DRIVER
+        ]
+    );
 }
 
 #[test]
@@ -569,8 +585,13 @@ fn copy_tree(from: &Path, to: &Path) {
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
             copy_tree(&entry.path(), &target);
+        } else if kind.is_symlink() {
+            // A link says something by where it points (a unit linked to /dev/null is
+            // never started): it is made again, not followed.
+            std::os::unix::fs::symlink(fs::read_link(entry.path()).unwrap(), target).unwrap();
         } else {
             fs::copy(entry.path(), target).unwrap();
         }
@@ -594,8 +615,9 @@ fn root_of_a_box(name: &str) -> Scratch {
         let (path, _) = unit.command();
         program(&scratch.join(path.trim_start_matches('/')), "exit 0");
     }
-    // What the engine's unit runs after a stop.
+    // What the engine's unit runs after a stop, and what asks for the watchdog's driver.
     program(&scratch.join("bin/sh"), "exit 0");
+    program(&scratch.join("usr/sbin/modprobe"), "exit 0");
     scratch
 }
 
@@ -649,6 +671,7 @@ fn systemd_reads_the_units_without_a_word() {
         SESSION,
         ENGINE,
         AGENT,
+        WATCHDOG_DRIVER,
     ];
     let output = systemd_analyze(root.path(), &verify);
     assert!(output.status.success(), "{}", said(&output));

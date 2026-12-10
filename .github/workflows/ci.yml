@@ -212,7 +212,7 @@ jobs:
           ls -l /dev/kvm || echo "this machine has no /dev/kvm"
       - name: Build the box agent and the engine
         run: cargo build --release --locked -p tinbox-agent -p tinbox-engine
-      - name: Debian 13 as a disk; a machine starts from it, plays, mends what ends or hangs, and comes back after a power cut
+      - name: Debian 13 as a disk; a machine starts from it, plays, mends what ends or hangs, comes back after a power cut and after a hang, and waits for nobody
         run: box/image/try.sh
 
   infra:
@@ -244,3 +244,4 @@ jobs:
           box/image/mkosi.extra/usr/bin/tinbox-enrol box/image/try.sh box/image/test/startup-test
           box/image/mkosi.finalize.chroot
           box/image/mkosi.extra/usr/share/initramfs-tools/scripts/local-bottom/tinbox-machine-id
+          box/image/mkosi.extra/usr/lib/tinbox/start-again

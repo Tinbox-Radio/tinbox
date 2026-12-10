@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # Builds the box's disk (mkosi.conf: Debian 13 with a kernel, GRUB, the sound server,
-# mkosi.extra/) with the two programs in it, and starts a virtual machine from that disk
-# three times. The first two run the start-up test (test/startup-test) on the started system:
+# mkosi.extra/) with the two programs in it, and switches a virtual machine with that
+# disk on four times. The first two run the start-up test (test/startup-test) on the
+# started system:
 #
 #   1. The first start of a disk that is a gibibyte larger than the one built: the box
-#      names itself, takes the whole disk into use, plays, and mends what ends or hangs.
-#      When all of that held, the power is cut, with everything running.
+#      names itself, takes the whole disk into use, is given an address by the network,
+#      plays, and mends what ends or hangs. When all of that held, the power is cut, with
+#      everything running.
 #   2. The second start, from the disk as the power cut left it: all of it again, and what
-#      a box must still have after a cut. Then the system switches itself off in order.
+#      a box must still have after a cut. Then the test makes the whole system hang. The
+#      machine's own watchdog starts it again, the test finds that this happened, and the
+#      system switches itself off in order.
 #   3. A copy of the disk whose system partition was wiped: GRUB finds nothing to start,
-#      says so, and starts the machine again. It never waits for a person.
+#      says so, and starts the machine again.
+#   4. The disk with its data partition wiped: the system cannot go on without it, says
+#      so, and starts the machine again. A box never waits for a person.
 #
 # What breaks in a box's system breaks here and not at a mast.
 #
@@ -95,20 +101,27 @@ printf 'a disk of %s, of which %s are written\n' \
 truncate --size=+1G "$disk"
 cp "$firmware/OVMF_VARS_4M.fd" "$work/firmware-settings.fd"
 
-# start <name> <disk>: a machine with that disk and nothing else is switched on. What it
-# says on its serial port goes to $work/<name>.said and from there to this script's output.
+# start <name> <disk> [again]: a machine with that disk is switched on. What it says on
+# its serial port goes to $work/<name>.said and from there to this script's output.
+# A machine that starts itself again ends instead, so that nothing here goes round in
+# circles, unless "again" says that starting again is what is tried.
 start() {
   said="$work/$1.said"
   : >"$said"
-  # An NVMe disk, as a box has. No network: the engine has none and the agent is not
-  # started on a machine that is nobody's box. A machine that starts itself again (a
-  # kernel that gave up) ends instead, so that nothing here goes round in circles.
+  once=(-no-reboot)
+  [ "${3:-}" != again ] || once=()
+  # An NVMe disk, as a box has. A network as a station's router makes it: the machine is
+  # given an address, the way out and a name server. Nothing that is tried depends on what
+  # is beyond that router. The chipset's watchdog, as a PC has it, allowed to start the
+  # machine again.
   "$qemu" -machine q35,accel=kvm:tcg -cpu max -smp 2 -m 2048 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware/OVMF_CODE_4M.fd" \
     -drive "if=pflash,format=raw,unit=1,file=$work/firmware-settings.fd" \
     -drive "if=none,id=disk,format=raw,file=$2" \
     -device nvme,drive=disk,serial=tinbox-try \
-    -device virtio-rng-pci -nic none -display none -monitor none -no-reboot \
+    -nic user,model=virtio-net-pci \
+    -global ICH9-LPC.noreboot=off \
+    -device virtio-rng-pci -display none -monitor none "${once[@]}" \
     -serial "file:$said" -pidfile "$work/machine.pid" -daemonize
   machine=$(cat "$work/machine.pid")
   # Without the screen's colours and cursor moves, which a log cannot show.
@@ -159,14 +172,30 @@ grep --quiet --text "$held" "$work/first.said" || fail "the first start-up test 
 say "The power was cut, with the engine on air"
 
 say "The second start, from the disk as the power cut left it"
-start second "$disk"
+start second "$disk" again
+found=0
+until_said 'the system hangs now' || found=$?
+case $found in
+1)
+  cut_the_power
+  fail "the second start ended before the start-up test held"
+  ;;
+2)
+  cut_the_power
+  fail "the second start took more than $at_most seconds"
+  ;;
+esac
+grep --quiet --text '== after a power cut' "$work/second.said" ||
+  fail "the second start did not find what the first left on the data partition"
+say "The system hangs, with the engine on air: only the machine's own watchdog can start it again"
 found=0
 until_said 'reboot: Power down' || found=$?
 cut_the_power
-[ "$found" != 2 ] || fail "the second start took more than $at_most seconds"
-grep --quiet --text '== after a power cut' "$work/second.said" ||
-  fail "the second start did not find what the first left on the data partition"
-grep --quiet --text "$held" "$work/second.said" || fail "the second start-up test did not hold"
+[ "$found" != 2 ] || fail "the machine did not start again and end its test in $at_most seconds"
+grep --quiet --text '== after a hang' "$work/second.said" ||
+  fail "the machine was not started again after the system hung"
+[ "$(grep --count --text "$held" "$work/second.said")" = 2 ] ||
+  fail "the start-up test did not hold after the hang"
 [ "$found" = 0 ] || fail "the system did not switch itself off in order after the test"
 
 say "A start from a disk whose system partition holds nothing"
@@ -188,4 +217,26 @@ cut_the_power
 [ "$found" = 0 ] || fail "with nothing to start, GRUB did not say that it starts the machine again"
 [ "$still" = 0 ] || fail "with nothing to start, GRUB did not start the machine again"
 
-say "The box's disk starts by itself, plays, mends itself, comes back after a power cut, and waits for nobody"
+say "A start from the disk with nothing on its data partition"
+# All of the partition: a file system that only lost its beginning is mended from its copies.
+at=$("$sfdisk" --dump "$disk" | sed -n 's/.*start= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
+size=$("$sfdisk" --dump "$disk" | sed -n 's/.*size= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
+[ -n "$at" ] && [ -n "$size" ] || fail "the disk has no partition called tinbox-data"
+fallocate --punch-hole --offset "$((at * 512))" --length "$((size * 512))" "$disk" 2>/dev/null ||
+  dd if=/dev/zero of="$disk" bs=1M seek="$((at * 512))" count="$((size * 512))" \
+    oflag=seek_bytes iflag=count_bytes conv=notrunc status=none
+start lost "$disk"
+found=0
+until_said 'The machine starts again' || found=$?
+# It says so, waits half a minute and starts again, which ends this machine (-no-reboot).
+ends=$(($(date +%s) + 120))
+while runs && [ "$(date +%s)" -lt "$ends" ]; do sleep 1; done
+still=0
+runs && still=1
+cut_the_power
+[ "$found" = 0 ] || fail "without its data partition, the system did not say that it starts the machine again"
+grep --quiet --text 'this start cannot go on' "$work/lost.said" ||
+  fail "without its data partition, the system did not say that its start cannot go on"
+[ "$still" = 0 ] || fail "without its data partition, the system did not start the machine again"
+
+say "The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, and waits for nobody"

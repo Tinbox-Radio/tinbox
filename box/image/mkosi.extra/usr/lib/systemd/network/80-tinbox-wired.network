@@ -1,0 +1,22 @@
+# Every wired network card asks the station's network for an address (DHCP) and takes what
+# it is told: an address, the way out, the name servers.
+#
+# The box plays without a network. Nothing in the system waits for one (80-tinbox.preset
+# leaves systemd-networkd-wait-online off), and a cable that is put in a week after the
+# start is taken into use then.
+
+[Match]
+Type=ether
+
+[Network]
+DHCP=yes
+# Names are asked of the name servers the network gave, and of nobody else on the wire.
+LLMNR=no
+MulticastDNS=no
+
+[DHCPv4]
+# The station's router knows the box by its network card, as it knows every other device:
+# an address kept for that card stays the box's, also with another disk in it.
+ClientIdentifier=mac
+# The box is called what it calls itself, whatever the network would call it.
+UseHostname=no
