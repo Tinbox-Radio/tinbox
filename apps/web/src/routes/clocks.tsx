@@ -1,8 +1,9 @@
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { Link, Outlet, createRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { Link, Outlet, createRoute, useNavigate } from "@tanstack/react-router";
 import {
   Alert,
   Badge,
+  Button,
   Cell,
   Choice,
   ChoiceList,
@@ -13,24 +14,22 @@ import {
   Mono,
   Panel,
   Row,
-  Stat,
-  Stats,
   Tab,
   Table,
   Tabs,
 } from "@tinbox/ui";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
-import type { Clock, Programme } from "../api/programme.ts";
+import { saveClock, type Clock, type Programme } from "../api/programme.ts";
 import { useApi } from "../app/context.tsx";
 import { programmeQuery } from "../app/queries.ts";
+import { awayWords } from "../lib/clock-form-words.ts";
 import {
   chosenClock,
   clockNotes,
   clockParts,
   clockRows,
   clockStats,
-  fillsWords,
   hoursWithoutClock,
   pastTheHour,
   playsWords,
@@ -44,21 +43,26 @@ import {
   type ClockRow,
   type Run,
 } from "../lib/clock-words.ts";
-import { lengthWords, markOf } from "../lib/on-air-words.ts";
+import { markOf } from "../lib/on-air-words.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { ClockEditor, EDIT_CLOCKS, useProgrammeChanged } from "./clock-form.tsx";
+import { ClockFigures } from "./clock-sketch.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { Ask } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
  * What a station sounds like, hour by hour.
  *
  *   .../clocks?clock=    the station's clocks, and one of them place by place, laid out in the hour
+ *   .../clocks/new       a new clock, for who may change the programming
  *   .../clocks/week      which clock plays in which hour of the week, the days and the special days
  *
  * A clock is a recipe: its slots have no songs yet. The screen lays it out as the generator
- * would, with the usual length of what each slot picks from (`clockRows`). These screens read;
- * making and changing clocks comes with the next step.
+ * would, with the usual length of what each slot picks from (`clockRows`). Everyone who sees
+ * the station reads these; who holds `programming.edit` there makes a clock, changes one and
+ * puts one away (`clock-form.tsx`).
  */
 export const clocksRoute = createRoute({
   getParentRoute: () => stationRoute,
@@ -82,8 +86,16 @@ export const clocksWeekRoute = createRoute({
   component: WeekScreen,
 });
 
+/** A clock is named in the address by `?clock=`, so "new" is nobody's name. */
+export const clocksNewRoute = createRoute({
+  getParentRoute: () => clocksRoute,
+  path: "new",
+  component: NewClockScreen,
+});
+
 const CLOCKS = "/o/$org/s/$station/clocks";
 const WEEK = "/o/$org/s/$station/clocks/week";
+const NEW_CLOCK = "/o/$org/s/$station/clocks/new";
 
 /** The Clocks tab is the page that shows whichever clock is open, and not on the week's page. */
 const ANY_CLOCK = { exact: true, includeSearch: false } as const;
@@ -140,8 +152,10 @@ function ClocksScreen() {
   const home = useOrgHome();
   const station = useStation();
   const search = clocksListRoute.useSearch();
+  const params = stationRoute.useParams();
   const asked = useQuery({ ...programmeQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null });
   if (station === null) return <NotFound />;
+  const may = station.permissions.includes(EDIT_CLOCKS);
   return (
     <StationScreen station={station} steps={["Clocks"]}>
       <Pages programme={asked.data} />
@@ -151,17 +165,29 @@ function ClocksScreen() {
           if (chosen === null) {
             return (
               <Panel>
-                <EmptyState title="This station has no clocks yet">
+                <EmptyState
+                  title="This station has no clocks yet"
+                  action={
+                    may ? (
+                      <Button asChild variant="primary">
+                        <Link to={NEW_CLOCK} params={params}>
+                          New clock
+                        </Link>
+                      </Button>
+                    ) : undefined
+                  }
+                >
                   A clock says what an hour holds: the news on the hour, the breaks, and the slots that are filled with
-                  songs. Clocks come in with the import from the system the station ran on.
+                  songs. Clocks come in with the import from the system the station ran on
+                  {may ? ", or are made here." : "."}
                 </EmptyState>
               </Panel>
             );
           }
           return (
             <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-              <ClockList programme={programme} chosen={chosen.id} />
-              <OneClock key={chosen.id} clock={chosen} programme={programme} />
+              <ClockList programme={programme} chosen={chosen.id} may={may} />
+              <OneClock key={chosen.id} stationId={station.id} clock={chosen} programme={programme} may={may} />
             </div>
           );
         }}
@@ -171,7 +197,7 @@ function ClocksScreen() {
 }
 
 /** The station's clocks, to choose one from. */
-function ClockList({ programme, chosen }: { programme: Programme; chosen: string }) {
+function ClockList({ programme, chosen, may }: { programme: Programme; chosen: string; may: boolean }) {
   const params = stationRoute.useParams();
   const list = useRef<HTMLDivElement>(null);
   // On a narrow screen the list is a few rows high and scrolls: the clock that is open is brought
@@ -185,7 +211,17 @@ function ClockList({ programme, chosen }: { programme: Programme; chosen: string
   return (
     <Panel
       title="Clocks"
-      actions={<Mono className="text-text-muted">{programme.clocks.length}</Mono>}
+      actions={
+        may ? (
+          <Button asChild size="sm">
+            <Link to={NEW_CLOCK} params={params}>
+              New clock
+            </Link>
+          </Button>
+        ) : (
+          <Mono className="text-text-muted">{programme.clocks.length}</Mono>
+        )
+      }
       padded={false}
       className="min-w-0"
     >
@@ -222,12 +258,46 @@ function ClockList({ programme, chosen }: { programme: Programme; chosen: string
   );
 }
 
+/** What is open in a clock's panel besides the clock: its form, or the question before it is put away. */
+type Open = "change" | "away";
+
 /** One clock: its figures, the hour as a strip, what to look at, and every place in order. */
-function OneClock({ clock, programme }: { clock: Clock; programme: Programme }) {
+function OneClock({
+  stationId,
+  clock,
+  programme,
+  may,
+}: {
+  stationId: string;
+  clock: Clock;
+  programme: Programme;
+  /** The person may change the station's programming. */
+  may: boolean;
+}) {
+  const api = useApi();
+  const home = useOrgHome();
+  const changed = useProgrammeChanged(stationId);
+  const [open, setOpen] = useState<Open | null>(null);
+  // Putting a clock away saves it whole, as it is read now, with only that changed.
+  const away = useMutation({
+    mutationFn: () =>
+      saveClock(api, home.org.id, stationId, clock.id, {
+        name: clock.name,
+        elements: clock.elements,
+        archived: !clock.archived,
+      }),
+    onSuccess: async () => {
+      await changed();
+      setOpen(null);
+    },
+  });
   const rows = clockRows(clock, programme);
   const stats = clockStats(rows, clock);
-  const notes = clockNotes(clock, rows, programme);
   const about = [playsWords(clock.id, programme), counted(clock.elements.length, "place", "places")];
+  const leave = () => {
+    away.reset();
+    setOpen(null);
+  };
   return (
     <Panel
       title={
@@ -235,73 +305,72 @@ function OneClock({ clock, programme }: { clock: Clock; programme: Programme }) 
           {clock.name} <span className="ml-2 font-normal text-text-muted">{about.join(" · ")}</span>
         </>
       }
-      actions={clock.archived && <Badge>Put away</Badge>}
+      actions={
+        <>
+          {clock.archived && <Badge>Put away</Badge>}
+          {may && open === null && (
+            <>
+              <Button size="sm" onClick={() => setOpen("change")}>
+                Change
+              </Button>
+              <Button size="sm" onClick={() => setOpen("away")}>
+                {clock.archived ? "Bring back" : "Put away"}
+              </Button>
+            </>
+          )}
+        </>
+      }
       padded={false}
       className="min-w-0"
       aria-label={`The clock ${clock.name}`}
     >
-      {clock.archived && (
-        <p className="m-0 border-b border-line p-4 text-text-secondary">
-          This clock is put away. Hours that were planned with it keep their plan; a day should not name it any more.
-        </p>
-      )}
-      <Stats className="border-b border-line">
-        <Stat label="Fills" value={lengthWords(stats.filledMs)} note={fillsWords(stats)} />
-        <Stat label="Music" value={lengthWords(stats.music.ms)} note={counted(stats.music.count, "song", "songs")} />
-        <Stat
-          label="Breaks"
-          value={lengthWords(stats.breaks.ms)}
-          note={counted(stats.breaks.count, "break", "breaks")}
-        />
-        <Stat
-          label="Bulletins"
-          value={lengthWords(stats.bulletins.ms)}
-          note={counted(stats.bulletins.count, "bulletin", "bulletins")}
-        />
-        <Stat label="On air" value={`${stats.airing} / ${rows.length}`} note="places" />
-      </Stats>
-      <div className="border-b border-line px-4 pt-4 pb-3">
-        <HourBar parts={clockParts(rows)} />
-      </div>
-      {notes.length > 0 && (
-        <div className="border-b border-line p-4">
-          <Alert tone="warning" quiet title={`${counted(notes.length, "thing", "things")} to look at in this clock`}>
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label="To look at in this clock">
-              {notes.map((note) => (
-                <li key={note}>{note}</li>
-              ))}
-            </ul>
-          </Alert>
-        </div>
-      )}
-      {rows.length > 0 && (
+      {open === "change" ? (
+        <ClockEditor stationId={stationId} clock={clock} programme={programme} onDone={() => setOpen(null)} />
+      ) : (
         <>
-          <div className="overflow-x-auto">
-            <Table aria-label={`The places of ${clock.name}`}>
-              <thead>
-                <tr>
-                  <HeadCell align="right" className="max-sm:hidden">
-                    Place
-                  </HeadCell>
-                  <HeadCell>Start</HeadCell>
-                  <HeadCell>What plays</HeadCell>
-                  <HeadCell align="right">Length</HeadCell>
-                  <HeadCell>Timing</HeadCell>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <PlaceLine key={row.place} row={row} />
-                ))}
-              </tbody>
-            </Table>
-          </div>
-          <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
-            A sketch of the hour: a slot counts with the usual length of what it picks from (~), so the starts between
-            two fixed ones are about right. A fixed start is to the second.
-            {stats.reserve > 0 &&
-              ` ${counted(stats.reserve, "place stands", "places stand")} in reserve: they play only when the hour runs short.`}
-          </p>
+          {open === "away" && (
+            <div className="flex flex-col gap-3 border-b border-line p-4">
+              <Ask asked={awayWords(clock, programme)} busy={away.isPending} onYes={() => away.mutate()} onNo={leave} />
+              {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+            </div>
+          )}
+          {clock.archived && (
+            <p className="m-0 border-b border-line p-4 text-text-secondary">
+              This clock is put away. Hours that were planned with it keep their plan; a day should not name it any
+              more.
+            </p>
+          )}
+          <ClockFigures clock={clock} rows={rows} names={programme} />
+          {rows.length > 0 && (
+            <>
+              <div className="overflow-x-auto">
+                <Table aria-label={`The places of ${clock.name}`}>
+                  <thead>
+                    <tr>
+                      <HeadCell align="right" className="max-sm:hidden">
+                        Place
+                      </HeadCell>
+                      <HeadCell>Start</HeadCell>
+                      <HeadCell>What plays</HeadCell>
+                      <HeadCell align="right">Length</HeadCell>
+                      <HeadCell>Timing</HeadCell>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <PlaceLine key={row.place} row={row} />
+                    ))}
+                  </tbody>
+                </Table>
+              </div>
+              <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
+                A sketch of the hour: a slot counts with the usual length of what it picks from (~), so the starts
+                between two fixed ones are about right. A fixed start is to the second.
+                {stats.reserve > 0 &&
+                  ` ${counted(stats.reserve, "place stands", "places stand")} in reserve: they play only when the hour runs short.`}
+              </p>
+            </>
+          )}
         </>
       )}
     </Panel>
@@ -342,6 +411,63 @@ function PlaceLine({ row }: { row: ClockRow }) {
         </span>
       </Cell>
     </Row>
+  );
+}
+
+// ---------- A new clock ----------
+
+/** A new clock, for who may change the station's programming; anybody else is told whose that is. */
+function NewClockScreen() {
+  const api = useApi();
+  const home = useOrgHome();
+  const station = useStation();
+  const navigate = useNavigate();
+  const params = clocksNewRoute.useParams();
+  const may = station?.permissions.includes(EDIT_CLOCKS) === true;
+  const asked = useQuery({ ...programmeQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null && may });
+  if (station === null) return <NotFound />;
+  const all = (
+    <Link to={CLOCKS} params={params}>
+      Clocks
+    </Link>
+  );
+  return (
+    <StationScreen station={station} steps={[all, "New clock"]}>
+      {may ? (
+        <Reading asked={asked}>
+          {(programme) => (
+            <Panel title="New clock" padded={false} className="min-w-0" aria-label="New clock">
+              <p className="m-0 border-b border-line p-4 text-text-secondary">
+                A clock says what an hour holds, place by place. Once it is made, a day of the week can name it for its
+                hours; until then nothing plays it.
+              </p>
+              <ClockEditor
+                stationId={station.id}
+                programme={programme}
+                onDone={(made) =>
+                  void navigate({ to: CLOCKS, params, search: made === null ? {} : { clock: made.id } })
+                }
+              />
+            </Panel>
+          )}
+        </Reading>
+      ) : (
+        <Panel title="New clock" padded={false}>
+          <EmptyState
+            title="Making clocks is not yours"
+            action={
+              <Button asChild>
+                <Link to={CLOCKS} params={params}>
+                  Open the clocks
+                </Link>
+              </Button>
+            }
+          >
+            An admin or a programmer of this station makes and changes its clocks.
+          </EmptyState>
+        </Panel>
+      )}
+    </StationScreen>
   );
 }
 

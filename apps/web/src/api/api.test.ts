@@ -30,7 +30,7 @@ import {
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
-import { readProgramme } from "./programme.ts";
+import { makeClock, readPool, readProgramme, saveClock } from "./programme.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
 import {
   breakColumns,
@@ -108,6 +108,23 @@ import {
   unreadWords,
 } from "../lib/device-words.ts";
 import {
+  awayWords as clockAwayWords,
+  blankClock,
+  bodyOf,
+  clockProblems,
+  hasClockProblems,
+  isChanged,
+  nameRefused,
+  namedOf,
+  namesWith,
+  sketchOf,
+  typedOf as typedClockOf,
+  uncountedPools,
+  withChange,
+  withMove,
+  withPlace,
+} from "../lib/clock-form-words.ts";
+import {
   chosenClock,
   clockNotes,
   clockRows,
@@ -151,6 +168,7 @@ import {
   offAirWords,
   qualityOf,
 } from "../lib/library-words.ts";
+import { pickerAsked, resultLine } from "../lib/item-picker-words.ts";
 import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
 import { chosenOf, choicesOf, defaultWords, savingWords, toldWords, withChoice } from "../lib/recipient-words.ts";
 import {
@@ -1192,6 +1210,152 @@ describe("the web app and the API", () => {
     // Another organisation's station does not exist.
     const stranger = await failure(readProgramme(owner, scene.orgId, "stn_00000000000000000000000000"));
     expect(stranger.status).toBe(404);
+  });
+
+  test("a clock made, changed and put away by who programmes the station: the form's hour is sketched from what it holds", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    programme ??= await addProgramme(app, scene);
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const owner = browser(app, scene.owner).api;
+    const at = [owner, scene.orgId, dune.id] as const;
+
+    const before = await readProgramme(...at);
+    const categories = await readCategories(owner, scene.orgId);
+    const hits = categories.find((category) => category.name === "Hits");
+    const gold = categories.find((category) => category.name === "Gold");
+    const [newsId] = Object.entries(before.feeds).find(([, feed]) => feed.name === "News") ?? [];
+    const [breakId] = Object.entries(before.breakTypes).find(([, type]) => type.name === "After the news") ?? [];
+    if (!hits || !gold || newsId === undefined || breakId === undefined) {
+      throw new Error("the station has categories, a feed and a break type");
+    }
+
+    // A new clock in its form: the news on the hour, the break, a slot and an item. Nothing is chosen yet.
+    let typed = { ...blankClock(), name: " Sunday morning " };
+    for (const kind of ["bulletin", "break", "category", "item"] as const) typed = withPlace(typed, kind);
+    expect(Object.keys(clockProblems(typed).byPlace)).toEqual(["p0", "p1", "p2", "p3"]);
+    expect(sketchOf(typed, before).rows).toEqual([]);
+    typed = withChange(typed, "p0", { feedId: newsId, starts: "fixed", at: "0" });
+    typed = withChange(typed, "p1", { breakTypeId: breakId });
+    typed = withChange(typed, "p2", { categoryIds: [hits.id] });
+
+    // The item is found by searching the library, as the picker does.
+    const found = await readItems(owner, scene.orgId, pickerAsked("ident"));
+    expect(found.items.map((item) => [item.title, resultLine(item)])).toEqual([["Station ident", "Jingle"]]);
+    const [ident] = found.items;
+    if (ident === undefined) throw new Error("the library has an ident");
+    typed = withChange(typed, "p3", { itemId: ident.id, starts: "fixed", at: "30:00" });
+    expect(hasClockProblems(clockProblems(typed))).toBe(false);
+
+    // The Hits alone are a pool no clock picks from yet: the API counts it for anyone who sees the station.
+    expect(uncountedPools(typed, before.pools)).toEqual([hits.id]);
+    const pool = await readPool(viewer, scene.orgId, dune.id, [hits.id]);
+    const golden = before.pools[gold.id];
+    const both = before.pools[[hits.id, gold.id].toSorted().join(" ")];
+    if (golden === undefined || both === undefined) throw new Error("the clocks pick from Gold, and from both");
+    expect(pool.kind).toBe("song");
+    expect(pool.items + golden.items).toBe(both.items);
+    // A set that a clock names is counted the same when it is asked for by itself.
+    expect(await readPool(viewer, scene.orgId, dune.id, [gold.id, hits.id])).toEqual(both);
+    // Nothing is counted for a category that does not exist; no category, or one twice, is not a question.
+    expect(await readPool(viewer, scene.orgId, dune.id, ["cat_00000000000000000000000000"])).toEqual({
+      items: 0,
+      typicalMs: null,
+      kind: null,
+    });
+    const none = await failure(readPool(viewer, scene.orgId, dune.id, []));
+    expect([none.status, none.code]).toEqual([400, "invalid_request"]);
+    const twice = await failure(readPool(viewer, scene.orgId, dune.id, [hits.id, hits.id]));
+    expect([twice.status, twice.code]).toEqual([400, "invalid_request"]);
+
+    // The hour as the form's clock would lie: until the pool is known its slot is not in it.
+    expect(sketchOf(typed, before).rows.map((row) => row.place)).toEqual([1, 2, 4]);
+    const names = namesWith(before, {
+      categories,
+      items: { [ident.id]: namedOf(ident) },
+      pools: { [hits.id]: pool },
+    });
+    const sketch = sketchOf(typed, names);
+    const line = (row: (typeof sketch.rows)[number]) => [
+      row.offsetMs === null ? null : pastTheHour(row.offsetMs),
+      row.title,
+      rowLengthWords(row),
+      row.checks.map((check) => check.word),
+    ];
+    expect(sketch.rows.map(line)).toEqual([
+      ["00:00", "News", "3:05", ["Fixed at 00:00"]],
+      ["03:05", "After the news", "1:03", []],
+      ["04:08", "Pick from Hits", "~3:44", []],
+      ["30:00", "Station ident", "0:05", ["Fixed at 30:00"]],
+    ]);
+    expect(sketch.byPlace.get("p2")?.detail).toBe(`${pool.items} songs to pick from`);
+    expect(clockNotes(sketch.clock, sketch.rows, names)).toEqual([
+      "About 22:08 is open before “Station ident” at 30:00: nothing is listed to play there.",
+      "The places end about 29:55 before the hour does, at 30:05.",
+    ]);
+
+    // Made by who programmes the station, and by nobody else.
+    const body = bodyOf(typed, false);
+    const notTheirs = await failure(makeClock(viewer, scene.orgId, dune.id, body));
+    expect(notTheirs.status).toBe(403);
+    const made = await makeClock(...at, body);
+    expect(made).toMatchObject({ name: "Sunday morning", archived: false, elements: body.elements });
+    expect(isChanged(made, typedClockOf(made))).toBe(false);
+
+    // A name that another clock of the station has is refused, in words for the name's field.
+    const taken = await failure(makeClock(...at, { ...body, name: "Daytime" }));
+    expect([taken.status, taken.code]).toEqual([409, "name_taken"]);
+    expect(nameRefused(taken)).toBe("This name is in use already at this station.");
+    expect(nameRefused(notTheirs)).toBeUndefined();
+
+    // Changed: the slot picks from Gold as well, and the break goes after it. The clock is saved whole.
+    typed = withMove(withChange(typedClockOf(made), "p2", { categoryIds: [gold.id, hits.id] }), "p1", 1);
+    expect(isChanged(made, typed)).toBe(true);
+    expect(uncountedPools(typed, before.pools)).toEqual([]);
+    const saved = await saveClock(...at, made.id, bodyOf(typed, made.archived));
+    expect(saved.elements.map((element) => element.kind)).toEqual(["bulletin", "category", "break", "item"]);
+    expect(saved.updatedAt >= made.updatedAt).toBe(true);
+    expect(isChanged(saved, typed)).toBe(false);
+
+    // What the form says before sending, the API holds too: a fixed start lies after the one before it.
+    const late = withChange(typedClockOf(saved), "p0", { at: "45:00" });
+    expect(clockProblems(late).byPlace).toEqual({
+      p3: { at: "This must be later than 45:00, the start that is set before it." },
+    });
+    const order = await failure(saveClock(...at, made.id, bodyOf(late, false)));
+    expect(issueWords(order, "elements.3.start.offsetMs")).toBe(
+      "Must be later than the fixed or soft start before it.",
+    );
+    // Something that is not there: only the API knows, and says so for the clock as a whole.
+    const gone = await failure(
+      saveClock(...at, made.id, {
+        ...bodyOf(typed, false),
+        elements: [{ kind: "bulletin", feedId: "fed_00000000000000000000000000", start: { kind: "follow" } }],
+      }),
+    );
+    expect(issueWords(gone, "")).toBe("Names something that does not exist at this station.");
+    const nobody = await failure(saveClock(...at, "clk_00000000000000000000000000", bodyOf(typed, false)));
+    expect(nobody.status).toBe(404);
+
+    // The programme has it, in no day; put away it is asked back.
+    const after = await readProgramme(...at);
+    const mine = after.clocks.find((clock) => clock.id === made.id);
+    const daytime = after.clocks.find((clock) => clock.name === "Daytime");
+    if (mine === undefined || daytime === undefined) throw new Error("the programme has both clocks");
+    expect(mine.elements).toEqual(saved.elements);
+    expect(playsWords(mine.id, after)).toBe("In no day");
+    expect(clockAwayWords(mine, after)).toMatchObject({
+      question: 'Put "Sunday morning" away?',
+      said: "No day of the week plays it. Hours that were planned with it keep their plan.",
+    });
+    expect(clockAwayWords(daytime, after).said).toStartWith("The week still plays it in 144 hours:");
+    const away = await saveClock(...at, mine.id, { name: mine.name, elements: mine.elements, archived: true });
+    expect(away).toMatchObject({ archived: true, elements: mine.elements });
+    expect(clockAwayWords(away, after).question).toBe('Bring "Sunday morning" back?');
+    // Nothing else moved: the clocks in use are the two there were.
+    const last = await readProgramme(...at);
+    expect(last.clocks.filter((clock) => !clock.archived).map((clock) => clock.name)).toEqual(["Daytime", "Night"]);
   });
 
   test("what a station plays now: nothing without a plan or a box, then an hour as its box tells it", async () => {

@@ -79,6 +79,21 @@ export const ClockBody = z
     }
   });
 
+/** The categories of one slot, as an address carries them: their ids with commas between. */
+export const PoolQuery = z.strictObject({
+  categories: z
+    .string()
+    .max(1000)
+    .transform((text) => text.split(","))
+    .pipe(
+      z
+        .array(idOf("category"))
+        .min(1)
+        .max(20)
+        .refine((ids) => new Set(ids).size === ids.length, "Name each category once."),
+    ),
+});
+
 export const FeedKind = z.enum(FEED_KINDS);
 
 /** How often a source is read: from every minute to once a day. */

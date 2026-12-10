@@ -121,3 +121,40 @@ export type Programme = z.infer<typeof Programme>;
 
 export const readProgramme = (api: Api, orgId: string, stationId: string, options?: CallOptions): Promise<Programme> =>
   api.get(`/api/orgs/${orgId}/stations/${stationId}/programme`, Programme, options);
+
+/** What a slot picks from: how many items, how long one usually is, what most of them are. */
+export const Pool = z.object({ items: z.number(), typicalMs: z.number().nullable(), kind: ItemKind.nullable() });
+export type Pool = z.infer<typeof Pool>;
+
+/** The pool of a set of categories no clock names yet, counted as the programme counts the others. */
+export const readPool = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  categoryIds: readonly string[],
+  options?: CallOptions,
+): Promise<Pool> =>
+  api.get(
+    `/api/orgs/${orgId}/stations/${stationId}/programme/pool?categories=${categoryIds.map(encodeURIComponent).join(",")}`,
+    Pool,
+    options,
+  );
+
+/** A clock as it is saved: whole, since saving one replaces its places. */
+export interface ClockBody {
+  name: string;
+  elements: ClockElement[];
+  archived: boolean;
+}
+
+export const makeClock = (api: Api, orgId: string, stationId: string, body: ClockBody): Promise<Clock> =>
+  api.send("POST", `/api/orgs/${orgId}/stations/${stationId}/clocks`, body, Clock);
+
+export const saveClock = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  clockId: string,
+  body: ClockBody,
+): Promise<Clock> =>
+  api.send("PUT", `/api/orgs/${orgId}/stations/${stationId}/clocks/${encodeURIComponent(clockId)}`, body, Clock);
