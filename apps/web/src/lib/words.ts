@@ -6,6 +6,15 @@ export function errorWords(error: unknown): string {
   return isApiError(error) ? error.message : "Something went wrong on this page. Reload it and try again.";
 }
 
+/**
+ * What the API said is wrong with one field of what was sent; null when it said nothing of it.
+ * Only for a field whose refusals the API words for people (a stream's address): a field it
+ * checks by shape alone is checked on the screen before it is sent.
+ */
+export function issueWords(error: unknown, path: string): string | null {
+  return isApiError(error) ? (error.issues.find((issue) => issue.path === path)?.message ?? null) : null;
+}
+
 /** What went wrong with signing in. A wrong password and an unknown address read alike. */
 export function signInWords(error: unknown): string {
   if (isApiError(error) && error.code === "INVALID_EMAIL_OR_PASSWORD") {

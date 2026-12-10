@@ -133,6 +133,34 @@ export const newBoxCode = (api: Api, orgId: string, stationId: string, boxId: st
 export const revokeBox = (api: Api, orgId: string, stationId: string, boxId: string): Promise<Box> =>
   api.send("DELETE", boxOf(orgId, stationId, boxId), undefined, Box);
 
+const streamOf = (orgId: string, stationId: string, streamId: string): string =>
+  `${stationOf(orgId, stationId)}/streams/${encodeURIComponent(streamId)}`;
+
+/** Has Tinbox listen to another public stream of the station. */
+export const makeStream = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  stream: { name: string; url: string },
+): Promise<Stream> => api.send("POST", `${stationOf(orgId, stationId)}/streams`, stream, Stream);
+
+/** Another name or address for a stream. Another address forgets what was heard at the old one. */
+export const changeStream = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  streamId: string,
+  change: { name?: string; url?: string },
+): Promise<Stream> => api.send("PATCH", streamOf(orgId, stationId, streamId), change, Stream);
+
+/** Ends the listening to a stream: it is no longer listed, and an alert about it ends. */
+export const dropStream = (api: Api, orgId: string, stationId: string, streamId: string): Promise<Stream> =>
+  api.send("PATCH", streamOf(orgId, stationId, streamId), { archived: true }, Stream);
+
+/** Listens to a stream now and answers how it stands after. Not twice within ten seconds. */
+export const listenToStream = (api: Api, orgId: string, stationId: string, streamId: string): Promise<Stream> =>
+  api.send("POST", `${streamOf(orgId, stationId, streamId)}/check`, undefined, Stream);
+
 /** The public streams of the station that Tinbox listens to. */
 export const readStreams = async (
   api: Api,

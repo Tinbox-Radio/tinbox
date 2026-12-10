@@ -267,10 +267,19 @@ export async function boxTells(
   if (reply.status !== 200) throw new Error(`the box reporting answered ${reply.status}`);
 }
 
+/**
+ * What every stream sounds like at the looks that follow: sound, silence, or a server that says
+ * there is no stream at the address. No network is listened to.
+ */
+export function streamsSound(app: TestApp, like: "sound" | "silent" | "down"): void {
+  // The pretend analyser takes anything that does not start with "silence" for sound.
+  const heard = new TextEncoder().encode(like === "silent" ? "silence" : "audio: the stream");
+  app.streams.sounds.splice(0, Number.POSITIVE_INFINITY, like === "down" ? { down: "not_found" } : { sound: heard });
+}
+
 /** Tinbox listens to the stream now and hears sound. Not twice within ten seconds of the app's clock. */
 export async function streamIsHeard(app: TestApp, scene: Scene, studio: Studio): Promise<void> {
-  // The pretend analyser takes anything that does not start with "silence" for sound.
-  app.streams.sounds.splice(0, Number.POSITIVE_INFINITY, { sound: new TextEncoder().encode("audio: the stream") });
+  streamsSound(app, "sound");
   const reply = await app.call("POST", `${firstStation(scene)}/streams/${studio.streamId}/check`, {
     cookie: scene.owner.cookie,
   });

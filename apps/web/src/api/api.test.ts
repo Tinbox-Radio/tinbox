@@ -8,7 +8,14 @@ import { readAdsBook, readBreaks, readBreaksFrom } from "./ads.ts";
 import { isApiError, isSignedOut, type ApiError } from "./client.ts";
 import { acceptInvitation, readInvitation } from "./invitations.ts";
 import { readAudioCheck, readCategories, readItem, readItems } from "./library.ts";
-import { acknowledgeAlert, readAlert, readAlertHistory, readMonitoring } from "./monitoring.ts";
+import {
+  acknowledgeAlert,
+  readAlert,
+  readAlertHistory,
+  readMonitoring,
+  readRecipients,
+  writeRecipients,
+} from "./monitoring.ts";
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { readProgramme } from "./programme.ts";
@@ -89,6 +96,7 @@ import {
   qualityOf,
 } from "../lib/library-words.ts";
 import { kindWords, lengthWords, progressOf, remainingWords, stateWords } from "../lib/on-air-words.ts";
+import { chosenOf, choicesOf, defaultWords, savingWords, toldWords, withChoice } from "../lib/recipient-words.ts";
 import {
   clockWords as hourClockWords,
   dayFrom,
@@ -100,7 +108,9 @@ import {
   planRows,
   todayAt,
 } from "../lib/schedule-words.ts";
-import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords } from "../lib/system-words.ts";
+import { addressProblem, streamChange, streamsWords, unheardWords } from "../lib/stream-words.ts";
+import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamWords } from "../lib/system-words.ts";
+import { issueWords } from "../lib/words.ts";
 import {
   addAds,
   addProgramme,
@@ -113,12 +123,25 @@ import {
   mailGoesOut,
   makeScene,
   streamIsHeard,
+  streamsSound,
   studioRunsFor,
   type Programme,
   type Scene,
 } from "../testing/scene.ts";
 import { askForPasswordReset, choosePassword, PASSWORD_MIN, readMe, RESET_PATH, signIn, signOut } from "./session.ts";
-import { changeBox, makeBox, newBoxCode, readBoxes, readDevices, readStreams, revokeBox } from "./system.ts";
+import {
+  changeBox,
+  changeStream,
+  dropStream,
+  listenToStream,
+  makeBox,
+  makeStream,
+  newBoxCode,
+  readBoxes,
+  readDevices,
+  readStreams,
+  revokeBox,
+} from "./system.ts";
 import { browser } from "../testing/browser.ts";
 
 const failure = async (run: Promise<unknown>): Promise<ApiError> => {
@@ -1559,6 +1582,152 @@ describe("the web app and the API", () => {
     expect((await failure(changeBox(...at, rack, { name: "Theirs" }))).status).toBe(404);
     expect((await failure(revokeBox(...at, "box_00000000000000000000000000"))).status).toBe(404);
     expect((await failure(newBoxCode(...at, "../../me"))).status).toBe(404);
+  });
+
+  test("a station's streams set up: an address is judged, listened to when asked, changed, and let go", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const at = [owner, scene.orgId, polder.id] as const;
+    expect(await readStreams(...at)).toEqual([]);
+
+    // What is no public stream is refused in the API's own words, for the field it is about.
+    const refusal = async (url: string) =>
+      issueWords(await failure(makeStream(...at, { name: "Radio Polder", url })), "url");
+    expect(await refusal("ftp://stream.radiopolder.test/live")).toBe(
+      "Must be a web address that starts with http:// or https://.",
+    );
+    expect(await refusal("https://dj:secret@stream.radiopolder.test/live")).toBe(
+      "Leave the name and password out: a public stream has none.",
+    );
+    // The screen says the first two before they are sent; where an address lies only the API knows.
+    expect(addressProblem("ftp://stream.radiopolder.test/live")).not.toBeNull();
+    expect(addressProblem("https://dj:secret@stream.radiopolder.test/live")).not.toBeNull();
+    expect(addressProblem("http://192.168.1.20:8000/live")).toBeNull();
+    expect(await refusal("http://192.168.1.20:8000/live")).toBe("This address is not on the public internet.");
+    expect(await readStreams(...at)).toEqual([]);
+
+    // Added: nothing is known of it until it is listened to.
+    const made = await makeStream(...at, { name: " Radio Polder ", url: "https://stream.radiopolder.test" });
+    expect(made).toMatchObject({
+      name: "Radio Polder",
+      url: "https://stream.radiopolder.test/",
+      state: "unknown",
+      checkedAt: null,
+    });
+    expect(unheardWords(made)).toStartWith("Tinbox has not listened to it yet.");
+    expect(streamChange(made, { name: "Radio Polder", url: "https://stream.radiopolder.test" })).toBeNull();
+    const taken = await failure(makeStream(...at, { name: "Radio Polder", url: "https://other.radiopolder.test/" }));
+    expect([taken.status, taken.code]).toEqual([409, "name_taken"]);
+
+    // Listened to when asked: sound, not twice within ten seconds, then silence, then no stream at all.
+    streamsSound(app, "sound");
+    const heard = await listenToStream(...at, made.id);
+    expect(heard).toMatchObject({ state: "ok", checkedAt: app.now().toISOString(), hearsSilence: true });
+    expect(streamWords(heard)).toEqual({ tone: "ok", word: "Sound" });
+    expect(unheardWords(heard)).toBeNull();
+    const soon = await failure(listenToStream(...at, made.id));
+    expect([soon.status, soon.code]).toEqual([409, "too_soon"]);
+    app.advance(11_000);
+    streamsSound(app, "silent");
+    const silent = await listenToStream(...at, made.id);
+    expect(silent).toMatchObject({ state: "silent", badSince: app.now().toISOString() });
+    app.advance(11_000);
+    streamsSound(app, "down");
+    const down = await listenToStream(...at, made.id);
+    expect(down).toMatchObject({ state: "down", badSince: silent.badSince });
+    expect(down.trouble).toStartWith("The stream's server says there is no stream at this address.");
+    expect(streamsWords(await readStreams(...at))).toBe("1 stream · 1 is not well");
+
+    // Another name keeps what was heard; another address forgets it.
+    const renamed = await changeStream(...at, made.id, { name: "Radio Polder 128" });
+    expect(renamed).toMatchObject({ name: "Radio Polder 128", state: "down", checkedAt: down.checkedAt });
+    const moved = await changeStream(...at, made.id, { url: "https://stream.radiopolder.test/128.mp3" });
+    expect(moved).toMatchObject({
+      url: "https://stream.radiopolder.test/128.mp3",
+      state: "unknown",
+      checkedAt: null,
+      trouble: null,
+      badSince: null,
+    });
+
+    // Let go: no longer listed, and there is nothing left to listen to.
+    await dropStream(...at, made.id);
+    expect(await readStreams(...at)).toEqual([]);
+    const gone = await failure(listenToStream(...at, made.id));
+    expect([gone.status, gone.code]).toEqual([409, "archived"]);
+    streamsSound(app, "sound");
+
+    // Reading is for everybody at a station; setting up is an admin's.
+    const theirs = [viewer, scene.orgId, dune.id] as const;
+    const [live] = await readStreams(...theirs);
+    if (!live) throw new Error("Radio Dune has a stream");
+    expect((await failure(makeStream(...theirs, { name: "Mine", url: "https://mine.test/" }))).status).toBe(403);
+    expect((await failure(changeStream(...theirs, live.id, { name: "Mine" }))).status).toBe(403);
+    expect((await failure(dropStream(...theirs, live.id))).status).toBe(403);
+    expect((await failure(listenToStream(...theirs, live.id))).status).toBe(403);
+    // A stream of another station is not there.
+    expect((await failure(changeStream(...at, live.id, { name: "Theirs" }))).status).toBe(404);
+    expect((await failure(listenToStream(...at, "../../me"))).status).toBe(404);
+  });
+
+  test("who is told about a station's alerts: its admins and the owners, until somebody is chosen", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const at = [owner, scene.orgId, dune.id] as const;
+
+    // Nobody is chosen: the owner hears of everything, and whoever can see the station could.
+    const before = await readRecipients(...at);
+    expect(before.recipients).toEqual([]);
+    expect(before.told).toEqual([{ userId: scene.owner.userId, name: "owner", minSeverity: "warning" }]);
+    expect(before.candidates.map((person) => person.name)).toEqual(["owner", "viewer"]);
+    expect(toldWords(before)).toBe("1 person is told");
+    expect(defaultWords(before)).toContain("That is owner now.");
+    expect(choicesOf(before).map((choice) => [choice.name, choice.wants])).toEqual([
+      ["owner", "warning"],
+      ["viewer", "none"],
+    ]);
+
+    // The viewer hears of errors too: both are chosen from now on.
+    const form = withChoice(choicesOf(before), scene.viewer.userId, "error");
+    const after = await writeRecipients(...at, chosenOf(form));
+    expect(after.recipients).toEqual(after.told);
+    expect(after.told.map((person) => [person.name, person.minSeverity])).toEqual([
+      ["owner", "warning"],
+      ["viewer", "error"],
+    ]);
+    expect(defaultWords(after)).toBeNull();
+    expect(toldWords(after)).toBe("2 people are told");
+    expect(await readRecipients(...at)).toEqual(after);
+
+    // Nobody told at all cannot be chosen: an empty list leaves it to the owners and admins again.
+    const nobody = choicesOf(after).map((choice) => ({ ...choice, wants: "none" as const }));
+    expect(savingWords(nobody)).not.toBeNull();
+    const cleared = await writeRecipients(...at, chosenOf(nobody));
+    expect(cleared).toEqual(before);
+
+    // Who cannot see the station cannot be told about it.
+    const stranger = await failure(
+      writeRecipients(...at, [{ userId: "usr_00000000000000000000000000", minSeverity: "error" }]),
+    );
+    expect([stranger.status, stranger.code]).toEqual([400, "not_at_station"]);
+    // At the other station the viewer is nobody.
+    const there = await readRecipients(owner, scene.orgId, polder.id);
+    expect(there.candidates.map((person) => person.name)).toEqual(["owner"]);
+    const theirs = await failure(
+      writeRecipients(owner, scene.orgId, polder.id, [{ userId: scene.viewer.userId, minSeverity: "error" }]),
+    );
+    expect(theirs.code).toBe("not_at_station");
+
+    // Who is told is the admins' to read and to say.
+    expect((await failure(readRecipients(viewer, scene.orgId, dune.id))).status).toBe(403);
+    expect((await failure(writeRecipients(viewer, scene.orgId, dune.id, []))).status).toBe(403);
+    expect((await failure(readRecipients(viewer, scene.orgId, polder.id))).status).toBe(404);
   });
 
   test("nothing became a 500", () => {

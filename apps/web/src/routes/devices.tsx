@@ -26,14 +26,14 @@ import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords, levelWords, type LevelWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
-import { MANAGE_BOXES, SETTINGS } from "./settings.tsx";
+import { MANAGE_BOXES, MANAGE_MONITORING, SETTINGS, SETTINGS_STREAMS } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
  * What a station runs on: its boxes with what they measure about themselves, the public streams
  * Tinbox listens to and the studio devices the box reads. To read, not to change: adding and
- * changing them belongs to the station's settings, which a station without a box points to for
- * who may set one up.
+ * changing them belongs to the station's settings, which a station without a box or without a
+ * stream points to for who may set one up.
  *
  * The screen judges nothing. A light is what the API says (a stream's last look, whether a
  * device answers) or what the open alerts about the thing say; a number is shown as it was told.
@@ -116,7 +116,18 @@ function Devices() {
         many="streams"
         reading="Reading the streams…"
         empty={
-          <EmptyState title="No stream is listened to">
+          <EmptyState
+            title="No stream is listened to"
+            action={
+              station.permissions.includes(MANAGE_MONITORING) ? (
+                <Button asChild>
+                  <Link to={SETTINGS_STREAMS} params={params}>
+                    Add a stream
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          >
             Tinbox can listen to the station's public stream and tell when it is down or silent.
           </EmptyState>
         }

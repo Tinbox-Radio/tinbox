@@ -161,7 +161,7 @@ describe("the screens of a station", () => {
       "Devices",
     ]);
     for (const page of STATION_PAGES) {
-      const offered = pagesFor(page.needs === undefined ? [] : [page.needs]).flatMap((entry) => entry.pages);
+      const offered = pagesFor(page.needs ?? []).flatMap((entry) => entry.pages);
       expect(offered).toContain(page);
     }
   });
@@ -169,6 +169,8 @@ describe("the screens of a station", () => {
   test("the settings are offered to who sets up a station's boxes, last of all", () => {
     expect(labelsFor(["programming.edit", "ads.plan"])).not.toContain("Settings");
     expect(labelsFor(["boxes.manage"]).slice(-3)).toEqual(["Alerts", "Devices", "Settings"]);
+    // One of what its pages need is enough.
+    expect(labelsFor(["monitoring.manage"])).toContain("Settings");
   });
 
   test("the open screen is told from the routes that match", () => {
