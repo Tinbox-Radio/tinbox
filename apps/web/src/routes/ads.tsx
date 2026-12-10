@@ -94,6 +94,7 @@ export const adsBreaksRoute = createRoute({
 export const ADS = "/o/$org/s/$station/ads";
 export const CAMPAIGNS = "/o/$org/s/$station/ads/campaigns";
 export const CAMPAIGN = "/o/$org/s/$station/ads/campaigns/$campaignId";
+export const NEW_CAMPAIGN = "/o/$org/s/$station/ads/campaigns/new";
 export const ADVERTISERS = "/o/$org/s/$station/ads/advertisers";
 export const ADVERTISER = "/o/$org/s/$station/ads/advertisers/$advertiserId";
 export const NEW_ADVERTISER = "/o/$org/s/$station/ads/advertisers/new";

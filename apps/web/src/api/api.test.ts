@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestApp, newBoxKey, TEST_PASSWORD, type TestApp } from "@tinbox/api/testing";
 import {
+  bookCampaign,
   changeAdvertiser,
   dropSpot,
   makeAdvertiser,
@@ -12,6 +13,8 @@ import {
   readAdsBook,
   readBreaks,
   readBreaksFrom,
+  removeCampaign,
+  saveCampaign,
   saveSpot,
 } from "./ads.ts";
 import { readBulletins, readEditions, readSourceNow, sendBulletin } from "./bulletins.ts";
@@ -116,6 +119,23 @@ import {
   clientStats,
   clientsOf,
 } from "../lib/advertiser-words.ts";
+import {
+  blankCampaign,
+  bodyOfCampaign,
+  campaignBodyOf,
+  campaignProblems,
+  canRemove,
+  cancelWords,
+  changeRefused,
+  clientChoices,
+  isCampaignChanged,
+  planningWords,
+  runSaid,
+  sharesOf,
+  spotsSaid,
+  typedCampaignOf,
+  withSpot,
+} from "../lib/campaign-form-words.ts";
 import {
   apartWords,
   bookStats,
@@ -2492,6 +2512,174 @@ describe("the web app and the API", () => {
     expect(book.spots.some((spot) => spot.itemId === flowers.id)).toBe(false);
     expect((await readItems(owner, scene.orgId, pickerAsked("Flowers for mum"))).total).toBe(1);
     expect((await failure(dropSpot(owner, scene.orgId, flowers.id))).status).toBe(404);
+  });
+
+  test("a campaign booked for a client, changed, cancelled, started again and removed, by who sells the ads", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const home = await readOrg(owner, scene.orgId);
+    const today = todayAt(app.now(), dune.timezone);
+    let book = await readAdsBook(owner, scene.orgId);
+    const optician = book.advertisers.find((one) => one.name === "Clearview Opticians");
+    const frames = book.spots.find((spot) => spot.title === "New frames")?.itemId;
+    const two = book.spots.find((spot) => spot.title === "Two for one")?.itemId;
+    const brunch = book.spots.find((spot) => spot.title === "Brunch at Luna")?.itemId;
+    if (!optician || !frames || !two || !brunch)
+      throw new Error("the scene has an optician with two spots, and a café");
+
+    // The form opens for a client with their spots to choose from. A client that is put away is not booked for.
+    const clients = clientChoices(book).map((one) => one.name);
+    expect(clients).toContain("Clearview Opticians");
+    expect(clients).not.toContain("Harbour Lights Hotel");
+    const blank = blankCampaign(optician.id, book);
+    expect(blank.spots.map((spot) => [spot.title, spot.plays, spot.share])).toEqual([
+      ["New frames", false, "1"],
+      ["Two for one", false, "1"],
+    ]);
+    expect(spotsSaid(blank)).toBe("No spot is chosen: the campaign plays nothing until it has one.");
+    expect(campaignProblems(blank)).toEqual({
+      name: "Give the campaign a name.",
+      from: "Choose its first day on air.",
+      to: "Choose its last day on air.",
+    });
+
+    // Booked: six weeks from now, with both spots, the first twice as often as the second.
+    const from = dayFrom(today, 40);
+    const to = dayFrom(today, 70);
+    const typed = withSpot(
+      withSpot({ ...blank, name: " Summer sale ", reference: "SO-3001", from, to }, frames, {
+        plays: true,
+        share: "2",
+      }),
+      two,
+      { plays: true, from: dayFrom(today, 50) },
+    );
+    expect(campaignProblems(typed)).toEqual({});
+    expect(runSaid(typed, today)).toBe("31 days on air.");
+    expect([...sharesOf(typed)]).toEqual([
+      [frames, 67],
+      [two, 33],
+    ]);
+    const booked = await bookCampaign(owner, scene.orgId, campaignBodyOf(typed, [], false));
+    expect([booked.name, booked.reference, booked.startsOn, booked.endsOn, booked.status]).toEqual([
+      "Summer sale",
+      "SO-3001",
+      from,
+      to,
+      "planned",
+    ]);
+    expect(booked.advertiserId).toBe(optician.id);
+    expect(booked.separation).toEqual({ advertiser: true, sector: true, voice: false });
+    expect(booked.notes).toBeNull();
+    expect(booked.spots.toSorted((a, b) => b.share - a.share)).toEqual([
+      { itemId: frames, share: 2, startsOn: null, endsOn: null },
+      { itemId: two, share: 1, startsOn: dayFrom(today, 50), endsOn: null },
+    ]);
+    // It asks nothing of a station yet, so nothing was planned, and every station lists it.
+    expect(booked.rules).toEqual([]);
+    expect(booked.planning).toEqual([]);
+    expect(planningWords(booked.planning, home.stations)).toEqual([]);
+    book = await readAdsBook(owner, scene.orgId);
+    for (const station of [dune, polder]) {
+      expect(campaignsAt(book.campaigns, station.id).some((one) => one.id === booked.id)).toBe(true);
+    }
+    expect(stateOf(booked, today).word).toBe(`Starts ${dateWords(from, today)}`);
+
+    // A form that says what the campaign says sends nothing; a change is sent whole.
+    const opened = typedCampaignOf(booked, book);
+    expect(isCampaignChanged(booked, opened)).toBe(false);
+    const other = {
+      ...withSpot(opened, two, { plays: false }),
+      notes: " Starts with the summer window. ",
+      apart: { ...opened.apart, voice: true },
+    };
+    expect(isCampaignChanged(booked, other)).toBe(true);
+    expect(spotsSaid(other)).toBe("One spot takes all of the campaign's plays.");
+    const saved = await saveCampaign(owner, scene.orgId, booked.id, campaignBodyOf(other, booked.rules, false));
+    expect(saved.spots).toEqual([{ itemId: frames, share: 2, startsOn: null, endsOn: null }]);
+    expect([saved.name, saved.notes]).toEqual(["Summer sale", "Starts with the summer window."]);
+    expect(saved.separation).toEqual({ advertiser: true, sector: true, voice: true });
+    expect(saved.planning).toEqual([]);
+
+    // Another client's spot is not taken: the API says so of the spots, and the form has words for it.
+    const notTheirs = await failure(
+      saveCampaign(owner, scene.orgId, booked.id, {
+        ...bodyOfCampaign(saved, false),
+        spots: [{ itemId: brunch, share: 1, startsOn: null, endsOn: null }],
+      }),
+    );
+    expect([notTheirs.status, notTheirs.code]).toEqual([400, "invalid_request"]);
+    expect(issueWords(notTheirs, "spots")).not.toBeNull();
+    // Days out of order are the form's to say; the API refuses who sends them anyway.
+    expect(campaignProblems({ ...other, to: dayFrom(from, -1) }).to).toBe("The last day lies before the first.");
+    const backwards = await failure(
+      saveCampaign(owner, scene.orgId, booked.id, { ...bodyOfCampaign(saved, false), endsOn: dayFrom(from, -1) }),
+    );
+    expect(backwards.status).toBe(400);
+
+    // Cancelled, it plays nothing and says so; started again, it is to come as before.
+    expect(cancelWords(saved, today).question).toBe('Cancel "Summer sale"?');
+    const cancelled = await saveCampaign(owner, scene.orgId, booked.id, bodyOfCampaign(saved, true));
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.cancelledAt).not.toBeNull();
+    expect(stateOf(cancelled, today).word).toBe("Cancelled");
+    expect(cancelWords(cancelled, today)).toMatchObject({
+      question: 'Start "Summer sale" again?',
+      said: "It counts as booked again. It asks nothing of a station yet, so nothing is planned.",
+    });
+    expect(canRemove(cancelled, today)).toBe(true);
+    const again = await saveCampaign(owner, scene.orgId, booked.id, bodyOfCampaign(cancelled, false));
+    expect([again.status, again.cancelledAt]).toEqual(["planned", null]);
+    expect(again.spots).toEqual(saved.spots);
+
+    // A campaign with rules is planned again by a save, and the reply says what stands where.
+    const spring = book.campaigns.find((one) => one.name === "Spring collection");
+    if (!spring) throw new Error("the scene has the optician's spring campaign");
+    expect(changeRefused(spring, home)).toBeNull();
+    const first = await saveCampaign(owner, scene.orgId, spring.id, bodyOfCampaign(spring, false));
+    expect(first.planning.map((at) => at.stationId).toSorted()).toEqual([dune.id, polder.id].toSorted());
+    // The first station has breaks in its hours. The second has no clock yet, so no break at all.
+    const said = planningWords(first.planning, home.stations);
+    const atDune = said.find((line) => line.said.startsWith("Radio Dune"));
+    const atPolder = said.find((line) => line.said.startsWith("Radio Polder"));
+    expect(atDune?.said).toMatch(/^Radio Dune: \d+ plays stand in the breaks from today on\.$/u);
+    expect(atDune?.short).toBe(false);
+    expect(atPolder).toEqual({
+      said: "Radio Polder: nothing of it stands in the breaks from today on. 120 plays found no place, because the station has no break in the hours it asks for.",
+      short: true,
+    });
+    // Its rules stay the rules they were: a rule sent with its id is that rule.
+    expect(first.rules.map((rule) => rule.id).toSorted()).toEqual(spring.rules.map((rule) => rule.id).toSorted());
+    // Cancelled, nothing of it stands anywhere; started again, it stands where it stood.
+    const stopped = await saveCampaign(owner, scene.orgId, spring.id, bodyOfCampaign(first, true));
+    expect(stopped.planning.map((at) => [at.planned, at.unplacedPlays])).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+    const back = await saveCampaign(owner, scene.orgId, spring.id, bodyOfCampaign(stopped, false));
+    const plays = (planning: typeof back.planning) =>
+      planning.map((at) => `${at.stationId} ${at.planned} ${at.unplacedPlays}`).toSorted((a, b) => a.localeCompare(b));
+    expect(plays(back.planning)).toEqual(plays(first.planning));
+
+    // A campaign that has started is not offered for removal: it is cancelled, and stays for the reports.
+    const running = book.campaigns.find((one) => one.name === "Open day");
+    if (!running) throw new Error("the scene has a campaign on air");
+    expect(canRemove(running, today)).toBe(false);
+
+    // Who only looks changes nothing.
+    expect((await failure(bookCampaign(viewer, scene.orgId, campaignBodyOf(typed, [], false)))).status).toBe(403);
+    expect((await failure(saveCampaign(viewer, scene.orgId, booked.id, bodyOfCampaign(again, true)))).status).toBe(403);
+    expect((await failure(removeCampaign(viewer, scene.orgId, booked.id))).status).toBe(403);
+
+    // Removed, it is gone: it had not started, so nothing of it aired.
+    expect(canRemove(again, today)).toBe(true);
+    await removeCampaign(owner, scene.orgId, booked.id);
+    book = await readAdsBook(owner, scene.orgId);
+    expect(book.campaigns.some((one) => one.id === booked.id)).toBe(false);
+    expect((await failure(removeCampaign(owner, scene.orgId, booked.id))).status).toBe(404);
   });
 
   test("how a station's ad breaks are set up: what a break may hold, where the breaks lie and who fills them", async () => {

@@ -187,7 +187,7 @@
 - What is booked at a station (`src/routes/ads-campaigns.tsx`): `.../ads/campaigns?show=`
   lists the campaigns, `.../ads/campaigns/$campaignId?week=` shows one with its spots, its
   rules hour by hour and where its plays stand in a week; both only for who holds `ads.view`
-  (everybody else is told so and led back to the breaks), reading only. `adsRoute` is the
+  (everybody else is told so and led back to the breaks). `adsRoute` is the
   parent of the Ads pages and `AdsPages` their `Tabs`: the breaks, the break setup and the
   reports for anyone who sees the station, the campaigns and advertisers only with `ads.view`. The pages ask the API nothing of their own: the organisation's book
   (`adsBookQuery`: campaigns, advertisers, sectors and spots in one question), the break
@@ -203,7 +203,33 @@
   or gone; nothing is said of a campaign that is over. Its plays are the spots in the week's
   breaks that carry its id (`playCounts`, `weekGrid`): a play leads to its break on the
   Breaks page, and one that gave up a wish (`dropped`) is hollow. Plays that found no place
-  are not stored, so they are not shown; that comes with planning from the screen.
+  are not stored: only the answer to a save has them, and the page says them once, then.
+- Booking and changing a campaign (`src/routes/ads-campaign-form.tsx`,
+  `src/lib/campaign-form-words.ts`), for who holds `ads.edit` (nobody else is shown a button,
+  and `.../ads/campaigns/new` by its address says it is not theirs): the list and a client's
+  Campaigns panel have "New campaign" (`.../ads/campaigns/new?client=`, the client chosen
+  when the address names one), and a campaign's page has "Change" (the form in place of the
+  page's panels), "Cancel campaign" / "Start again" and, while its first day is still to
+  come, "Remove" (each asked first: `cancelWords`, `removeWords`, `canRemove`); one of those
+  is open at a time. The form is text until it is checked (`TypedCampaign`,
+  `campaignProblems`): the client (one that is not put away; fixed once the campaign
+  exists, since its spots are theirs), a name, a reference, the first and last day (the
+  browser's date fields; `runSaid` says how long that is, and that days gone by play
+  nothing), which of the client's spots it plays (`spotsFor`: theirs that are not put away
+  and whatever it plays already; each with a share from 1 to 100, shown as its part of the
+  plays, `sharesOf`, and days of its own), what it keeps out of its breaks, and notes. The
+  API replaces a campaign whole, so the form sends everything (`campaignBodyOf`), with the
+  rules and the cancellation the campaign has as it is read now: this form says nothing of
+  them. A form that says what the campaign says sends nothing (`isCampaignChanged`).
+  Cancelling and starting again send the campaign back as it is with `cancelled` said anew
+  (`bodyOfCampaign`). A campaign with a rule at a station takes `ads.plan` there to be
+  saved: who lacks it at one of them gets no button and is told why (`changeRefused`). The
+  answer to a save says what planning did at each station the campaign has a rule at, and
+  the page says it until something else is started (`planningWords`: what stands from
+  today on, what found no place and why; a long list of plays without a place comes cut
+  short, and its reasons are then named without a count). That a spot is not the client's
+  any more the API says by the item's id, so the form has its own words (`SPOT_NOT_THEIRS`).
+  A campaign's rules are not changed here yet: that is the next form.
 - Who a station sells to (`src/routes/ads-advertisers.tsx`): `.../ads/advertisers?show=`
   lists the organisation's clients, `.../ads/advertisers/$advertiserId` shows one with how to
   reach them, their campaigns and their spots; both only for who holds `ads.view`, from the

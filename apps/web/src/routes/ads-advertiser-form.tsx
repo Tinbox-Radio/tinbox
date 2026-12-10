@@ -41,8 +41,8 @@ export function useAdsChanged(): () => Promise<void> {
   return () => queryClient.invalidateQueries({ queryKey: orgQuery(api, home.org.id).queryKey });
 }
 
-/** A part of the form with a name of its own. */
-function Part({ legend, children }: { legend: string; children: ReactNode }) {
+/** A part of a form with a name of its own. */
+export function Part({ legend, children }: { legend: string; children: ReactNode }) {
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
       <legend className="mb-3 p-0 font-semibold">{legend}</legend>
