@@ -1,9 +1,10 @@
 import type { Tx } from "@tinbox/db";
-import { category, type FeedKind } from "@tinbox/db/schema";
+import { category, type BreakPosition, type FeedKind } from "@tinbox/db/schema";
 import type { NotPlayable } from "@tinbox/playout";
 import { poolKey, poolSizes, wallTime, type ItemKind, type PoolSize } from "@tinbox/scheduler";
 import { and, eq, inArray } from "drizzle-orm";
 import type { StationContext } from "../principal.ts";
+import { listAdSources, type AdSourceJson } from "./ad-sources.ts";
 import { itemLengths } from "./item-length.ts";
 import { notPlayable } from "./playout.ts";
 import { expectedBreakMs, programmeOf, readProgramme } from "./programme.ts";
@@ -27,6 +28,33 @@ export interface NamedItem {
   problem: NotPlayable | null;
 }
 
+/** The tune that opens or closes the breaks of a type. */
+export interface BreakTypeTune {
+  itemId: string;
+  title: string;
+  /** Its time on air, as the break is planned with; 0 while neither its cue points nor its file say. */
+  lengthMs: number;
+  /** Why it cannot go on air as it is: the break then plays without it. Null when it can. */
+  problem: NotPlayable | null;
+}
+
+/** A break type as its breaks are planned. */
+export interface BreakTypeView {
+  name: string;
+  /** What a break is planned with before its spots are known, its tunes included. */
+  lengthMs: number;
+  /** The most spots a break holds and the longest its spots may take together; null without a limit. */
+  maxSpots: number | null;
+  maxMs: number | null;
+  /** The places in a break a campaign may ask for. */
+  positions: BreakPosition[];
+  opensWith: BreakTypeTune | null;
+  closesWith: BreakTypeTune | null;
+  /** The ad source whose file of the day fills it; null when Tinbox plans it from campaigns. */
+  adSourceId: string | null;
+  archived: boolean;
+}
+
 export interface ProgrammeJson {
   /** Every clock of the station, by name, also the ones put away. */
   clocks: ClockJson[];
@@ -40,8 +68,10 @@ export interface ProgrammeJson {
   items: Record<string, NamedItem>;
   /** The station's feeds: `lengthMs` is what a bulletin is planned with, its jingles included. */
   feeds: Record<string, { name: string; kind: FeedKind; lengthMs: number; archived: boolean }>;
-  /** The station's break types: `lengthMs` is what a break is planned with before its spots are known. */
-  breakTypes: Record<string, { name: string; lengthMs: number; archived: boolean }>;
+  /** The station's break types, with what a break may hold, the tunes around it and what fills it. */
+  breakTypes: Record<string, BreakTypeView>;
+  /** The station's ad sources, by id: the other planners whose daily file fills some break types. */
+  adSources: Record<string, Pick<AdSourceJson, "name" | "format">>;
   /** The categories the slots name, by id. */
   categories: Record<string, { name: string }>;
   /**
@@ -67,11 +97,16 @@ export async function programmeView(tx: Tx, orgId: string, station: StationConte
     }
   }
 
-  const refs = await itemRefs(tx, orgId, itemIds);
+  // The tunes around the breaks are named and judged with the items of the clocks, in one go.
+  const tuneIds = source.breakTypes.flatMap((type) => [type.openItemId, type.closeItemId]).filter((id) => id !== null);
+  const asked = new Set([...itemIds, ...tuneIds]);
+  const refs = await itemRefs(tx, orgId, asked);
   const lengths = await itemLengths(tx, orgId, [...itemIds]);
-  const problems = await notPlayable(tx, orgId, itemIds);
+  const problems = await notPlayable(tx, orgId, asked);
   const items: Record<string, NamedItem> = {};
-  for (const [id, ref] of Object.entries(refs)) {
+  for (const id of itemIds) {
+    const ref = refs[id];
+    if (ref === undefined) continue;
     items[id] = {
       title: ref.title,
       kind: ref.kind,
@@ -80,6 +115,17 @@ export async function programmeView(tx: Tx, orgId: string, station: StationConte
       problem: problems.get(id) ?? null,
     };
   }
+  const tune = (itemId: string | null): BreakTypeTune | null => {
+    const ref = itemId === null ? undefined : refs[itemId];
+    if (itemId === null || ref === undefined) return null;
+    return {
+      itemId,
+      title: ref.title,
+      lengthMs: source.jingleMs.get(itemId) ?? 0,
+      problem: problems.get(itemId) ?? null,
+    };
+  };
+  const adSources = await listAdSources(tx, orgId, station.id);
 
   const categories: Record<string, { name: string }> = {};
   if (categoryIds.size > 0) {
@@ -107,11 +153,22 @@ export async function programmeView(tx: Tx, orgId: string, station: StationConte
       ]),
     ),
     breakTypes: Object.fromEntries(
-      source.breakTypes.map((type) => [
+      source.breakTypes.map((type): [string, BreakTypeView] => [
         type.id,
-        { name: type.name, lengthMs: expectedBreakMs(programme.breakTypes.get(type.id)), archived: type.archived },
+        {
+          name: type.name,
+          lengthMs: expectedBreakMs(programme.breakTypes.get(type.id)),
+          maxSpots: type.maxSpots,
+          maxMs: type.maxMs,
+          positions: type.positions,
+          opensWith: tune(type.openItemId),
+          closesWith: tune(type.closeItemId),
+          adSourceId: type.adSourceId,
+          archived: type.archived,
+        },
       ]),
     ),
+    adSources: Object.fromEntries(adSources.map((entry) => [entry.id, { name: entry.name, format: entry.format }])),
     categories,
     pools: Object.fromEntries(pools),
   };

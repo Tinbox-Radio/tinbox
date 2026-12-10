@@ -49,6 +49,35 @@ export type Rules = z.infer<typeof Rules>;
 export const NotPlayable = z.enum(["no_audio", "bad_file", "no_length", "unknown_item"]);
 export type NotPlayable = z.infer<typeof NotPlayable>;
 
+/** The tune that opens or closes the breaks of a type. */
+export const BreakTune = z.object({
+  itemId: z.string(),
+  title: z.string(),
+  /** Its time on air, as a break is planned with; 0 while nothing says how long it is. */
+  lengthMs: z.number(),
+  /** Why it cannot go on air as it is: the break then plays without it. Null when it can. */
+  problem: NotPlayable.nullable(),
+});
+export type BreakTune = z.infer<typeof BreakTune>;
+
+/** A kind of ad break the station has named, as its breaks are planned. */
+export const BreakType = z.object({
+  name: z.string(),
+  /** What a break is planned with before its spots are known, its tunes included. */
+  lengthMs: z.number(),
+  /** The most spots a break holds, and the longest its spots may take together; null without a limit. */
+  maxSpots: z.number().nullable(),
+  maxMs: z.number().nullable(),
+  /** The places in a break a campaign may ask for. A place this page does not know yet is still a place. */
+  positions: z.array(z.string()),
+  opensWith: BreakTune.nullable(),
+  closesWith: BreakTune.nullable(),
+  /** The ad source whose file of the day fills it; null when Tinbox plans it from campaigns. */
+  adSourceId: z.string().nullable(),
+  archived: z.boolean(),
+});
+export type BreakType = z.infer<typeof BreakType>;
+
 export const Programme = z.object({
   clocks: z.array(Clock),
   dayTemplates: z.array(DayTemplate),
@@ -80,8 +109,10 @@ export const Programme = z.object({
       archived: z.boolean(),
     }),
   ),
-  /** The station's break types; `lengthMs` is what a break is planned with before its spots are known. */
-  breakTypes: z.record(z.string(), z.object({ name: z.string(), lengthMs: z.number(), archived: z.boolean() })),
+  /** The station's break types, by id, also the ones no clock names and the ones put away. */
+  breakTypes: z.record(z.string(), BreakType),
+  /** The other planners whose file of the day fills some break types, by id. A format this page does not know yet is still one. */
+  adSources: z.record(z.string(), z.object({ name: z.string(), format: z.string() })),
   categories: z.record(z.string(), z.object({ name: z.string() })),
   /** What each slot draws from, by the key of its categories: how many items, how long one usually is, what most are. */
   pools: z.record(

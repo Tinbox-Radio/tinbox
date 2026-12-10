@@ -1937,8 +1937,8 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
   await signIn(page, scene.viewer, viewerPassword);
   await expect(heading(page, "Ads")).toBeVisible();
-  // One page alone is no row of pages.
-  await expect(adsPages(page)).toHaveCount(0);
+  // The breaks and how they are set up are theirs to read; what is booked has no page for them.
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup"]);
 
   // The address of the campaigns says whose they are to see, and leads back to the breaks.
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
@@ -1960,6 +1960,155 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await page.getByRole("link", { name: "Open the breaks" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads`);
   await expect(breaksOfDay(page)).toBeVisible();
+});
+
+/** The break types of the station, a row each. */
+const breakTypes = (page: Page) => page.getByRole("table", { name: "The break types of the station" });
+const breakType = (page: Page, name: string) =>
+  breakTypes(page)
+    .locator("tbody")
+    .getByRole("row")
+    .filter({ hasText: new RegExp(`^${name}`) });
+const setupFigures = (page: Page) => page.getByRole("region", { name: "The break setup in figures" });
+const breaksLie = (page: Page) => page.getByRole("region", { name: "Where the breaks lie" });
+const spotsComeFrom = (page: Page) => page.getByRole("region", { name: "Where spots come from" });
+const setupNotes = (page: Page) => page.getByRole("list", { name: "To look at in the break setup" });
+
+test("ads: how the breaks are set up: what a break may hold, where the breaks lie and who fills them", async ({
+  page,
+}) => {
+  await adsAreBooked(page);
+  await happens(page, "setup");
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
+  await signIn(page, scene.owner, scene.password);
+  await adsPages(page).getByRole("link", { name: "Break setup" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/setup`);
+  await expect(heading(page, "Break setup")).toBeVisible();
+  await expect(adsPages(page).getByRole("link", { name: "Break setup" })).toHaveAttribute("aria-current", "page");
+  await expect(adsPages(page).getByRole("link", { name: "Breaks" })).not.toHaveAttribute("aria-current");
+
+  // The week plays the day's clock around the clock on weekdays and from seven to seven at the
+  // weekend, with two breaks an hour; the night's clock has none.
+  await expect(setupFigures(page)).toContainText("Break types31 put away");
+  await expect(setupFigures(page)).toContainText("Breaks a day24 to 48288 a week");
+  await expect(setupFigures(page)).toContainText("Clocks with a break1 of 2of the clocks in use");
+  await expect(setupNotes(page).getByRole("listitem")).toHaveText([
+    "No clock has the break “Network”, so nothing plays in it.",
+    "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
+  ]);
+
+  // The types in use by name, then the one that is put away.
+  await expect(breakTypes(page).locator("tbody").getByRole("row")).toHaveCount(4);
+  const cells = (name: string) => breakType(page, name).getByRole("cell");
+  await expect(cells("After the ident")).toHaveText([
+    "After the ident",
+    "4",
+    "2:00",
+    "1:00",
+    "No tune",
+    "AnyFirstSecondLast",
+    "12 to 24",
+    // Three campaigns name it, and one takes any break.
+    "4",
+  ]);
+  await expect(cells("After the news")).toHaveText([
+    "After the news",
+    "3",
+    "1:30",
+    "1:03",
+    "Opens withAds open0:03",
+    "AnyFirstSecondLast",
+    "12 to 24",
+    "4",
+  ]);
+  // What another planner fills is no break of a campaign that takes any break.
+  await expect(cells("Network")).toHaveText([
+    "NetworkFilled by Network adsIn no clock",
+    "No limit",
+    "No limit",
+    "1:03",
+    "Closes withAds close0:03No audio",
+    "AnyFirstSecondLast",
+    "None",
+    "0",
+  ]);
+  await expect(cells("Late night")).toHaveText([
+    "Late nightPut away",
+    "2",
+    "No limit",
+    "2:00",
+    "No tune",
+    "AnyFirstLast",
+    "None",
+    "0",
+  ]);
+
+  // Where the breaks lie: the day's clock with its two breaks, and the night by name.
+  const clocks = breaksLie(page).getByRole("listitem", { name: /^The clock / });
+  await expect(clocks).toHaveCount(1);
+  const daytime = breaksLie(page).getByRole("listitem", { name: "The clock Daytime" });
+  await expect(daytime).toContainText("2 breaks an hour · 144 hours a week");
+  await expect(daytime.getByRole("list", { name: "The breaks of Daytime" }).getByRole("listitem")).toHaveText([
+    "03:10After the newsAfter “News”",
+    "30:05After the identAfter “Station ident”",
+  ]);
+  await expect(breaksLie(page)).toContainText("The clock Night has no break: its hours play without ads.");
+
+  const sources = spotsComeFrom(page).getByRole("listitem");
+  await expect(sources).toHaveText([
+    "Tinbox plannerPlaces the campaigns by their rulesFills After the ident and After the news",
+    "Network adsAnother planner: its file of the day, as OnAir Spots writes itFills Network",
+  ]);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.mouse.move(0, 0);
+  await shot(page, "ads-setup-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-setup-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // On a phone the table keeps what a break may hold and how often it plays.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(breakType(page, "After the news")).toContainText("1:30");
+  await noOverflow(page);
+  await shot(page, "ads-setup-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // A clock opens in Clocks, where its places are.
+  await daytime.getByRole("link", { name: "Open in Clocks" }).click();
+  await expect(page).toHaveURL(/\/s\/dune\/clocks\?clock=clk_/);
+  await expect(page.getByRole("region", { name: "The clock Daytime" })).toBeVisible();
+
+  // A station that has named no break type says what one is.
+  await page.goto(`/o/${scene.org.slug}/s/polder/ads/setup`);
+  await expect(page.getByText("This station has no break types yet")).toBeVisible();
+  await expect(breakTypes(page)).toHaveCount(0);
+  await shot(page, "ads-setup-empty-light");
+});
+
+test("ads: who has no part in the ads reads how the breaks are set up, without what is booked", async ({ page }) => {
+  await happens(page, "setup");
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/setup`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(heading(page, "Break setup")).toBeVisible();
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup"]);
+  await expect(breakTypes(page).locator("tbody").getByRole("row")).toHaveCount(4);
+  // The campaigns of a break type are what is booked: not counted for them.
+  await expect(breakTypes(page).getByRole("columnheader")).toHaveText([
+    "Break type",
+    "Most spots",
+    "Most time",
+    "Usual length",
+    "Opens and closes with",
+    "A rule may ask for",
+    "A day",
+  ]);
+  await expect(breakType(page, "After the news").getByRole("cell")).toHaveCount(7);
+  await expect(setupNotes(page).getByRole("listitem")).toHaveCount(2);
+  await expect(breaksLie(page).getByRole("listitem", { name: "The clock Daytime" })).toBeVisible();
+  await expect(spotsComeFrom(page).getByRole("listitem")).toHaveCount(2);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await shot(page, "ads-setup-viewer-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
 });
 
 /** A station's boxes as its settings list them, one item each. */

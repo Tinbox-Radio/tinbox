@@ -61,10 +61,13 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *                                 in each, and one break spot by spot (this file)
  *   .../ads/campaigns             what is booked: the campaigns, and one of them with its spots,
  *                                 its rules and its plays of a week (`ads-campaigns.tsx`)
+ *   .../ads/advertisers           who the station sells to (`ads-advertisers.tsx`)
+ *   .../ads/setup                 the break types, where the breaks lie in the clocks and where
+ *                                 their spots come from (`ads-setup.tsx`)
  *
  * The API plans the spots into the breaks and these screens show where they landed. Who may see
  * the clients reads their names; everybody else reads the spots by their own titles, and has
- * the breaks alone.
+ * the breaks and how they are set up.
  */
 export const adsRoute = createRoute({
   getParentRoute: () => stationRoute,
@@ -91,6 +94,7 @@ export const CAMPAIGNS = "/o/$org/s/$station/ads/campaigns";
 export const CAMPAIGN = "/o/$org/s/$station/ads/campaigns/$campaignId";
 export const ADVERTISERS = "/o/$org/s/$station/ads/advertisers";
 export const ADVERTISER = "/o/$org/s/$station/ads/advertisers/$advertiserId";
+export const SETUP = "/o/$org/s/$station/ads/setup";
 /** Who holds this in the organisation sees whose spots these are, and what is booked for whom. */
 export const SEE_CLIENTS = "ads.view";
 
@@ -101,8 +105,8 @@ export const LOOK_EVERY_MS = 30_000;
 const ANY_BREAK = { exact: true, includeSearch: false } as const;
 
 /**
- * The pages of the Ads screen, side by side, for who may see what is booked. Everybody else has
- * the breaks alone, and a row with one page in it would lead nowhere.
+ * The pages of the Ads screen, side by side. The breaks and how they are set up are for anyone
+ * who sees the station; what is booked and for whom only for who may see the clients.
  */
 export function AdsPages({ station }: { station: Station }) {
   const api = useApi();
@@ -110,7 +114,6 @@ export function AdsPages({ station }: { station: Station }) {
   const params = stationRoute.useParams();
   const sees = home.permissions.includes(SEE_CLIENTS);
   const book = useQuery({ ...adsBookQuery(api, home.org.id), enabled: sees });
-  if (!sees) return null;
   const live =
     book.data === undefined
       ? null
@@ -123,16 +126,25 @@ export function AdsPages({ station }: { station: Station }) {
           Breaks
         </Link>
       </Tab>
+      {sees && (
+        <Tab asChild>
+          <Link to={CAMPAIGNS} params={params}>
+            Campaigns
+            {live !== null && <Mono className="font-normal text-text-muted">{live}</Mono>}
+          </Link>
+        </Tab>
+      )}
+      {sees && (
+        <Tab asChild>
+          <Link to={ADVERTISERS} params={params}>
+            Advertisers
+            {clients !== null && <Mono className="font-normal text-text-muted">{clients}</Mono>}
+          </Link>
+        </Tab>
+      )}
       <Tab asChild>
-        <Link to={CAMPAIGNS} params={params}>
-          Campaigns
-          {live !== null && <Mono className="font-normal text-text-muted">{live}</Mono>}
-        </Link>
-      </Tab>
-      <Tab asChild>
-        <Link to={ADVERTISERS} params={params}>
-          Advertisers
-          {clients !== null && <Mono className="font-normal text-text-muted">{clients}</Mono>}
+        <Link to={SETUP} params={params}>
+          Break setup
         </Link>
       </Tab>
     </Tabs>

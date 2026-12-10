@@ -5,13 +5,14 @@
  *
  * `/__test/...` lets a test do what a person cannot: read a mail, read the API's clock, let time
  * pass, have a box play an hour, have a machine enrol with a code, say what the streams sound
- * like and what a feed's source has, and have the watch look at the bulletins. Those paths exist
- * in this file only; nothing that is deployed has them.
+ * like and what a feed's source has, give the station break types more, and have the watch look
+ * at the bulletins. Those paths exist in this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
 import { join, normalize, sep } from "node:path";
 import {
   addAds,
+  addBreakSetup,
   addBulletins,
   addProgramme,
   addStudio,
@@ -54,6 +55,9 @@ let programme: Programme | null = null;
 
 /** The clients and campaigns of the first station, once a test has asked for them. */
 let ads: Ads | null = null;
+
+/** Whether the first station has its two break types more, which a test asks for. */
+let setUp = false;
 
 /** The weather feed of the first station, once a test has asked for it. */
 let feeds: Feeds | null = null;
@@ -130,6 +134,15 @@ async function control(request: Request, url: URL): Promise<Response> {
     programme ??= await addProgramme(app, scene);
     ads ??= await addAds(app, scene, programme);
     return json({ now: app.now().toISOString(), day: ads.day });
+  }
+  if (what === "POST /__test/setup") {
+    // The first station gets a break type another planner fills and one that is put away, after
+    // `ads`. Neither is in a clock: no hour changes.
+    programme ??= await addProgramme(app, scene);
+    ads ??= await addAds(app, scene, programme);
+    if (!setUp) await addBreakSetup(app, scene);
+    setUp = true;
+    return told();
   }
   if (what === "POST /__test/quiet") {
     // A minute and a second pass without a word from the box: it is no longer heard.
