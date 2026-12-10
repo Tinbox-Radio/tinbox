@@ -30,6 +30,14 @@ bad() {
     failed=$((failed + 1))
     looked=$((looked + 1))
 }
+# What the trial outside waits for is said twice: like everything else here, and through
+# the kernel's own log, which is on the machine's console at once. The journal can still
+# hold the test's last lines when the machine goes off, and then the console never has them.
+# Said as urgent (<2>): a system may keep what is less than an error off its console.
+last_word() {
+    printf '%s\n' "$1"
+    printf '<2>tinbox-startup-test: %s\n' "$1" >/dev/kmsg
+}
 # held <what it means> <command...>: the command must succeed.
 held() {
     what=$1
@@ -299,9 +307,14 @@ if [ "$failed" -gt 0 ]; then
     journalctl --no-pager --boot --output short-precise \
         --unit tinbox-engine.service --unit tinbox-sound.service \
         --unit tinbox-sound-session.service --unit tinbox-agent.service | tail -n 150
+    last_word "$failed of $looked did not hold"
+    # The machine goes off when this ends: what was said above is given the time to be read.
+    journalctl --sync
+    sleep 2
     exit 1
 fi
-printf '\nall of it held: %s of %s\n' "$looked" "$looked"
+printf '\n'
+last_word "all of it held: $looked of $looked"
 
 if [ ! -e "$left" ]; then
     # The first start. What the second must find is on the disk before anything is said.
@@ -313,7 +326,7 @@ if [ ! -e "$left" ]; then
     mv "$left.new" "$left"
     sync
     # Nothing is told to stop: the engine plays and writes while the power goes.
-    printf '== the first start is over: the power may be cut now\n'
+    last_word '== the first start is over: the power may be cut now'
     sleep 120
     printf 'FAIL  nobody cut the power\n'
     exit 1

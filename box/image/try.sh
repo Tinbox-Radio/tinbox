@@ -134,6 +134,9 @@ until_said() {
     sleep 1
   done
 }
+# The test's last word when everything held, as the kernel puts it on the console
+# (test/startup-test, last_word).
+held='tinbox-startup-test: all of it held'
 # The machine loses its power: nothing in it is told.
 cut_the_power() {
   if runs; then kill -KILL "$machine" 2>/dev/null || as_root kill -KILL "$machine"; fi
@@ -152,7 +155,7 @@ case $found in
 1) fail "the first start ended before the start-up test held" ;;
 2) fail "the first start took more than $at_most seconds" ;;
 esac
-grep --quiet --text 'all of it held' "$work/first.said" || fail "the first start-up test did not hold"
+grep --quiet --text "$held" "$work/first.said" || fail "the first start-up test did not hold"
 say "The power was cut, with the engine on air"
 
 say "The second start, from the disk as the power cut left it"
@@ -163,7 +166,7 @@ cut_the_power
 [ "$found" != 2 ] || fail "the second start took more than $at_most seconds"
 grep --quiet --text '== after a power cut' "$work/second.said" ||
   fail "the second start did not find what the first left on the data partition"
-grep --quiet --text 'all of it held' "$work/second.said" || fail "the second start-up test did not hold"
+grep --quiet --text "$held" "$work/second.said" || fail "the second start-up test did not hold"
 [ "$found" = 0 ] || fail "the system did not switch itself off in order after the test"
 
 say "A start from a disk whose system partition holds nothing"
