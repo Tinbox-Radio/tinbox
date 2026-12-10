@@ -59,7 +59,8 @@
   again after a change (everything under `stationKey` is asked again).
 - Changing an entry of an hour (`src/routes/schedule.tsx`, `src/lib/entry-change-words.ts`),
   for who holds `programming.edit`, in an hour that has not started; nobody else is shown a
-  button. An item's row has "Replace" and "Lock" / "Unlock" (`entryActsOf`: a bulletin and a
+  button. An item's row has "Replace" and a "More" menu (`Menu` of Grid) with "Move", "Lock" /
+  "Unlock" and "Take out" (`entryActsOf`: a bulletin and a
   break are filled by their own pages; an item the clock names comes back with every
   generating, so it has no lock until somebody puts another item there). "Replace" opens a
   form in a row of its own under the entry, with the keyboard in its search: one item of the
@@ -70,14 +71,34 @@
   already) and what its length does to what follows (`swapLengthNote`). The API locks what a
   person puts in an hour; a lock is set and let go at once, and "Locked" shows on every entry
   that is held, also one in reserve. Only what is locked stays when the hour is generated
-  again, and the question before that says so (`AGAIN_SAYING`). One of the question and the
-  form is open at a time (`Open`). An entry goes by its title on its buttons, with when it
+  again, and the question before that says so (`AGAIN_SAYING`). One question or form is open
+  at a time (`Open`). An entry goes by its title on its buttons, with when it
   starts where another entry of the hour has the same title (`entrySaid`). Which columns the
   plan shows goes by the width of its own box (a container query on the box the table scrolls
   in: `ROOMY`, `WIDE`, `WIDEST`), not the window: beside the sidebar and the hours a wide
   window leaves the plan less room than a phone gives it. In a narrow box the artist and the
   buttons stand under the title. The form stays as wide as that box and in sight when the
   table is wider than it (`sticky`, `max-w-[100cqw]`).
+- Where an entry stands in its hour (`src/routes/schedule.tsx`,
+  `src/lib/entry-place-words.ts`), for the same people in the same hours. "Add item" in the
+  hour's header opens a form at the top of the hour: one item of the library (`ItemPicker`;
+  `planProblem` as for a replacement) and its place, which is the entry it comes after
+  (`placeChoices`: every entry of the hour by its title and when it starts, "in reserve" or
+  "empty" for one without a start; first only where the hour does not open on a start at its
+  very beginning; nothing is chosen for the person unless the hour has one place). "Move" of
+  an item's menu opens a form under the entry with the same places among the other entries,
+  on the one it has, which sends nothing (`moveOf`); "Take out" asks first under the entry
+  (`takeOutAsked`). Both are only for an item that follows on (`entryActsOf`: one with a
+  fixed or soft start keeps its place and is only replaced; the hour's only entry has
+  nowhere to move). Before anything is sent the page says what the place comes to
+  (`addSaid`, `moveSaid`, and the question for what an entry leaves behind): the hour laid
+  out in the new order by the scheduler's own `retime`, as the API lays it out
+  (`outcomeOf`), tells when the item would start, where the next start or the end of the
+  hour would cut it, that it would stand in reserve, and how many other entries would go to
+  reserve or come out of it. What it means for the next generating stands beside the button
+  (`ADD_SAYING`; `moveSaying`: an entry of the clock goes back to its place, one a person
+  added stays where it stands while it is locked). What the API refuses is said in its own
+  words, at the form (`issueWords` for `itemId` and `after`). No dragging and no undo.
 - The library (`src/routes/library.tsx`): `.../library?q=&kind=&show=&category=&page=` lists
   the organisation's items fifty at a time, `.../library/$itemId` shows one with its file and
   its cue points; both for anyone who sees the station. The library belongs to the
@@ -543,6 +564,9 @@
   in process (`createTestApp()` of `@tinbox/api/testing`, a pretend browser with a cookie jar in
   `src/testing/browser.ts`, one small organisation in `src/testing/scene.ts`): an API reply that
   changes shape fails there. Pure helpers are tested next to them (`lib.test.ts`, `app.test.ts`).
+  The scene's hour arranged by hand (`addProgramme`) must not depend on what the generator
+  picked: putting an item where it stands already changes nothing, so a place that happens to
+  hold the very song takes another one first, and every song of that hour is a person's.
 - Browser tests: `bun run e2e` builds the app and runs `e2e/*.e2e.ts` with Playwright in
   Chromium against `e2e/serve.ts`: the built app and the real API behind one address, on a test
   database. `/__test/...` there lets a test read a mail, let the box fall silent, give the first
