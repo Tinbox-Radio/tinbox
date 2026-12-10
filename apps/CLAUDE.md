@@ -229,7 +229,35 @@
   today on, what found no place and why; a long list of plays without a place comes cut
   short, and its reasons are then named without a count). That a spot is not the client's
   any more the API says by the item's id, so the form has its own words (`SPOT_NOT_THEIRS`).
-  A campaign's rules are not changed here yet: that is the next form.
+  What it asks of a station, its rules, is the next form's.
+- A campaign's rules (`src/routes/ads-rule-form.tsx`, `src/lib/rule-form-words.ts`), on a
+  campaign's page for who holds `ads.edit` and `ads.plan` at every station the campaign has a
+  rule at, and at this one (`addRefused`: a rule here is planning this station's ads); nobody
+  else is shown a button. "Add a rule" opens the form in a panel of its own, a rule's "Change"
+  in the rule's panel, "Take away" asks first above the rule (`dropRuleWords`); one of those or
+  of the campaign's own is open at a time (`Open` of `ads-campaigns.tsx`). The form is text
+  until it is checked (`TypedRule`, `ruleProblems`): plays on each day of the week (an empty
+  field is none; 0 to 500), the hours it may play in (`HourPicker` of Grid: one day standing
+  for all while every day names the same hours, else a row per day; `withHour`,
+  `withSameHours`), the break types it may play in (those Tinbox plans, `breakChoices`; none
+  ticked is any break), its place in the break, how its plays are spread and in which weeks
+  (every week, even or odd by the week's number, or one week of a cycle of 2 to 52 counted
+  from the campaign's first week). A rule that plays once in every hour it names needs no
+  plays a day: its hours say how often (`aWeekSaid`), and the fields stand back. A day that
+  plays names an hour. The form knows where the week's clocks have a break for the rule
+  (`breakHours`: the normal week's clock of each hour, a break of a type Tinbox plans and one
+  of the rule's own when it names any; special days are not looked at): an hour without one
+  is set apart in the picker (`hoursWithout`), and the hours the rule names without one are
+  said before anything is sent (`noBreakSaid`), since their plays would find no place. A
+  place that a break type does not offer is said too (`placeMissing`: there the planner puts
+  the spot where there is room). A rule is not saved by itself: the campaign is sent whole
+  as it is read now, with the rule in the place of the one with its id or after the others
+  (`withRule`), or without it (`withoutRule`); a rule sent with its id stays that rule. A
+  form that says what the rule says sends nothing (`isRuleChanged`: the plays a day of a rule
+  that plays once in every hour say nothing, break types count as a set). The answer says
+  what planning did, above the rules, until something else is started. A rule that somebody
+  took away meanwhile closes whatever was open on it; the API names it to a save that was
+  under way, and the form has its own words (`RULE_GONE`).
 - Who a station sells to (`src/routes/ads-advertisers.tsx`): `.../ads/advertisers?show=`
   lists the organisation's clients, `.../ads/advertisers/$advertiserId` shows one with how to
   reach them, their campaigns and their spots; both only for who holds `ads.view`, from the

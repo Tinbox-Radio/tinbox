@@ -162,6 +162,22 @@ import {
 import { clockSetups, setupNotes, setupStats, sourceRows, typeRows } from "../lib/break-setup-words.ts";
 import { actsOf, askWords, boxesWords, listedBoxes, setupWords } from "../lib/box-words.ts";
 import {
+  addRefused,
+  aWeekSaid,
+  blankRule,
+  breakChoices,
+  breakHours,
+  isRuleChanged,
+  noBreakSaid,
+  ruleBodyOf,
+  ruleProblems,
+  typedRuleOf,
+  withBreakType,
+  withHour,
+  withRule,
+  withoutRule,
+} from "../lib/rule-form-words.ts";
+import {
   againNote,
   againOf,
   blankStanding,
@@ -395,6 +411,10 @@ const failure = async (run: Promise<unknown>): Promise<ApiError> => {
   if (!isApiError(error)) throw new Error(`expected an ApiError, got ${String(error)}`);
   return error;
 };
+
+/** The hours of the week as a rule names them: these hours of the day, every day. */
+const everyDayAt = (hours: readonly number[]): string =>
+  Array.from({ length: 168 }, (_, at) => (hours.includes(at % 24) ? "1" : "0")).join("");
 
 /** A proof of play as its table says it: a row's level, name, code and counts. */
 const proofSaid = (report: Proof) =>
@@ -2680,6 +2700,186 @@ describe("the web app and the API", () => {
     book = await readAdsBook(owner, scene.orgId);
     expect(book.campaigns.some((one) => one.id === booked.id)).toBe(false);
     expect((await failure(removeCampaign(owner, scene.orgId, booked.id))).status).toBe(404);
+  });
+
+  test("what a campaign asks of a station: a rule added, changed and taken away, by who plans the ads", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const home = await readOrg(owner, scene.orgId);
+    const today = todayAt(app.now(), dune.timezone);
+    const book = await readAdsBook(owner, scene.orgId);
+    const optician = book.advertisers.find((one) => one.name === "Clearview Opticians");
+    const frames = book.spots.find((spot) => spot.title === "New frames")?.itemId;
+    if (!optician || !frames) throw new Error("the scene has an optician with a spot");
+    const sound = await readProgramme(owner, scene.orgId, dune.id);
+    const news = Object.entries(sound.breakTypes).find(([, type]) => type.name === "After the news")?.[0];
+    if (news === undefined) throw new Error("the first station has a break after the news");
+
+    // A campaign of one week, six weeks from now, with a spot and nothing asked of a station yet.
+    const from = dayFrom(today, 40);
+    const to = dayFrom(today, 46);
+    const booked = await bookCampaign(
+      owner,
+      scene.orgId,
+      campaignBodyOf(
+        withSpot({ ...blankCampaign(optician.id, book), name: "Autumn eyes", from, to }, frames, { plays: true }),
+        [],
+        false,
+      ),
+    );
+    expect(rulesAt(booked, dune.id)).toEqual([]);
+    // A rule is planning the station's ads: its owner may, at both stations.
+    for (const station of home.stations) expect(addRefused(home, station)).toBeNull();
+
+    // The form offers the break types Tinbox plans there, and knows where the week's clocks have a break.
+    const offered = breakChoices(sound, []);
+    expect(offered.map((type) => type.name)).toEqual(expect.arrayContaining(["After the ident", "After the news"]));
+    expect(offered.every((type) => type.note === null)).toBe(true);
+    const has = breakHours(sound, []);
+    // Monday at noon plays the day clock; Saturday at three in the night plays music only.
+    expect([has[12], has[5 * 24 + 3]]).toEqual([true, false]);
+
+    // A new rule says nothing yet. Once in every hour it names, at noon every day, is seven plays a week.
+    const blank = blankRule();
+    expect(ruleProblems(blank)).toEqual({
+      plays: "Say how often it plays: no day has a play yet.",
+      hours: "Name the hours it may play in.",
+    });
+    const noon = { ...withHour(blank, 0, 12), spread: "every_hour" };
+    expect(ruleProblems(noon)).toEqual({});
+    expect(aWeekSaid(noon)).toBe("Once in every hour it names: 7 plays a week.");
+    expect(noBreakSaid(noon, has)).toBeNull();
+    expect(noBreakSaid(withHour(noon, 0, 3), has)).toBe(
+      "As the week's clocks stand, 2 hours it names have no break it may play in: Sat 03, Sun 03.",
+    );
+    const added = await saveCampaign(owner, scene.orgId, booked.id, withRule(booked, ruleBodyOf(noon, dune.id)));
+    const [rule] = added.rules;
+    if (!rule || added.rules.length !== 1) throw new Error("the campaign has its first rule");
+    expect(rule).toEqual({
+      id: rule.id,
+      stationId: dune.id,
+      playsPerDay: [0, 0, 0, 0, 0, 0, 0],
+      hours: everyDayAt([12]),
+      breakTypeIds: null,
+      position: "any",
+      spread: "every_hour",
+      weeks: { kind: "all" },
+    });
+    expect(ruleDetail(rule, 1, sound.breakTypes).heading).toBe("Rule 1 · 1 a day · Any break");
+    // The answer says what planning did at the station: each of the week's seven plays stands or found no place.
+    expect(added.planning.map((at) => at.stationId)).toEqual([dune.id]);
+    expect(added.planning.map((at) => at.planned + at.unplacedPlays)).toEqual([7]);
+    expect(planningWords(added.planning, home.stations)[0]?.said).toMatch(/^Radio Dune: /u);
+
+    // The form opens on the rule as it is saved; one that says what the rule says sends nothing.
+    const opened = typedRuleOf(rule);
+    expect(opened.sameHours).toBe(true);
+    expect(isRuleChanged(rule, opened)).toBe(false);
+
+    // Changed: twice on weekdays in three hours of the day, first in a break after the news, every other week.
+    const other = withHour(
+      withHour(
+        withBreakType(
+          {
+            ...opened,
+            spread: "even",
+            plays: ["2", "2", "2", "2", "2", "", ""],
+            place: "first",
+            weeks: "cycle",
+            cycleLength: "2",
+            cycleWeek: "1",
+          },
+          news,
+          true,
+        ),
+        0,
+        8,
+      ),
+      0,
+      17,
+    );
+    expect(ruleProblems(other)).toEqual({});
+    expect(aWeekSaid(other)).toBe("10 plays a week.");
+    expect(isRuleChanged(rule, other)).toBe(true);
+    const changed = await saveCampaign(
+      owner,
+      scene.orgId,
+      booked.id,
+      withRule(added, ruleBodyOf(other, dune.id, rule.id)),
+    );
+    // It stays the rule it was: a rule sent with its id is that rule.
+    expect(changed.rules).toEqual([
+      {
+        id: rule.id,
+        stationId: dune.id,
+        playsPerDay: [2, 2, 2, 2, 2, 0, 0],
+        hours: everyDayAt([8, 12, 17]),
+        breakTypeIds: [news],
+        position: "first",
+        spread: "even",
+        weeks: { kind: "cycle", length: 2, week: 1 },
+      },
+    ]);
+    expect(ruleDetail(changed.rules[0] ?? rule, 1, sound.breakTypes)).toMatchObject({
+      heading: "Rule 1 · 2 on weekdays · After the news",
+      place: "First in the break",
+      weeks: "Week 1 of every 2, counted from the campaign's first week",
+    });
+
+    // A second rule, at the station without a clock: its plays find no break, as the form would have said.
+    const nothing = await readProgramme(owner, scene.orgId, polder.id);
+    expect(breakChoices(nothing, [])).toEqual([]);
+    expect(noBreakSaid(noon, breakHours(nothing, []))).toBe(
+      "As the week's clocks stand, none of the hours it names has a break it may play in: its plays would find no place.",
+    );
+    const second = await saveCampaign(owner, scene.orgId, booked.id, withRule(changed, ruleBodyOf(noon, polder.id)));
+    expect(second.rules.map((one) => one.stationId).toSorted((a, b) => a.localeCompare(b))).toEqual(
+      [dune.id, polder.id].toSorted((a, b) => a.localeCompare(b)),
+    );
+    expect(planningWords(second.planning, home.stations).find((line) => line.said.startsWith("Radio Polder"))).toEqual({
+      said: "Radio Polder: nothing of it stands in the breaks from today on. 7 plays found no place, because the station has no break in the hours it asks for.",
+      short: true,
+    });
+    expect(elsewhereWords(second, dune.id, home.stations)).toBe("Also plays at Radio Polder");
+
+    // Taken away, the rule is gone and the station it left is planned too: nothing of it stands there.
+    const there = second.rules.find((one) => one.stationId === polder.id);
+    if (!there) throw new Error("the campaign has a rule at the second station");
+    const without = await saveCampaign(owner, scene.orgId, booked.id, withoutRule(second, there.id));
+    expect(without.rules.map((one) => one.id)).toEqual([rule.id]);
+    expect(without.planning.find((at) => at.stationId === polder.id)).toMatchObject({ planned: 0, unplacedPlays: 0 });
+
+    // A form that was open on the rule that went: the API says so of the rules, and the form has words for it.
+    const gone = await failure(
+      saveCampaign(owner, scene.orgId, booked.id, withRule(without, ruleBodyOf(noon, polder.id, there.id))),
+    );
+    expect([gone.status, gone.code]).toEqual([400, "invalid_request"]);
+    expect(issueWords(gone, "rules")).not.toBeNull();
+    // What the form refuses, the API refuses of who sends it anyway: a week outside its cycle.
+    expect(ruleProblems({ ...other, cycleWeek: "3" })).toEqual({
+      cycle: "The week that plays is one of the cycle's: 1 to 2.",
+    });
+    const outside = await failure(
+      saveCampaign(
+        owner,
+        scene.orgId,
+        booked.id,
+        withRule(without, { ...ruleBodyOf(other, dune.id, rule.id), weeks: { kind: "cycle", length: 2, week: 3 } }),
+      ),
+    );
+    expect(outside.status).toBe(400);
+
+    // Who only looks changes nothing.
+    expect((await failure(saveCampaign(viewer, scene.orgId, booked.id, withoutRule(without, rule.id)))).status).toBe(
+      403,
+    );
+
+    // The campaign has not started: removed, it leaves the breaks as they were.
+    await removeCampaign(owner, scene.orgId, booked.id);
+    expect((await readAdsBook(owner, scene.orgId)).campaigns.some((one) => one.id === booked.id)).toBe(false);
   });
 
   test("how a station's ad breaks are set up: what a break may hold, where the breaks lie and who fills them", async () => {

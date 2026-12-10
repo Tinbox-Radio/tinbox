@@ -28,6 +28,7 @@ import {
   type StationPlanning,
 } from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
+import type { Programme } from "../api/programme.ts";
 import { useApi } from "../app/context.tsx";
 import { adsBookQuery, breaksWeekQuery, programmeQuery } from "../app/queries.ts";
 import {
@@ -80,11 +81,13 @@ import {
   type WeekPlay,
 } from "../lib/campaign-words.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
+import { addRefused, dropRuleWords, ruleFormName, withoutRule } from "../lib/rule-form-words.ts";
 import { dayFrom, hourInAddress, todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
 import { EDIT_CLIENTS, useAdsChanged } from "./ads-advertiser-form.tsx";
 import { CampaignEditor } from "./ads-campaign-form.tsx";
+import { RuleEditor } from "./ads-rule-form.tsx";
 import {
   ADS,
   ADVERTISER,
@@ -121,7 +124,9 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  * starts it again and removes one that has not started; a campaign with a rule at a station
  * takes the right to plan that station's ads too (`changeRefused`). Nobody else is shown a
  * button. The form is `CampaignEditor` (`ads-campaign-form.tsx`), its words and rules are in
- * `src/lib/campaign-form-words.ts`.
+ * `src/lib/campaign-form-words.ts`. What the campaign asks of this station, its rules, is
+ * added, changed and taken away rule by rule: `RuleEditor` (`ads-rule-form.tsx`,
+ * `src/lib/rule-form-words.ts`), for who may also plan this station's ads.
  */
 
 /** The address says which campaigns show: `?show=ending`. Without it, those that run or are to come. */
@@ -585,7 +590,7 @@ function CampaignScreen() {
             campaign={campaign}
             book={book.data}
             names={namesOf(book.data)}
-            breakTypes={programme.data.breakTypes}
+            programme={programme.data}
             today={today}
           />
           <Plays
@@ -630,8 +635,22 @@ function Planned({ planning }: { planning: readonly StationPlanning[] }) {
   );
 }
 
-/** What is open on a campaign's page: the form that changes it, or a question. */
-type Open = "change" | "cancel" | "remove" | null;
+/**
+ * What is open on a campaign's page: the form that changes it, a question about it, the form
+ * for a new rule at this station, or the form or the question of one of its rules here.
+ */
+type Open =
+  | { what: "change" | "cancel" | "remove" | "new-rule" }
+  | { what: "change-rule" | "drop-rule"; ruleId: string }
+  | null;
+
+/** What planning did with the last save, and whether the campaign or one of its rules was saved. */
+interface Told {
+  about: "campaign" | "rules";
+  planning: readonly StationPlanning[];
+}
+
+const NOTHING_TOLD: Told = { about: "campaign", planning: [] };
 
 /**
  * One campaign: whose it is and how it stands, its spots, and what it asks of this station.
@@ -642,14 +661,14 @@ function OneCampaign({
   campaign,
   book,
   names,
-  breakTypes,
+  programme,
   today,
 }: {
   station: Station;
   campaign: Campaign;
   book: AdsBook;
   names: BookNames;
-  breakTypes: BreakTypeNames;
+  programme: Programme;
   today: string;
 }) {
   const api = useApi();
@@ -657,15 +676,23 @@ function OneCampaign({
   const params = stationRoute.useParams();
   const navigate = useNavigate();
   const changed = useAdsChanged();
-  const [open, setOpen] = useState<Open>(null);
+  const [asked, setOpen] = useState<Open>(null);
   // What planning did with the last save, until something else is started.
-  const [planning, setPlanning] = useState<readonly StationPlanning[]>([]);
+  const [told, setTold] = useState<Told>(NOTHING_TOLD);
   const cancel = useMutation({
     mutationFn: (cancelled: boolean) =>
       saveCampaign(api, home.org.id, campaign.id, bodyOfCampaign(campaign, cancelled)),
     onSuccess: async (saved) => {
       await changed();
-      setPlanning(saved.planning);
+      setTold({ about: "campaign", planning: saved.planning });
+      setOpen(null);
+    },
+  });
+  const drop = useMutation({
+    mutationFn: (ruleId: string) => saveCampaign(api, home.org.id, campaign.id, withoutRule(campaign, ruleId)),
+    onSuccess: async (saved) => {
+      await changed();
+      setTold({ about: "rules", planning: saved.planning });
       setOpen(null);
     },
   });
@@ -677,21 +704,28 @@ function OneCampaign({
       await changed();
     },
   });
-  const start = (what: Open, planned: readonly StationPlanning[] = []) => {
+  const start = (what: Open, next: Told = NOTHING_TOLD) => {
     cancel.reset();
     remove.reset();
-    setPlanning(planned);
+    drop.reset();
+    setTold(next);
     setOpen(what);
   };
   const edits = home.permissions.includes(EDIT_CLIENTS);
   const refused = edits ? changeRefused(campaign, home) : null;
   const may = edits && refused === null;
+  // A rule here is planning this station's ads, also where the campaign asks nothing of it yet.
+  const noRuleHere = may ? addRefused(home, station) : null;
+  const mayRule = may && noRuleHere === null;
   const client = clientWords(campaign, names);
   const notes = campaignNotes(campaign, names);
   const rules = rulesAt(campaign, station.id);
+  // A rule that somebody took away since has nothing open any more.
+  const open: Open =
+    asked !== null && "ruleId" in asked && !rules.some((rule) => rule.id === asked.ruleId) ? null : asked;
   const elsewhere = elsewhereWords(campaign, station.id, home.stations);
   const spots = spotRows(campaign, names, today);
-  const changing = may && open === "change";
+  const changing = may && open?.what === "change";
   if (changing) {
     return (
       <Panel title={campaign.name} actions={<State state={stateOf(campaign, today)} />} aria-label={campaign.name}>
@@ -699,11 +733,13 @@ function OneCampaign({
           campaign={campaign}
           book={book}
           today={today}
-          onDone={(saved) => start(null, saved?.planning)}
+          onDone={(saved) => start(null, { about: "campaign", planning: saved?.planning ?? [] })}
         />
       </Panel>
     );
   }
+  const ruleDone = (saved?: { planning: readonly StationPlanning[] }) =>
+    start(null, { about: "rules", planning: saved?.planning ?? [] });
   return (
     <>
       <Panel
@@ -713,14 +749,14 @@ function OneCampaign({
             <State state={stateOf(campaign, today)} />
             {may && open === null && (
               <>
-                <Button size="sm" onClick={() => start("change")}>
+                <Button size="sm" onClick={() => start({ what: "change" })}>
                   Change
                 </Button>
-                <Button size="sm" onClick={() => start("cancel")}>
+                <Button size="sm" onClick={() => start({ what: "cancel" })}>
                   {cancelButton(campaign)}
                 </Button>
                 {canRemove(campaign, today) && (
-                  <Button size="sm" onClick={() => start("remove")}>
+                  <Button size="sm" onClick={() => start({ what: "remove" })}>
                     Remove
                   </Button>
                 )}
@@ -731,7 +767,7 @@ function OneCampaign({
         aria-label={campaign.name}
       >
         <div className="flex flex-col gap-4">
-          {may && open === "cancel" && (
+          {may && open?.what === "cancel" && (
             <Ask
               asked={cancelWords(campaign, today)}
               busy={cancel.isPending}
@@ -739,7 +775,7 @@ function OneCampaign({
               onNo={() => start(null)}
             />
           )}
-          {may && open === "remove" && (
+          {may && open?.what === "remove" && (
             <Ask
               asked={removeWords(campaign)}
               busy={remove.isPending}
@@ -749,7 +785,7 @@ function OneCampaign({
           )}
           {cancel.isError && <Alert tone="error" title={errorWords(cancel.error)} />}
           {remove.isError && <Alert tone="error" title={errorWords(remove.error)} />}
-          <Planned planning={planning} />
+          {told.about === "campaign" && <Planned planning={told.planning} />}
           <p className="m-0 text-text-secondary">{campaignLine(campaign, client, rules.length)}</p>
           {notes.length > 0 && (
             <Alert
@@ -858,16 +894,93 @@ function OneCampaign({
           </div>
         )}
       </Panel>
-      {rules.length === 0 ? (
+      {told.about === "rules" && <Planned planning={told.planning} />}
+      {rules.length === 0 && open?.what !== "new-rule" && (
         <Panel title="Rules" aria-label="Rules">
-          <EmptyState title="It asks nothing of this station">
+          <EmptyState
+            title="It asks nothing of this station"
+            action={
+              mayRule && open === null ? (
+                <Button size="sm" onClick={() => start({ what: "new-rule" })}>
+                  Add a rule
+                </Button>
+              ) : undefined
+            }
+          >
             {elsewhere === null
               ? "A rule says how often a campaign plays at a station, in which hours and in which breaks."
               : `${elsewhere}.`}
+            {noRuleHere !== null && ` ${noRuleHere}`}
           </EmptyState>
         </Panel>
-      ) : (
-        rules.map((rule, index) => <OneRule key={rule.id} detail={ruleDetail(rule, index + 1, breakTypes)} />)
+      )}
+      {rules.map((rule, index) => (
+        <OneRule
+          key={rule.id}
+          detail={ruleDetail(rule, index + 1, programme.breakTypes)}
+          actions={
+            mayRule &&
+            open === null && (
+              <>
+                <Button
+                  size="sm"
+                  aria-label={`Change rule ${index + 1}`}
+                  onClick={() => start({ what: "change-rule", ruleId: rule.id })}
+                >
+                  Change
+                </Button>
+                <Button
+                  size="sm"
+                  aria-label={`Take rule ${index + 1} away`}
+                  onClick={() => start({ what: "drop-rule", ruleId: rule.id })}
+                >
+                  Take away
+                </Button>
+              </>
+            )
+          }
+          above={
+            mayRule &&
+            open?.what === "drop-rule" &&
+            open.ruleId === rule.id && (
+              <>
+                <Ask
+                  asked={dropRuleWords(index + 1, station.name)}
+                  busy={drop.isPending}
+                  onYes={() => drop.mutate(rule.id)}
+                  onNo={() => start(null)}
+                />
+                {drop.isError && <Alert tone="error" title={errorWords(drop.error)} />}
+              </>
+            )
+          }
+          form={
+            mayRule &&
+            open?.what === "change-rule" &&
+            open.ruleId === rule.id && (
+              <RuleEditor
+                campaign={campaign}
+                rule={rule}
+                nr={index + 1}
+                station={station}
+                programme={programme}
+                onDone={ruleDone}
+              />
+            )
+          }
+        />
+      ))}
+      {mayRule && open?.what === "new-rule" && (
+        <Panel title={ruleFormName(null)} aria-label={ruleFormName(null)}>
+          <RuleEditor campaign={campaign} station={station} programme={programme} onDone={ruleDone} />
+        </Panel>
+      )}
+      {mayRule && open === null && rules.length > 0 && (
+        <div>
+          <Button size="sm" onClick={() => start({ what: "new-rule" })}>
+            Add a rule
+          </Button>
+        </div>
       )}
     </>
   );
@@ -881,54 +994,79 @@ const RULER = [
   { hour: "18", at: "col-start-19" },
 ] as const;
 
-/** One rule: how it wants its plays placed, and the hours of the week it may play in. */
-function OneRule({ detail }: { detail: RuleDetail }) {
+/**
+ * One rule: how it wants its plays placed, and the hours of the week it may play in. Who may
+ * change it gets its buttons; a question about it stands above it, its form in its place.
+ */
+function OneRule({
+  detail,
+  actions,
+  above,
+  form,
+}: {
+  detail: RuleDetail;
+  actions?: ReactNode;
+  above?: ReactNode;
+  form?: ReactNode;
+}) {
+  const head = (
+    <span className="flex flex-wrap items-center justify-end gap-2">
+      <span className="text-label text-text-muted">{detail.aWeek} a week</span>
+      {actions}
+    </span>
+  );
+  if (form !== undefined && form !== false && form !== null) {
+    return (
+      <Panel title={detail.heading} actions={head} aria-label={detail.heading}>
+        {form}
+      </Panel>
+    );
+  }
   return (
-    <Panel
-      title={detail.heading}
-      actions={<span className="text-label text-text-muted">{detail.aWeek} a week</span>}
-      aria-label={detail.heading}
-    >
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <Facts>
-          <Fact label="Breaks">{detail.breaks}</Fact>
-          <Fact label="Place">{detail.place}</Fact>
-          <Fact label="Spread">{detail.spread}</Fact>
-          <Fact label="Weeks">{detail.weeks}</Fact>
-        </Facts>
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2rem] items-end gap-2 text-label text-text-muted">
-            <span>Hours</span>
-            <span className="grid grid-cols-24 gap-px" aria-hidden>
-              {RULER.map((mark) => (
-                <Mono key={mark.hour} className={`${mark.at} col-span-6`}>
-                  {mark.hour}
-                </Mono>
+    <Panel title={detail.heading} actions={head} aria-label={detail.heading}>
+      <div className="flex flex-col gap-4">
+        {above}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <Facts>
+            <Fact label="Breaks">{detail.breaks}</Fact>
+            <Fact label="Place">{detail.place}</Fact>
+            <Fact label="Spread">{detail.spread}</Fact>
+            <Fact label="Weeks">{detail.weeks}</Fact>
+          </Facts>
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2rem] items-end gap-2 text-label text-text-muted">
+              <span>Hours</span>
+              <span className="grid grid-cols-24 gap-px" aria-hidden>
+                {RULER.map((mark) => (
+                  <Mono key={mark.hour} className={`${mark.at} col-span-6`}>
+                    {mark.hour}
+                  </Mono>
+                ))}
+              </span>
+              <span className="text-right">Plays</span>
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Its hours and plays, day by day">
+              {detail.perDay.map((day) => (
+                // Positioned, so that the words for screen readers stay inside the line.
+                <li key={day.day} className="relative grid grid-cols-[2.5rem_minmax(0,1fr)_2rem] items-center gap-2">
+                  <span className="text-label text-text-secondary">{day.day}</span>
+                  <span className="grid grid-cols-24 gap-px" aria-hidden>
+                    {day.hours.map((named, hour) => (
+                      <span
+                        // The hours of a day never change places, so their position names them.
+                        // oxlint-disable-next-line react/no-array-index-key
+                        key={hour}
+                        className="h-4 rounded-badge bg-subtle data-named:bg-ads"
+                        data-named={named ? "" : undefined}
+                      />
+                    ))}
+                  </span>
+                  <span className="sr-only">{day.said}:</span>
+                  <Mono className="text-right">{day.plays}</Mono>
+                </li>
               ))}
-            </span>
-            <span className="text-right">Plays</span>
+            </ul>
           </div>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Its hours and plays, day by day">
-            {detail.perDay.map((day) => (
-              // Positioned, so that the words for screen readers stay inside the line.
-              <li key={day.day} className="relative grid grid-cols-[2.5rem_minmax(0,1fr)_2rem] items-center gap-2">
-                <span className="text-label text-text-secondary">{day.day}</span>
-                <span className="grid grid-cols-24 gap-px" aria-hidden>
-                  {day.hours.map((named, hour) => (
-                    <span
-                      // The hours of a day never change places, so their position names them.
-                      // oxlint-disable-next-line react/no-array-index-key
-                      key={hour}
-                      className="h-4 rounded-badge bg-subtle data-named:bg-ads"
-                      data-named={named ? "" : undefined}
-                    />
-                  ))}
-                </span>
-                <span className="sr-only">{day.said}:</span>
-                <Mono className="text-right">{day.plays}</Mono>
-              </li>
-            ))}
-          </ul>
         </div>
       </div>
     </Panel>

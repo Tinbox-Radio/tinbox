@@ -3335,6 +3335,209 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
   await expect(offered).toHaveCount(2);
 });
 
+test("ads: what a campaign asks of a station is said rule by rule: added, changed and taken away, by who plans the ads", async ({
+  page,
+}) => {
+  const today = dayPlus(await adsAreBooked(page), -2);
+  // One week, six weeks from now: a Saturday to a Friday, long after the scene's special day.
+  const from = dayPlus(today, 40);
+  const to = dayPlus(today, 46);
+  const list = `/o/${scene.org.slug}/s/dune/ads/campaigns`;
+  await page.goto(`${list}/new`);
+  await signIn(page, scene.owner, scene.password);
+  const tab = adsPages(page).getByRole("link", { name: /^Campaigns/ });
+  const booking = page.getByRole("form", { name: "New campaign" });
+  await field(booking, "Client").selectOption({ label: "Clearview Opticians" });
+  await booking.getByRole("group", { name: "New frames" }).getByRole("checkbox").check();
+  await field(booking, "Name").fill("Autumn eyes");
+  await field(booking, "First day").fill(from);
+  await field(booking, "Last day").fill(to);
+  await booking.getByRole("button", { name: "Book the campaign" }).click();
+  await expect(heading(page, "Autumn eyes")).toBeVisible();
+  const about = page.getByRole("region", { name: "Autumn eyes", exact: true });
+  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 0 rules at this station`);
+  await expect(tab).toHaveText(/^Campaigns\s*9$/);
+
+  // It asks nothing of the station yet. Who plans its ads gives it a rule; the form opens in the panel's place.
+  const none = page.getByRole("region", { name: "Rules", exact: true });
+  await expect(none).toContainText("It asks nothing of this station");
+  await none.getByRole("button", { name: "Add a rule" }).click();
+  const fresh = page.getByRole("form", { name: "New rule" });
+  await expect(fresh).toBeVisible();
+  await expect(none).toHaveCount(0);
+  await expect(about.getByRole("button", { name: "Change" })).toHaveCount(0);
+
+  // Nothing typed: the form says what a rule needs, and nothing is sent.
+  const add = fresh.getByRole("button", { name: "Add the rule" });
+  await add.click();
+  await expect(fresh.getByRole("alert")).toHaveText([
+    "Say how often it plays: no day has a play yet.",
+    "Name the hours it may play in.",
+  ]);
+
+  // The weekend alone: its nights play music only, so those hours are set apart, and naming one says so.
+  await field(fresh, "Saturday").fill("2");
+  await field(fresh, "Sunday").fill("2");
+  await expect(fresh).toContainText("4 plays a week.");
+  const everyDay = fresh.getByRole("toolbar", { name: "Every day" });
+  await expect(everyDay.getByRole("button")).toHaveCount(24);
+  await expect(everyDay.getByRole("button", { name: /, no break$/ })).toHaveCount(12);
+  await everyDay.getByRole("button", { name: "Every day 06, no break" }).click();
+  await everyDay.getByRole("button", { name: "Every day 20, no break" }).click();
+  await expect(fresh.getByRole("alert")).toHaveCount(0);
+  await expect(fresh).toContainText("2 hours a day.");
+  await expect(fresh).toContainText(
+    "As the week's clocks stand, none of the hours it names has a break it may play in: its plays would find no place.",
+  );
+  // The weekdays play the day's clock around the clock: with them, only the weekend's two hours are left over.
+  await field(fresh, "Monday").fill("2");
+  await field(fresh, "Tuesday").fill("2");
+  await field(fresh, "Wednesday").fill("2");
+  await field(fresh, "Thursday").fill("2");
+  await field(fresh, "Friday").fill("2");
+  await expect(fresh).toContainText("14 plays a week.");
+  await expect(everyDay.getByRole("button", { name: /, no break$/ })).toHaveCount(0);
+  await expect(everyDay.getByRole("button", { name: "Every day 06", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(fresh).toContainText(
+    "As the week's clocks stand, 4 hours it names have no break it may play in: Sat 06 20, Sun 06 20.",
+  );
+
+  // Once in every hour it names: the hours say how often, and the plays a day are not asked.
+  await field(fresh, "Spread").selectOption({ label: "Once in every hour it names" });
+  await expect(fresh).toContainText("Once in every hour it names: 14 plays a week.");
+  await expect(field(fresh, "Monday")).toBeDisabled();
+  // The breaks Tinbox plans at the station are offered; none ticked is any of them.
+  const breaks = fresh.getByRole("group", { name: "Breaks" });
+  await expect(breaks.getByRole("checkbox")).toHaveCount(2);
+  await expect(breaks).toContainText("None is ticked: it may play in any break Tinbox plans.");
+  await breaks.getByRole("checkbox", { name: "After the news" }).check();
+  await expect(breaks).toContainText("It plays only in breaks of what is ticked.");
+  await field(fresh, "Place in the break").selectOption({ label: "First in the break" });
+  await expect(breaks).toContainText("A break has one first place.");
+  // A cycle is two weeks or more.
+  await field(fresh, "Weeks").selectOption({ label: "One week of a cycle" });
+  await expect(fresh).toContainText("Counted from the week the campaign starts in.");
+  await field(fresh, "Weeks in the cycle").fill("1");
+  await add.click();
+  await expect(fresh.getByRole("alert")).toHaveText(["A cycle is 2 to 52 weeks long."]);
+  await field(fresh, "Weeks").selectOption({ label: "Every week" });
+  await expect(fresh.getByRole("alert")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1900 });
+  await page.mouse.move(0, 0);
+  await shot(page, "rule-new-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await add.click();
+  await expect(fresh).toHaveCount(0);
+
+  // The answer says what planning did: the weekdays' plays stand, the weekend's found no break.
+  const planned = page.getByRole("list", { name: "What planning did" }).getByRole("listitem");
+  await expect(planned).toHaveText([
+    "Radio Dune: 10 plays stand in the breaks from today on. 4 plays found no place, because the station has no break in the hours it asks for.",
+  ]);
+  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 1 rule at this station`);
+  const rule = page.getByRole("region", { name: "Rule 1 · 2 a day · After the news", exact: true });
+  await expect(rule).toContainText("14 a week");
+  await expect(rule).toContainText("First in the break");
+  await expect(rule).toContainText("Once in every hour it names");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "rule-planned-light");
+
+  // The form opens on the rule as it is, in its panel; saved as it is, it sends nothing and closes.
+  await rule.getByRole("button", { name: "Change rule 1" }).click();
+  await expect(planned).toHaveCount(0);
+  const change = page.getByRole("form", { name: "Change rule 1" });
+  await expect(field(change, "Spread").locator("option:checked")).toHaveText("Once in every hour it names");
+  await expect(change.getByRole("checkbox", { name: "After the news" })).toBeChecked();
+  await expect(change.getByRole("checkbox", { name: "The same hours every day" })).toBeChecked();
+  await expect(change.getByRole("toolbar", { name: "Every day" }).getByRole("button", { pressed: true })).toHaveText([
+    "06",
+    "20",
+  ]);
+  // While a form is open nothing else is offered.
+  await expect(page.getByRole("button", { name: "Add a rule" })).toHaveCount(0);
+  await expect(about.getByRole("button", { name: "Change" })).toHaveCount(0);
+  await change.getByRole("button", { name: "Save the rule" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(planned).toHaveCount(0);
+
+  // Each day its own hours: the weekend gives up the two that have no break. On a phone and in the dark.
+  await rule.getByRole("button", { name: "Change rule 1" }).click();
+  await change.getByRole("checkbox", { name: "The same hours every day" }).uncheck();
+  const days = change.getByRole("list", { name: "Its hours, day by day" });
+  await expect(days.getByRole("toolbar")).toHaveCount(7);
+  await expect(change).toContainText("14 hours of the week.");
+  const givesUp = async (day: string) => {
+    const hours = days.getByRole("toolbar", { name: day });
+    await expect(hours.getByRole("button", { name: /, no break$/ })).toHaveCount(12);
+    await hours.getByRole("button", { name: `${day} 06, no break` }).click();
+    await hours.getByRole("button", { name: `${day} 20, no break` }).click();
+  };
+  await givesUp("Saturday");
+  await givesUp("Sunday");
+  await expect(change).toContainText("10 hours of the week.");
+  await expect(change).toContainText("Once in every hour it names: 10 plays a week.");
+  await expect(change).not.toContainText("As the week's clocks stand");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "rule-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 1900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "rule-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await change.getByRole("button", { name: "Save the rule" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(planned).toHaveText(["Radio Dune: 10 plays stand in the breaks from today on."]);
+  const weekdays = page.getByRole("region", { name: "Rule 1 · 2 on weekdays · After the news", exact: true });
+  await expect(weekdays).toContainText("10 a week");
+
+  // A second rule: once on Mondays, at nine in the evening, in any break.
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  await field(fresh, "Monday").fill("1");
+  await fresh.getByRole("toolbar", { name: "Every day" }).getByRole("button", { name: "Every day 21" }).click();
+  await expect(fresh).toContainText("1 play a week.");
+  await expect(fresh).not.toContainText("As the week's clocks stand");
+  await add.click();
+  await expect(fresh).toHaveCount(0);
+  await expect(planned).toHaveText(["Radio Dune: 11 plays stand in the breaks from today on."]);
+  await expect(about).toContainText("1 spot · 2 rules at this station");
+  const second = page.getByRole("region", { name: "Rule 2 · 1 a week · Any break", exact: true });
+  await expect(second).toContainText("Any place in the break");
+
+  // Taken away after a question that says what becomes of its plays.
+  await second.getByRole("button", { name: "Take rule 2 away" }).click();
+  const away = page.getByRole("region", { name: "Take rule 2 away?" });
+  await expect(away).toContainText(
+    "Its plays to come leave the breaks of Radio Dune, and the campaign is planned again. What aired stays in the reports.",
+  );
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "rule-away-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await away.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(away).toHaveCount(0);
+  await second.getByRole("button", { name: "Take rule 2 away" }).click();
+  await away.getByRole("button", { name: "Take it away" }).click();
+  await expect(second).toHaveCount(0);
+  await expect(planned).toHaveText(["Radio Dune: 10 plays stand in the breaks from today on."]);
+  await expect(about).toContainText("1 spot · 1 rule at this station");
+  await expect(weekdays).toBeVisible();
+
+  // The campaign has not started: removed, it leaves the station's breaks as they were.
+  await about.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("region", { name: 'Remove "Autumn eyes"?' }).getByRole("button", { name: "Remove it" }).click();
+  await expect(page).toHaveURL(list);
+  await expect(tab).toHaveText(/^Campaigns\s*8$/);
+  await expect(campaignNames(page).filter({ hasText: "Autumn eyes" })).toHaveCount(0);
+});
+
 test("ads: who has no part in the ads has the breaks, and no campaigns to read", async ({ page }) => {
   await adsAreBooked(page);
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
