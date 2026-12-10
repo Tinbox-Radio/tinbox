@@ -1,4 +1,5 @@
 import { QueryCache, QueryClient, infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { readFill, readProof, type ProofAsked } from "../api/ad-reports.ts";
 import { readAdsBook, readBreaks, readBreaksFrom } from "../api/ads.ts";
 import { readBulletins, readEditions } from "../api/bulletins.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
@@ -236,6 +237,38 @@ export const adsBookQuery = (api: Api, orgId: string) =>
   queryOptions({
     queryKey: ["org", orgId, "ads", "book"] as const,
     queryFn: ({ signal }) => readAdsBook(api, orgId, { signal }),
+  });
+
+/**
+ * How full the station's breaks are in the week that starts on this day. Like the breaks
+ * themselves it moves when a spot is planned, not by itself.
+ */
+export const fillWeekQuery = (api: Api, orgId: string, stationId: string, from: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "ads", "fill", from] as const,
+    queryFn: ({ signal }) => readFill(api, orgId, stationId, from, 7, { signal }),
+  });
+
+/** How often the proof of play is asked again. */
+export const PROOF_EVERY_MS = 60 * SECOND;
+
+/**
+ * Proof of play for a period. While the period has not ended (`moves`) it changes without
+ * anybody changing anything, as the station's box says what it played, so it is asked again
+ * every minute then.
+ */
+export const proofQuery = (api: Api, orgId: string, stationId: string, asked: ProofAsked, moves: boolean) =>
+  queryOptions({
+    queryKey: [
+      ...stationKey(orgId, stationId),
+      "ads",
+      "proof",
+      asked.from,
+      asked.to,
+      asked.advertiserId ?? null,
+    ] as const,
+    queryFn: ({ signal }) => readProof(api, orgId, stationId, asked, { signal }),
+    refetchInterval: moves ? PROOF_EVERY_MS : false,
   });
 
 /**
