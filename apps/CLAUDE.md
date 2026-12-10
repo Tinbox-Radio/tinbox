@@ -12,6 +12,8 @@
   `/o/$org/s/$station/<screen>`. `$org` and `$station` are slugs. A station's screens are listed
   in `src/app/pages.ts`; the sidebar offers a screen only once it is there, and only to who holds
   one of the permissions it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
+  The one screen outside the frame is the wall (`WALL_PAGE` of `pages.ts`, not in the list):
+  `OrgFrame` leaves the sidebar and the top bar out for that address.
   On a phone the sidebar is folded to the brand and a "Menu" button (`Frame` of Grid, which
   `OrgFrame` tells the path that is open): a screen starts at the top of the phone however many
   screens the menu lists.
@@ -39,6 +41,31 @@
   calls nothing live while the box is not heard: what it said last shows without a countdown
   and without what would come next. A row's time is when it went on air or when it is expected,
   never where the plan had it.
+- The wall screen (`src/routes/wall.tsx`, `.../wall`, reached by "Wall screen" on the On air
+  screen): the same station for a screen that hangs in a studio, for anyone who sees the
+  station. It only reads, and asks nothing of its own: the On air answer, the station's light,
+  its streams and its devices (`onAirQuery`, `monitoringQuery`, `streamsQuery`,
+  `devicesQuery`). It is a `Wall` of Grid in the wall scale: the station's clock to the
+  second, two lights (on air, alerts), the clip on air with the time it has left, the hour
+  as a strip with what the wall counts down to besides the clip, up to five entries that come
+  up, and how the station stands. The words and sums are in `src/lib/wall-words.ts`: the
+  clock, both countdowns and the line through the hour read one moment on the API's clock,
+  and the offset to the browser's is held between answers, so that the seconds never stutter
+  when an answer took longer (`heldOffset`: taken anew only when it differs by more than half
+  a second); the wall counts down to the next start that keeps to the clock, else to the end
+  of the hour (`aheadOf`); what comes up is the hour's queued rows and then the next hour's
+  (`comingOf`, `WALL_COMING`); the strip is the hour's rows where they played or are
+  expected (`hourParts`); red shows only while a box that is heard says something plays
+  (`onAirLight`), and an unheard box shows what it said last as that, with no countdown,
+  nothing coming up and no start counted down to. A level shows only where something was
+  measured (`readingsOf`: a stream's level at its last listen with when that was, on a scale
+  from -40 to 0 dBFS, `levelShare`; a stream that is down has an empty track); what is not
+  right comes first, and two streams and three devices at most are named, with how many
+  more there are. The box sends no levels of its output yet, so the wall has no live
+  meters. `src/lib/wall-screen.ts` keeps the screen awake while the wall shows (`keepAwake`:
+  the browser's wake lock, asked again whenever the page shows again, given back when the
+  wall closes; a browser without one changes nothing), and the foot offers full screen
+  where the browser has it. A size on the wall is a class of the wall scale, never pixels.
 - What a station has planned (`src/routes/schedule.tsx`, `.../schedule?day=&hour=`): a day's
   hours with their clock, and one hour entry by entry with where each entry comes from and how
   the rules stand, for anyone who sees the station. Today is not written in the address; an
@@ -704,7 +731,14 @@
   station more spots; the test of why a song was picked gives the first station a title
   separation and takes it back, and leaves a song placed by hand in the sixth hour after
   the one the story arranges; the ads tests come after the on-air ones, because
-  from `ads` on every screen of the station's hours shows spots. A date a test reads on a
+  from `ads` on every screen of the station's hours shows spots. The wall's tests only read:
+  two stand among the on-air ones and read the same hour (the first checks that nothing
+  reaches past a window of 1920 by 1080 and of 1280 by 720, `pastTheWindow`: nobody scrolls a
+  wall; the second comes after the box went unheard), and a third comes right after the
+  settings test of the studio devices, which asks for `studio`: there the stream was heard
+  and the UPS read in the minute the wall shows. None of them asks for `studio` itself: a
+  stream that was just listened to is not "unknown" to the settings test of the streams, and
+  a stream is not listened to twice within ten seconds. A date a test reads on a
   screen is told from the story's today (`dayPlus`, `dateSaid`), never written out: the story
   starts on whichever Monday comes next. The tests share one organisation and run in order. Each screen is kept as a picture
   under `e2e/shots/` (CI uploads them as `screens`). The files are named

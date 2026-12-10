@@ -31,6 +31,7 @@ import { settingsBoxesRoute, settingsRoute } from "./routes/settings.tsx";
 import { signInRoute } from "./routes/sign-in.tsx";
 import { stationIndexRoute, stationRoute } from "./routes/station.tsx";
 import { stationsRoute } from "./routes/stations.tsx";
+import { wallRoute } from "./routes/wall.tsx";
 import { clocksWeekRoute } from "./routes/week.tsx";
 
 /**
@@ -40,6 +41,7 @@ import { clocksWeekRoute } from "./routes/week.tsx";
  *   /                                 on to the organisation looked at last
  *   /o/$org                           an organisation's stations
  *   /o/$org/s/$station/...            one station's screens (`app/pages.ts` lists them)
+ *   /o/$org/s/$station/wall           the station on a wall screen, outside the frame
  */
 const routeTree = rootRoute.addChildren([
   signInRoute,
@@ -53,6 +55,7 @@ const routeTree = rootRoute.addChildren([
       stationRoute.addChildren([
         stationIndexRoute,
         onAirRoute,
+        wallRoute,
         scheduleRoute,
         logRoute.addChildren([logDayRoute, logQualityRoute, logSearchRoute]),
         clocksRoute.addChildren([clocksListRoute, clocksNewRoute, clocksWeekRoute]),

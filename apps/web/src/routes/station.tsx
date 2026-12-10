@@ -51,14 +51,19 @@ function StationClock({ timeZone }: { timeZone: string }) {
   );
 }
 
-/** The top bar and the page of one of the station's screens. `steps` follow the station's name. */
+/**
+ * The top bar and the page of one of the station's screens. `steps` follow the station's name;
+ * `actions` are the screen's own, and stand before the station's clock.
+ */
 export function StationScreen({
   station,
   steps,
+  actions,
   children,
 }: {
   station: Station;
   steps: readonly ReactNode[];
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const home = useOrgHome();
@@ -66,7 +71,12 @@ export function StationScreen({
     <>
       <TopBar
         trail={<Trail steps={[home.org.name, station.name, ...steps]} />}
-        actions={<StationClock timeZone={station.timezone} />}
+        actions={
+          <>
+            {actions}
+            <StationClock timeZone={station.timezone} />
+          </>
+        }
       />
       <Page>{children}</Page>
     </>

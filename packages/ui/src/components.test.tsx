@@ -19,6 +19,7 @@ import {
   LiveBadge,
   Menu,
   MenuTrigger,
+  Meter,
   Nav,
   NavGroup,
   NavItem,
@@ -39,6 +40,9 @@ import {
   TextAreaField,
   TopBar,
   Trail,
+  Wall,
+  WallList,
+  WallPart,
   initialsOf,
 } from "./index.ts";
 
@@ -449,6 +453,69 @@ describe("components", () => {
     expect(out).toContain('<span class="tb-switcher-name">Radio Beach</span>');
     expect(out).toContain('<span class="tb-switcher-note">2 stations</span>');
     expect(html(<Switcher name="Station admin" shape="round" plain />)).toContain('data-plain=""');
+  });
+
+  test("Meter is decorative: filled as high as the level stands, with its scale under it", () => {
+    const out = html(
+      <Meter
+        value={0.695}
+        ticks={[
+          { at: 0, label: "-40" },
+          { at: 0.5, label: "-20" },
+          { at: 1, label: "0" },
+        ]}
+      />,
+    );
+    expect(out).toStartWith('<div class="tb-meter" aria-hidden="true">');
+    expect(out).toContain('<div class="tb-meter-fill" style="width:69.5%"></div>');
+    expect(out).toContain('<span data-end="first" style="left:0%">-40</span>');
+    expect(out).toContain('<span style="left:50%">-20</span>');
+    expect(out).toContain('<span data-end="last" style="left:100%">0</span>');
+  });
+
+  test("Meter of a level that was not measured is an empty track, and never draws past its ends", () => {
+    const unmeasured = html(<Meter value={null} />);
+    expect(unmeasured).toBe('<div class="tb-meter" aria-hidden="true"><div class="tb-meter-track"></div></div>');
+    expect(html(<Meter value={1.7} />)).toContain("width:100%");
+    expect(html(<Meter value={-0.2} />)).toContain("width:0%");
+    expect(html(<Meter value={Number.NaN} />)).toContain("width:0%");
+  });
+
+  test("Wall is a page of its own: one heading for what it is of, lights, a clock, and a foot", () => {
+    const out = html(
+      <Wall title="Radio Beach" lights={<LiveBadge>ON AIR</LiveBadge>} clock="14:23:07" foot="Leave">
+        <p>parts</p>
+      </Wall>,
+    );
+    expect(out).toStartWith('<main class="tb-wall"><header class="tb-wall-head">');
+    expect(out.match(/<h1>/g)).toHaveLength(1);
+    expect(out).toContain("<h1>Radio Beach</h1>");
+    expect(out).toContain('<div class="tb-wall-lights"><span class="tb-live">ON AIR</span></div>');
+    expect(out).toContain('<div class="tb-wall-clock">14:23:07</div>');
+    expect(out).toContain('</header><p>parts</p><footer class="tb-wall-foot">Leave</footer></main>');
+    const bare = html(<Wall title="Radio Beach" />);
+    expect(bare).not.toContain("tb-wall-lights");
+    expect(bare).not.toContain("tb-wall-clock");
+    expect(bare).not.toContain("<footer");
+  });
+
+  test("WallPart is named by its title, which is no heading", () => {
+    const out = html(
+      <WallPart title="Coming up" aside="5 entries">
+        x
+      </WallPart>,
+    );
+    const id = /aria-labelledby="([^"]+)"/.exec(out)?.[1];
+    expect(id).toBeDefined();
+    expect(out).toContain(`<span id="${id}" class="tb-wall-part-title">Coming up</span>5 entries</div>x</section>`);
+    expect(out).not.toMatch(/<h\d/);
+    expect(html(<WallPart>x</WallPart>)).toBe('<section class="tb-wall-part">x</section>');
+  });
+
+  test("WallList is a list, ordered when its order says something", () => {
+    const rows = <li>Glass Kites</li>;
+    expect(html(<WallList>{rows}</WallList>)).toBe('<ul class="tb-wall-list"><li>Glass Kites</li></ul>');
+    expect(html(<WallList ordered>{rows}</WallList>)).toStartWith('<ol class="tb-wall-list">');
   });
 
   test("EmptyState says what is missing and what to do", () => {

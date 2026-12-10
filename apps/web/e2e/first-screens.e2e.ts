@@ -1,9 +1,9 @@
 /**
  * The first screens in a real browser, against the real API: signing in and out, an invitation,
  * a forgotten password, the stations overview, a station's alerts and devices, its schedule,
- * the library, what it has on air, its ad breaks and campaigns, its settings and the
- * organisation's people, its bulletins, its ads' reports, the station switcher and the look. One organisation is shared by all tests (`serve.ts`), so they
- * run in this order.
+ * the library, what it has on air (also as a wall screen), its ad breaks and campaigns, its
+ * settings and the organisation's people, its bulletins, its ads' reports, the station switcher
+ * and the look. One organisation is shared by all tests (`serve.ts`), so they run in this order.
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
  */
@@ -2563,6 +2563,99 @@ test("on air: the next clip takes over on the screen by itself", async ({ page }
   await expect(upNext(page).nth(0)).toContainText("Station ident");
 });
 
+// The wall screen: the same hour for a screen that hangs in the studio, read from across the room.
+
+/** A part of the wall, by its title. */
+const wallPart = (page: Page, name: string | RegExp) => page.getByRole("region", { name, exact: true });
+const wallComing = (page: Page) => page.getByRole("list", { name: "Coming up" }).getByRole("listitem");
+const runsOn = (page: Page) => page.getByRole("list", { name: "What the station runs on" }).getByRole("listitem");
+/** How far the page reaches past the window, down and sideways: a wall is all on its screen. */
+const pastTheWindow = (page: Page): Promise<{ down: number; sideways: number }> =>
+  page.evaluate(() => ({
+    down: document.documentElement.scrollHeight - window.innerHeight,
+    sideways: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+
+test("the wall screen: the station's clock, the clip on air with the time it has left, the next fixed start, what comes up and how the station stands, all on one screen", async ({
+  page,
+}) => {
+  // The wall only reads: it leaves the station as the tests after it expect to find it.
+  const hh = hourOf(await hourPlaysTo(page, 24, 45));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(`/o/${scene.org.slug}/s/dune/on-air`);
+  // Whoever sees the station may hang it on a wall.
+  await signIn(page, scene.viewer, viewerPassword);
+  await page.getByRole("link", { name: "Wall screen" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/wall`);
+
+  // The wall is the whole screen: the station's name, no menu and no top bar.
+  await expect(heading(page, "Radio Dune")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  await expect(page.getByText(`${hh}:24:45`, { exact: true })).toBeVisible();
+  await expect(page.getByText("ON AIR", { exact: true })).toBeVisible();
+  // The watch last looked at the station more than an hour ago: that is not called "No alerts".
+  await expect(page.getByText("Not looked at lately", { exact: true })).toBeVisible();
+
+  const now = wallPart(page, "Now");
+  await expect(now.getByRole("heading", { name: "Glass Kites" })).toBeVisible();
+  await expect(now.getByText("Juno Hale")).toBeVisible();
+  await expect(now.getByText("Music · Hits")).toBeVisible();
+  // Five seconds of three thirty-one: the same countdown as the On air screen's, on the API's clock.
+  await expect(now.getByText("Remaining")).toBeVisible();
+  await expect(now.getByText("−3:26", { exact: true })).toBeVisible();
+  await expect(now.getByText("0:05", { exact: true })).toBeVisible();
+  await expect(now.getByText("3:31", { exact: true })).toBeVisible();
+  await expect(now).toContainText("Intro 0:08");
+
+  // Besides the clip, the wall counts down to what starts on the clock whatever plays.
+  const hour = wallPart(page, new RegExp(`^Hour ${hh}:00–\\d\\d:00$`));
+  await expect(hour).toContainText("Next fixed start");
+  await expect(hour).toContainText("Station ident");
+  await expect(hour.getByText(`${hh}:30:00`, { exact: true })).toBeVisible();
+  await expect(hour.getByText("5:15", { exact: true })).toBeVisible();
+
+  // What comes up, the soonest first; the song without audio and the one in reserve are not in it.
+  await expect(wallComing(page)).toHaveCount(5);
+  await expect(wallComing(page).nth(0)).toContainText(`${hh}:30:00`);
+  await expect(wallComing(page).nth(0)).toContainText("Station ident");
+  await expect(wallComing(page).nth(0).getByText("Fixed", { exact: true })).toBeVisible();
+  await expect(wallComing(page).nth(0)).toContainText("0:05");
+  await expect(wallComing(page).nth(1)).toContainText(`${hh}:30:05`);
+  await expect(wallComing(page).nth(1)).toContainText("Second Wind");
+  await expect(wallComing(page).nth(1)).toContainText("Callum Reyes");
+  await expect(wallComing(page).nth(1)).toContainText("3:36");
+  await expect(page.getByRole("list", { name: "Coming up" })).not.toContainText("Paper Boats");
+  await expect(page.getByRole("list", { name: "Coming up" })).not.toContainText("Ferris Wheel Summer");
+
+  // How the station stands starts with its box, which has just spoken.
+  await expect(runsOn(page).nth(0)).toContainText("Studio rack");
+  await expect(runsOn(page).nth(0)).toContainText("Box on air");
+  await expect(runsOn(page).nth(0).getByText("Heard", { exact: true })).toBeVisible();
+
+  // Nobody scrolls a screen on a wall: all of it is on a television, in full HD and in HD.
+  expect(await pastTheWindow(page)).toEqual({ down: 0, sideways: 0 });
+  await shot(page, "wall-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "wall-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(now.getByRole("heading", { name: "Glass Kites" })).toBeVisible();
+  expect(await pastTheWindow(page)).toEqual({ down: 0, sideways: 0 });
+
+  // On a phone it is a page to scroll down, never sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(now.getByRole("heading", { name: "Glass Kites" })).toBeVisible();
+  expect((await pastTheWindow(page)).sideways).toBeLessThanOrEqual(0);
+  await shot(page, "wall-phone-light");
+
+  // The way back is on the wall itself.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("link", { name: "Leave the wall screen" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/on-air`);
+  await expect(heading(page, "On air")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+});
+
 test("on air: a box that is not heard is not called live", async ({ page }) => {
   await hourPlaysTo(page, 24, 45);
   await page.goto(`/o/${scene.org.slug}/s/dune/on-air`);
@@ -2582,6 +2675,52 @@ test("on air: a box that is not heard is not called live", async ({ page }) => {
   await expect(hourRow(page, "Glass Kites").getByText("Last heard", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1240 });
   await shot(page, "on-air-unheard-light");
+});
+
+test("the wall screen: a box that is not heard is not called on air, and a station without a box says so", async ({
+  page,
+}) => {
+  // The test before this one left the box a minute without a word.
+  const hh = hourOf(await clockStandsAt(page, await page.request.get("/__test/now")));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(`/o/${scene.org.slug}/s/dune/wall`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Radio Dune")).toBeVisible();
+  await expect(page.getByText("Box not heard", { exact: true })).toBeVisible();
+  await expect(page.getByText("ON AIR", { exact: true })).toHaveCount(0);
+
+  // What it said last still shows, as what it was: no countdown, and nothing named as coming up.
+  const last = wallPart(page, "On air when the box last spoke");
+  await expect(last.getByRole("heading", { name: "Glass Kites" })).toBeVisible();
+  await expect(last).toContainText(`Studio rack was last heard ${hh}:24`);
+  await expect(last).toContainText(`Started ${hh}:24:40`);
+  await expect(page.getByText("Remaining")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Coming up" })).toHaveCount(0);
+  await expect(wallPart(page, "Coming up")).toContainText("What comes next is not known while the box is not heard.");
+  // No start is counted down to either: only the hour's end is certain.
+  const hour = wallPart(page, new RegExp(`^Hour ${hh}:00–\\d\\d:00$`));
+  await expect(hour).toContainText("The hour ends");
+  await expect(hour).not.toContainText("Next fixed start");
+  await expect(runsOn(page).nth(0)).toContainText("Studio rack");
+  await expect(runsOn(page).nth(0)).toContainText(`last heard ${hh}:24`);
+  expect(await pastTheWindow(page)).toEqual({ down: 0, sideways: 0 });
+  await shot(page, "wall-unheard-light");
+
+  // A station that has nothing yet hangs on a wall as well, and says what it waits for.
+  await page.goto(`/o/${scene.org.slug}/s/polder/wall`);
+  await expect(heading(page, "Radio Polder")).toBeVisible();
+  await expect(page.getByText("No box", { exact: true })).toBeVisible();
+  await expect(wallPart(page, "Now").getByRole("heading", { name: "No box plays this station yet" })).toBeVisible();
+  await expect(wallPart(page, "Coming up")).toContainText("Nothing plays here until the station has a box.");
+  await expect(wallPart(page, "The station")).toContainText(
+    "This station has no box, no stream and no studio device yet.",
+  );
+  await expect(wallPart(page, /^Hour \d\d:00–\d\d:00$/)).toContainText("The hour ends");
+  await shot(page, "wall-empty-light");
+
+  // No station by that name: the wall says so like every screen, with a way on.
+  await page.goto(`/o/${scene.org.slug}/s/nowhere/wall`);
+  await expect(heading(page, "This page does not exist")).toBeVisible();
 });
 
 // What the box said it played is the station's log. These tests read what the on-air tests left.
@@ -5473,6 +5612,47 @@ test("settings: a studio device is added by its model, address and community, ch
   await expect(page.getByRole("list", { name: "The station's studio devices" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Add a device" })).toBeVisible();
   await shot(page, "settings-devices-empty-light");
+});
+
+test("the wall screen: a stream with the level it had when it was last heard, and a studio device as the box read it", async ({
+  page,
+}) => {
+  // The test before this one had the box tell about the UPS and the stream listened to, at this
+  // very minute of the story. The wall reads that; it asks for nothing itself.
+  const now = await clockStandsAt(page, await page.request.get("/__test/now"));
+  const heardAt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Brussels",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(now);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(`/o/${scene.org.slug}/s/dune/wall`);
+  await signIn(page, scene.owner, scene.password);
+  await expect(heading(page, "Radio Dune")).toBeVisible();
+
+  // A level is said with when it was measured, since nobody listens all the time.
+  const stream = runsOn(page).filter({ hasText: "Radio Dune 128" });
+  await expect(stream).toContainText(`Stream · −12.2 dBFS at ${heardAt}`);
+  await expect(stream.getByText("Sound", { exact: true })).toBeVisible();
+  // The meter beside it is a drawing for the eye (no words of its own): from -40 dBFS, which is
+  // the empty track, to 0, so -12.2 fills 69.5% of it.
+  const filled = await stream.locator(".tb-meter-fill").evaluate((fill) => {
+    const track = fill.parentElement;
+    return track === null ? 0 : fill.getBoundingClientRect().width / track.getBoundingClientRect().width;
+  });
+  expect(filled).toBeCloseTo(0.695, 2);
+
+  // A device that answers and has nothing to say goes by its model, and has no meter.
+  const ups = runsOn(page).filter({ hasText: "UPS in the rack" });
+  await expect(ups).toContainText("UPS (standard UPS-MIB)");
+  await expect(ups.getByText("OK", { exact: true })).toBeVisible();
+  await expect(ups.locator(".tb-meter")).toHaveCount(0);
+  expect(await pastTheWindow(page)).toEqual({ down: 0, sideways: 0 });
+  await shot(page, "wall-levels-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "wall-levels-dark");
+  await page.emulateMedia({ colorScheme: "light" });
 });
 
 /** Who can be told about a station's alerts, one item each, and one person's choice. */

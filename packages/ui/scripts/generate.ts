@@ -7,7 +7,19 @@
  * CI runs this and fails on any diff, so generated files can never drift from tokens.ts.
  */
 import { join } from "node:path";
-import { colorNames, colors, focusRing, font, hairline, radius, size, space, type, type Mode } from "../src/tokens.ts";
+import {
+  colorNames,
+  colors,
+  focusRing,
+  font,
+  hairline,
+  radius,
+  size,
+  space,
+  type,
+  wall,
+  type Mode,
+} from "../src/tokens.ts";
 import { cssVarName } from "../src/css-vars.ts";
 
 const outDir = join(import.meta.dir, "..", "generated");
@@ -18,6 +30,13 @@ const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCas
 function colorBlock(mode: Mode, indent: string): string {
   return colorNames.map((name) => `${indent}${cssVarName(name)}: ${colors[name][mode]};`).join("\n");
 }
+
+/** A size on the wall: so many units of the screen, and never under its least. */
+const onTheWall = (step: { units: number; least: number }): string =>
+  `max(${step.least}px, calc(${step.units} * var(--tb-wall-unit)))`;
+
+/** A number as CSS writes it: at most four decimals, no trailing zeros. */
+const plain = (value: number): string => String(Number(value.toFixed(4)));
 
 function scalarBlock(): string {
   const lines: string[] = [
@@ -31,6 +50,13 @@ function scalarBlock(): string {
     ...Object.entries(radius).map(([k, v]) => `--tb-radius-${kebab(k)}: ${v}px;`),
     ...space.map((v, i) => `--tb-space-${i}: ${v}px;`),
     ...Object.entries(size).map(([k, v]) => `--tb-size-${kebab(k)}: ${v}px;`),
+    `--tb-wall-unit: min(1vw, ${plain(wall.shape)}vh);`,
+    ...Object.entries(wall.type).flatMap(([k, t]) => [
+      `--tb-wall-${kebab(k)}-size: ${onTheWall(t)};`,
+      `--tb-wall-${kebab(k)}-line: ${plain(t.lineHeight)};`,
+      `--tb-wall-${kebab(k)}-weight: ${t.weight};`,
+    ]),
+    ...Object.entries(wall.space).map(([k, step]) => `--tb-wall-${kebab(k)}: ${onTheWall(step)};`),
     `--tb-hairline: ${hairline}px;`,
     `--tb-focus-width: ${focusRing.width}px;`,
     `--tb-focus-offset: ${focusRing.offset}px;`,
@@ -90,6 +116,17 @@ ${Object.keys(type)
   )
   .join("\n")}
 
+  /* A wall screen's own sizes: text-wall-clock, gap-wall-gap, p-wall-pad. */
+${Object.keys(wall.type)
+  .map(
+    (k) =>
+      `  --text-wall-${kebab(k)}: var(--tb-wall-${kebab(k)}-size);\n  --text-wall-${kebab(k)}--line-height: var(--tb-wall-${kebab(k)}-line);\n  --text-wall-${kebab(k)}--font-weight: var(--tb-wall-${kebab(k)}-weight);`,
+  )
+  .join("\n")}
+${Object.keys(wall.space)
+  .map((k) => `  --spacing-wall-${kebab(k)}: var(--tb-wall-${kebab(k)});`)
+  .join("\n")}
+
 ${Object.keys(radius)
   .map((k) => `  --radius-${kebab(k)}: var(--tb-radius-${kebab(k)});`)
   .join("\n")}
@@ -99,7 +136,7 @@ ${Object.keys(radius)
 }
 `;
 
-const tokensJson = `${JSON.stringify({ colors, font, type, radius, space, size, hairline, focusRing }, null, 2)}\n`;
+const tokensJson = `${JSON.stringify({ colors, font, type, wall, radius, space, size, hairline, focusRing }, null, 2)}\n`;
 
 await Bun.write(join(outDir, "tokens.css"), tokensCss);
 await Bun.write(join(outDir, "tailwind-theme.css"), tailwindCss);

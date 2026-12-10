@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { createRoute } from "@tanstack/react-router";
+import { Link, createRoute } from "@tanstack/react-router";
 import {
   Alert,
   Badge,
+  Button,
   Cell,
   ContentMark,
   EmptyState,
@@ -17,6 +18,7 @@ import {
 } from "@tinbox/ui";
 import type { OnAir, OnAirContent, OnAirNow, OnAirRow } from "../api/on-air.ts";
 import { useApi } from "../app/context.tsx";
+import { WALL_PAGE } from "../app/pages.ts";
 import { onAirQuery } from "../app/queries.ts";
 import { clockTime, wallClock } from "../lib/clock.ts";
 import {
@@ -68,7 +70,18 @@ function OnAirScreen() {
   const view = asked.data;
   const unheard = view === undefined ? null : unheardWords(view.box, station.timezone, new Date(view.now));
   return (
-    <StationScreen station={station} steps={["On air"]}>
+    <StationScreen
+      station={station}
+      steps={["On air"]}
+      actions={
+        // The same, for a screen that hangs in the studio.
+        <Button asChild size="sm">
+          <Link to={WALL_PAGE} params={{ org: home.org.slug, station: station.slug }}>
+            Wall screen
+          </Link>
+        </Button>
+      }
+    >
       {view === undefined ? (
         asked.isError ? (
           <Alert tone="error" title={errorWords(asked.error)} />

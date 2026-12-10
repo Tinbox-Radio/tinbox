@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { contrastRatio } from "./contrast.ts";
-import { colors, contrastPairs, type, type ColorName, type Mode } from "./tokens.ts";
+import { colors, contrastPairs, type, wall, type ColorName, type Mode } from "./tokens.ts";
 
 const modes: Mode[] = ["light", "dark"];
 const stylesDir = join(import.meta.dir, "styles");
@@ -38,6 +38,46 @@ describe("Grid tokens", () => {
 
   test("nothing in the type scale is larger than 20 px", () => {
     for (const t of Object.values(type)) expect(t.size).toBeLessThanOrEqual(20);
+  });
+});
+
+describe("the wall's scale", () => {
+  const steps = Object.entries(wall.type);
+
+  test("runs from the clock down to the labels, and no step is smaller than a label of the other screens", () => {
+    expect(steps.map(([name]) => name)).toEqual(["clock", "count", "title", "lead", "text", "label"]);
+    const sizes = steps.map(([, step]) => step.units);
+    expect(sizes).toEqual(sizes.toSorted((one, other) => other - one));
+    const leasts = steps.map(([, step]) => step.least);
+    expect(leasts).toEqual(leasts.toSorted((one, other) => other - one));
+    for (const [name, step] of steps) expect(step.least, name).toBeGreaterThanOrEqual(type.label.size);
+  });
+
+  test("on a full HD screen a label is larger than body text is elsewhere, and the clock reads from across a room", () => {
+    // One unit is a hundredth of the screen's width: 19.2 px of 1920.
+    const unit = 1920 / 100;
+    expect(wall.type.label.units * unit).toBeGreaterThan(type.body.size);
+    expect(wall.type.clock.units * unit).toBeGreaterThanOrEqual(100);
+  });
+
+  test("its spaces grow in the same way, the smallest first", () => {
+    const spaces = Object.values(wall.space);
+    expect(spaces.map((step) => step.units)).toEqual(spaces.map((step) => step.units).toSorted((a, b) => a - b));
+    for (const step of spaces) expect(step.least).toBeGreaterThan(0);
+  });
+
+  test("every step is a CSS variable sized by the screen, with its least in px", () => {
+    expect(generatedCss).toContain(`--tb-wall-unit: min(1vw, ${Number(wall.shape.toFixed(4))}vh);`);
+    for (const [name, step] of steps) {
+      expect(generatedCss).toContain(
+        `--tb-wall-${name}-size: max(${step.least}px, calc(${step.units} * var(--tb-wall-unit)));`,
+      );
+    }
+    for (const [name, step] of Object.entries(wall.space)) {
+      expect(generatedCss).toContain(
+        `--tb-wall-${name}: max(${step.least}px, calc(${step.units} * var(--tb-wall-unit)));`,
+      );
+    }
   });
 });
 
