@@ -1,0 +1,9 @@
+# Only in a system that is being tried (box/image/try.sh), never in a box's image.
+#
+# What a tried system starts for (it is its default.target): everything a box starts by
+# itself, and then the start-up test.
+
+[Unit]
+Description=Tinbox start-up test, after everything a box starts
+Requires=multi-user.target tinbox-startup-test.service
+After=multi-user.target tinbox-startup-test.service

@@ -55,8 +55,9 @@ With `--journal` every clip that goes on air and every clip that leaves it is wr
 agent to report.
 
 On a box both run as services of systemd, on fixed folders, and the engine plays into the box's
-own sound server: see "The box as a system". Build that system and start it with its start-up
-test: `box/image/try.sh` (needs mkosi, `systemd-nspawn` and root; CI's job "Box" runs it).
+own sound server: see "The box as a system". Build that system as a disk and start a virtual
+machine from it, with its start-up test: `box/image/try.sh` (needs mkosi, QEMU with OVMF and
+root for mkosi; CI's job "Box" runs it).
 
 ## The engine
 
@@ -291,11 +292,10 @@ real folder and tokio's paused clock.
 
 ## The box as a system (`image/`)
 
-`image/mkosi.conf` is the box's system: Debian 13 with a sound server, built by mkosi.
-`image/mkosi.extra/` is what it is given on top, as the box sees it from its root: the two
-programs and the sound server as services of systemd. Today mkosi makes a tree of files, which
-is enough to start it as a container; a disk a box starts from by itself and system updates
-(RAUC) are to come.
+`image/mkosi.conf` is the box's system: Debian 13 with a kernel and a sound server, built by
+mkosi as a disk a machine starts from by itself. `image/mkosi.extra/` is what it is given on
+top, as the box sees it from its root: the two programs and the sound server as services of
+systemd, and what makes the disk (see "The disk" below). System updates (RAUC) are to come.
 
 - The programs are `/usr/lib/tinbox/tinbox-engine` and `tinbox-agent`. Everything they keep is
   under `/var/lib/tinbox`, on the box's data partition: `agent` (who the box is, its key, the
@@ -336,6 +336,42 @@ is enough to start it as a container; a disk a box starts from by itself and sys
 - `usr/bin/tinbox-enrol <https://...> [--replace]` is a person's one step at the box, as root:
   it asks for the code the web app shows, hands it to `tinbox-agent enrol` on its standard input
   (never on a command line) as the user `tinbox`, and starts the agent.
+- The disk (`usr/lib/repart.d`, from which mkosi makes it and which the box reads at every
+  start): `tinbox-esp` (what the firmware starts), `system-a` and `system-b` (a system each, 4
+  GiB, B empty until an update is written there), `tinbox-data` (the rest of the disk).
+  - The firmware starts GRUB, one file made by `mkosi.finalize.chroot` with every module in
+    it. `usr/lib/tinbox/esp/EFI/BOOT/grub.cfg` picks a system by the order in `grubenv` (A
+    first) and reads from that system's own partition how it is started
+    (`usr/lib/tinbox/boot/start.cfg`, with `vmlinuz` and `initrd.img` beside it, put there by
+    the build). What a system needs to be started comes and goes with the system, and the
+    first partition is never renewed. A partition with nothing to start is passed over; when
+    neither has anything, the machine starts again. GRUB never waits for a person. A new
+    GRUB command in either file needs its module in `mkosi.finalize.chroot`.
+  - The kernel and the initrd are not in `/boot`: systemd-repart leaves `/boot` out of a
+    system partition when the disk has a partition for the firmware.
+  - A system partition is mounted read-only and is the same on every box. So nothing can be
+    made in `/etc` at a start: a user (`sysusers.d`) and a unit that is to run (the preset)
+    are in the system because mkosi applies both while it builds. And `/var` is empty on a
+    new box: whatever must be there is made at every start (`tmpfiles.d`).
+  - `/var` is the data partition (`etc/fstab`): checked and mended before it is used, without
+    a question (`fsck.repair=yes`), read-only when the kernel finds it damaged in use (what
+    is on air stays on air). At every start `systemd-repart` gives it what the disk has
+    beyond its partitions and its file system grows after it, which is how the disk built
+    here fills a box's own.
+  - The box's name for itself (its machine id) is `/var/lib/tinbox/system/machine-id`.
+    systemd wants it before it mounts anything, so the initrd
+    (`usr/share/initramfs-tools/scripts/local-bottom/tinbox-machine-id`) reads it from the
+    data partition, makes it the first time, and lays it over the system's empty
+    `/etc/machine-id` as `/run/machine-id`. Nothing in that step stops a start: without it the
+    box has a name for that one time. With a name that changed at every start, each start
+    would begin a new log that nothing ever clears.
+  - The log is on the data partition and has an end
+    (`usr/lib/systemd/journald.conf.d/50-tinbox.conf`: 1 GiB or three months).
+  - What the kernel is told is in `start.cfg`, each word with its reason. `panic=30` is also
+    the initrd's: one that finds no system starts the machine again and opens no shell.
+  - `crates/agent/tests/disk.rs` holds these files to each other: the partitions and their
+    order, GRUB's entries against them, the kernel where `start.cfg` says, GRUB's modules
+    against the commands used, `/var`, where the name is kept, the log's end.
 - `crates/agent/tests/system.rs` holds these files to the two programs and to each other: each
   unit's command is read by the program's own parser (`parse_run`, `parse_keep`), the engine's
   output is `pw-cat` at the engine's own rate and finds the server where its socket listens,
@@ -345,15 +381,22 @@ is enough to start it as a container; a disk a box starts from by itself and sys
   the units too (`systemd-analyze verify`, and `security` with a ceiling on how exposed each may
   be); a machine without `systemd-analyze` skips those two, CI must have it.
 - `image/test/startup-test` is what only a started box can show, and it runs on the box itself:
-  the services come up under their rules, the engine's sound arrives at the sink (it records
-  what the sink is given), a killed engine is back within three seconds, a sound server that
-  hangs is started again with the engine, an orderly stop leaves nothing on air, nothing of
-  the system failed, the player's files are root's and root has no password. `image/try.sh`
-  builds the system with the two programs in it, starts it with `systemd-nspawn` with
-  `test/tinbox-startup-test.service` as its goal, and ends with what the test found; CI's job
-  "Box" does that for every change. The test and its unit are given to a system that is being
-  tried, never to a box (`system.rs` holds that too). A new rule for what a box does by itself
-  starts with a line there.
+  the disk is as told above (started as system A from a partition nothing can write to, the
+  data partition over the whole disk, a name of its own), the services come up under their
+  rules, the engine's sound arrives at the sink (it records what the sink is given), a killed
+  engine is back within three seconds, a sound server that hangs is started again with the
+  engine, an orderly stop leaves nothing on air, nothing of the system failed, the player's
+  files are root's and root has no password. `image/try.sh` builds the disk with the two
+  programs in it and starts a virtual machine (QEMU with UEFI firmware, an NVMe disk) from
+  it three times. The first start is from a disk a gibibyte larger than the one built, and
+  ends with the power cut while the engine is on air. The second runs the test again on
+  what the cut left, with what a box must still have then: its name, its log, what went on
+  air, a data partition that was mended. The third is from a copy with nothing on its
+  system partition, which must start again by itself. CI's job "Box" does that for every
+  change. The test is what a tried system starts for (`test/tinbox-startup-test.target` as
+  its `default.target`); it and its units are given to a system that is being tried, never
+  to a box (`system.rs` holds that too). A new rule for what a box does by itself starts
+  with a line there.
 - A line that closes a service in (`ProtectSystem`, `PrivateNetwork`, the system call filter) is
   only taken away with the reason written next to it. The sound server and its session are not
   kept from the machine's devices yet (`PrivateDevices`, `DeviceAllow`): that needs a real sound
@@ -363,11 +406,15 @@ is enough to start it as a container; a disk a box starts from by itself and sys
   they get, whatever the manual page of 1.4 says; PipeWire 1.0 and older took them as they were
   and do not know `--raw`. The start-up test finds a wrong command out: the sound server
   refuses the engine, and nothing arrives at the sink.
-- Not there yet: a disk image a machine starts from (partitions, kernel, boot loader, a root
-  that is read-only), the network, the clock (chrony) and the hardware watchdog, who logs in at
-  the console to run `tinbox-enrol`, WireGuard and SSH, the sound card by name with HDMI off and
-  real-time priority tried on it, RAUC, and the player in versioned folders that the agent
-  updates at a hard cut.
+- Not there yet: a disk for a real box (only the trial lays the two programs in), the network,
+  the clock (chrony) and the hardware watchdog, who logs in at the console to run
+  `tinbox-enrol`, WireGuard and SSH, the sound card by name with HDMI off and real-time
+  priority tried on it, RAUC (which writes the next system to `system-b`; GRUB counting the
+  tries of a new system comes with it, and so does starting system B at all, which nothing
+  tries yet), Secure Boot and a seal on the system partition (it is not checked for damage
+  when it is started), a start that cannot go on starting the machine again instead of
+  waiting at systemd's emergency prompt, the audio on a second disk, and the player in
+  versioned folders that the agent updates at a hard cut.
 
 ## The sound card
 

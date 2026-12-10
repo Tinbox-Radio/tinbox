@@ -1,0 +1,56 @@
+#!/bin/sh
+# Run by mkosi inside the system it has put together, as the last step before the disk is
+# made from it: what a system needs to be started from its own partition.
+set -eu
+# What is made here is root's to write and everybody's to read.
+umask 022
+
+# One kernel, under one name. The system partition keeps it beside start.cfg and not in
+# /boot: systemd-repart leaves /boot out of a system partition on a disk that has a
+# partition for the firmware, because on other systems that partition is mounted there.
+boot=/usr/lib/tinbox/boot
+version=""
+for modules in /usr/lib/modules/*; do
+    [ -d "$modules" ] || continue
+    [ -z "$version" ] || {
+        echo "more than one kernel in the system: $version and ${modules##*/}" >&2
+        exit 1
+    }
+    version=${modules##*/}
+done
+[ -n "$version" ] || {
+    echo "no kernel in the system (mkosi.conf.d names it)" >&2
+    exit 1
+}
+[ -e "/boot/vmlinuz-$version" ] || {
+    echo "the kernel $version has no /boot/vmlinuz-$version" >&2
+    exit 1
+}
+
+# The initrd, with the step that gives the box its name (/usr/share/initramfs-tools).
+update-initramfs -c -k "$version"
+[ -s "/boot/initrd.img-$version" ] || {
+    echo "no initrd was made for the kernel $version" >&2
+    exit 1
+}
+mv "/boot/vmlinuz-$version" "$boot/vmlinuz"
+mv "/boot/initrd.img-$version" "$boot/initrd.img"
+chmod 0644 "$boot/vmlinuz" "$boot/initrd.img"
+
+# GRUB as one file with everything in it that grub.cfg and start.cfg use: the disk's first
+# partition holds no folder of modules to load more from. It looks for grub.cfg and grubenv
+# where it lies itself (/EFI/BOOT on the partition it was started from).
+esp=/usr/lib/tinbox/esp/EFI/BOOT
+grub-mkimage --format x86_64-efi --output "$esp/BOOTX64.EFI" --prefix /EFI/BOOT \
+    part_gpt fat ext2 normal configfile linux loadenv regexp test echo sleep efi_gop reboot halt
+# What GRUB remembers from start to start: the order in which the two systems are tried.
+rm -f "$esp/grubenv"
+grub-editenv "$esp/grubenv" create
+grub-editenv "$esp/grubenv" set ORDER="A B"
+
+# What this system is made of, where it can be read on a running box (/var/lib/dpkg is
+# under the data partition there).
+dpkg-query --show --showformat '${Package} ${Version}\n' >/usr/lib/tinbox/packages
+printf 'kernel %s, initrd %s bytes, GRUB %s bytes, %s packages\n' "$version" \
+    "$(stat --format %s "$boot/initrd.img")" "$(stat --format %s "$esp/BOOTX64.EFI")" \
+    "$(wc -l </usr/lib/tinbox/packages)"
