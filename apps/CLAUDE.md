@@ -825,7 +825,8 @@
   fail answers the same 401, and any box id gets a challenge, so nothing says which boxes exist.
   Only the on-air box's reports become `play` rows (source `box`): every clip that sounded and
   is an item of the library, or a bulletin of one of the station's feeds (named by its edition;
-  the play is its feed's), with the `part` of the plan it was and its `ending`. An entry whose
+  the play is its feed's), with the `part` of the plan it was, its `ending` and the log entry
+  it was a clip of (`entry_id`, which the on-air quality report matches the plan by). An entry whose
   part and edition do not agree about being a bulletin is kept and is no play. A standby's
   are kept in `box_entry` and count for nothing. A play is made from an `as_run`
   entry, which comes when a clip has ended. An `on_air` entry comes when a clip starts and is
@@ -864,6 +865,25 @@
   starts and ends (`first`, `newest`). A day gives `MAX_DAY_PLAYS` at most and says `more`
   beyond that. It never says whose spot a spot is. It is the record, not the plan: what was
   planned and did not play is not in it.
+- On-air quality: `GET .../stations/:stationId/log/quality?from=&days=` (the same route file,
+  `services/air-quality.ts`), for anyone who sees the station: how the station sounded over 1
+  to 31 days (`QUALITY_DAYS`; a week that ends today without `from` and `days`). The rules are
+  `airQuality()` of `@tinbox/playout`; the service reads what they need and puts names to the
+  ids. Only the plays of the station's own box count (`source` `box`): what an importer
+  brought says nothing of how Tinbox played. The reply says what the log reaches over (`log`:
+  the box's first play to the end of its newest; `covered`: what of the days that is, and all
+  that is judged), the counts in all and `byDay` (`coveredMs`, `gaps` and `gapMs`,
+  `emergencies` and `emergencyMs`, `bulletins`, `stale`, `fallbacks`, `missing`, `starts`,
+  `late`, `notStarted`, `broken`), and the lists behind them, the newest 500 of each: `gaps`
+  (five seconds or more without a play; one that crosses midnight is one gap, counted where
+  it began, and may begin before the days and end after them), `emergencies` (stretches of
+  the emergency list), `bulletins` (stale, a fallback clip `instead`, or `missing`: planned
+  and neither it nor anything in its place was logged), `starts` (a fixed or soft start that
+  came late, `lateMs`, or not at all) and `broken` (a clip whose file broke on air). The plan
+  is held against the log only for hours the log reaches over from start to end; plays are
+  read from an hour before the days to an hour after, and the plan of the days as far as the
+  log has got. A report looks at `MAX_QUALITY_PLAYS` at most and says `more` when it stopped
+  there. It names no client.
 - Monitoring, for people: `.../stations/:stationId/monitoring` (`routes/monitoring.ts`,
   `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
   `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest

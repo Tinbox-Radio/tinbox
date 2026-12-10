@@ -663,6 +663,7 @@ export async function takeOutbox(
           feedId: feedId ?? null,
           part: entry.part,
           ending: entry.ending,
+          entryId: entry.entryId,
           startedAt,
           endedAt: new Date(startedAt.getTime() + entry.playedMs),
           source: "box",

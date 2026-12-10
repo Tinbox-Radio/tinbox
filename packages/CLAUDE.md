@@ -137,6 +137,11 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   A `play` is of a library item or of a feed's bulletin (`feed_id`), never both; what its box
   said of it is its `part` and `ending` (`PLAY_PARTS`, `PLAY_ENDINGS`: the contract's `AirPart`
   and `AirEnding`, which a test of the API holds them to), empty for a play an importer brought.
+  A box's play also keeps the entry of the day log it was a clip of (`entry_id`: a schedule
+  entry's id, or `<entry>:<part>` in a break; empty for the emergency list; no foreign key,
+  since the plan may change and what aired stays). `play_station_box_idx` is the station's
+  plays by time without what importers brought (`source = 'box'`), for whoever asks about the
+  box's own log.
   A feed that has been on air is kept by its plays, like an item: it is put away, not deleted.
 - Ads (`schema/ads.ts`): sectors, advertisers, spots (a library item made an advertiser's spot)
   and campaigns belong to the organisation; a campaign's rules and the placements (a spot in a
@@ -352,6 +357,17 @@ type; `testing.ts` has the builders the tests use.
   rules for an entry that is left out and for an hour after a hole. Its rules are listed at
   the top of the file; example tests in `on-air.test.ts`, invariants in
   `on-air.property.test.ts`.
+- `airQuality(input)` (`quality.ts`) is how a station sounded over a number of days, for the
+  on-air quality report: the box's plays (each with the entry it was a clip of) set against
+  the scheduled hours. It finds the gaps (five seconds or more between the furthest end the
+  log reached and the next start, `QUALITY_GAP_MS`; one gap however many days it crosses,
+  counted on the day it began, each day with its share of the time), the stretches of the
+  emergency list, bulletins that aired stale, a fallback clip in a bulletin's place and
+  planned bulletins that are missing, timed starts that came late (`LATE_FIXED_MS`, ten
+  seconds; `LATE_SOFT_MS`, five minutes) or not at all, and clips whose file broke on air.
+  Nothing is held against a station where its log does not reach, and the plan is judged only
+  for hours the log reaches over from start to end. Its rules are listed at the top of the
+  file; example tests in `quality.test.ts`, invariants in `quality.property.test.ts`.
 - `stableJson()` writes a value the same way every time (keys in order). A log's version goes up
   only when the hash of that text changes, so never put a time of making or anything random in
   a log.

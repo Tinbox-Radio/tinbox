@@ -182,6 +182,12 @@ export const play = pgTable(
     /** What the box said of it; both empty for a play an importer brought. */
     part: playPart("part"),
     ending: playEnding("ending"),
+    /**
+     * The entry of the day log it was a clip of, as the box named it: a schedule entry's id, or
+     * `<entry>:<part>` for a clip of a break. Empty for the emergency list, and for a play an
+     * importer brought. No foreign key: the plan may change, what aired stays.
+     */
+    entryId: text("entry_id"),
     startedAt: timestamptz("started_at").notNull(),
     endedAt: timestamptz("ended_at"),
     /** Who reported it: `box`, or the system an importer read, such as `caliope`. */
@@ -205,9 +211,14 @@ export const play = pgTable(
     }),
     index("play_station_item_idx").on(t.orgId, t.stationId, t.itemId, t.startedAt),
     index("play_station_started_idx").on(t.orgId, t.stationId, t.startedAt),
+    // What the station's own box logged, without the years an importer brought before it.
+    index("play_station_box_idx")
+      .on(t.orgId, t.stationId, t.startedAt)
+      .where(sql`${t.source} = 'box'`),
     check("play_ends_after_start", sql`${t.endedAt} >= ${t.startedAt}`),
     check("play_source_filled", sql`${t.source} <> ''`),
     check("play_item_or_feed", sql`${t.itemId} is null or ${t.feedId} is null`),
+    check("play_entry_only_with_part", sql`${t.entryId} is null or (${t.part} is not null and ${t.entryId} <> '')`),
     check(
       "play_bulletin_has_feed",
       sql`(${t.feedId} is not null) = coalesce(${t.part} in ('bulletin', 'stale_bulletin'), false)`,
