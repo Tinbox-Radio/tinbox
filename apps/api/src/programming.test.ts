@@ -374,6 +374,28 @@ describe("a station's programming", () => {
       const free = made(await at(main, programmer).send("POST", "/day-templates", { name: "Free", hours: noHours() }));
       expect((await at(main, programmer).send("DELETE", `/day-templates/${free}`)).status).toBe(204);
     });
+
+    test("a template that only days gone by still name is removed with them; a day to come keeps it", async () => {
+      const programming = at(main, programmer);
+      const holiday = made(await programming.send("POST", "/day-templates", { name: "Holiday", hours: noHours() }));
+      // Nobody is shown a special day that is over, so nobody could take it out first.
+      expect((await programming.send("PUT", "/special-days/2020-12-25", { templateId: holiday })).status).toBe(200);
+      expect((await programming.send("PUT", "/special-days/2099-12-25", { templateId: holiday })).status).toBe(200);
+      expect(await programming.send("DELETE", `/day-templates/${holiday}`)).toMatchObject({
+        status: 409,
+        body: { error: { code: "in_use" } },
+      });
+      // What was refused took nothing with it.
+      expect((await at(main, viewer).get("/special-days")).body).toEqual([
+        { day: "2020-12-25", templateId: holiday },
+        { day: "2099-12-25", templateId: holiday },
+      ]);
+
+      expect((await programming.send("DELETE", "/special-days/2099-12-25")).status).toBe(204);
+      expect((await programming.send("DELETE", `/day-templates/${holiday}`)).status).toBe(204);
+      expect((await at(main, viewer).get("/special-days")).body).toEqual([]);
+      expect((await at(main, viewer).send("DELETE", `/day-templates/${weekday}`)).status).toBe(403);
+    });
   });
 
   describe("rules", () => {

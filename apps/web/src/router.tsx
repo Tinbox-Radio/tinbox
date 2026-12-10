@@ -8,7 +8,7 @@ import { adsCampaignRoute, adsCampaignsRoute } from "./routes/ads-campaigns.tsx"
 import { adsProofRoute, adsReportsRoute } from "./routes/ads-reports.tsx";
 import { adsSetupRoute } from "./routes/ads-setup.tsx";
 import { adsBreaksRoute, adsRoute } from "./routes/ads.tsx";
-import { clocksListRoute, clocksNewRoute, clocksRoute, clocksWeekRoute } from "./routes/clocks.tsx";
+import { clocksListRoute, clocksNewRoute, clocksRoute } from "./routes/clocks.tsx";
 import { devicesRoute } from "./routes/devices.tsx";
 import { forgotPasswordRoute } from "./routes/forgot-password.tsx";
 import { inviteRoute } from "./routes/invite.tsx";
@@ -27,6 +27,7 @@ import { settingsBoxesRoute, settingsRoute } from "./routes/settings.tsx";
 import { signInRoute } from "./routes/sign-in.tsx";
 import { stationIndexRoute, stationRoute } from "./routes/station.tsx";
 import { stationsRoute } from "./routes/stations.tsx";
+import { clocksWeekRoute } from "./routes/week.tsx";
 
 /**
  * Every address of the app.

@@ -413,6 +413,14 @@ export function savingWords(clock: Pick<Clock, "id">, programme: Pick<Programme,
     : "No day of the week plays this clock, so no hour changes with it.";
 }
 
+/**
+ * Whether a change that shows when the form's thing is read again is somebody else's. While
+ * our own save is under way it is ours: the page reads the station again before the save is
+ * called done and the form closes.
+ */
+export const byAnother = (saving: "idle" | "pending" | "success" | "error"): boolean =>
+  saving === "idle" || saving === "error";
+
 /** What the button that saves says. */
 export const saveWords = (isNew: boolean, saving: boolean): string =>
   isNew ? (saving ? "Making the clock…" : "Make the clock") : saving ? "Saving…" : "Save";

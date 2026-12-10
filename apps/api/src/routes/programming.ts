@@ -291,8 +291,9 @@ export const programmingRoutes = (deps: AppDeps) =>
     })
     .delete("/day-templates/:templateId", async (c) => {
       const templateId = idParam(c, "templateId", "dayTemplate");
+      const today = wallTime(deps.now().getTime(), c.get("station").timezone).day;
       await change(deps, c, "day_template.delete", async (tx, orgId, stationId) => {
-        const before = await deleteDayTemplate(tx, orgId, stationId, templateId);
+        const before = await deleteDayTemplate(tx, orgId, stationId, templateId, today);
         return before && { entityId: templateId, before, value: null };
       });
       return c.body(null, 204);

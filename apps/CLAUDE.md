@@ -96,7 +96,7 @@
   is asked for (`cuesAsked`: `keep`). The form judges the item as it was when it opened.
   Cue points that lie past the end of the file say so in the Cue points panel
   (`cuesPastFileWords` of `library-words.ts`).
-- What a station sounds like (`src/routes/clocks.tsx`, `src/routes/rules.tsx`):
+- What a station sounds like (`src/routes/clocks.tsx`, `src/routes/week.tsx`, `src/routes/rules.tsx`):
   `.../clocks?clock=` lists the station's clocks and shows one place by place,
   `.../clocks/week` which clock plays in which hour of the week, the days a week is made of
   and the special days, `.../rules` what the rotation goes by; all three for anyone who sees
@@ -132,6 +132,30 @@
   until it answers the slot stays out of the sketch, so it never reads as a slot with
   nothing to pick. After a save everything of the station is asked again
   (`useProgrammeChanged`).
+- Changing the week (`src/routes/week-form.tsx`, `src/lib/week-form-words.ts`), on the Week
+  page for who holds `programming.edit` at the station; nobody else is shown a button. One
+  thing is open at a time (`Open` of `week.tsx`), inside the panel of what it changes: the
+  week's form above its table, a day's form in place of the days' table, a special day's
+  form and every question above their table. A day is typed as the page reads it, as
+  stretches: from an hour until the next stretch starts, one clock (`TypedDay`; the API
+  takes the clock of each of the 24 hours, `hoursOf`). The list is always in the order of the
+  day: a stretch whose start is chosen moves to its place and keeps the keyboard, an hour
+  another stretch starts at is not offered (`startsFor`), the first stretch starts at
+  midnight, and "Add a stretch" starts one at the first free hour after the last
+  (`withStretch`). A clock that is put away is offered only where a stretch has it
+  (`clockChoices`). Hours without a clock are allowed and said (`openHours`). The week is a
+  choice of day per weekday (`TypedWeek`), held by the page so that the table shows the week
+  as the form has it before anything is saved. A special day is a date from the station's
+  today on (`specialProblems`; the browser's own date field) and the day it plays; under the
+  date stands what it plays as things stand, and that it is special already
+  (`specialDateHint`, `specialChoiceHint`). A day is removed only while neither the week nor
+  a special day to come names it (`isDayFree`; there is no putting a day away), a special
+  day is taken out; both after being asked. Every form says beside its button what saving
+  does to the hours (`daySavingWords`, `WEEK_SAVING`, `SPECIAL_SAVING`: hours that are
+  planned keep their plan), sends nothing when it says what is saved already, and warns when
+  somebody else changed its thing since it opened; a change that shows while our own save is
+  under way is ours (`byAnother`: TanStack Query calls a mutation done only after
+  `onSuccess`, which reads the station again).
 - A station's ad breaks (`src/routes/ads.tsx`, `.../ads?day=&hour=&nr=`): a day as a grid, a
   row per hour and a column per break an hour can have, and one break spot by spot; for
   anyone who sees the station, reading only (placing and moving spots comes next). The address names the day like the schedule's (`DayBar` of
@@ -433,6 +457,10 @@
   such pool, for a set of categories no clock names yet: the form that makes a clock asks it,
   so that a new slot is sketched as the generator would fill it. One to twenty categories,
   each once; a category that does not exist counts nothing.
+- A day template is removed only when nothing plays it: the week or a special day from the
+  station's today on still naming it answers 409 `in_use`. The special days that are over go
+  with it (`deleteDayTemplate`): `programme` does not list them, so nobody could take them
+  out first.
 - The schedule service (`services/schedule.ts`) loads the library, clocks and history, calls
   `generate()` from `@tinbox/scheduler` and stores the hours. It never changes an hour that has
   started, takes one change at a time per station (advisory lock), keeps locked entries when an

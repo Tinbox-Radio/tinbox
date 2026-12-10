@@ -30,18 +30,10 @@ import {
   clockParts,
   clockRows,
   clockStats,
-  hoursWithoutClock,
   pastTheHour,
   playsWords,
   rowLengthWords,
-  runWords,
-  specialDayRows,
-  templateUseWords,
-  templateWords,
-  weekDays,
-  weekTable,
   type ClockRow,
-  type Run,
 } from "../lib/clock-words.ts";
 import { markOf } from "../lib/on-air-words.ts";
 import { counted, errorWords } from "../lib/words.ts";
@@ -57,7 +49,7 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *
  *   .../clocks?clock=    the station's clocks, and one of them place by place, laid out in the hour
  *   .../clocks/new       a new clock, for who may change the programming
- *   .../clocks/week      which clock plays in which hour of the week, the days and the special days
+ *   .../clocks/week      which clock plays in which hour of the week, the days and the special days (`week.tsx`)
  *
  * A clock is a recipe: its slots have no songs yet. The screen lays it out as the generator
  * would, with the usual length of what each slot picks from (`clockRows`). Everyone who sees
@@ -80,12 +72,6 @@ export const clocksListRoute = createRoute({
   component: ClocksScreen,
 });
 
-export const clocksWeekRoute = createRoute({
-  getParentRoute: () => clocksRoute,
-  path: "week",
-  component: WeekScreen,
-});
-
 /** A clock is named in the address by `?clock=`, so "new" is nobody's name. */
 export const clocksNewRoute = createRoute({
   getParentRoute: () => clocksRoute,
@@ -93,15 +79,15 @@ export const clocksNewRoute = createRoute({
   component: NewClockScreen,
 });
 
-const CLOCKS = "/o/$org/s/$station/clocks";
+export const CLOCKS = "/o/$org/s/$station/clocks";
 const WEEK = "/o/$org/s/$station/clocks/week";
-const NEW_CLOCK = "/o/$org/s/$station/clocks/new";
+export const NEW_CLOCK = "/o/$org/s/$station/clocks/new";
 
 /** The Clocks tab is the page that shows whichever clock is open, and not on the week's page. */
 const ANY_CLOCK = { exact: true, includeSearch: false } as const;
 
 /** The two pages, side by side. */
-function Pages({ programme }: { programme: Programme | undefined }) {
+export function Pages({ programme }: { programme: Programme | undefined }) {
   const params = stationRoute.useParams();
   return (
     <Tabs aria-label="Clocks and the week">
@@ -121,7 +107,7 @@ function Pages({ programme }: { programme: Programme | undefined }) {
 }
 
 /** What shows while the programme is on its way, or when it did not come. */
-function Reading({
+export function Reading({
   asked,
   children,
 }: {
@@ -468,198 +454,5 @@ function NewClockScreen() {
         </Panel>
       )}
     </StationScreen>
-  );
-}
-
-// ---------- The week ----------
-
-function WeekScreen() {
-  const api = useApi();
-  const home = useOrgHome();
-  const station = useStation();
-  const params = stationRoute.useParams();
-  const asked = useQuery({ ...programmeQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null });
-  if (station === null) return <NotFound />;
-  const all = (
-    <Link to={CLOCKS} params={params}>
-      Clocks
-    </Link>
-  );
-  return (
-    <StationScreen station={station} steps={[all, "Week"]}>
-      <Pages programme={asked.data} />
-      <Reading asked={asked}>
-        {(programme) =>
-          programme.dayTemplates.length === 0 ? (
-            <Panel>
-              <EmptyState title="No day is set up yet">
-                A day says which clock plays in each of its hours, and the week says which day plays on Monday to
-                Sunday. Both come in with the import from the system the station ran on.
-              </EmptyState>
-            </Panel>
-          ) : (
-            <>
-              <Timetable programme={programme} />
-              <Days programme={programme} />
-              <SpecialDays programme={programme} />
-            </>
-          )
-        }
-      </Reading>
-    </StationScreen>
-  );
-}
-
-const twoDigits = (hour: number): string => String(hour).padStart(2, "0");
-
-/** Monday to Sunday beside each other, the hours of the day below each other. */
-function Timetable({ programme }: { programme: Programme }) {
-  const days = weekDays(programme);
-  const open = hoursWithoutClock(programme);
-  return (
-    <>
-      {open > 0 && (
-        <Alert
-          tone="warning"
-          quiet
-          title={`${counted(open, "hour", "hours")} of the week ${open === 1 ? "has" : "have"} no clock`}
-        >
-          Nothing is planned in an hour without a clock: the box plays its emergency list then.
-        </Alert>
-      )}
-      <Panel title="The week" padded={false} className="min-w-0" aria-label="The week">
-        <div className="overflow-x-auto">
-          <Table aria-label="Which clock plays in which hour of the week" className="min-w-180">
-            <thead>
-              <tr>
-                <HeadCell>Hour</HeadCell>
-                {days.map((day) => (
-                  <HeadCell key={day.name} className="border-l border-line">
-                    <span className="flex flex-col py-2">
-                      <span className="text-text">
-                        <span className="sm:hidden">{day.short}</span>
-                        <span className="max-sm:hidden">{day.name}</span>
-                      </span>
-                      <span className="font-normal">{day.template?.name ?? "No day"}</span>
-                    </span>
-                  </HeadCell>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {weekTable(days).map((row) => (
-                <Row key={row.hour}>
-                  <Cell>
-                    <Mono className="text-text-muted">{twoDigits(row.hour)}:00</Mono>
-                  </Cell>
-                  {row.cells.map((cell) => (
-                    <Cell
-                      key={cell.weekday}
-                      rowSpan={cell.hours}
-                      // A run that reaches midnight ends on the table's last line, which has no rule under it.
-                      className={`border-l border-line align-top ${row.hour + cell.hours === 24 ? "border-b-0" : ""}`}
-                    >
-                      <RunCell run={cell.run} programme={programme} />
-                    </Cell>
-                  ))}
-                </Row>
-              ))}
-            </tbody>
-          </Table>
-        </div>
-      </Panel>
-    </>
-  );
-}
-
-/** What one stretch of a day plays: the clock, as a link to it, and the hours it covers. */
-function RunCell({ run, programme }: { run: Run | null; programme: Programme }) {
-  const params = stationRoute.useParams();
-  if (run === null) return <span className="flex py-2 text-text-muted">No day is set</span>;
-  const clock = run.clockId === null ? undefined : programme.clocks.find((one) => one.id === run.clockId);
-  return (
-    <span className="flex flex-col py-2">
-      {run.clockId === null ? (
-        <span className="text-text-secondary">No clock</span>
-      ) : clock === undefined ? (
-        <span className="text-text-secondary">A clock that is gone</span>
-      ) : (
-        <Link to={CLOCKS} params={params} search={{ clock: clock.id }}>
-          {clock.name}
-        </Link>
-      )}
-      <Mono className="text-label text-text-muted">{runWords(run)}</Mono>
-    </span>
-  );
-}
-
-/** Every day template: when it plays and what its hours hold. */
-function Days({ programme }: { programme: Programme }) {
-  return (
-    <Panel
-      title="Days"
-      actions={<Mono className="text-text-muted">{programme.dayTemplates.length}</Mono>}
-      padded={false}
-      className="min-w-0"
-      aria-label="Days"
-    >
-      <div className="overflow-x-auto">
-        <Table aria-label="The days a week is made of">
-          <thead>
-            <tr>
-              <HeadCell>Day</HeadCell>
-              <HeadCell>Plays on</HeadCell>
-              <HeadCell>Its hours</HeadCell>
-            </tr>
-          </thead>
-          <tbody>
-            {programme.dayTemplates.map((template) => {
-              const use = templateUseWords(template.id, programme);
-              return (
-                <Row key={template.id} state={use === "Not in use" ? "past" : undefined}>
-                  <Cell>{template.name}</Cell>
-                  <Cell>{use}</Cell>
-                  <Cell>
-                    <span className="flex py-2 text-text-secondary">{templateWords(template, programme.clocks)}</span>
-                  </Cell>
-                </Row>
-              );
-            })}
-          </tbody>
-        </Table>
-      </div>
-    </Panel>
-  );
-}
-
-/** The days to come that play another day than their weekday's. */
-function SpecialDays({ programme }: { programme: Programme }) {
-  const rows = specialDayRows(programme);
-  if (rows.length === 0) return null;
-  return (
-    <Panel
-      title="Special days"
-      actions={<Mono className="text-text-muted">{rows.length}</Mono>}
-      padded={false}
-      className="min-w-0"
-      aria-label="Special days"
-    >
-      <Table aria-label="Days that play another day than their weekday's">
-        <thead>
-          <tr>
-            <HeadCell>Date</HeadCell>
-            <HeadCell>Plays the day</HeadCell>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <Row key={row.day}>
-              <Cell>{row.words}</Cell>
-              <Cell>{row.template}</Cell>
-            </Row>
-          ))}
-        </tbody>
-      </Table>
-    </Panel>
   );
 }

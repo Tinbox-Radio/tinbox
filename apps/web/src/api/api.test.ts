@@ -30,7 +30,18 @@ import {
 import { readOnAir } from "./on-air.ts";
 import { readOrg } from "./orgs.ts";
 import { changeMember, invite, readInvitations, readMembers, removeMember, takeBackInvitation } from "./people.ts";
-import { makeClock, readPool, readProgramme, saveClock } from "./programme.ts";
+import {
+  makeClock,
+  makeDay,
+  readPool,
+  readProgramme,
+  removeDay,
+  removeSpecialDay,
+  saveClock,
+  saveDay,
+  saveSpecialDay,
+  saveWeek,
+} from "./programme.ts";
 import { generateDay, readScheduleDay, regenerateHour } from "./schedule.ts";
 import {
   breakColumns,
@@ -130,6 +141,7 @@ import {
   clockRows,
   clockStats,
   fillsWords,
+  hoursAWeek,
   hoursWithoutClock,
   pastTheHour,
   playsWords,
@@ -184,6 +196,29 @@ import {
 } from "../lib/schedule-words.ts";
 import { addressProblem, streamChange, streamsWords, unheardWords } from "../lib/stream-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamWords } from "../lib/system-words.ts";
+import {
+  blankDay,
+  clockChoices,
+  dayBodyOf,
+  dayProblems,
+  daySavingWords,
+  isDayChanged,
+  isDayFree,
+  isWeekChanged,
+  removeDayWords,
+  removeSpecialWords,
+  specialChoiceHint,
+  specialDateHint,
+  specialOf,
+  specialProblems,
+  typedDayOf,
+  typedWeekOf,
+  weekBodyOf,
+  whoPlaysWords,
+  withStretch,
+  withStretchChange,
+  withWeekday,
+} from "../lib/week-form-words.ts";
 import { errorWords, issueWords } from "../lib/words.ts";
 import {
   asksForCues,
@@ -1356,6 +1391,139 @@ describe("the web app and the API", () => {
     // Nothing else moved: the clocks in use are the two there were.
     const last = await readProgramme(...at);
     expect(last.clocks.filter((clock) => !clock.archived).map((clock) => clock.name)).toEqual(["Daytime", "Night"]);
+  });
+
+  test("a day made, changed and removed, the week said anew, and a special day added, changed and taken out, by who programmes the station", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    programme ??= await addProgramme(app, scene);
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const owner = browser(app, scene.owner).api;
+    const at = [owner, scene.orgId, dune.id] as const;
+    const theirs = [viewer, scene.orgId, dune.id] as const;
+    const today = todayAt(app.now(), dune.timezone);
+
+    const before = await readProgramme(...at);
+    const night = before.clocks.find((clock) => clock.name === "Night");
+    const daytime = before.clocks.find((clock) => clock.name === "Daytime");
+    const weekday = before.dayTemplates.find((template) => template.name === "Weekday");
+    const weekend = before.dayTemplates.find((template) => template.name === "Weekend");
+    if (!night || !daytime || !weekday || !weekend) throw new Error("the station has two clocks and two days");
+    // The clocks that are put away are not offered to a day.
+    expect(clockChoices(before.clocks, "").map((choice) => choice.name)).toEqual(["Daytime", "Night"]);
+
+    // A new day in its form: the night until nine, the day after it.
+    let typed = withStretch({ ...blankDay(), name: " Holiday " });
+    const [first, second] = typed.stretches;
+    if (first === undefined || second === undefined) throw new Error("the form has two stretches");
+    typed = withStretchChange(typed, first.key, { clockId: night.id });
+    typed = withStretchChange(typed, second.key, { from: 9, clockId: daytime.id });
+    expect(dayProblems(typed)).toEqual({});
+    expect((await failure(makeDay(...theirs, dayBodyOf(typed)))).status).toBe(403);
+    const made = await makeDay(...at, dayBodyOf(typed));
+    expect(made.name).toBe("Holiday");
+    expect(templateWords(made, before.clocks)).toBe("Night 00 to 09 · Daytime 09 to 24");
+    // What the API answers reads as the form that made it.
+    expect(typedDayOf(made).stretches.map((stretch) => [stretch.from, stretch.clockId])).toEqual([
+      [0, night.id],
+      [9, daytime.id],
+    ]);
+    expect(isDayChanged(made, typedDayOf(made))).toBe(false);
+
+    // A name another day has is the API's to say, at the name; so is a clock that is not the station's.
+    const taken = await failure(makeDay(...at, { ...dayBodyOf(typed), name: "weekend" }));
+    expect([taken.status, nameRefused(taken)]).toEqual([409, "This name is in use already at this station."]);
+    const stray = await failure(
+      makeDay(...at, { name: "Elsewhere", hours: made.hours.map(() => "clk_00000000000000000000000000") }),
+    );
+    expect(issueWords(stray, "")).toBe("Names something that does not exist at this station.");
+
+    // Nothing plays it yet, so nothing changes with it and it could be removed.
+    let now = await readProgramme(...at);
+    expect(now.dayTemplates.map((template) => template.name)).toEqual(["Holiday", "Weekday", "Weekend"]);
+    expect(isDayFree(made.id, now)).toBe(true);
+    expect(daySavingWords(made, now)).toBe(
+      "Neither the week nor a special day names this day, so no hour changes with it.",
+    );
+
+    // The week said anew: Sunday plays it.
+    const week = withWeekday(typedWeekOf(now.week), 6, made.id);
+    expect(isWeekChanged(now.week, typedWeekOf(now.week))).toBe(false);
+    expect(isWeekChanged(now.week, week)).toBe(true);
+    expect((await failure(saveWeek(...theirs, weekBodyOf(week)))).status).toBe(403);
+    expect(await saveWeek(...at, weekBodyOf(week))).toEqual(weekBodyOf(week));
+    now = await readProgramme(...at);
+    expect(templateUseWords(made.id, now)).toBe("Sunday");
+    expect(whoPlaysWords(made.id, now)).toBe("Sunday plays this day.");
+    expect([hoursAWeek(daytime.id, now), hoursAWeek(night.id, now)]).toEqual([147, 21]);
+    // A day the week plays is not removed: the page does not offer it, and the API refuses.
+    expect(isDayFree(made.id, now)).toBe(false);
+    const held = await failure(removeDay(...at, made.id));
+    expect([held.status, held.code]).toEqual([409, "in_use"]);
+
+    // The day changed: daytime from eight.
+    const later = withStretchChange(typedDayOf(made), typedDayOf(made).stretches[1]?.key ?? "", { from: 8 });
+    expect(isDayChanged(made, later)).toBe(true);
+    const saved = await saveDay(...at, made.id, dayBodyOf(later));
+    expect(templateWords(saved, now.clocks)).toBe("Night 00 to 08 · Daytime 08 to 24");
+    expect((await failure(saveDay(...theirs, made.id, dayBodyOf(later)))).status).toBe(403);
+    expect((await failure(saveDay(...at, "dtp_00000000000000000000000000", dayBodyOf(later)))).status).toBe(404);
+
+    // A special day: what the date plays as things stand is said while it is chosen.
+    const wednesday = dayFrom(today, 2);
+    const friday = dayFrom(today, 11);
+    expect(specialDateHint(wednesday, now)).toBe('A Wednesday, which plays "Weekday" in the week.');
+    expect(specialChoiceHint({ day: wednesday, templateId: weekday.id }, now)).toBe(
+      "That is what a Wednesday plays anyway.",
+    );
+    expect(specialDateHint(friday, now)).toBe('A special day already, playing "Weekend": saving changes it.');
+    expect(specialProblems({ day: dayFrom(today, -1), templateId: made.id }, today)).toEqual({
+      day: "That day is over.",
+    });
+    expect(specialProblems({ day: wednesday, templateId: made.id }, today)).toEqual({});
+    const special = specialOf({ day: wednesday, templateId: made.id });
+    if (special === null) throw new Error("the special day is complete");
+    expect((await failure(saveSpecialDay(...theirs, special))).status).toBe(403);
+    expect(await saveSpecialDay(...at, special)).toEqual(special);
+    now = await readProgramme(...at);
+    expect(specialDayRows(now).map((row) => [row.day, row.template])).toEqual([
+      [wednesday, "Holiday"],
+      [friday, "Weekend"],
+    ]);
+    expect(whoPlaysWords(made.id, now)).toBe("Sunday plays this day, and so does 1 special day.");
+
+    // It plays another day after all; a day that does not exist is the API's to refuse.
+    const other = { day: wednesday, templateId: weekend.id };
+    expect(await saveSpecialDay(...at, other)).toEqual(other);
+    const nothing = await failure(saveSpecialDay(...at, { ...other, templateId: "dtp_00000000000000000000000000" }));
+    expect(issueWords(nothing, "")).toBe("Names something that does not exist at this station.");
+    // Taken out after being asked: the date plays its weekday's day again.
+    expect(removeSpecialWords(other, now)).toMatchObject({
+      question: `Take ${dayWords(wednesday)} out of the special days?`,
+      said: 'It plays "Weekday" again, as every Wednesday. Hours that are planned already keep their plan.',
+    });
+    expect((await failure(removeSpecialDay(...theirs, wednesday))).status).toBe(403);
+    await removeSpecialDay(...at, wednesday);
+    expect((await failure(removeSpecialDay(...at, wednesday))).status).toBe(404);
+
+    // The week as it was. A special day that is over is not shown, so it does not hold the day: it goes with it.
+    await saveSpecialDay(...at, { day: dayFrom(today, -7), templateId: made.id });
+    expect(await saveWeek(...at, before.week)).toEqual(before.week);
+    now = await readProgramme(...at);
+    expect(now.specialDays).toEqual(before.specialDays);
+    expect(isDayFree(made.id, now)).toBe(true);
+    expect(removeDayWords(made).question).toBe('Remove "Holiday"?');
+    expect((await failure(removeDay(...theirs, made.id))).status).toBe(403);
+    await removeDay(...at, made.id);
+    expect((await failure(removeDay(...at, made.id))).status).toBe(404);
+
+    // Everything is as it was.
+    const last = await readProgramme(...at);
+    expect(last.dayTemplates).toEqual(before.dayTemplates);
+    expect(last.week).toEqual(before.week);
+    expect(last.specialDays).toEqual(before.specialDays);
+    expect([hoursAWeek(daytime.id, last), hoursAWeek(night.id, last)]).toEqual([144, 24]);
   });
 
   test("what a station plays now: nothing without a plan or a box, then an hour as its box tells it", async () => {
