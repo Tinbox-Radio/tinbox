@@ -4,3 +4,11 @@ enable tinbox-sound.service
 enable tinbox-sound-session.service
 enable tinbox-engine.service
 enable tinbox-agent.service
+
+# What Debian starts for a system that renews itself package by package. A box is renewed
+# as a whole, and its system partition is never written to.
+disable apt-daily.timer
+disable apt-daily-upgrade.timer
+disable dpkg-db-backup.timer
+disable e2scrub_all.timer
+disable e2scrub_reap.service

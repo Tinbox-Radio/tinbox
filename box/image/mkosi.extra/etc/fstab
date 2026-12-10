@@ -1,0 +1,8 @@
+# The system's own partition is not named here: it is whichever GRUB chose (system-a or
+# system-b), read-only as the kernel was told, and nothing changes that.
+#
+# /var is the data partition. Checked and mended before it is used (the 2; the kernel's
+# fsck.repair=yes says to mend without asking), grown to its partition's size when a
+# larger disk was taken into use. When the kernel finds it damaged while it is in use, it
+# goes read-only: what is on air stays on air.
+PARTLABEL=tinbox-data  /var  ext4  rw,nosuid,nodev,noatime,errors=remount-ro,x-systemd.growfs  0  2

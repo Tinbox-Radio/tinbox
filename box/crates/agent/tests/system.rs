@@ -286,9 +286,10 @@ fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
     }
     // Who the box is, with its key: the player's alone.
     assert_eq!(made(&folders.data)[2..5], ["0700", USER, USER]);
-    // Nothing is made that no program uses: these five, and where the sound server's
-    // socket is (`the_engine_finds_the_sound_server_where_it_listens`).
-    assert_eq!(folders_made.len(), 6);
+    // Nothing is made that no program uses: these five, where the sound server's socket
+    // is (`the_engine_finds_the_sound_server_where_it_listens`), and where the box's name
+    // for itself is kept (`tests/disk.rs`), which is root's and not the player's.
+    assert_eq!(folders_made.len(), 7);
 }
 
 #[test]
@@ -555,10 +556,12 @@ fn the_image_brings_what_the_services_run_and_nothing_of_its_own_trial() {
             "{needed} is not among {packages:?}"
         );
     }
-    // The start-up test and its unit are given to a system that is being tried
-    // (`box/image/try.sh`), never to a box.
+    // The start-up test, its units, and the test as what the system starts for are given
+    // to a system that is being tried (`box/image/try.sh`), never to a box.
     assert!(!in_tree("usr/lib/tinbox-test").exists());
     assert!(!in_tree("usr/lib/systemd/system/tinbox-startup-test.service").exists());
+    assert!(!in_tree("usr/lib/systemd/system/tinbox-startup-test.target").exists());
+    assert!(!in_tree("etc/systemd/system/default.target").exists());
 }
 
 fn copy_tree(from: &Path, to: &Path) {

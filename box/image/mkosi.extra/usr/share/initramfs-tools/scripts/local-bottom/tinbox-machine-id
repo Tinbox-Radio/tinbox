@@ -1,0 +1,85 @@
+#!/bin/sh
+# The box's name for itself (its machine id) is kept on the data partition, because the
+# system partition is the same on every box and is never written to. systemd wants the
+# name before it mounts anything, so the initrd fetches it: once the system partition is
+# mounted and before systemd is started, the name is read from the data partition (made
+# there the first time), put in /run/machine-id and laid over the system's empty
+# /etc/machine-id. That is how systemd itself gives a name to a system it cannot write to,
+# except that this one is the same after every start: the log stays one log, and the
+# network sees one machine.
+#
+# Nothing here stops a start. Without a data partition the system starts with a name for
+# this one time, and says so.
+
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in
+prereqs)
+    prereqs
+    exit 0
+    ;;
+esac
+
+# shellcheck disable=SC1091  # the initrd's own functions, there when this runs
+. /scripts/functions
+
+# rootmnt is the initrd's: where the system partition is mounted.
+# shellcheck disable=SC2154
+target="${rootmnt}/etc/machine-id"
+data=/dev/disk/by-partlabel/tinbox-data
+at=/run/tinbox-data
+kept="$at/lib/tinbox/system/machine-id"
+
+# Thirty-two hexadecimal digits, as systemd writes it.
+is_id() {
+    [ "${#1}" -eq 32 ] || return 1
+    case "$1" in
+    *[!0-9a-f]*) return 1 ;;
+    esac
+    return 0
+}
+
+# The data partition is on the disk the system partition was found on: a moment at most.
+waited=0
+while [ ! -e "$data" ] && [ "$waited" -lt 10 ]; do
+    sleep 1
+    waited=$((waited + 1))
+done
+
+id=""
+mkdir -p "$at"
+if [ -e "$data" ] && mount -t ext4 -o rw,nosuid,nodev,noexec,noatime "$data" "$at"; then
+    if [ -r "$kept" ]; then
+        read -r id <"$kept" || true
+    fi
+    if ! is_id "$id"; then
+        id=""
+        # The kernel's random UUID without its dashes.
+        if IFS=- read -r a b c d e </proc/sys/kernel/random/uuid; then
+            id="$a$b$c$d$e"
+        fi
+        if is_id "$id"; then
+            # Whole, under another name, then moved into place.
+            mkdir -p "${kept%/*}"
+            if echo "$id" >"$kept.new" && sync && mv "$kept.new" "$kept" && sync; then
+                log_success_msg "tinbox: this box has a name of its own from now on"
+            else
+                log_warning_msg "tinbox: the box's name could not be kept on the data partition"
+            fi
+        else
+            id=""
+        fi
+    fi
+    umount "$at" || true
+else
+    log_warning_msg "tinbox: no data partition to read the box's name from"
+fi
+
+if is_id "$id" && [ -e "$target" ]; then
+    echo "$id" >/run/machine-id
+    mount -o bind /run/machine-id "$target" || log_warning_msg "tinbox: the box's name could not be given to the system"
+else
+    log_warning_msg "tinbox: the system starts with a name for this one time"
+fi
+
+exit 0

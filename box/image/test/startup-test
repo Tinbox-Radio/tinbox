@@ -5,12 +5,21 @@
 # started (tinbox-startup-test.service). It says each thing it looks at on a line of its
 # own and ends with 0 only when all of them held. The audio it plays is tone.flac beside
 # it: two seconds, with 1.6 s of tone in the middle.
+#
+# It is run twice on the same disk (box/image/try.sh). The first time it ends by saying
+# that the power may be cut and waits for exactly that, with everything running. The
+# second time it finds what it left on the data partition and also looks at what a box
+# must still have after a power cut.
 
 set -u
 
 here=$(dirname "$0")
 failed=0
 looked=0
+# What the first start leaves for the second, on the data partition: the box's name and
+# how many lines the engine had written down.
+left=/var/lib/tinbox-test/first-start
+sha=$(printf 'a%.0s' $(seq 64))
 
 ok() {
     printf 'ok    %s\n' "$1"
@@ -20,6 +29,14 @@ bad() {
     printf 'FAIL  %s\n' "$1"
     failed=$((failed + 1))
     looked=$((looked + 1))
+}
+# What the trial outside waits for is said twice: like everything else here, and through
+# the kernel's own log, which is on the machine's console at once. The journal can still
+# hold the test's last lines when the machine goes off, and then the console never has them.
+# Said as urgent (<2>): a system may keep what is less than an error off its console.
+last_word() {
+    printf '%s\n' "$1"
+    printf '<2>tinbox-startup-test: %s\n' "$1" >/dev/kmsg
 }
 # held <what it means> <command...>: the command must succeed.
 held() {
@@ -60,6 +77,49 @@ runs_after() { is tinbox-engine.service NRestarts "$1" && is tinbox-engine.servi
 agent_waits() { is tinbox-agent.service ActiveState inactive && is tinbox-agent.service ConditionResult no; }
 another_server() { ! is tinbox-sound.service MainPID "$1" && is tinbox-sound.service ActiveState active; }
 # Root's password is one that no typed password matches ("*" or locked with "!").
+# A partition by the name it has on the disk, and numbers of it in bytes.
+part() { printf '/dev/disk/by-partlabel/%s' "$1"; }
+bytes_of() { lsblk --bytes --nodeps --noheadings --output SIZE "$1" 2>/dev/null | tr -d ' '; }
+# What is mounted at a place: the name of its partition, and whether it is read-only.
+mounted_from() { [ "$(findmnt --noheadings --output PARTLABEL --target "$1" 2>/dev/null)" = "$2" ]; }
+read_only() { findmnt --noheadings --output OPTIONS --mountpoint "$1" 2>/dev/null | tr ',' '\n' | grep -qx ro; }
+cannot_write() { ! touch "$1/.tinbox-startup-test" 2>/dev/null; }
+# The disk has no room left after its last partition (but for the table at its end and
+# what rounding to a mebibyte leaves), and the file system fills its partition.
+data_fills_the_disk() {
+    name=$(basename "$(readlink -f "$(part tinbox-data)")")
+    disk=$(basename "$(readlink -f "/sys/class/block/$name/..")")
+    after=$(($(cat "/sys/class/block/$disk/size") - $(cat "/sys/class/block/$name/start") - $(cat "/sys/class/block/$name/size")))
+    [ "$after" -ge 0 ] && [ "$after" -lt 4096 ]
+}
+data_fills_its_partition() {
+    fs=$(findmnt --bytes --noheadings --output SIZE --target /var | tr -d ' ')
+    [ "$fs" -gt $(($(bytes_of "$(part tinbox-data)") * 9 / 10)) ]
+}
+# The box's name for itself: thirty-two hexadecimal digits, the same as the one kept on
+# the data partition, and laid over the system's empty one.
+has_a_kept_name() {
+    name=$(cat /etc/machine-id) && [ "${#name}" = 32 ] &&
+        [ "$name" = "$(cat /var/lib/tinbox/system/machine-id)" ] && mountpoint --quiet /etc/machine-id
+}
+own_kernel() { [ -s /usr/lib/tinbox/boot/vmlinuz ] && [ -d "/usr/lib/modules/$(uname -r)/kernel" ]; }
+started_as_a() { mounted_from / system-a && grep -qw rauc.slot=A /proc/cmdline; }
+written_down() { cat /var/lib/tinbox/journal/* 2>/dev/null | wc -l; }
+# The kernel mended the data partition's file system when it was first mounted in this start.
+mended() { journalctl --dmesg --boot --no-pager --output cat | grep -q 'EXT4-fs (.*): recovery complete'; }
+logged_before() {
+    journalctl --boot -1 --unit tinbox-engine.service --output cat --no-pager | grep -q ' started clip '
+}
+# The firmware's partition holds GRUB and what GRUB remembers from start to start. Nothing
+# keeps it mounted; here it is looked into, read-only, with the tool the system has for it.
+firmware_partition_is_left_alone() { ! findmnt --source "$(readlink -f "$(part tinbox-esp)")" >/dev/null 2>&1; }
+grub_remembers() {
+    at=/run/tinbox-test-esp
+    mkdir -p "$at" && mount -o ro "$(part tinbox-esp)" "$at" || return 1
+    kept=$(grub-editenv "$at/EFI/BOOT/grubenv" list 2>/dev/null)
+    umount "$at"
+    [ "$kept" = "$1" ]
+}
 root_has_no_password() {
     entry=$(getent shadow root) || entry=$(getent passwd root) || return 1
     case $(printf '%s' "$entry" | cut -d: -f2) in
@@ -106,6 +166,32 @@ else
 fi
 held "nobody logs in as root with a password" root_has_no_password
 
+printf '== the disk the box started from\n'
+held "the system was started from the partition system-a, as system A" started_as_a
+held "the system partition is read-only" read_only /
+held "nothing can be written to it" cannot_write /etc
+held "the kernel that runs is the system's own, with its drivers" own_kernel
+held "the next system has its place, as large as this one's" \
+    [ "$(bytes_of "$(part system-b)")" = "$(bytes_of "$(part system-a)")" ]
+held "nothing keeps the firmware's partition mounted" firmware_partition_is_left_alone
+held "what GRUB remembers can be read from the running system: system A first, then B" \
+    grub_remembers "ORDER=A B"
+held "/var is the data partition" mounted_from /var tinbox-data
+held "the data partition has taken the rest of the disk" data_fills_the_disk
+held "and its file system the whole partition" data_fills_its_partition
+held "the box has a name of its own, kept on the data partition" has_a_kept_name
+held "its log is kept on the data partition" [ -d "/var/log/journal/$(cat /etc/machine-id)" ]
+
+if [ -e "$left" ]; then
+    printf '== after a power cut\n'
+    held "the data partition was not closed in order, and was mended before it was used" mended
+    held "the box has the name it had" [ "$(cat /etc/machine-id)" = "$(sed -n 1p "$left")" ]
+    held "what it logged before the cut can be read" logged_before
+    held "what went on air before the cut is still written down" \
+        [ "$(written_down)" -ge "$(sed -n 2p "$left")" ]
+    held "the audio it had is whole" cmp --silent "$here/tone.flac" "/var/lib/tinbox/media/aa/$sha"
+fi
+
 printf '== what a box starts by itself\n'
 for unit in tinbox-sound tinbox-sound-session tinbox-engine; do
     held "$unit runs" within 30 is "$unit.service" ActiveState active
@@ -120,7 +206,6 @@ held "what the engine plays is connected to the sink for when there is no sound 
 # A day of tones that started an hour ago: whenever the engine looks, something plays.
 now=$(date --utc +%s)
 day=$(date --utc --date "@$now" +%Y-%m-%d)
-sha=$(printf 'a%.0s' $(seq 64))
 mkdir -p "/var/lib/tinbox/media/aa" /var/lib/tinbox/state/days
 cp "$here/tone.flac" "/var/lib/tinbox/media/aa/$sha"
 {
@@ -206,6 +291,11 @@ else
 fi
 
 printf '== for the record\n'
+uname --kernel-release
+cat /proc/cmdline
+lsblk --output NAME,SIZE,PARTLABEL,FSTYPE,MOUNTPOINT
+df --human-readable --output=source,size,used,target / /var
+journalctl --disk-usage
 # shellcheck disable=SC2009  # the threads' names are what is looked for, not processes
 ps -eLo cls,rtprio,ni,comm | grep -E 'pipewire|data-loop|wireplumber|tinbox|pw-cat' | sort | uniq -c
 for unit in tinbox-sound tinbox-sound-session tinbox-engine; do
@@ -217,6 +307,27 @@ if [ "$failed" -gt 0 ]; then
     journalctl --no-pager --boot --output short-precise \
         --unit tinbox-engine.service --unit tinbox-sound.service \
         --unit tinbox-sound-session.service --unit tinbox-agent.service | tail -n 150
+    last_word "$failed of $looked did not hold"
+    # The machine goes off when this ends: what was said above is given the time to be read.
+    journalctl --sync
+    sleep 2
     exit 1
 fi
-printf '\nall of it held: %s of %s\n' "$looked" "$looked"
+printf '\n'
+last_word "all of it held: $looked of $looked"
+
+if [ ! -e "$left" ]; then
+    # The first start. What the second must find is on the disk before anything is said.
+    mkdir -p "${left%/*}"
+    {
+        cat /etc/machine-id
+        written_down
+    } >"$left.new"
+    mv "$left.new" "$left"
+    sync
+    # Nothing is told to stop: the engine plays and writes while the power goes.
+    last_word '== the first start is over: the power may be cut now'
+    sleep 120
+    printf 'FAIL  nobody cut the power\n'
+    exit 1
+fi
