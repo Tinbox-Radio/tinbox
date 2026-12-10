@@ -74,6 +74,8 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *                                  brought it (this file)
  *   .../log/quality?until=&days=   how the station sounded over a number of days
  *                                  (`log-quality.tsx`)
+ *   .../log/search?q=&item=&days=  every time a title, an artist or a bulletin aired
+ *                                  (`log-search.tsx`)
  *
  * The log is the record and these pages only read it: what was planned is the Schedule's to
  * say, what plays now On air's. This page's words and sums are in `src/lib/log-words.ts`.
@@ -99,6 +101,7 @@ export const logDayRoute = createRoute({
 
 export const LOG = "/o/$org/s/$station/log";
 export const QUALITY = "/o/$org/s/$station/log/quality";
+export const SEARCH = "/o/$org/s/$station/log/search";
 const SCHEDULE = "/o/$org/s/$station/schedule";
 const ITEM = "/o/$org/s/$station/library/$itemId";
 
@@ -108,7 +111,7 @@ const LOOK_EVERY_MS = 30_000;
 /** The Plays tab is the page of whichever day and hour is open, and not of the report. */
 const ANY_DAY = { exact: true, includeSearch: false } as const;
 
-/** The pages of the Log, side by side: the plays of a day, and how the station sounded over several. */
+/** The pages of the Log, side by side: the plays of a day, how the station sounded over several, and looking something up. */
 export function LogPages() {
   const params = stationRoute.useParams();
   return (
@@ -121,6 +124,11 @@ export function LogPages() {
       <Tab asChild>
         <Link to={QUALITY} params={params}>
           On-air quality
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={SEARCH} params={params}>
+          Search
         </Link>
       </Tab>
     </Tabs>
@@ -345,7 +353,7 @@ const toTheSecond = (at: number, timeZone: string): string => wallClock(new Date
  * Schedule's plan; below that they stand under the title. How long a clip played is what a log
  * is read for, so that column always shows.
  */
-const WIDE = "hidden @2xl:table-cell";
+export const WIDE = "hidden @2xl:table-cell";
 
 /** The columns a gap's words run across: all but the one with the time. */
 const AFTER_START = 4;
@@ -484,15 +492,29 @@ function Hour({
 
 /** One play: when it started, what it was, how long it was on air and what there is to say of it. */
 function PlayLine({ play, timeZone }: { play: LogPlay; timeZone: string }) {
-  const params = stationRoute.useParams();
-  const mark = markOf(play.content);
-  const artists = artistWords(play.artists);
-  const title = playTitle(play);
   return (
     <Row>
       <Cell>
         <Mono>{toTheSecond(Date.parse(play.startedAt), timeZone)}</Mono>
       </Cell>
+      <PlayCells play={play} />
+    </Row>
+  );
+}
+
+/**
+ * What a play was, in the cells after its time: its title (which leads to its item in the
+ * library; a bulletin goes by its feed's name), its artists, how long it was on air and what
+ * did not go as planned. The Search page lists plays with the same cells. The artists stand
+ * under the title until the table's own box (a `@container`) has room for their column.
+ */
+export function PlayCells({ play }: { play: LogPlay }) {
+  const params = stationRoute.useParams();
+  const mark = markOf(play.content);
+  const artists = artistWords(play.artists);
+  const title = playTitle(play);
+  return (
+    <>
       <Cell>
         <span className="flex items-center gap-2">
           {mark !== null && <ContentMark type={mark} />}
@@ -519,6 +541,6 @@ function PlayLine({ play, timeZone }: { play: LogPlay; timeZone: string }) {
           ))}
         </span>
       </Cell>
-    </Row>
+    </>
   );
 }

@@ -1,7 +1,7 @@
-import { HOUR_MS } from "@tinbox/scheduler";
+import { HOUR_MS, hoursOfDay, wallTime } from "@tinbox/scheduler";
 import type { HourPart } from "@tinbox/ui";
 import type { LogPlay, PlayLog } from "../api/log.ts";
-import { wallClock } from "./clock.ts";
+import { knownZone, wallClock } from "./clock.ts";
 import { lengthWords, markOf } from "./on-air-words.ts";
 import { dayWords, hourStanding, todayAt } from "./schedule-words.ts";
 import { counted, type LevelWords } from "./words.ts";
@@ -195,6 +195,30 @@ export function hourFigures(plays: readonly LogPlay[]): LogFigures {
 }
 
 /** The title to show for a play, also when the library no longer says what it was. */
+/** Where the Log has a moment: the date and the hour as its address names them. */
+export interface LogPlace {
+  day: string;
+  hour: string;
+}
+
+/**
+ * Finds the day and the hour of the Log a moment lies in, on the station's clock. What it gives
+ * back is to be asked many times: the hours of a date are asked of the calendar once, however
+ * many moments lie on it.
+ */
+export function logPlaces(timeZone: string): (at: number) => LogPlace {
+  const zone = knownZone(timeZone);
+  const hours = new Map<string, ReturnType<typeof hoursOfDay>>();
+  return (at) => {
+    const wall = wallTime(at, zone);
+    const ofDay = hours.get(wall.day) ?? hoursOfDay(wall.day, zone);
+    hours.set(wall.day, ofDay);
+    // The second 02:00 of the night the clocks go back is "2b" to the Log, as to the Schedule.
+    const second = ofDay.filter((hour) => hour.hour === wall.hour)[1];
+    return { day: wall.day, hour: second !== undefined && at >= second.startsAt ? `${wall.hour}b` : String(wall.hour) };
+  };
+}
+
 export const playTitle = (play: Pick<LogPlay, "title" | "kind">): string =>
   play.title ?? (play.kind === "bulletin" ? "A bulletin" : "An item that is no longer in the library");
 

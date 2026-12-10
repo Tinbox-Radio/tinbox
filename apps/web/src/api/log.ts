@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api, CallOptions } from "./client.ts";
+import { ItemKind } from "./library.ts";
 import { OnAirContent } from "./on-air.ts";
 
 /**
@@ -170,3 +171,58 @@ export const readQuality = (
     AirQuality,
     options,
   );
+
+// ---------- Looking something up ----------
+
+/** What is looked up in a station's log, as the API takes it: words or one item, and the days when asked. */
+export interface LogSearchAsked {
+  /** Words from a title, an artist's name, a code or a feed's name. */
+  q?: string;
+  itemId?: string;
+  /** Days on the station's clock, both counted in. */
+  from?: string;
+  to?: string;
+  limit: number;
+  offset: number;
+}
+
+export const FoundPlays = z.object({
+  q: z.string().nullable(),
+  /** The words that were looked for, as names are matched on them. */
+  words: z.array(z.string()),
+  /** The one item that was asked for by its id; null without one, and when the library does not have it. */
+  item: z
+    .object({
+      id: z.string(),
+      kind: ItemKind,
+      title: z.string(),
+      artists: z.array(z.string()),
+      archived: z.boolean(),
+    })
+    .nullable(),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  timeZone: z.string(),
+  now: When,
+  /** How often it aired in all, and when for the first and the last time; null when it never did. */
+  total: z.number(),
+  first: When.nullable(),
+  newest: When.nullable(),
+  /** The plays of this page, the newest first. */
+  plays: z.array(LogPlay),
+});
+export type FoundPlays = z.infer<typeof FoundPlays>;
+
+export function searchLog(
+  api: Api,
+  orgId: string,
+  stationId: string,
+  asked: LogSearchAsked,
+  options?: CallOptions,
+): Promise<FoundPlays> {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(asked)) {
+    if (value !== undefined && value !== "") query.set(name, String(value));
+  }
+  return api.get(`/api/orgs/${orgId}/stations/${stationId}/log/search?${query.toString()}`, FoundPlays, options);
+}

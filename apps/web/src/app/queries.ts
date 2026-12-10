@@ -5,7 +5,7 @@ import { readBulletins, readEditions } from "../api/bulletins.ts";
 import { isApiError, isSignedOut, type Api } from "../api/client.ts";
 import { readFeeds } from "../api/feeds.ts";
 import { readInvitation } from "../api/invitations.ts";
-import { readLog, readQuality } from "../api/log.ts";
+import { readLog, readQuality, searchLog, type LogSearchAsked } from "../api/log.ts";
 import {
   readAttributes,
   readAudioCheck,
@@ -256,6 +256,17 @@ export const qualityQuery = (
     queryKey: [...stationKey(orgId, stationId), "log", "quality", from, days] as const,
     queryFn: ({ signal }) => readQuality(api, orgId, stationId, from, days, { signal }),
     refetchInterval: filling ? QUALITY_EVERY_MS : false,
+  });
+
+/**
+ * Every time something aired at the station, a page at a time. While another page or other
+ * words are read, the answer before stays on the screen.
+ */
+export const logSearchQuery = (api: Api, orgId: string, stationId: string, asked: LogSearchAsked) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "log", "search", asked] as const,
+    queryFn: ({ signal }) => searchLog(api, orgId, stationId, asked, { signal }),
+    placeholderData: keepPreviousData,
   });
 
 /**

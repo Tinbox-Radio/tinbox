@@ -1,7 +1,7 @@
-import { hoursOfDay, wallTime } from "@tinbox/scheduler";
 import type { AirQuality, QualityBroken, QualityCounts, QualityStart } from "../api/log.ts";
 import { runsWords, weekDayWords } from "./campaign-words.ts";
 import { knownZone, lastedWords, wallClock } from "./clock.ts";
+import { logPlaces, type LogPlace } from "./log-words.ts";
 import { lengthWords } from "./on-air-words.ts";
 import { dayAsked, dayFrom, dayWords, todayAt } from "./schedule-words.ts";
 import { counted, listed, type LevelWords } from "./words.ts";
@@ -353,7 +353,7 @@ export interface QualityEvent {
   badge: LevelWords;
   said: string;
   /** Where the Log has that moment: the date and the hour as its address names them. */
-  log: { day: string; hour: string };
+  log: LogPlace;
 }
 
 /** What something of the plan or the log goes by, also when nothing says its name any more. */
@@ -380,16 +380,7 @@ export function qualityEvents(
     const end = clock(to);
     return end.day === clock(from).day ? end.time : `${end.day} ${end.time}`;
   };
-  // The hours of a date are asked of the calendar once, however many things happened on it.
-  const hours = new Map<string, ReturnType<typeof hoursOfDay>>();
-  const inLog = (at: number): QualityEvent["log"] => {
-    const wall = wallTime(at, zone);
-    const ofDay = hours.get(wall.day) ?? hoursOfDay(wall.day, zone);
-    hours.set(wall.day, ofDay);
-    // The second 02:00 of the night the clocks go back is "2b" to the Log, as to the Schedule.
-    const second = ofDay.filter((hour) => hour.hour === wall.hour)[1];
-    return { day: wall.day, hour: second !== undefined && at >= second.startsAt ? `${wall.hour}b` : String(wall.hour) };
-  };
+  const inLog = logPlaces(report.timeZone);
   const events: QualityEvent[] = [];
   const add = (kind: QualityEventKind, at: number, said: string): void => {
     events.push({
