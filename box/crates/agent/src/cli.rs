@@ -40,6 +40,7 @@ use crate::{
 pub const USAGE: &str = "\
 tinbox-agent version
 tinbox-agent enrol --url <https://...> --data <folder> [--code <code>] [--replace]
+tinbox-agent who   --data <folder>
 tinbox-agent run  --data <folder> --state <folder> --media <folder>
                   [--journal <folder>] [--reserve-mb <n>]
 tinbox-agent sync --data <folder> --state <folder> --media <folder>
@@ -50,6 +51,8 @@ enrol makes this machine a station's box, with the code the web app shows for it
   --data     the agent's own folder: who this box is, with the key it makes for itself
   --code     the code, once; without it, the code is read from standard input
   --replace  enrol a machine that is a box already: what it was is gone
+
+who says which box this machine is: its name, its station, and where its cloud is.
 
 run keeps the box in step with the cloud until it is stopped, and prints what happens.
 Once a minute it looks at how the machine is doing (room on the disk the audio is on,
@@ -170,6 +173,19 @@ pub fn run_watched(
                 box_id = identity.box_id.as_str(),
                 station = identity.station_id,
                 file = data.join(IDENTITY_FILE).display(),
+            )
+            .map_err(CliError::Report)
+        }
+        Some("who") => {
+            let flags = Flags::parse(args, &["data"], &[])?;
+            let identity = Identity::load(Path::new(flags.need("data")?))?;
+            writeln!(
+                out,
+                "{name} ({box_id}), a box of station {station}, at {cloud}",
+                name = identity.name,
+                box_id = identity.box_id.as_str(),
+                station = identity.station_id,
+                cloud = identity.cloud,
             )
             .map_err(CliError::Report)
         }
@@ -746,7 +762,7 @@ mod tests {
         reason = "tests report problems by panicking"
     )]
 
-    use std::{cell::Cell, rc::Rc};
+    use std::{cell::Cell, fs, rc::Rc};
 
     use tinbox_system::Listener;
     use tinbox_testkit::Scratch;
@@ -757,7 +773,9 @@ mod tests {
     use crate::{
         devices::tests::{Devices, TX, listed_transmitter, looks},
         outbox::tests::aired,
-        testing::{COMMUNITY, FakeCloud, Fault, bytes_of, date, day_log, manifest, t0},
+        testing::{
+            BOX, COMMUNITY, FakeCloud, Fault, STATION, bytes_of, date, day_log, manifest, t0,
+        },
     };
 
     fn run_words(words: &[&str], input: &str) -> (Result<(), CliError>, String) {
@@ -863,6 +881,44 @@ mod tests {
             );
             assert_eq!(out, "");
         }
+    }
+
+    #[test]
+    fn a_box_says_who_it_is_and_never_its_key() {
+        let scratch = Scratch::new("agent-cli-who").unwrap();
+        let data = scratch.path().to_str().unwrap();
+
+        // A machine that is nobody's box yet says so, as an error of its own kind.
+        let (result, out) = run_words(&["who", "--data", data], "");
+        assert!(
+            matches!(
+                result,
+                Err(CliError::Identity(IdentityError::NotEnrolled(_)))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(out, "");
+
+        let (_cloud, identity) = FakeCloud::with_box();
+        identity.save(scratch.path()).unwrap();
+        let (result, out) = run_words(&["who", "--data", data], "");
+        result.unwrap();
+        assert_eq!(
+            out,
+            format!("Rack ({BOX}), a box of station {STATION}, at https://cloud.tinbox.test\n")
+        );
+        // What the file keeps besides is the box's key, and that stays in the file.
+        let kept: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(scratch.join(IDENTITY_FILE)).unwrap())
+                .unwrap();
+        let key = kept["secretKey"].as_str().unwrap();
+        assert!(key.len() >= 43 && !out.contains(key));
+
+        assert_eq!(usage_of(&["who"]), "--data is missing");
+        assert_eq!(
+            usage_of(&["who", "--data", data, "--replace"]),
+            "unknown option: --replace"
+        );
     }
 
     /// A box and a cloud that holds one day with one song.

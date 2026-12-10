@@ -47,6 +47,8 @@ const SOUND_SOCKET: &str = "tinbox-sound.socket";
 const SESSION: &str = "tinbox-sound-session.service";
 /// Asks for the driver of the machine's own watchdog (held to its rules in `alone.rs`).
 const WATCHDOG_DRIVER: &str = "tinbox-watchdog.service";
+/// The box's own screen, in place of a prompt to log in (held to its rules in `screen.rs`).
+const SCREEN: &str = "tinbox-console.service";
 
 /// Everything the player keeps is under this folder, on the box's data partition.
 const HOME: &str = "/var/lib/tinbox";
@@ -401,17 +403,19 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         .collect();
     let (players, systems): (Vec<&str>, Vec<&str>) = enabled
         .iter()
-        .partition(|unit| **unit != WATCHDOG_DRIVER && unit.starts_with("tinbox-"));
+        .partition(|unit| ![WATCHDOG_DRIVER, SCREEN].contains(unit) && unit.starts_with("tinbox-"));
     assert_eq!(players, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
     // And with it what a box left alone needs from the system: a network, names, the
-    // right time, the machine's own watchdog (`alone.rs` holds those to their rules).
+    // right time, the machine's own watchdog (`alone.rs` holds those to their rules), and
+    // a screen that says how the box stands (`screen.rs`).
     assert_eq!(
         systems,
         [
             "systemd-networkd.service",
             "systemd-resolved.service",
             "chrony.service",
-            WATCHDOG_DRIVER
+            WATCHDOG_DRIVER,
+            SCREEN
         ]
     );
 }
@@ -672,6 +676,7 @@ fn systemd_reads_the_units_without_a_word() {
         ENGINE,
         AGENT,
         WATCHDOG_DRIVER,
+        SCREEN,
     ];
     let output = systemd_analyze(root.path(), &verify);
     assert!(output.status.success(), "{}", said(&output));

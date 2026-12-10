@@ -15,3 +15,6 @@ apps/web/e2e/results/
 
 # OpenTofu: what it downloads to run. The lock file beside it is kept.
 .terraform/
+
+# The disk of a box, as box/image/build.sh leaves it
+box/image/out/

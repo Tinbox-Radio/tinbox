@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds the box's disk (mkosi.conf: Debian 13 with a kernel, GRUB, the sound server,
-# mkosi.extra/) with the two programs in it, and switches a virtual machine with that
-# disk on four times. The first two run the start-up test (test/startup-test) on the
-# started system:
+# Builds the box's disk as a box's is built (build.sh: mkosi.conf, mkosi.extra/, the two
+# programs), with the start-up test in it, and switches a virtual machine with that disk
+# on four times. The first two run the start-up test (test/startup-test) on the started
+# system:
 #
 #   1. The first start of a disk that is a gibibyte larger than the one built: the box
 #      names itself, takes the whole disk into use, is given an address by the network,
@@ -21,9 +21,8 @@
 #
 #   cargo build --release --locked -p tinbox-agent -p tinbox-engine && box/image/try.sh
 #
-# Needs mkosi (26 or newer, with systemd-repart, mtools and the mkfs tools it uses),
-# qemu-system-x86_64 and UEFI firmware for it (Debian, Ubuntu: qemu-system-x86, ovmf),
-# sfdisk (fdisk), and root for mkosi: it asks sudo when it is not root. The machine is quick
+# Needs what build.sh needs (mkosi, and root for it), qemu-system-x86_64 and UEFI firmware
+# for it (Debian, Ubuntu: qemu-system-x86, ovmf) and sfdisk (fdisk). The machine is quick
 # where /dev/kvm can be used and correct where it cannot. What it builds and starts is in a
 # folder of its own that is removed when it ends. Whatever follows the script's name goes
 # to mkosi as it is, for a machine that cannot reach Debian's archive or keeps a copy of it:
@@ -33,12 +32,8 @@
 # TINBOX_PROGRAMS names the folder with tinbox-engine and tinbox-agent (default: target/release).
 # TINBOX_FIRMWARE names the folder with OVMF_CODE_4M.fd and OVMF_VARS_4M.fd (default: /usr/share/OVMF).
 set -euo pipefail
-# What is laid into the system is root's to write and everybody's to read, whoever builds it.
-umask 022
 
 here=$(cd "$(dirname "$0")" && pwd)
-repo=$(cd "$here/../.." && pwd)
-programs=${TINBOX_PROGRAMS:-$repo/target/release}
 firmware=${TINBOX_FIRMWARE:-/usr/share/OVMF}
 # How long one start may take before the machine is ended from outside: the test's own
 # limit is ten minutes (tinbox-startup-test.service). With /dev/kvm a start and its test
@@ -53,15 +48,10 @@ fail() {
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 tool() { command -v "$1" || fail "$1 is not on this machine ($2)"; }
 
-mkosi=$(tool mkosi "https://github.com/systemd/mkosi")
 qemu=$(tool qemu-system-x86_64 "the package qemu-system-x86")
 sfdisk=$(tool sfdisk "the package fdisk")
 for file in OVMF_CODE_4M.fd OVMF_VARS_4M.fd; do
   [ -r "$firmware/$file" ] || fail "$firmware/$file is not there (the package ovmf, or TINBOX_FIRMWARE)"
-done
-for program in tinbox-engine tinbox-agent; do
-  [ -x "$programs/$program" ] ||
-    fail "$programs/$program is not built: cargo build --release --locked -p tinbox-agent -p tinbox-engine"
 done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tinbox-box.XXXXXXXX")
@@ -75,28 +65,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-say "What only a system that is tried is given: the two programs as built here, and the test as what it starts for"
-extra="$work/extra"
-install -D -m 0755 "$programs/tinbox-engine" "$extra/usr/lib/tinbox/tinbox-engine"
-install -D -m 0755 "$programs/tinbox-agent" "$extra/usr/lib/tinbox/tinbox-agent"
-install -D -m 0755 "$here/test/startup-test" "$extra/usr/lib/tinbox-test/startup-test"
-install -D -m 0644 "$repo/box/crates/audio/tests/fixtures/tone.flac" "$extra/usr/lib/tinbox-test/tone.flac"
-for unit in tinbox-startup-test.service tinbox-startup-test.target; do
-  install -D -m 0644 "$here/test/$unit" "$extra/usr/lib/systemd/system/$unit"
-done
-mkdir -p "$extra/etc/systemd/system"
-ln -s /usr/lib/systemd/system/tinbox-startup-test.target "$extra/etc/systemd/system/default.target"
-(cd "$extra" && find . ! -type d | sort)
-
-say "The disk (mkosi.conf, mkosi.extra/)"
-"$mkosi" --version
-as_root "$mkosi" --directory "$here" --output-directory "$work/out" --extra-tree "$extra" "$@" build
+say "The disk, built as a box's is, and given what only a system that is tried is given: the test as what it starts for"
 disk="$work/disk.raw"
-[ -s "$work/out/tinbox-box.raw" ] || fail "mkosi left no disk at $work/out/tinbox-box.raw"
-as_root mv "$work/out/tinbox-box.raw" "$disk"
-as_root chown "$(id -u)" "$disk"
-printf 'a disk of %s, of which %s are written\n' \
-  "$(du --apparent-size --human-readable "$disk" | cut -f1)" "$(du --human-readable "$disk" | cut -f1)"
+"$here/build.sh" --trial --output "$disk" -- "$@"
 # The box's own disk is larger than the one built here, and it must take all of it.
 truncate --size=+1G "$disk"
 cp "$firmware/OVMF_VARS_4M.fd" "$work/firmware-settings.fd"
