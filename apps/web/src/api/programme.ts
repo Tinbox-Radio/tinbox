@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Api, CallOptions } from "./client.ts";
-import { ItemKind } from "./library.ts";
+import { ItemKind, NotPlayable } from "./library.ts";
 import { Start } from "./schedule.ts";
 
 /**
@@ -45,9 +45,6 @@ export const Rules = z.object({
   enforceDayParts: z.boolean(),
 });
 export type Rules = z.infer<typeof Rules>;
-
-export const NotPlayable = z.enum(["no_audio", "bad_file", "no_length", "unknown_item"]);
-export type NotPlayable = z.infer<typeof NotPlayable>;
 
 /** The tune that opens or closes the breaks of a type. */
 export const BreakTune = z.object({

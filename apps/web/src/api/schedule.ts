@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api, CallOptions } from "./client.ts";
+import { NotPlayable } from "./library.ts";
 
 /**
  * What a station is planned to play, hour by hour, as the API tells it: every hour with its
@@ -97,7 +98,7 @@ export const Schedule = z.object({
   breakTypes: Named,
   categories: Named,
   /** The planned items that cannot go on air as they are, with why: a box is not given them. */
-  problems: z.record(z.string(), z.enum(["no_audio", "bad_file", "no_length", "unknown_item"])),
+  problems: z.record(z.string(), NotPlayable),
 });
 export type Schedule = z.infer<typeof Schedule>;
 

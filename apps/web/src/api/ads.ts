@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api, CallOptions } from "./client.ts";
+import { NotPlayable } from "./library.ts";
 
 /**
  * A station's ad breaks as the API tells them: every break of a day in the order they play,
@@ -83,7 +84,7 @@ export const Breaks = z.object({
     z.object({ title: z.string(), code: z.string().nullable(), advertiserId: z.string().nullable() }),
   ),
   /** The spots that cannot go on air as they are, with why: a box is not given them. */
-  problems: z.record(z.string(), z.enum(["no_audio", "bad_file", "no_length", "unknown_item"])),
+  problems: z.record(z.string(), NotPlayable),
   campaigns: z.record(z.string(), z.object({ name: z.string(), advertiserId: z.string() })),
   advertisers: z.record(z.string(), z.object({ name: z.string(), sectorId: z.string().nullable() })),
   sectors: Named,

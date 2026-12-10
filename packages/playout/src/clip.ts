@@ -18,8 +18,12 @@ export type ClipResult = { clip: Clip; file: NeededFile } | { reason: NotPlayabl
  * An item without cue points plays its whole file. Cue points past the end of the audio are
  * brought back to it, and the segue point always lies between start and stop, so the engine
  * never has to mend a clip.
+ *
+ * An item that is put away does not play, wherever it still stands: that is asked first, since it
+ * is what a person decided, whatever its file is like.
  */
 export function clipOf(item: PlayItem, target: LoudnessTarget): ClipResult {
+  if (item.archived) return { reason: "archived" };
   const audio = item.audio;
   if (audio === null) return { reason: "no_audio" };
   if (audio.faults.some((fault) => OFF_AIR.has(fault))) return { reason: "bad_file" };

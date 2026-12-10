@@ -134,6 +134,7 @@ export interface StateWords extends LevelWords {
 }
 
 const PROBLEMS: Readonly<Record<NonNullable<OnAirRow["problem"]>, string>> = {
+  archived: "Put away",
   no_audio: "No audio",
   bad_file: "Bad file",
   no_length: "No length",
