@@ -66,8 +66,12 @@ const stream = (over: Partial<Stream> = {}): Stream => ({
 const device = (over: Partial<Device> = {}): Device => ({
   id: "dev_01",
   name: "UPS under the desk",
+  driver: "ups-rfc1628",
   model: "UPS (RFC 1628)",
   host: "192.0.2.20",
+  port: 161,
+  snmpVersion: "v2c",
+  pollEveryS: 30,
   state: "answers",
   toldAt: "2026-12-08T13:29:50.000Z",
   readings: [],

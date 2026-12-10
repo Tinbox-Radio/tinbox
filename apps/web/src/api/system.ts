@@ -81,12 +81,22 @@ export const DeviceReading = z.object({
 });
 export type DeviceReading = z.infer<typeof DeviceReading>;
 
+export const SnmpVersion = z.enum(["v1", "v2c"]);
+export type SnmpVersion = z.infer<typeof SnmpVersion>;
+
+/** A studio device as people see it. Its community is taken in and never given out. */
 export const Device = z.object({
   id: z.string(),
   name: z.string(),
+  /** The driver the box reads it with: the id of a `Driver`. */
+  driver: z.string(),
   /** The model in the driver's words; null when Tinbox no longer has this driver. */
   model: z.string().nullable(),
   host: z.string(),
+  port: z.number(),
+  snmpVersion: SnmpVersion,
+  /** How often the box asks it, in seconds. */
+  pollEveryS: z.number(),
   /** Does it answer the box? `unknown`: the box has not said lately. */
   state: z.enum(["answers", "silent", "unknown"]),
   /** When the box last said whether it answers, however long ago. */
@@ -95,9 +105,29 @@ export const Device = z.object({
 });
 export type Device = z.infer<typeof Device>;
 
+/** A model of device Tinbox can read: what must be switched on at the device, and what is read. */
+export const Driver = z.object({
+  id: z.string(),
+  /** The model, as people know it. */
+  name: z.string(),
+  /** What to do at the device before it can be read; empty when there is nothing to say. */
+  setup: z.string(),
+  readings: z.array(
+    z.object({
+      metric: z.string(),
+      /** What it is, as it reads inside a sentence. */
+      label: z.string(),
+      /** Whether a value of it can raise an alert, or is only shown. */
+      watched: z.boolean(),
+    }),
+  ),
+});
+export type Driver = z.infer<typeof Driver>;
+
 const Boxes = z.object({ boxes: z.array(Box) });
 const Streams = z.object({ streams: z.array(Stream) });
 const Devices = z.object({ devices: z.array(Device) });
+const Drivers = z.object({ drivers: z.array(Driver) });
 
 const stationOf = (orgId: string, stationId: string): string => `/api/orgs/${orgId}/stations/${stationId}`;
 
@@ -176,3 +206,42 @@ export const readDevices = async (
   stationId: string,
   options?: CallOptions,
 ): Promise<Device[]> => (await api.get(`${stationOf(orgId, stationId)}/devices`, Devices, options)).devices;
+
+/** The models of studio device Tinbox can read, for whoever adds one. */
+export const readDrivers = async (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  options?: CallOptions,
+): Promise<Driver[]> => (await api.get(`${stationOf(orgId, stationId)}/devices/drivers`, Drivers, options)).drivers;
+
+/** What a person says of a studio device. The community is what the device asks before it answers. */
+export interface NewDevice {
+  name: string;
+  driver: string;
+  host: string;
+  port: number;
+  snmpVersion: SnmpVersion;
+  community: string;
+  pollEveryS: number;
+}
+
+const deviceOf = (orgId: string, stationId: string, deviceId: string): string =>
+  `${stationOf(orgId, stationId)}/devices/${encodeURIComponent(deviceId)}`;
+
+/** A new studio device for the station's box on air to read. Nothing is known of it until the box has asked it. */
+export const makeDevice = (api: Api, orgId: string, stationId: string, device: NewDevice): Promise<Device> =>
+  api.send("POST", `${stationOf(orgId, stationId)}/devices`, device, Device);
+
+/** Changes a studio device. Another address, port or model forgets what was read; a community is only ever sent. */
+export const changeDevice = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  deviceId: string,
+  change: Partial<NewDevice>,
+): Promise<Device> => api.send("PATCH", deviceOf(orgId, stationId, deviceId), change, Device);
+
+/** Ends the reading of a studio device: it is no longer listed, and the alerts about it end. */
+export const dropDevice = (api: Api, orgId: string, stationId: string, deviceId: string): Promise<Device> =>
+  api.send("PATCH", deviceOf(orgId, stationId, deviceId), { archived: true }, Device);

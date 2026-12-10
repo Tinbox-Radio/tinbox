@@ -36,6 +36,7 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *                          rename it, say which one is on air, give a new code, take its
  *                          access away
  *   .../settings/streams   the public streams Tinbox listens to (`settings-streams.tsx`)
+ *   .../settings/devices   the studio devices the box on air reads (`settings-devices.tsx`)
  *   .../settings/alerts    who is told about the station's alerts (`settings-alerts.tsx`)
  *
  * Each page is for who holds what it needs at the station (`boxes.manage`,
@@ -64,6 +65,7 @@ export const MANAGE_MONITORING = "monitoring.manage";
 /** Where a station's settings are, page by page. */
 export const SETTINGS = "/o/$org/s/$station/settings";
 export const SETTINGS_STREAMS = "/o/$org/s/$station/settings/streams";
+export const SETTINGS_DEVICES = "/o/$org/s/$station/settings/devices";
 export const SETTINGS_ALERTS = "/o/$org/s/$station/settings/alerts";
 
 /** The first page stays the open one only at its own address: every other page lies below it. */
@@ -85,6 +87,11 @@ function SettingsPages({ station }: { station: Station }) {
       <Tab asChild>
         <Link to={SETTINGS_STREAMS} params={params}>
           Streams
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={SETTINGS_DEVICES} params={params}>
+          Studio devices
         </Link>
       </Tab>
       <Tab asChild>

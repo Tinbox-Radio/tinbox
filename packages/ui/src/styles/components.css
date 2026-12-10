@@ -715,6 +715,28 @@
   border-color: var(--tb-error);
 }
 
+/* A choice from a list: the browser's own select, drawn as a field. The select reaches under
+   the arrow, so that a click on the arrow opens it too. */
+.tb-field select {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  /* The arrow is 15px wide and stands a gap further. */
+  margin-right: calc(-15px - var(--tb-space-2));
+  padding: 0 calc(15px + var(--tb-space-2)) 0 0;
+  border: 0;
+  outline: none;
+  appearance: none;
+  background: transparent;
+  color: var(--tb-text);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.tb-field-select .tb-icon {
+  flex: none;
+  pointer-events: none;
+}
+
 /* ---------- Initials ---------- */
 .tb-initials {
   display: inline-flex;

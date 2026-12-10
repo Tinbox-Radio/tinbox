@@ -18,6 +18,7 @@ export * from "./components/Nav.tsx";
 export * from "./components/Panel.tsx";
 export * from "./components/Progress.tsx";
 export * from "./components/SegmentedControl.tsx";
+export * from "./components/SelectField.tsx";
 export * from "./components/Stats.tsx";
 export * from "./components/Switcher.tsx";
 export * from "./components/Table.tsx";

@@ -24,6 +24,7 @@ import {
   Progress,
   Row,
   SegmentedControl,
+  SelectField,
   SidebarFoot,
   Stage,
   Stat,
@@ -314,6 +315,33 @@ describe("components", () => {
     const bare = html(<FormField label="Name" id="name" error="" />);
     expect(bare).not.toContain("aria-describedby");
     expect(bare).not.toContain("data-invalid");
+  });
+
+  test("SelectField ties its label, its help and what is wrong to the select", () => {
+    const plain = html(
+      <SelectField label="Model" id="model" hint="As it says on the device." defaultValue="ups">
+        <option value="ups">UPS</option>
+        <option value="other">Any SNMP device</option>
+      </SelectField>,
+    );
+    expect(plain).toContain('<label class="tb-form-label" for="model">Model</label>');
+    expect(plain).toContain('<div class="tb-field tb-field-select">');
+    expect(plain).toContain('<select id="model" aria-describedby="model-note">');
+    expect(plain).toContain('<option value="ups" selected="">UPS</option>');
+    expect(plain).toContain('<p class="tb-form-hint" id="model-note">As it says on the device.</p>');
+    // The arrow is drawn beside the select, for the eye only.
+    expect(plain).toContain('<svg class="tb-icon"');
+    expect(plain).toContain('aria-hidden="true"');
+
+    const wrong = html(
+      <SelectField label="Model" id="model" hint="As it says on the device." error="Pick a model.">
+        <option value="">Pick one</option>
+      </SelectField>,
+    );
+    expect(wrong).toContain('<div class="tb-field tb-field-select" data-invalid="">');
+    expect(wrong).toContain('aria-invalid="true"');
+    expect(wrong).toContain('<p class="tb-form-error" id="model-note" role="alert">Pick a model.</p>');
+    expect(wrong).not.toContain("As it says on the device.");
   });
 
   test("FormField makes an id of its own when it is given none", () => {

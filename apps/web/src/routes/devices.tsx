@@ -26,14 +26,14 @@ import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords, levelWords, type LevelWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
-import { MANAGE_BOXES, MANAGE_MONITORING, SETTINGS, SETTINGS_STREAMS } from "./settings.tsx";
+import { MANAGE_BOXES, MANAGE_MONITORING, SETTINGS, SETTINGS_DEVICES, SETTINGS_STREAMS } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
  * What a station runs on: its boxes with what they measure about themselves, the public streams
  * Tinbox listens to and the studio devices the box reads. To read, not to change: adding and
- * changing them belongs to the station's settings, which a station without a box or without a
- * stream points to for who may set one up.
+ * changing them belongs to the station's settings, which a station that lacks one of them points
+ * to for who may set it up.
  *
  * The screen judges nothing. A light is what the API says (a stream's last look, whether a
  * device answers) or what the open alerts about the thing say; a number is shown as it was told.
@@ -142,7 +142,18 @@ function Devices() {
         many="devices"
         reading="Reading the studio devices…"
         empty={
-          <EmptyState title="No studio device is read">
+          <EmptyState
+            title="No studio device is read"
+            action={
+              station.permissions.includes(MANAGE_MONITORING) ? (
+                <Button asChild>
+                  <Link to={SETTINGS_DEVICES} params={params}>
+                    Add a device
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          >
             The box can read an encoder, a processor, a transmitter or a UPS at the station and tell what they say.
           </EmptyState>
         }
