@@ -61,6 +61,7 @@ import {
   CAMPAIGN,
   LOOK_EVERY_MS,
   NEW_ADVERTISER,
+  NEW_CAMPAIGN,
   PROOF,
   SEE_CLIENTS,
   adsRoute,
@@ -599,7 +600,19 @@ function OneAdvertiser({
       </Panel>
       <Panel
         title="Campaigns"
-        actions={<Mono className="text-text-muted">{campaigns.length}</Mono>}
+        actions={
+          <span className="flex items-center gap-3">
+            <Mono className="text-text-muted">{campaigns.length}</Mono>
+            {/* A client that is put away is booked for again once they are brought back. */}
+            {edits && !one.archived && (
+              <Button asChild size="sm">
+                <Link to={NEW_CAMPAIGN} params={params} search={{ client: one.id }}>
+                  New campaign
+                </Link>
+              </Button>
+            )}
+          </span>
+        }
         padded={false}
         className="min-w-0"
         aria-label="Campaigns"

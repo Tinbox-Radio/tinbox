@@ -3125,6 +3125,216 @@ test("ads: a client's spot is added from the library, spoken by another voice an
   await expect(spots).toContainText("A spot that a campaign names stays the client's, also after the campaign is over");
 });
 
+test("ads: a campaign is booked for a client, changed, cancelled, started again and removed, by who sells the ads", async ({
+  page,
+}) => {
+  const today = dayPlus(await adsAreBooked(page), -2);
+  const from = dayPlus(today, 40);
+  const to = dayPlus(today, 70);
+  const list = `/o/${scene.org.slug}/s/dune/ads/campaigns`;
+  await page.goto(list);
+  await signIn(page, scene.owner, scene.password);
+  const tab = adsPages(page).getByRole("link", { name: /^Campaigns/ });
+  await expect(tab).toHaveText(/^Campaigns\s*8$/);
+  await page.getByRole("link", { name: "New campaign", exact: true }).click();
+  await expect(page).toHaveURL(`${list}/new`);
+  await expect(heading(page, "New campaign")).toBeVisible();
+  await expect(tab).toHaveAttribute("aria-current", "page");
+
+  // Nothing typed: the form says what it needs, and nothing is sent.
+  const form = page.getByRole("form", { name: "New campaign" });
+  const book = form.getByRole("button", { name: "Book the campaign" });
+  await expect(form).toContainText("Choose the client first: a campaign plays their spots.");
+  await book.click();
+  await expect(form.getByRole("alert")).toHaveText([
+    "Choose the client the campaign is for.",
+    "Give the campaign a name.",
+    "Choose its first day on air.",
+    "Choose its last day on air.",
+  ]);
+  // A client that is put away is not booked for. With a client chosen, their spots are offered.
+  const client = field(form, "Client");
+  await expect(client.getByRole("option")).toHaveText([
+    "Choose a client…",
+    "Café Luna",
+    "Clearview Opticians",
+    "Crumb and Crust",
+    "Petal and Stem",
+    "Seaside Minigolf",
+    "Spoke and Saddle",
+    "Tidewater Books",
+    "Wheelhouse Cycles",
+  ]);
+  await client.selectOption({ label: "Petal and Stem" });
+  await expect(form).toContainText("This client has no spot yet. A spot is added on their page");
+  await client.selectOption({ label: "Clearview Opticians" });
+  const offered = form.getByRole("list", { name: "The client's spots" }).getByRole("listitem");
+  await expect(offered).toHaveCount(2);
+  await expect(form).toContainText("No spot is chosen: the campaign plays nothing until it has one.");
+  const frames = form.getByRole("group", { name: "New frames" });
+  const two = form.getByRole("group", { name: "Two for one" });
+  await frames.getByRole("checkbox").check();
+  await expect(frames).toContainText("100% of the plays");
+  await expect(form).toContainText("One spot takes all of the campaign's plays.");
+  await two.getByRole("checkbox").check();
+  await expect(form).toContainText("2 spots share the campaign's plays by their share: 2 plays twice as often as 1.");
+
+  // What shows at a glance is said before anything is sent: days out of order, a share that is none.
+  await field(form, "Name").fill("Summer sale");
+  await field(form, "Reference").fill("SO-3001");
+  await field(form, "First day").fill(from);
+  await field(form, "Last day").fill(dayPlus(from, -1));
+  await field(frames, "Share").fill("0");
+  await book.click();
+  await expect(form.getByRole("alert")).toHaveText([
+    "The last day lies before the first.",
+    "A share is a whole number from 1 to 100.",
+  ]);
+  await field(form, "Last day").fill(to);
+  await expect(form).toContainText("31 days on air.");
+  await field(frames, "Share").fill("2");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await expect(frames).toContainText("67% of the plays");
+  await expect(two).toContainText("33% of the plays");
+  // The second spot comes in ten days after the first.
+  await field(two, "From").fill(dayPlus(today, 50));
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.mouse.move(0, 0);
+  await shot(page, "campaign-new-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await book.click();
+
+  // Its page opens: to come, with both spots by their share, and nothing asked of a station yet.
+  await expect(page).toHaveURL(/\/s\/dune\/ads\/campaigns\/[a-z]+_[0-9a-z]+$/);
+  await expect(heading(page, "Summer sale")).toBeVisible();
+  const about = page.getByRole("region", { name: "Summer sale", exact: true });
+  await expect(about.getByText(`Starts ${dateSaid(from, today)}`, { exact: true })).toBeVisible();
+  await expect(about).toContainText(`${runsSaid(from, to)} · 2 spots · 0 rules at this station`);
+  await expect(about).toContainText("SO-3001");
+  await expect(about.getByRole("link", { name: "Clearview Opticians" })).toBeVisible();
+  const spots = rowsOf(page, "The spots of Summer sale");
+  await expect(spots).toHaveText([/New frames\s*CP6[\s\S]*67%/, /Two for one\s*CP5 · from [\s\S]*33%/]);
+  await expect(spots.nth(1)).toContainText(`from ${dateSaid(dayPlus(today, 50), today)}`);
+  await expect(tab).toHaveText(/^Campaigns\s*9$/);
+
+  // The form opens on what is known, and the client stays. Saved as it is, it sends nothing and closes.
+  await about.getByRole("button", { name: "Change" }).click();
+  const change = page.getByRole("form", { name: "Change Summer sale" });
+  await expect(field(change, "Name")).toHaveValue("Summer sale");
+  await expect(field(change, "First day")).toHaveValue(from);
+  await expect(change).toContainText("Clearview Opticians");
+  await expect(change.getByRole("combobox")).toHaveCount(0);
+  await expect(field(change.getByRole("group", { name: "New frames" }), "Share")).toHaveValue("2");
+  await expect(field(change.getByRole("group", { name: "Two for one" }), "From")).toHaveValue(dayPlus(today, 50));
+  // While the form is open nothing else is offered, and the spots are the form's to say.
+  await expect(about.getByRole("button", { name: "Cancel campaign" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Spots", exact: true })).toHaveCount(0);
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+
+  // One spot less, another wish for its breaks, and a note: on a phone and in the dark.
+  await about.getByRole("button", { name: "Change" }).click();
+  await change.getByRole("group", { name: "Two for one" }).getByRole("checkbox").uncheck();
+  await expect(change).toContainText("One spot takes all of the campaign's plays.");
+  await change.getByRole("checkbox", { name: "No spot with the same voice" }).check();
+  await field(change, "Notes").fill("Starts with the summer window.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "campaign-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 1250 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "campaign-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 0 rules at this station`);
+  await expect(about).toContainText("No spot with the same voice in a break");
+  await expect(about).toContainText("Starts with the summer window.");
+  await expect(spots).toHaveText([/New frames\s*CP6[\s\S]*100%/]);
+
+  // Cancelled after a question that says what becomes of it, and started again.
+  await about.getByRole("button", { name: "Cancel campaign" }).click();
+  const cancel = page.getByRole("region", { name: 'Cancel "Summer sale"?' });
+  await expect(cancel).toContainText("It plays nothing from now on, at any station");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "campaign-cancel-light");
+  await cancel.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(cancel).toHaveCount(0);
+  await about.getByRole("button", { name: "Cancel campaign" }).click();
+  await cancel.getByRole("button", { name: "Cancel it" }).click();
+  await expect(about.getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(tab).toHaveText(/^Campaigns\s*8$/);
+  await about.getByRole("button", { name: "Start again" }).click();
+  const again = page.getByRole("region", { name: 'Start "Summer sale" again?' });
+  await expect(again).toContainText(
+    "It counts as booked again. It asks nothing of a station yet, so nothing is planned.",
+  );
+  await again.getByRole("button", { name: "Start it again" }).click();
+  await expect(about.getByText(`Starts ${dateSaid(from, today)}`, { exact: true })).toBeVisible();
+  await expect(tab).toHaveText(/^Campaigns\s*9$/);
+
+  // It has not started, so it can be removed: the list comes back without it.
+  await about.getByRole("button", { name: "Remove" }).click();
+  const remove = page.getByRole("region", { name: 'Remove "Summer sale"?' });
+  await expect(remove).toContainText("It has not started, so nothing of it aired.");
+  await remove.getByRole("button", { name: "Remove it" }).click();
+  await expect(page).toHaveURL(list);
+  await expect(heading(page, "Campaigns")).toBeVisible();
+  await expect(tab).toHaveText(/^Campaigns\s*8$/);
+  await expect(campaignNames(page).filter({ hasText: "Summer sale" })).toHaveCount(0);
+
+  // A campaign with rules is planned again by a save, and its page says what stands where.
+  await campaignsTable(page).getByRole("link", { name: "Spring collection", exact: true }).click();
+  await expect(heading(page, "Spring collection")).toBeVisible();
+  const spring = page.getByRole("region", { name: "Spring collection", exact: true });
+  await spring.getByRole("button", { name: "Change" }).click();
+  const springForm = page.getByRole("form", { name: "Change Spring collection" });
+  await expect(springForm).toContainText(
+    "Saving plans the campaign again from today on, at every station it has a rule at. What aired stays as it was.",
+  );
+  await field(springForm, "Reference").fill("SO-3002");
+  await springForm.getByRole("button", { name: "Save" }).click();
+  await expect(springForm).toHaveCount(0);
+  await expect(spring).toContainText("The campaign was planned again");
+  await expect(spring.getByRole("list", { name: "What planning did" }).getByRole("listitem")).toHaveText([
+    /^Radio Dune: \d+ plays stand in the breaks from today on\.$/,
+    /^Radio Polder: /,
+  ]);
+  await expect(spring).toContainText("SO-3002");
+  // Its rules are as they were: this form says nothing of them.
+  await expect(spring).toContainText("2 spots · 1 rule at this station");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(0, 0);
+  await shot(page, "campaign-planned-light");
+  // What planning said goes when something else is started.
+  await spring.getByRole("button", { name: "Change" }).click();
+  await springForm.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(spring.getByRole("list", { name: "What planning did" })).toHaveCount(0);
+
+  // A campaign that has started is cancelled, never removed.
+  await page.goto(list);
+  await campaignsTable(page).getByRole("link", { name: "Winter service", exact: true }).click();
+  const winter = page.getByRole("region", { name: "Winter service", exact: true });
+  await expect(winter.getByRole("button", { name: "Cancel campaign" })).toBeVisible();
+  await expect(winter.getByRole("button", { name: "Remove" })).toHaveCount(0);
+
+  // From a client's page the form opens for them, with their spots.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers`);
+  await advertiserNames(page).filter({ hasText: "Clearview Opticians" }).click();
+  await expect(heading(page, "Clearview Opticians")).toBeVisible();
+  await page
+    .getByRole("region", { name: "Campaigns", exact: true })
+    .getByRole("link", { name: "New campaign", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/s\/dune\/ads\/campaigns\/new\?client=[a-z]+_[0-9a-z]+$/);
+  await expect(field(form, "Client").locator("option:checked")).toHaveText("Clearview Opticians");
+  await expect(offered).toHaveCount(2);
+});
+
 test("ads: who has no part in the ads has the breaks, and no campaigns to read", async ({ page }) => {
   await adsAreBooked(page);
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
@@ -3142,6 +3352,10 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await shot(page, "ads-campaigns-viewer-light");
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns/cmp_00000000000000000000000000`);
   await expect(page.getByText("Campaigns are not yours to see")).toBeVisible();
+  // Nor is booking one: the address of the form says the same, and shows no form.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns/new`);
+  await expect(page.getByText("Campaigns are not yours to see")).toBeVisible();
+  await expect(page.getByRole("form")).toHaveCount(0);
   // Nor are the clients, in a list or one by one.
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers`);
   await expect(heading(page, "Advertisers")).toBeVisible();

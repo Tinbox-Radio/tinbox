@@ -268,3 +268,49 @@ export const saveSpot = (api: Api, orgId: string, itemId: string, body: SpotBody
 export const dropSpot = async (api: Api, orgId: string, itemId: string): Promise<void> => {
   await api.send("DELETE", `${adsOf(orgId)}/spots/${encodeURIComponent(itemId)}`, undefined, Anything);
 };
+
+// ---------- Booking and changing campaigns: for who may edit the ads and plan the stations' ----------
+
+/**
+ * A campaign as it is sent: whole. Saving replaces its spots and its rules with the ones sent;
+ * a rule sent with its id stays that rule.
+ */
+export interface CampaignBody {
+  advertiserId: string;
+  name: string;
+  reference: string | null;
+  startsOn: string;
+  endsOn: string;
+  /** A cancelled campaign plays nothing from now on; what aired stays in the reports. */
+  cancelled: boolean;
+  separation: { advertiser: boolean; sector: boolean; voice: boolean };
+  notes: string | null;
+  spots: { itemId: string; share: number; startsOn: string | null; endsOn: string | null }[];
+  rules: (Omit<CampaignRule, "id"> & { id?: string })[];
+}
+
+/** What planning did for a campaign at one of the stations it has a rule at. */
+export const StationPlanning = z.object({
+  stationId: z.string(),
+  /** Its plays that stand in the station's breaks, from today on. */
+  planned: z.number(),
+  /** Plays that got no place, day by day: at most the first 200 lines. A reason this page does not know is still one. */
+  unplaced: z.array(z.object({ day: Day, reason: z.string(), count: z.number() })),
+  unplacedPlays: z.number(),
+});
+export type StationPlanning = z.infer<typeof StationPlanning>;
+
+/** A campaign as a save answers: with what planning did at each of its stations. */
+export const SavedCampaign = Campaign.extend({ planning: z.array(StationPlanning) });
+export type SavedCampaign = z.infer<typeof SavedCampaign>;
+
+export const bookCampaign = (api: Api, orgId: string, body: CampaignBody): Promise<SavedCampaign> =>
+  api.send("POST", `${adsOf(orgId)}/campaigns`, body, SavedCampaign);
+
+export const saveCampaign = (api: Api, orgId: string, campaignId: string, body: CampaignBody): Promise<SavedCampaign> =>
+  api.send("PUT", `${adsOf(orgId)}/campaigns/${encodeURIComponent(campaignId)}`, body, SavedCampaign);
+
+/** Removes a campaign that never aired. One whose spots have been on air is refused: it is cancelled. */
+export const removeCampaign = async (api: Api, orgId: string, campaignId: string): Promise<void> => {
+  await api.send("DELETE", `${adsOf(orgId)}/campaigns/${encodeURIComponent(campaignId)}`, undefined, Anything);
+};

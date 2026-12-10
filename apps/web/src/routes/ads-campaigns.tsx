@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, createRoute, useNavigate } from "@tanstack/react-router";
 import {
   Alert,
@@ -17,12 +17,29 @@ import {
   Stats,
   Table,
 } from "@tinbox/ui";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { z } from "zod";
-import type { AdsBook, Breaks, Campaign } from "../api/ads.ts";
+import {
+  removeCampaign,
+  saveCampaign,
+  type AdsBook,
+  type Breaks,
+  type Campaign,
+  type StationPlanning,
+} from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
 import { useApi } from "../app/context.tsx";
 import { adsBookQuery, breaksWeekQuery, programmeQuery } from "../app/queries.ts";
+import {
+  bodyOfCampaign,
+  canRemove,
+  cancelButton,
+  cancelWords,
+  changeRefused,
+  clientChoices,
+  planningWords,
+  removeWords,
+} from "../lib/campaign-form-words.ts";
 import {
   ENDING_SOON_DAYS,
   SHOWS,
@@ -66,10 +83,24 @@ import { lengthWords } from "../lib/on-air-words.ts";
 import { dayFrom, hourInAddress, todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
-import { ADS, ADVERTISER, AdsPages, CAMPAIGN, CAMPAIGNS, LOOK_EVERY_MS, SEE_CLIENTS, adsRoute } from "./ads.tsx";
+import { EDIT_CLIENTS, useAdsChanged } from "./ads-advertiser-form.tsx";
+import { CampaignEditor } from "./ads-campaign-form.tsx";
+import {
+  ADS,
+  ADVERTISER,
+  AdsPages,
+  CAMPAIGN,
+  CAMPAIGNS,
+  LOOK_EVERY_MS,
+  NEW_ADVERTISER,
+  NEW_CAMPAIGN,
+  SEE_CLIENTS,
+  adsRoute,
+} from "./ads.tsx";
 import { dayInAddress } from "./day-bar.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
+import { Ask } from "./settings.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
 /**
@@ -77,13 +108,20 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *
  *   .../ads/campaigns?show=             the campaigns that ask something of this station: whose
  *                                       each is, what it plays, how often, and how it stands
+ *   .../ads/campaigns/new?client=       a new campaign, for who may edit the ads
  *   .../ads/campaigns/$campaignId?week= one campaign: its spots, its rules hour by hour, and
  *                                       where its plays stand in a week
  *
- * Both are for who may see the clients (`ads.view`), and both only read. The organisation books
- * a campaign once for all its stations; a station's screen shows what it asks of that station.
- * No question of its own is asked of the API: the book, the station's break types and the
- * breaks of a week are put together here (`src/lib/campaign-words.ts`).
+ * All are for who may see the clients (`ads.view`). The organisation books a campaign once for
+ * all its stations; a station's screen shows what it asks of that station. To read, no question
+ * of its own is asked of the API: the book, the station's break types and the breaks of a week
+ * are put together here (`src/lib/campaign-words.ts`).
+ *
+ * Who may edit the ads (`ads.edit`) books a campaign, and on its page changes it, cancels it,
+ * starts it again and removes one that has not started; a campaign with a rule at a station
+ * takes the right to plan that station's ads too (`changeRefused`). Nobody else is shown a
+ * button. The form is `CampaignEditor` (`ads-campaign-form.tsx`), its words and rules are in
+ * `src/lib/campaign-form-words.ts`.
  */
 
 /** The address says which campaigns show: `?show=ending`. Without it, those that run or are to come. */
@@ -94,6 +132,17 @@ export const adsCampaignsRoute = createRoute({
   path: "campaigns",
   validateSearch: (search) => ListSearch.parse(search),
   component: CampaignsScreen,
+});
+
+/** The address may name the client a new campaign is for: `?client=adv_…`. */
+const NewSearch = z.object({ client: z.string().optional().catch(undefined) });
+
+/** A name of its own goes before a campaign's id: no campaign is called "new". */
+export const adsCampaignNewRoute = createRoute({
+  getParentRoute: () => adsRoute,
+  path: "campaigns/new",
+  validateSearch: (search) => NewSearch.parse(search),
+  component: NewCampaignScreen,
 });
 
 /** The address names the week whose plays show, by a day of it: `?week=2026-12-21`. Without it, this week. */
@@ -210,15 +259,23 @@ function Campaigns({
   show: Show;
   today: string;
 }) {
+  const home = useOrgHome();
   const params = stationRoute.useParams();
   const navigate = useNavigate();
+  const add = home.permissions.includes(EDIT_CLIENTS) ? (
+    <Button asChild size="sm">
+      <Link to={NEW_CAMPAIGN} params={params}>
+        New campaign
+      </Link>
+    </Button>
+  ) : undefined;
   const here = campaignsAt(book.campaigns, station.id);
   if (here.length === 0) {
     return (
       <Panel>
-        <EmptyState title="No campaign asks anything of this station yet">
+        <EmptyState title="No campaign asks anything of this station yet" action={add}>
           A campaign books a client's spots into the breaks: how often, in which hours and in which breaks. Campaigns
-          come in with the import from the planner the station used; booking one here comes with the next step.
+          come in with the import from the planner the station used{add === undefined ? "." : ", or are booked here."}
         </EmptyState>
       </Panel>
     );
@@ -282,7 +339,12 @@ function Campaigns({
       </div>
       <Panel
         title="Campaigns"
-        actions={<Mono className="text-text-muted">{rows.length}</Mono>}
+        actions={
+          <span className="flex items-center gap-3">
+            <Mono className="text-text-muted">{rows.length}</Mono>
+            {add}
+          </span>
+        }
         padded={false}
         className="min-w-0"
         aria-label="Campaigns"
@@ -381,6 +443,94 @@ export function CampaignLine({ row, ofOne = false }: { row: CampaignRow; ofOne?:
   );
 }
 
+/** A new campaign, for who may edit the ads; anybody else is told whose that is. */
+function NewCampaignScreen() {
+  const api = useApi();
+  const home = useOrgHome();
+  const station = useStation();
+  const navigate = useNavigate();
+  const params = adsCampaignNewRoute.useParams();
+  const search = adsCampaignNewRoute.useSearch();
+  const now = useNow(LOOK_EVERY_MS);
+  const today = todayAt(now, station?.timezone ?? "UTC");
+  const sees = home.permissions.includes(SEE_CLIENTS);
+  const edits = home.permissions.includes(EDIT_CLIENTS);
+  // The clients and their spots to choose from are the book's: the page a new campaign joins is told from it too.
+  const book = useQuery({ ...adsBookQuery(api, home.org.id), enabled: station !== null && sees && edits });
+  if (station === null) return <NotFound />;
+
+  const all = (
+    <Link key="campaigns" to={CAMPAIGNS} params={params}>
+      Campaigns
+    </Link>
+  );
+  return (
+    <StationScreen station={station} steps={[<AdsStep key="ads" />, all, "New campaign"]}>
+      <AdsPages station={station} />
+      {!sees ? (
+        <NotYours what="Campaigns" />
+      ) : !edits ? (
+        <Panel title="New campaign" padded={false}>
+          <EmptyState
+            title="Booking a campaign is not yours"
+            action={
+              <Button asChild>
+                <Link to={CAMPAIGNS} params={params}>
+                  Open the campaigns
+                </Link>
+              </Button>
+            }
+          >
+            An admin or who sells the ads of one of the organisation's stations books campaigns.
+          </EmptyState>
+        </Panel>
+      ) : book.data === undefined ? (
+        book.error === null ? (
+          <p className="m-0 text-text-muted">Reading the clients…</p>
+        ) : (
+          <Alert tone="error" title={errorWords(book.error)} />
+        )
+      ) : clientChoices(book.data).length === 0 ? (
+        <Panel title="New campaign" padded={false}>
+          <EmptyState
+            title="There is nobody to book for yet"
+            action={
+              <Button asChild>
+                <Link to={NEW_ADVERTISER} params={params}>
+                  New advertiser
+                </Link>
+              </Button>
+            }
+          >
+            A campaign plays a client's spots. Add the client first; their spots are added on their page.
+          </EmptyState>
+        </Panel>
+      ) : (
+        <Panel title="New campaign" aria-label="New campaign">
+          <div className="flex flex-col gap-4">
+            <p className="m-0 text-text-secondary">
+              A campaign books a client's spots for a run of days, once for all the organisation's stations. What it
+              asks of a station comes after: its rules.
+            </p>
+            <CampaignEditor
+              clientId={search.client ?? null}
+              book={book.data}
+              today={today}
+              onDone={(saved) =>
+                void navigate(
+                  saved === undefined
+                    ? { to: CAMPAIGNS, params }
+                    : { to: CAMPAIGN, params: { ...params, campaignId: saved.id } },
+                )
+              }
+            />
+          </div>
+        </Panel>
+      )}
+    </StationScreen>
+  );
+}
+
 function CampaignScreen() {
   const api = useApi();
   const home = useOrgHome();
@@ -429,8 +579,11 @@ function CampaignScreen() {
             </Alert>
           )}
           <OneCampaign
+            // What is open on one campaign's page is not open on another's.
+            key={campaign.id}
             station={station}
             campaign={campaign}
+            book={book.data}
             names={namesOf(book.data)}
             breakTypes={programme.data.breakTypes}
             today={today}
@@ -461,31 +614,142 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-/** One campaign: whose it is and how it stands, its spots, and what it asks of this station. */
+/** What planning did with a campaign after it was saved: a line for each station it has a rule at. */
+function Planned({ planning }: { planning: readonly StationPlanning[] }) {
+  const home = useOrgHome();
+  const said = planningWords(planning, home.stations);
+  if (said.length === 0) return null;
+  return (
+    <Alert tone={said.some((line) => line.short) ? "warning" : "ok"} quiet title="The campaign was planned again">
+      <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label="What planning did">
+        {said.map((line) => (
+          <li key={line.said}>{line.said}</li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
+/** What is open on a campaign's page: the form that changes it, or a question. */
+type Open = "change" | "cancel" | "remove" | null;
+
+/**
+ * One campaign: whose it is and how it stands, its spots, and what it asks of this station.
+ * Who may change it is shown the buttons for it; one thing is open at a time.
+ */
 function OneCampaign({
   station,
   campaign,
+  book,
   names,
   breakTypes,
   today,
 }: {
   station: Station;
   campaign: Campaign;
+  book: AdsBook;
   names: BookNames;
   breakTypes: BreakTypeNames;
   today: string;
 }) {
+  const api = useApi();
   const home = useOrgHome();
   const params = stationRoute.useParams();
+  const navigate = useNavigate();
+  const changed = useAdsChanged();
+  const [open, setOpen] = useState<Open>(null);
+  // What planning did with the last save, until something else is started.
+  const [planning, setPlanning] = useState<readonly StationPlanning[]>([]);
+  const cancel = useMutation({
+    mutationFn: (cancelled: boolean) =>
+      saveCampaign(api, home.org.id, campaign.id, bodyOfCampaign(campaign, cancelled)),
+    onSuccess: async (saved) => {
+      await changed();
+      setPlanning(saved.planning);
+      setOpen(null);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: () => removeCampaign(api, home.org.id, campaign.id),
+    onSuccess: async () => {
+      // The list first: the page of a campaign that is gone has nothing to say.
+      await navigate({ to: CAMPAIGNS, params });
+      await changed();
+    },
+  });
+  const start = (what: Open, planned: readonly StationPlanning[] = []) => {
+    cancel.reset();
+    remove.reset();
+    setPlanning(planned);
+    setOpen(what);
+  };
+  const edits = home.permissions.includes(EDIT_CLIENTS);
+  const refused = edits ? changeRefused(campaign, home) : null;
+  const may = edits && refused === null;
   const client = clientWords(campaign, names);
   const notes = campaignNotes(campaign, names);
   const rules = rulesAt(campaign, station.id);
   const elsewhere = elsewhereWords(campaign, station.id, home.stations);
   const spots = spotRows(campaign, names, today);
+  const changing = may && open === "change";
+  if (changing) {
+    return (
+      <Panel title={campaign.name} actions={<State state={stateOf(campaign, today)} />} aria-label={campaign.name}>
+        <CampaignEditor
+          campaign={campaign}
+          book={book}
+          today={today}
+          onDone={(saved) => start(null, saved?.planning)}
+        />
+      </Panel>
+    );
+  }
   return (
     <>
-      <Panel title={campaign.name} actions={<State state={stateOf(campaign, today)} />} aria-label={campaign.name}>
+      <Panel
+        title={campaign.name}
+        actions={
+          <span className="flex flex-wrap items-center justify-end gap-2">
+            <State state={stateOf(campaign, today)} />
+            {may && open === null && (
+              <>
+                <Button size="sm" onClick={() => start("change")}>
+                  Change
+                </Button>
+                <Button size="sm" onClick={() => start("cancel")}>
+                  {cancelButton(campaign)}
+                </Button>
+                {canRemove(campaign, today) && (
+                  <Button size="sm" onClick={() => start("remove")}>
+                    Remove
+                  </Button>
+                )}
+              </>
+            )}
+          </span>
+        }
+        aria-label={campaign.name}
+      >
         <div className="flex flex-col gap-4">
+          {may && open === "cancel" && (
+            <Ask
+              asked={cancelWords(campaign, today)}
+              busy={cancel.isPending}
+              onYes={() => cancel.mutate(campaign.status !== "cancelled")}
+              onNo={() => start(null)}
+            />
+          )}
+          {may && open === "remove" && (
+            <Ask
+              asked={removeWords(campaign)}
+              busy={remove.isPending}
+              onYes={() => remove.mutate()}
+              onNo={() => start(null)}
+            />
+          )}
+          {cancel.isError && <Alert tone="error" title={errorWords(cancel.error)} />}
+          {remove.isError && <Alert tone="error" title={errorWords(remove.error)} />}
+          <Planned planning={planning} />
           <p className="m-0 text-text-secondary">{campaignLine(campaign, client, rules.length)}</p>
           {notes.length > 0 && (
             <Alert
@@ -530,8 +794,13 @@ function OneCampaign({
               </ul>
             </Fact>
             {elsewhere !== null && <Fact label="Stations">{elsewhere}</Fact>}
-            {campaign.notes !== null && <Fact label="Notes">{campaign.notes}</Fact>}
+            {campaign.notes !== null && (
+              <Fact label="Notes">
+                <span className="whitespace-pre-line">{campaign.notes}</span>
+              </Fact>
+            )}
           </Facts>
+          {refused !== null && <p className="m-0 text-label text-text-muted">{refused}</p>}
         </div>
       </Panel>
       <Panel
