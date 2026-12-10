@@ -547,11 +547,11 @@
   no delete on the screen. A feed that is put away is not read, is not listed with the
   bulletins and gets no bulletin to the box, but its place in a clock is still planned.
 - A station's settings (`src/routes/settings.tsx`, `.../settings`, in the menu only for who
-  holds `boxes.manage` or `monitoring.manage`; everybody else is told so and led to the
-  devices). The settings have pages (`Tabs`, each shown to who holds what it needs): the boxes,
-  `.../settings/streams`, `.../settings/devices`, `.../settings/alerts` and
-  `.../settings/people`. A page is a file of its own (`settings-streams.tsx`,
-  `settings-devices.tsx`, `settings-alerts.tsx`, `settings-people.tsx`) inside
+  holds `boxes.manage`, `monitoring.manage` or `audit.view`; everybody else is told so and led
+  to the devices). The settings have pages (`Tabs`, each shown to who holds what it needs): the
+  boxes, `.../settings/streams`, `.../settings/devices`, `.../settings/alerts`,
+  `.../settings/people` and `.../settings/changes`. A page is a file of its own (`settings-streams.tsx`,
+  `settings-devices.tsx`, `settings-alerts.tsx`, `settings-people.tsx`, `settings-changes.tsx`) inside
   `SettingsScreen`, which names the permission the page needs (at the station, or
   `of="organisation"` for what the stations share) and shows the page, or whose it is: the
   page's own words (`refused`), else that the settings are an admin's. Its first page is
@@ -614,6 +614,33 @@
   everything read about the organisation is asked again, the organisation itself first
   (`usePeopleChanged`): who gave up being an owner has lost the page before anything on it is
   asked again.
+- Who changed what (`src/routes/settings-changes.tsx`,
+  `.../settings/changes?of=&kind=&by=&thing=&before=`), the last page of the settings, for who
+  holds `audit.view` at the station (its admins): the station's audit trail, the newest change
+  first, fifty at a time (`trailQuery`, the API's `audit`). The organisation's owners
+  (`org.manage`) also read the whole organisation's there (`of=organisation`: every station's
+  changes and those to what the stations share, each with where it was made); in anybody
+  else's address it asks for nothing (`trailAskedOf`). The address says what the trail is kept
+  to: a kind of thing (`TRAIL_KINDS` of `src/lib/trail-words.ts`: the API's entity types in
+  groups a person knows, the shared ones only for the whole organisation), one thing (`thing`,
+  its id) and who did it (`by`); `before` is the page after another (the API's `next`). The
+  page only reads. The API keeps the trail and names what its entries point at; the page puts
+  words to an entry: who it was (`whoWords`: a person, a box, "Tinbox" for a job; who left
+  keeps their name), what they did (`whatWords`: a sentence per action, `SAID`; another name,
+  putting away and bringing back, a box put on air, a campaign cancelled, an entry replaced
+  or locked are said as what they are; an action without words of its own is still said to
+  be a change), and, in a row that opens under the entry, what exactly is different
+  (`changesOf`: for a change only the fields that differ, each with what it was; for
+  something new what it started with; for something removed what it was). A recorded value
+  is said for people (`valueWords`: an id by what it names now or as something that is gone,
+  a moment and a day on the station's clock, a length, minutes, seconds, a percentage by the
+  field's name, a list with what repeats counted, a small list of records spelled out and a
+  long one counted). A field that holds only an id nobody knows by a name is left out, and so
+  is the generator's record of a pick (the Schedule's "Why" says that). An open row leads to
+  all changes to its thing and to everything its person did. In a narrow box who and when
+  stand under what was done (`WIDE`, a container query). A new action gets a line in `SAID`
+  and a new kind of thing a place in `TRAIL_KINDS`: `api.test.ts` fails for a change the
+  tests make that has neither.
 - Everything under `authedRoute` needs someone signed in: nobody is sent to `/sign-in?next=...`
   and led back afterwards. `next` is written by anyone, so only `safeNext()` (`src/lib/next.ts`)
   decides where it leads: a path of this app, never another site. `orgRoute` finds the
@@ -685,6 +712,9 @@
   Keep the scene under three boxes: from three on, the watch takes a silence of all boxes for
   its own trouble and calls none silent. Only boxes with a machine that are not shut out
   count; the settings tests come late, enrol one more and take its access away again. The
+  test of the Changes page comes after them and reads what they left in the trail; an entry's
+  time is the database's clock, not the story's, so no test reads one (a cell that also holds
+  what a narrow box shows is read with `useInnerText`). The
   bulletins tests come late: from `bulletins` on the clock has another place and the
   station an alert, and the watch has looked at a box that has long been quiet. The reports
   tests come last of all, since `reports` takes the day two hours on. What a week holds reads
@@ -973,9 +1003,9 @@
   `GET .../stations/:stationId/audit` (`routes/audit.ts`) is what was changed at that station,
   for who holds `audit.view` there (its admins). What the stations share (the library, the
   clients and campaigns, members and invitations) has no station, so it is only in the
-  organisation's trail: an invitation's entry holds a mail address. Both take `entityType`,
-  `entityId`, `actorId` and `until` (a moment; an entry of that very millisecond counts); all
-  that is given must hold. An entry is the row as `writeAudit` wrote it (`before`, `after`)
+  organisation's trail: an invitation's entry holds a mail address. Both take `entityType`
+  (one kind of thing, or up to twelve with commas between them), `entityId`, `actorId` and
+  `until` (a moment; an entry of that very millisecond counts); all that is given must hold. An entry is the row as `writeAudit` wrote it (`before`, `after`)
   with `actorName` (the person, or the box; null for a job) and `entityName`: what its record
   calls the thing (`name`, `title`, or an invitation's `email`, after before before), else
   what its id is called now. `names` says what every id in the page's entries is called now

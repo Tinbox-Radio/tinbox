@@ -376,6 +376,20 @@ import { addressProblem, streamChange, streamsWords, unheardWords } from "../lib
 import { isPicked, whyTitle, whyWords, type WhyWords } from "../lib/why-words.ts";
 import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamWords } from "../lib/system-words.ts";
 import {
+  SAID_ACTIONS,
+  TRAIL_KINDS,
+  TRAIL_PAGE,
+  changesOf,
+  keptWords,
+  shownWords,
+  trailAsk,
+  trailAskedOf,
+  trailMoment,
+  whatWords,
+  whereWords,
+  whoWords,
+} from "../lib/trail-words.ts";
+import {
   blankDay,
   clockChoices,
   dayBodyOf,
@@ -463,6 +477,7 @@ import {
   revokeBox,
 } from "./system.ts";
 import { browser } from "../testing/browser.ts";
+import { readTrail, type TrailEntry } from "./trail.ts";
 import { proofFileAddress, readFill, readProof, type Proof } from "./ad-reports.ts";
 import {
   airedWords,
@@ -5356,6 +5371,122 @@ describe("the web app and the API", () => {
       ...Array.from({ length: 2 }, () => ({ day: today, hour: String(first) })),
     ]);
     expect(listedWords(report, events.length)).toBeNull();
+  });
+
+  test("who changed what: a station's trail for its admins, the whole organisation's for its owners, and words of its own for every change these tests made", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    const owner = browser(app, scene.owner).api;
+
+    // A station's trail, the newest change first, a page at a time: only what was changed there.
+    const plain = trailAskedOf({}, true);
+    const newest = await readTrail(owner, scene.orgId, dune.id, trailAsk(plain));
+    expect(newest.entries).toHaveLength(TRAIL_PAGE);
+    expect(newest.entries.every((entry) => entry.stationId === dune.id)).toBe(true);
+    const numbers = newest.entries.map((entry) => Number(entry.id));
+    expect(numbers).toEqual(numbers.toSorted((a, b) => b - a));
+    expect(shownWords(newest, plain)).toBe("50 changes, the newest first");
+    if (newest.next === null) throw new Error("the station's trail has more than a page");
+    const older = await readTrail(owner, scene.orgId, dune.id, trailAsk({ ...plain, before: newest.next }));
+    expect(Number(older.entries[0]?.id)).toBeLessThan(Math.min(...numbers));
+    expect(shownWords(older, { before: newest.next })).toMatch(/^\d+ changes?, (older ones|the oldest)$/);
+    // An entry's moment is the database's own, read on the station's clock.
+    const [last] = newest.entries;
+    if (!last) throw new Error("the trail has an entry");
+    expect(trailMoment(last, dune.timezone)).toMatch(/^\w{3} \d+ \w+ \d{4} at \d\d:\d\d$/);
+
+    // The whole organisation's, page after page: every change these tests made is said in
+    // words of its own, by somebody, somewhere, and its record is read without a fault.
+    const all: { entry: TrailEntry; what: string }[] = [];
+    let before: string | undefined;
+    for (let page = 0; page < 100; page++) {
+      // oxlint-disable-next-line no-await-in-loop
+      const trail = await readTrail(owner, scene.orgId, null, { limit: 200, before });
+      const telling = { names: trail.names, timeZone: dune.timezone };
+      for (const entry of trail.entries) {
+        all.push({ entry, what: whatWords(entry, telling) });
+        expect(whoWords(entry)).not.toBe("");
+        expect([dune.name, polder.name, "The organisation"]).toContain(whereWords(entry, trail.names));
+        const record = changesOf(entry, telling);
+        for (const change of record.changes) {
+          expect(change.label).not.toBe("");
+          expect(`${change.was} ${change.is}`).not.toContain("undefined");
+          expect(`${change.was} ${change.is}`).not.toContain("[object");
+        }
+      }
+      if (trail.next === null) break;
+      before = trail.next;
+    }
+    expect(all.length).toBeGreaterThan(200);
+    const actions = [...new Set(all.map((one) => one.entry.action))];
+    expect(actions.filter((action) => !SAID_ACTIONS.includes(action))).toEqual([]);
+    expect(all.filter((one) => one.what.startsWith("Made a change")).map((one) => one.what)).toEqual([]);
+    // These tests change nearly everything a person can change.
+    expect(actions.length).toBeGreaterThan(55);
+    // The first thing in a trail is the organisation's own making, which nobody of it did.
+    const first = all.at(-1);
+    expect(first?.what).toBe("Made the organisation “Radio horizon”");
+    expect(first && whoWords(first.entry)).toBe("Tinbox");
+    const said = new Set(all.map((one) => one.what));
+    for (const what of [
+      "Made the station “Radio Dune”",
+      "Added the box “Studio rack”",
+      "Was enrolled by a machine with its code",
+      "Invited viewer@horizon.test",
+      "Joined the organisation",
+      "Made the clock “Daytime”",
+      "Changed the week",
+      "Changed the rotation rules",
+      "Sent in a bulletin for the feed “News”",
+      "Changed who is told about alerts",
+    ]) {
+      expect(said).toContain(what);
+    }
+
+    // Kept to a kind of thing, the API answers with that kind alone: each of the page's kinds.
+    for (const kind of TRAIL_KINDS) {
+      const asked = trailAskedOf({ of: "organisation", kind: kind.id }, true);
+      expect(asked.kind).toBe(kind.id);
+      // oxlint-disable-next-line no-await-in-loop
+      const kept = await readTrail(owner, scene.orgId, null, trailAsk(asked));
+      expect(kept.entries.filter((entry) => !kind.types.includes(entry.entityType))).toEqual([]);
+      // What the stations share has no station; what is a station's always has one.
+      expect(kept.entries.every((entry) => (entry.stationId === null) === kind.shared)).toBe(true);
+      expect(kept.entries.length).toBeGreaterThan(0);
+    }
+    // Every kind of thing the trail holds belongs to one of the page's kinds.
+    const known = new Set(TRAIL_KINDS.flatMap((kind) => kind.types));
+    expect([...new Set(all.map((one) => one.entry.entityType))].filter((type) => !known.has(type))).toEqual([]);
+
+    // One thing alone, and one person's part in it: the box on air, which enrolled itself.
+    const ofBox = trailAskedOf({ thing: scene.boxId }, true);
+    const box = await readTrail(owner, scene.orgId, dune.id, trailAsk(ofBox));
+    expect(box.entries.every((entry) => entry.entityId === scene.boxId)).toBe(true);
+    expect(keptWords(ofBox, box)).toBe("Only the changes to “Studio rack”.");
+    const byBox = trailAskedOf({ thing: scene.boxId, by: scene.boxId }, true);
+    const itself = await readTrail(owner, scene.orgId, dune.id, trailAsk(byBox));
+    expect(itself.entries.map((entry) => entry.action)).toEqual(["box.enrol"]);
+    expect(keptWords(byBox, itself)).toBe(
+      "Only the changes to “Studio rack”, and of those what The box “Studio rack” did.",
+    );
+
+    // Whose it is: a station's admin reads its trail and no other; the organisation's is its
+    // owners'. Who only sees the station reads neither.
+    const ada = await app.newMember(scene, "ada@horizon.test", [{ stationId: dune.id, role: "admin" }]);
+    const admin = browser(app, ada).api;
+    const home = await readOrg(admin, scene.orgId);
+    expect(home.permissions).not.toContain("org.manage");
+    expect(home.stations.find((station) => station.id === dune.id)?.permissions).toContain("audit.view");
+    const hers = await readTrail(admin, scene.orgId, dune.id, trailAsk(trailAskedOf({ of: "organisation" }, false)));
+    expect(hers.entries).toHaveLength(TRAIL_PAGE);
+    expect(hers.entries.every((entry) => entry.stationId === dune.id)).toBe(true);
+    expect((await failure(readTrail(admin, scene.orgId, null, trailAsk(plain)))).status).toBe(403);
+    expect((await failure(readTrail(admin, scene.orgId, polder.id, trailAsk(plain)))).status).toBe(404);
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    expect((await failure(readTrail(viewer, scene.orgId, dune.id, trailAsk(plain)))).status).toBe(403);
+    expect((await failure(readTrail(viewer, scene.orgId, null, trailAsk(plain)))).status).toBe(403);
+    expect((await failure(readTrail(browser(app).api, scene.orgId, dune.id, trailAsk(plain)))).status).toBe(401);
   });
 
   test("nothing became a 500", () => {

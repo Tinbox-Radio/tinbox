@@ -283,6 +283,14 @@ describe("the audit trail", () => {
         "clock.update",
         "clock.create",
       ]);
+      // Several kinds at once, as a screen groups them.
+      expect(actions(await trailAt(dune, noor, "?entityType=box,station"))).toEqual([
+        "alert_recipients.update",
+        "box.enrol",
+        "box.create",
+        "station.create",
+      ]);
+      expect(actions(await trailAt(dune, noor, "?entityType=feed,device,stream"))).toEqual([]);
       expect(actions(await trailAt(dune, noor, `?entityId=${morning}`))).toEqual(["clock.update", "clock.create"]);
       expect(actions(await trailAt(dune, noor, `?entityType=clock&entityId=${oldBreakfast}`))).toEqual([
         "clock.delete",
@@ -337,6 +345,9 @@ describe("the audit trail", () => {
         "?before=99999999999999999999",
         "?entityType=Clock",
         "?entityType=",
+        "?entityType=clock,",
+        "?entityType=clock,,box",
+        `?entityType=${Array.from({ length: 13 }, () => "clock").join(",")}`,
         "?entityId=a%20clock",
         "?entityId=%00",
         `?entityId=${"x".repeat(65)}`,

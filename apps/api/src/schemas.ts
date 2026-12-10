@@ -58,10 +58,11 @@ const trailQuery = {
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Return entries older than this entry id. */
   before: z.coerce.bigint().positive().max(LAST_ENTRY_ID).optional(),
-  /** Only changes to this kind of thing, such as `clock`. */
+  /** Only changes to this kind of thing, such as `clock`, or to one of several: `clock,feed`. */
   entityType: z
     .string()
-    .regex(/^[a-z_]{1,40}$/, "Not a kind of thing.")
+    .regex(/^[a-z_]{1,40}(,[a-z_]{1,40}){0,11}$/, "Not a kind of thing, or several with commas between them.")
+    .transform((value) => value.split(","))
     .optional(),
   /** Only changes to this one thing. */
   entityId: Named.optional(),

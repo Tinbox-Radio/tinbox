@@ -5150,6 +5150,16 @@ test("settings: a box is renamed, given a new code, put on air and shut out, eac
 
 /** The pages the settings are made of. */
 const settingsPages = (page: Page) => page.getByRole("navigation", { name: "The pages of Settings" });
+/** The trail as the Changes page lists it: a row per change, and under an open one a row with what exactly changed. */
+const theChanges = (page: Page) => page.getByRole("region", { name: "The changes" });
+const changeRows = (page: Page) =>
+  theChanges(page).getByRole("table", { name: "Who changed what, the newest first" }).locator("tbody > tr");
+const changeOf = (page: Page, what: string) =>
+  changeRows(page).filter({ has: page.getByRole("button", { name: `Details: ${what}`, exact: true }) });
+const detailsOf = (page: Page, what: string) => page.getByRole("region", { name: `What changed: ${what}` });
+const whoseChanges = (page: Page, whose: string) => page.getByRole("radio", { name: whose, exact: true });
+/** A cell as a person sees it: without what stands in it only for a narrower box. */
+const SEEN = { useInnerText: true } as const;
 /** A station's streams as its settings list them, one item each. */
 const streamsSetUp = (page: Page) => page.getByRole("list", { name: "The station's streams" }).getByRole("listitem");
 const streamSetUp = (page: Page, name: string) =>
@@ -5167,6 +5177,7 @@ test("settings: a stream is added by its address and listened to at once, change
     "Studio devices",
     "Who is told",
     "People",
+    "Changes",
   ]);
   await expect(settingsPages(page).getByRole("link", { name: "Boxes" })).toHaveAttribute("aria-current", "page");
   await settingsPages(page).getByRole("link", { name: "Streams" }).click();
@@ -5675,7 +5686,21 @@ test("settings: the organisation's people: somebody is invited and joins, is giv
     "Streams",
     "Studio devices",
     "Who is told",
+    "Changes",
   ]);
+  // Who changed what at her station is hers to read; the whole organisation's is not, by
+  // whatever address, and neither is anything of what the stations share.
+  await herPage.goto(`${origin}/o/${scene.org.slug}/s/dune/settings/changes?of=organisation&kind=people`);
+  await expect(theChanges(herPage).getByRole("heading", { name: "Changes at Radio Dune" })).toBeVisible();
+  await expect(herPage.getByRole("radio")).toHaveCount(0);
+  await expect(herPage.getByLabel("Changes to")).toHaveValue("");
+  await expect(herPage.getByLabel("Changes to").getByRole("option", { name: "People" })).toHaveCount(0);
+  await expect(theChanges(herPage).getByRole("columnheader", { name: "Where" })).toHaveCount(0);
+  await expect(changeRows(herPage).first().getByRole("cell").nth(2)).toHaveText(
+    "Changed who is told about alerts",
+    SEEN,
+  );
+  await expect(changeOf(herPage, "Invited ines@horizon.test")).toHaveCount(0);
   await herPage.goto(`${origin}/o/${scene.org.slug}/s/dune/settings/people`);
   await expect(heading(herPage, "People")).toBeVisible();
   await expect(herPage.getByText("The people are the owners'")).toBeVisible();
@@ -5764,6 +5789,218 @@ test("settings: the organisation's people: somebody is invited and joins, is giv
   await herContext.close();
 });
 
+test("settings: who changed what at a station, kept to a kind of thing, to one thing and to one person; the whole organisation's for its owners", async ({
+  page,
+}) => {
+  const changes = `/o/${scene.org.slug}/s/dune/settings/changes`;
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
+  await signIn(page, scene.owner, scene.password);
+  await settingsPages(page).getByRole("link", { name: "Changes" }).click();
+  await expect(page).toHaveURL(changes);
+  await expect(heading(page, "Changes")).toBeVisible();
+  await expect(settingsPages(page).getByRole("link", { name: "Changes" })).toHaveAttribute("aria-current", "page");
+  await expect(menu(page).getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
+
+  // The station's trail, the newest change first: who is told was given back to the owners
+  // and admins last. An entry's time is the database's, so no test reads one.
+  await expect(theChanges(page).getByRole("heading", { name: "Changes at Radio Dune" })).toBeVisible();
+  await expect(whoseChanges(page, "Radio Dune")).toHaveAttribute("aria-checked", "true");
+  await expect(theChanges(page).getByRole("columnheader")).toHaveText(["When", "Who", "What", "What exactly"]);
+  const newest = changeRows(page).first();
+  await expect(newest.getByRole("cell").nth(1)).toHaveText("owner");
+  await expect(newest.getByRole("cell").nth(2)).toHaveText("Changed who is told about alerts", SEEN);
+  await expect(newest.getByRole("cell").first()).toHaveText(/^\w{3} \d+ \w+ \d{4} at \d\d:\d\d$/);
+
+  // What exactly: a row opens under the change, one at a time.
+  const lastChange = "Changed who is told about alerts";
+  await changeOf(page, lastChange).first().getByRole("button").click();
+  const givenBack = detailsOf(page, lastChange);
+  await expect(givenBack.getByRole("heading", { name: "What is different" })).toBeVisible();
+  await expect(givenBack.getByRole("term")).toHaveText(["Who is told"]);
+  await expect(givenBack.getByRole("definition")).toContainText("none");
+  await expect(givenBack.getByRole("definition")).toContainText(
+    /was person owner, told from \w+; person viewer, told from error/,
+  );
+  await expect(
+    changeOf(page, lastChange)
+      .first()
+      .getByRole("button", { name: `Details: ${lastChange}` }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await shot(page, "settings-changes-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "settings-changes-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await givenBack.getByRole("button", { name: "Close" }).click();
+  await expect(givenBack).toHaveCount(0);
+
+  // Kept to a kind of thing: the boxes, with what the settings did to them.
+  await page.getByLabel("Changes to").selectOption({ label: "Boxes and playout" });
+  await expect(page).toHaveURL(`${changes}?kind=boxes`);
+  await expect(changeRows(page).first().getByRole("cell").nth(2)).toHaveText(
+    "Took away the access of the box “Mast”",
+    SEEN,
+  );
+  await expect(changeOf(page, "Renamed the box “Spare rack” to “Mast”")).toHaveCount(1);
+  await expect(changeOf(page, "Added the box “Spare rack”")).toHaveCount(1);
+  await expect(changeOf(page, "Added the box “Studio rack”")).toHaveCount(1);
+  // A box that enrolled did so itself, and goes by the name it has now.
+  const enrolled = changeOf(page, "Was enrolled by a machine with its code");
+  await expect(enrolled).toHaveCount(2);
+  await expect(enrolled.first().getByRole("cell").nth(1)).toHaveText("The box “Mast”");
+  await expect(enrolled.last().getByRole("cell").nth(1)).toHaveText("The box “Studio rack”");
+  await expect(changeOf(page, lastChange)).toHaveCount(0);
+
+  // Something new says what it started with.
+  await changeOf(page, "Added the box “Spare rack”").getByRole("button").click();
+  const added = detailsOf(page, "Added the box “Spare rack”");
+  await expect(added.getByRole("heading", { name: "What it started with" })).toBeVisible();
+  await expect(added.getByRole("term")).toHaveText(["Name", "Role", "State"]);
+  await expect(added.getByRole("definition")).toHaveText(["Spare rack", "standby", "pending"]);
+
+  // One thing alone: everything that happened to that box, under whatever name.
+  await added.getByRole("link", { name: "All changes to “Spare rack”" }).click();
+  await expect(page).toHaveURL(/\/settings\/changes\?kind=boxes&thing=box_[0-9a-z]{26}$/);
+  await expect(page.getByText("Only the changes to “Mast”.")).toBeVisible();
+  await expect(
+    changeRows(page)
+      .getByRole("cell")
+      .filter({ hasText: /box|enrolled/i }),
+  ).toHaveText(
+    [
+      "Took away the access of the box “Mast”",
+      "Made the box “Mast” stand by",
+      "Put the box “Mast” on air",
+      "Gave the box “Mast” a new code",
+      "Renamed the box “Spare rack” to “Mast”",
+      "The box “Mast”",
+      "Was enrolled by a machine with its code",
+      "Added the box “Spare rack”",
+    ],
+    SEEN,
+  );
+  await expect(theChanges(page)).toContainText("7 changes");
+  await expect(theChanges(page).getByRole("navigation", { name: "Pages" })).toHaveCount(0);
+  await changeOf(page, "Renamed the box “Spare rack” to “Mast”").getByRole("button").click();
+  const renamed = detailsOf(page, "Renamed the box “Spare rack” to “Mast”");
+  await expect(renamed.getByRole("term")).toHaveText(["Name"]);
+  await expect(renamed.getByRole("definition")).toHaveText(["Mastwas Spare rack"]);
+  // What the page is kept to already is not offered again.
+  await expect(renamed.getByRole("link")).toHaveText(["Only what owner did"]);
+
+  // One person alone, of those: the box did one thing itself.
+  await changeOf(page, "Was enrolled by a machine with its code").getByRole("button").click();
+  await expect(renamed).toHaveCount(0);
+  await detailsOf(page, "Was enrolled by a machine with its code")
+    .getByRole("link", { name: "Only what The box “Mast” did" })
+    .click();
+  await expect(page).toHaveURL(/\?kind=boxes&by=box_[0-9a-z]{26}&thing=box_[0-9a-z]{26}$/);
+  await expect(page.getByText("Only the changes to “Mast”, and of those what The box “Mast” did.")).toBeVisible();
+  await expect(changeRows(page)).toHaveCount(1);
+  await expect(theChanges(page)).toContainText("1 change");
+  await page.getByRole("link", { name: "Show everyone's changes" }).click();
+  await expect(page).toHaveURL(`${changes}?kind=boxes`);
+  await expect(changeOf(page, "Added the box “Studio rack”")).toHaveCount(1);
+
+  // A kind nothing was done to says so, with the way back to everything.
+  await page.goto(`${changes}?kind=schedule&by=nobody`);
+  await expect(theChanges(page).getByText("No such change")).toBeVisible();
+  await theChanges(page).getByRole("link", { name: "Show every change" }).click();
+  await expect(page).toHaveURL(changes);
+  await expect(changeRows(page).first().getByRole("cell").nth(2)).toHaveText(lastChange, SEEN);
+
+  // The whole organisation, for its owners: every station's changes and those to what the
+  // stations share, each with where it was made. The people's page left its changes last.
+  await whoseChanges(page, "All of Radio horizon").click();
+  await expect(page).toHaveURL(`${changes}?of=organisation`);
+  await expect(theChanges(page).getByRole("heading", { name: "Changes in Radio horizon" })).toBeVisible();
+  await expect(theChanges(page).getByRole("columnheader")).toHaveText(["When", "Who", "What", "Where", "What exactly"]);
+  await expect(changeRows(page).first().getByRole("cell")).toContainText([
+    /at \d\d:\d\d$/,
+    "owner",
+    "Took back the invitation of otto@horizon.test",
+    "The organisation",
+  ]);
+  await expect(theChanges(page)).toContainText("times on Radio Dune's clock");
+  await expect(changeOf(page, lastChange).first().getByRole("cell").nth(3)).toHaveText("Radio Dune");
+  await shot(page, "settings-changes-organisation-light");
+
+  // What the stations share has kinds of its own. Who left keeps their name in the trail.
+  await page.getByLabel("Changes to").selectOption({ label: "People" });
+  await expect(page).toHaveURL(`${changes}?of=organisation&kind=people`);
+  await expect(changeOf(page, "Invited otto@horizon.test")).toHaveCount(1);
+  await expect(changeOf(page, "Changed what Ines may do")).toHaveCount(3);
+  const left = "Removed Ines from the organisation";
+  await changeOf(page, left).getByRole("button").click();
+  await expect(detailsOf(page, left).getByRole("heading", { name: "What it was" })).toBeVisible();
+  await expect(detailsOf(page, left).getByRole("term")).toHaveText(["Name", "Role"]);
+  await expect(detailsOf(page, left).getByRole("definition")).toHaveText(["Ines", "member"]);
+  const joined = changeOf(page, "Joined the organisation");
+  await expect(joined.first().getByRole("cell").nth(1)).toHaveText("Ines");
+  await expect(changeRows(page).last().getByRole("cell")).toContainText([
+    /at \d\d:\d\d$/,
+    "Tinbox",
+    "Made the organisation “Radio horizon”",
+    "The organisation",
+  ]);
+  await joined.first().getByRole("button").click();
+  await detailsOf(page, "Joined the organisation").getByRole("link", { name: "Only what Ines did" }).click();
+  await expect(page.getByText("Only what Ines did.")).toBeVisible();
+  // She joined, and gave up being an owner herself.
+  await expect(
+    changeRows(page)
+      .getByRole("cell")
+      .filter({ hasText: /Ines may do|Joined/ }),
+  ).toHaveText(["Changed what Ines may do", "Joined the organisation"], SEEN);
+  await expect(changeRows(page)).toHaveCount(2);
+
+  // Going back to one station leaves out what a station's trail cannot be kept to.
+  await whoseChanges(page, "Radio Dune").click();
+  await expect(page).toHaveURL(/\/settings\/changes\?by=[\w-]+$/);
+  await expect(page.getByLabel("Changes to")).toHaveValue("");
+  await expect(page.getByLabel("Changes to").getByRole("option")).toHaveText([
+    "Everything",
+    "Clocks, days and rules",
+    "Schedule",
+    "Bulletins",
+    "Ad breaks",
+    "Boxes and playout",
+    "Streams, devices and alerts",
+    "The station and who is told",
+  ]);
+
+  // Older changes: fifty at a time, and nothing lies before the first.
+  await page.goto(`${changes}?of=organisation`);
+  await expect(theChanges(page)).toContainText("50 changes, the newest first");
+  await expect(changeRows(page)).toHaveCount(50);
+  const pages = theChanges(page).getByRole("navigation", { name: "Pages" });
+  await expect(pages.getByRole("button", { name: "Newest" })).toBeDisabled();
+  await pages.getByRole("link", { name: "Older" }).click();
+  await expect(page).toHaveURL(/\?of=organisation&before=\d+$/);
+  await expect(changeOf(page, "Took back the invitation of otto@horizon.test")).toHaveCount(0);
+  await expect(theChanges(page)).toContainText(/changes?, (older ones|the oldest)/);
+  await pages.getByRole("link", { name: "Newest" }).click();
+  await expect(page).toHaveURL(`${changes}?of=organisation`);
+  await expect(changeOf(page, "Took back the invitation of otto@horizon.test")).toHaveCount(1);
+  await page.goto(`${changes}?before=1`);
+  await expect(theChanges(page).getByText("Nothing older")).toBeVisible();
+  await theChanges(page).getByRole("link", { name: "Back to the newest" }).click();
+  await expect(page).toHaveURL(changes);
+  await expect(changeRows(page).first().getByRole("cell").nth(2)).toHaveText(lastChange, SEEN);
+
+  // On a phone the list scrolls in its own box, and what a change did stays in sight.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(theChanges(page).getByRole("columnheader")).toHaveText(["What", "What exactly"]);
+  await expect(changeRows(page).first().getByRole("cell").first()).toHaveText(
+    /^Changed who is told about alerts\s*owner · \w{3} \d+ \w+ \d{4} at \d\d:\d\d$/,
+    SEEN,
+  );
+  await changeRows(page).first().getByRole("button").click();
+  await expect(detailsOf(page, lastChange).getByRole("heading", { name: "What is different" })).toBeInViewport();
+  await noOverflow(page);
+  await shot(page, "settings-changes-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
+
 test("settings: who is no admin of a station has no settings there", async ({ page }) => {
   await page.goto(`/o/${scene.org.slug}/s/dune/settings`);
   await signIn(page, scene.viewer, viewerPassword);
@@ -5799,6 +6036,13 @@ test("settings: who is no admin of a station has no settings there", async ({ pa
   await expect(settingsPages(page)).toHaveCount(0);
   await expect(page.getByRole("list", { name: "The organisation's people" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Invite somebody" })).toHaveCount(0);
+  // Who changed what is the admins' to read: the page asks nothing for anybody else.
+  await page.goto(`/o/${scene.org.slug}/s/dune/settings/changes?of=organisation`);
+  await expect(heading(page, "Changes")).toBeVisible();
+  await expect(page.getByText("The changes are an admin's")).toBeVisible();
+  await expect(settingsPages(page)).toHaveCount(0);
+  await expect(theChanges(page)).toHaveCount(0);
+  await expect(page.getByLabel("Changes to")).toHaveCount(0);
 });
 
 /** The station's feeds, one link each, to choose one from. */
