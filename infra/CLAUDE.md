@@ -24,6 +24,8 @@ Read `README.md` here first: what the test environment is, how it is set up and 
 - `tofu` cannot be installed in the cloud build environment (its hosts are blocked on purpose):
   CI's Infra job is where `tofu fmt -check` and `tofu validate` run. Keep to the formatter's
   alignment (the `=` of consecutive one-line arguments in one column).
-- Providers are pinned exactly in `envs/*/main.tf`; the module only says what it needs at least.
+- Providers are pinned exactly in `envs/*/main.tf`, and `.terraform.lock.hcl` beside it holds their
+  hashes; the module only says what it needs at least. To move a provider, change its version:
+  CI's Infra job then fails and prints the lock file that fits, to commit as it stands.
 - Postgres on Cloud SQL gives no superuser. `scripts/try-image.sh` runs a release as such an
   owner; a migration that needs more fails there.

@@ -82,7 +82,7 @@ jobs:
           tofu_wrapper: false
 
       - name: OpenTofu's state and providers
-        run: tofu init -backend-config="bucket=${STATE_BUCKET}"
+        run: tofu init -backend-config="bucket=${STATE_BUCKET}" -lockfile=readonly
 
       # The registry has to be there before an image can be pushed, and the image before anything
       # can run it: so the environment is applied in three steps, each a part of the same code.

@@ -201,8 +201,12 @@ jobs:
       - name: The test environment is valid against the pinned providers
         working-directory: infra/envs/test
         run: |
-          tofu init -backend=false -input=false
+          if ! tofu init -backend=false -input=false -lockfile=readonly; then
+            echo "::error::The lock file does not fit the pinned providers. The one that does follows: commit it as infra/envs/test/.terraform.lock.hcl."
+            tofu init -backend=false -input=false -upgrade
+            cat .terraform.lock.hcl
+            exit 1
+          fi
           tofu validate
-          cat .terraform.lock.hcl
       - name: The shell scripts
         run: shellcheck infra/bootstrap/bootstrap.sh infra/envs/settings.sh scripts/try-image.sh

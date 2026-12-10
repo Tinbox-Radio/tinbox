@@ -66,6 +66,28 @@ describe("every workflow", () => {
   });
 });
 
+describe("the providers", () => {
+  test("are the ones the lock file holds, and both workflows keep OpenTofu to that file", async () => {
+    const root = await readFile(join(import.meta.dir, "test", "main.tf"), "utf8");
+    const lock = await readFile(join(import.meta.dir, "test", ".terraform.lock.hcl"), "utf8");
+    const pinned = [...root.matchAll(/source {2}= "hashicorp\/(\w+)"\n\s+version = "([\d.]+)"/g)].map(
+      (match) => `${text(match[1])} ${text(match[2])}`,
+    );
+    expect(pinned.toSorted()).toEqual(["google 8.10.0", "random 3.9.1"]);
+    const locked = [
+      ...lock.matchAll(/provider "registry\.opentofu\.org\/hashicorp\/(\w+)" \{\n {2}version {5}= "([\d.]+)"/g),
+    ].map((match) => `${text(match[1])} ${text(match[2])}`);
+    expect(locked.toSorted()).toEqual(pinned.toSorted());
+    for (const name of ["ci.yml", "deploy-test.yml"]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const { text: source } = await workflow(name);
+      const inits = source.split("\n").filter((line) => /tofu init\b/.test(line) && !line.includes("-upgrade"));
+      expect(inits.length).toBeGreaterThan(0);
+      for (const init of inits) expect(init).toContain("-lockfile=readonly");
+    }
+  });
+});
+
 describe("the deployment to test", () => {
   test("runs for main alone: after a merge, or by hand", async () => {
     const { parsed } = await workflow("deploy-test.yml");
