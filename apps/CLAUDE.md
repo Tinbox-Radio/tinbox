@@ -103,8 +103,8 @@
   lists the campaigns, `.../ads/campaigns/$campaignId?week=` shows one with its spots, its
   rules hour by hour and where its plays stand in a week; both only for who holds `ads.view`
   (everybody else is told so and led back to the breaks), reading only. `adsRoute` is the
-  parent of the Ads pages and `AdsPages` their `Tabs`, shown only to who has more than the
-  breaks. The pages ask the API nothing of their own: the organisation's book
+  parent of the Ads pages and `AdsPages` their `Tabs`: the breaks and the break setup for
+  anyone who sees the station, the campaigns and advertisers only with `ads.view`. The pages ask the API nothing of their own: the organisation's book
   (`adsBookQuery`: campaigns, advertisers, sectors and spots in one question), the break
   types of `programmeQuery`, and a week of breaks (`breaksWeekQuery`, seven days from a
   Monday) are put together in `src/lib/campaign-words.ts`. A campaign is the
@@ -135,6 +135,24 @@
   that asks nothing of this station says where it plays (`elsewhereWords`). The paths of the
   Ads pages are constants of `ads.tsx` (`CAMPAIGN`, `ADVERTISER`), so that the pages can
   link to each other without importing each other.
+- How a station's breaks are set up (`src/routes/ads-setup.tsx`, `.../ads/setup`): its break
+  types with what a break may hold (most spots, most time, its usual length, the tunes it
+  opens and closes with, the places a rule may ask for), how many breaks a day has, where the
+  breaks lie in each clock, and where the spots of each type come from; for anyone who sees
+  the station, reading only (a type is changed with the programming, a break is moved in its
+  clock). It asks nothing of its own: `programmeQuery`, and for who holds `ads.view` the book,
+  to count the campaigns that may play in a type; nobody else gets that column. The words and
+  sums are in `src/lib/break-setup-words.ts`. Breaks a day are counted over the normal week:
+  a clock's breaks for every hour a weekday's day template plays it (`breaksAWeek`), without
+  the ones in reserve; "12 to 24" when the days differ (`perDayWords`). A clock counts when
+  it is not put away or the week still plays it (`clockSetups`: the ones with a break as a
+  strip with each break's place in the sketch and what its start goes by, the others by
+  name). A campaign may play in a type its rule names, and one that takes any break in every
+  type Tinbox plans: not one another planner fills, not one put away (`campaignsIn`, as
+  `planAds` does). What to look at (`setupNotes`): a type no clock has, one only in clocks no
+  day plays, one put away that the week still has, a tune that will not play, and, for who
+  sees the book, campaigns that ask for a type Tinbox does not plan. Who fills what
+  (`sourceRows`): Tinbox's planner first, then the station's ad sources by name.
 - A station's bulletins (`src/routes/bulletins.tsx`, `.../bulletins?feed=`): the station's
   feeds with how each stands, and one feed: its next airing, what it goes by, its newest
   bulletin, today's airings and what came in; for anyone who sees the station. Who holds
@@ -254,7 +272,9 @@
   second break in its clock, `addAds`, and answers the first day without a schedule; its
   campaigns beyond the first five play on no weekday of the story's week, and its last four
   clients are heard at the second station or nowhere, so the days the breaks tests count
-  stay as they are; `bulletins` gives the station a weather feed that Tinbox reads itself,
+  stay as they are; `setup` gives the station two break types more, `addBreakSetup`: one
+  another planner fills, with a closing tune without audio, and one put away, neither in a
+  clock, so no hour changes; `bulletins` gives the station a weather feed that Tinbox reads itself,
   `addBulletins`, plans the hours to come anew and goes to five to the hour, when the watch
   finds the weather late; `source?gives=new|same|down|page` says what every feed's source has
   for who reads it next, eleven seconds later; `watch` has the watch look at the bulletins
@@ -310,8 +330,14 @@
   length the generator counts with (`programmeOf`: a feed's jingles and its bulletin, a
   break's jingles and what it usually holds), `categories`, and `pools`: per set of
   categories a slot names (`poolKey`), how many items it picks from and their usual length
-  (`poolSizes` of `@tinbox/scheduler` over the library the generator loads). `readProgramme`
-  reads the rows once for both the generator's `Programme` and this view.
+  (`poolSizes` of `@tinbox/scheduler` over the library the generator loads). A break type
+  (every one of the station, also one no clock names and one put away) also says what a
+  break of it may hold (`maxSpots`, `maxMs`, `positions`), the tunes it opens and closes with
+  (`opensWith`, `closesWith`: the item, its title, the length the break is planned with and
+  why it cannot play; they are not among `items`, which stay what the clocks name) and the
+  ad source that fills it (`adSourceId`; `adSources` names the station's sources with their
+  format). `readProgramme` reads the rows once for both the generator's `Programme` and this
+  view.
 - The schedule service (`services/schedule.ts`) loads the library, clocks and history, calls
   `generate()` from `@tinbox/scheduler` and stores the hours. It never changes an hour that has
   started, takes one change at a time per station (advisory lock), keeps locked entries when an

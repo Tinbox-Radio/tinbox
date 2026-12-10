@@ -5,6 +5,7 @@ import { authedRoute } from "./routes/authed.tsx";
 import { bulletinsRoute } from "./routes/bulletins.tsx";
 import { adsAdvertiserRoute, adsAdvertisersRoute } from "./routes/ads-advertisers.tsx";
 import { adsCampaignRoute, adsCampaignsRoute } from "./routes/ads-campaigns.tsx";
+import { adsSetupRoute } from "./routes/ads-setup.tsx";
 import { adsBreaksRoute, adsRoute } from "./routes/ads.tsx";
 import { clocksListRoute, clocksRoute, clocksWeekRoute } from "./routes/clocks.tsx";
 import { devicesRoute } from "./routes/devices.tsx";
@@ -56,6 +57,7 @@ const routeTree = rootRoute.addChildren([
           adsCampaignRoute,
           adsAdvertisersRoute,
           adsAdvertiserRoute,
+          adsSetupRoute,
         ]),
         bulletinsRoute,
         alertsRoute.addChildren([openAlertsRoute, alertHistoryRoute, alertRoute]),

@@ -2,7 +2,7 @@ import { HOUR_MS, poolKey, retime } from "@tinbox/scheduler";
 import type { HourPart } from "@tinbox/ui";
 import type { ItemKind } from "../api/library.ts";
 import type { OnAirContent } from "../api/on-air.ts";
-import type { Clock, ClockElement, DayTemplate, NotPlayable, Programme, Rules } from "../api/programme.ts";
+import type { BreakType, Clock, ClockElement, DayTemplate, NotPlayable, Programme, Rules } from "../api/programme.ts";
 import { lengthWords, markOf } from "./on-air-words.ts";
 import { dayWords, type Check } from "./schedule-words.ts";
 import { counted, NOT_PLAYABLE } from "./words.ts";
@@ -16,7 +16,10 @@ import { counted, NOT_PLAYABLE } from "./words.ts";
  * second, everything between is about right.
  */
 
-export type Names = Pick<Programme, "items" | "feeds" | "breakTypes" | "categories" | "pools">;
+/** What a clock's places point at. Of a break type a clock needs its name and its usual length only. */
+export type Names = Pick<Programme, "items" | "feeds" | "categories" | "pools"> & {
+  breakTypes: Readonly<Record<string, Pick<BreakType, "name" | "lengthMs" | "archived">>>;
+};
 
 // ---------- One place of a clock ----------
 
@@ -61,7 +64,7 @@ function titleOf(element: ClockElement, names: Names): string {
 }
 
 /** A place inside a sentence. */
-function saidOf(element: ClockElement, names: Names): string {
+export function saidOf(element: ClockElement, names: Names): string {
   if (element.kind === "category") return `the pick from ${categoriesWords(element.categoryIds, names)}`;
   if (element.kind === "item") {
     const title = names.items[element.itemId]?.title;

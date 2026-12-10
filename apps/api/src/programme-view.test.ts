@@ -5,6 +5,13 @@ import { createTestApp, giveAudio, type Person, type Reply, type TestApp } from 
 
 const Id = z.object({ id: z.string() });
 const Start = z.object({ kind: z.enum(["follow", "fixed", "soft"]), offsetMs: z.number().optional() });
+/** A tune around a break: what it is called, how long it plays and why it cannot, when it cannot. */
+const Tune = z.strictObject({
+  itemId: z.string(),
+  title: z.string(),
+  lengthMs: z.number(),
+  problem: z.string().nullable(),
+});
 const Programme = z.strictObject({
   clocks: z.array(
     z.object({
@@ -37,7 +44,21 @@ const Programme = z.strictObject({
     z.string(),
     z.strictObject({ name: z.string(), kind: z.string(), lengthMs: z.number(), archived: z.boolean() }),
   ),
-  breakTypes: z.record(z.string(), z.strictObject({ name: z.string(), lengthMs: z.number(), archived: z.boolean() })),
+  breakTypes: z.record(
+    z.string(),
+    z.strictObject({
+      name: z.string(),
+      lengthMs: z.number(),
+      maxSpots: z.number().nullable(),
+      maxMs: z.number().nullable(),
+      positions: z.array(z.string()),
+      opensWith: Tune.nullable(),
+      closesWith: Tune.nullable(),
+      adSourceId: z.string().nullable(),
+      archived: z.boolean(),
+    }),
+  ),
+  adSources: z.record(z.string(), z.strictObject({ name: z.string(), format: z.string() })),
   categories: z.record(z.string(), z.strictObject({ name: z.string() })),
   pools: z.record(
     z.string(),
@@ -71,6 +92,10 @@ describe("a station's programme on one page", () => {
   let news: string;
   let adBreak: string;
   let oldBreak: string;
+  let fedBreak: string;
+  let network: string;
+  let adsOpen: string;
+  let adsClose: string;
   let daytime: string;
   let night: string;
   let weekday: string;
@@ -141,7 +166,8 @@ describe("a station's programme on one page", () => {
     timeSignal = await jingle("Time signal", 10 * SECOND);
     bed = await jingle("Weather bed", null);
     const newsIntro = await jingle("News intro", 5 * SECOND);
-    const adsOpen = await jingle("Ads open", 4 * SECOND);
+    adsOpen = await jingle("Ads open", 4 * SECOND);
+    adsClose = await jingle("Ads close", null);
 
     const owner = at(main, org.owner);
     news = made(
@@ -155,7 +181,25 @@ describe("a station's programme on one page", () => {
     adBreak = made(
       await owner.send("POST", "/break-types", { name: "After the news", expectedMs: MINUTE, openItemId: adsOpen }),
     );
-    oldBreak = made(await owner.send("POST", "/break-types", { name: "Late night", expectedMs: 2 * MINUTE }));
+    oldBreak = made(
+      await owner.send("POST", "/break-types", {
+        name: "Late night",
+        expectedMs: 2 * MINUTE,
+        maxSpots: 3,
+        maxMs: 90 * SECOND,
+        closeItemId: adsClose,
+        positions: ["first", "last"],
+      }),
+    );
+    // A break type another planner fills: its spots come in with that planner's daily file.
+    fedBreak = made(await owner.send("POST", "/break-types", { name: "Network", expectedMs: MINUTE }));
+    network = made(
+      await owner.send("POST", "/ads/sources", {
+        name: "Network ads",
+        format: "onair_spots",
+        breaks: [{ key: "15", breakTypeId: fedBreak }],
+      }),
+    );
     const away2 = await owner.send("PATCH", `/break-types/${oldBreak}`, { archived: true });
     if (away2.status !== 200) throw new Error(`putting a break type away answered ${away2.status}`);
 
@@ -251,11 +295,45 @@ describe("a station's programme on one page", () => {
     expect(programme.feeds).toEqual({
       [news]: { name: "News", kind: "news", lengthMs: 5 * SECOND + 3 * MINUTE, archived: false },
     });
-    // Every break type of the station, also one that no clock names and one that is put away.
+    // Every break type of the station, also one that no clock names and one that is put away,
+    // with what a break of it may hold, the tunes around it and where its spots come from.
     expect(programme.breakTypes).toEqual({
-      [adBreak]: { name: "After the news", lengthMs: 4 * SECOND + MINUTE, archived: false },
-      [oldBreak]: { name: "Late night", lengthMs: 2 * MINUTE, archived: true },
+      [adBreak]: {
+        name: "After the news",
+        lengthMs: 4 * SECOND + MINUTE,
+        maxSpots: null,
+        maxMs: null,
+        positions: ["first", "second", "last"],
+        opensWith: { itemId: adsOpen, title: "Ads open", lengthMs: 4 * SECOND, problem: null },
+        closesWith: null,
+        adSourceId: null,
+        archived: false,
+      },
+      [oldBreak]: {
+        name: "Late night",
+        lengthMs: 2 * MINUTE,
+        maxSpots: 3,
+        maxMs: 90 * SECOND,
+        positions: ["first", "last"],
+        opensWith: null,
+        // A tune without audio says so: the break plays without it.
+        closesWith: { itemId: adsClose, title: "Ads close", lengthMs: 0, problem: "no_audio" },
+        adSourceId: null,
+        archived: true,
+      },
+      [fedBreak]: {
+        name: "Network",
+        lengthMs: MINUTE,
+        maxSpots: null,
+        maxMs: null,
+        positions: ["first", "second", "last"],
+        opensWith: null,
+        closesWith: null,
+        adSourceId: network,
+        archived: false,
+      },
     });
+    expect(programme.adSources).toEqual({ [network]: { name: "Network ads", format: "onair_spots" } });
     expect(programme.categories).toEqual({
       [hits]: { name: "Hits" },
       [gold]: { name: "Gold" },
@@ -287,6 +365,7 @@ describe("a station's programme on one page", () => {
       items: {},
       feeds: {},
       breakTypes: {},
+      adSources: {},
       categories: {},
       pools: {},
     });

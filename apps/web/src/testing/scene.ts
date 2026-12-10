@@ -901,6 +901,47 @@ export async function addAds(app: TestApp, scene: Scene, programme: Programme): 
   return { day };
 }
 
+/**
+ * The first station gets two break types more, after `addAds`: one that another planner fills
+ * with its file of the day ("Network", by the ad source "Network ads"), with a closing tune
+ * nobody sent the audio of, and one that is put away ("Late night"), where a campaign could ask
+ * to be first or last only. Neither is in a clock, so no hour and no break changes.
+ */
+export async function addBreakSetup(app: TestApp, scene: Scene): Promise<void> {
+  const asOwner = { cookie: scene.owner.cookie };
+  const station = firstStation(scene);
+  const send = async (what: string, method: string, path: string, body: unknown, status: number): Promise<unknown> => {
+    const reply = await app.call(method, path, { ...asOwner, body });
+    if (reply.status !== status) throw new Error(`${what} answered ${reply.status}`);
+    return reply.body;
+  };
+  const made = async (what: string, path: string, body: unknown): Promise<string> =>
+    Made.parse(await send(what, "POST", path, body, 201)).id;
+
+  const adsClose = await made("adding the closing tune", `/api/orgs/${scene.orgId}/library/items`, {
+    kind: "jingle",
+    title: "Ads close",
+    cues: { outMs: 3 * SECOND },
+  });
+  const network = await made("adding the network's break", `${station}/break-types`, {
+    name: "Network",
+    expectedMs: MINUTE,
+    closeItemId: adsClose,
+  });
+  await made("adding the network's planner", `${station}/ads/sources`, {
+    name: "Network ads",
+    format: "onair_spots",
+    breaks: [{ key: "15", breakTypeId: network }],
+  });
+  const late = await made("adding the late break", `${station}/break-types`, {
+    name: "Late night",
+    expectedMs: 2 * MINUTE,
+    maxSpots: 2,
+    positions: ["first", "last"],
+  });
+  await send("putting the late break away", "PATCH", `${station}/break-types/${late}`, { archived: true }, 200);
+}
+
 /** What `addBulletins` made at the first station, for a test to look at. */
 export interface Feeds {
   /** The news, which people send in: made by `addProgramme`, with one bulletin in. */

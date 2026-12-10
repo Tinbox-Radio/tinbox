@@ -69,6 +69,7 @@ import {
   weekGrid,
   weekWords,
 } from "../lib/campaign-words.ts";
+import { clockSetups, setupNotes, setupStats, sourceRows, typeRows } from "../lib/break-setup-words.ts";
 import { actsOf, askWords, boxesWords, listedBoxes, setupWords } from "../lib/box-words.ts";
 import {
   againNote,
@@ -157,6 +158,7 @@ import { alertsAbout, clockWords, formatWords, freeWords, loudnessWords, streamW
 import { errorWords, issueWords } from "../lib/words.ts";
 import {
   addAds,
+  addBreakSetup,
   addBulletins,
   addProgramme,
   addStudio,
@@ -1525,6 +1527,92 @@ describe("the web app and the API", () => {
     const minigolf = client("Seaside Minigolf");
     expect(clientLine(null, minigolf.standing, 0)).toBe("1 over · 0 spots");
     expect(clientSpotRows(minigolf.one.id, book, minigolf.standing)).toEqual([]);
+  });
+
+  test("how a station's ad breaks are set up: what a break may hold, where the breaks lie and who fills them", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    // Two break types more: one another planner fills, one that is put away. Neither is in a clock.
+    await addBreakSetup(app, scene);
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+
+    // Nothing of its own is asked: the station's programme, and the book for who may read it.
+    const told = await readProgramme(owner, scene.orgId, dune.id);
+    const book = await readAdsBook(owner, scene.orgId);
+    const rows = typeRows(told, book.campaigns, dune.id);
+    // Weekdays play the day's clock around the clock, the weekend from seven to seven. Three
+    // campaigns name each of the two breaks, and one takes any break Tinbox plans.
+    expect(
+      rows.map((row) => [row.name, row.mostSpots, row.mostTime, row.usual, row.perDay, row.aWeek, row.campaigns]),
+    ).toEqual([
+      ["After the ident", "4", "2:00", "1:00", "12 to 24", 144, 4],
+      ["After the news", "3", "1:30", "1:03", "12 to 24", 144, 4],
+      ["Network", null, null, "1:03", "None", 0, 0],
+      ["Late night", "2", null, "2:00", "None", 0, 0],
+    ]);
+    expect(rows.map((row) => [row.detail, row.opens, row.closes, row.places, row.checks])).toEqual([
+      [null, null, null, ["Any", "First", "Second", "Last"], []],
+      [null, { title: "Ads open", length: "0:03", problem: null }, null, ["Any", "First", "Second", "Last"], []],
+      [
+        "Filled by Network ads",
+        null,
+        // Its length is its cue points', and nobody sent the audio: the break plays without it.
+        { title: "Ads close", length: "0:03", problem: "No audio" },
+        ["Any", "First", "Second", "Last"],
+        [{ word: "In no clock", tone: "warning" }],
+      ],
+      [null, null, null, ["Any", "First", "Last"], [{ word: "Put away", tone: "neutral" }]],
+    ]);
+    expect(setupStats(told)).toEqual({
+      types: 3,
+      putAway: 1,
+      perDay: "24 to 48",
+      aWeek: 288,
+      clocksWith: 1,
+      clocks: 2,
+    });
+    expect(setupNotes(told, book.campaigns, dune.id)).toEqual([
+      "No clock has the break “Network”, so nothing plays in it.",
+      "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
+    ]);
+
+    // The clock that is put away and plays in no day is not listed; the night has no break.
+    const { withBreaks, without } = clockSetups(told);
+    expect(without).toEqual(["Night"]);
+    expect(withBreaks.map((clock) => [clock.name, clock.words, clock.plays])).toEqual([
+      ["Daytime", "2 breaks an hour", "144 hours a week"],
+    ]);
+    expect(
+      withBreaks[0]?.breaks.map((one) => [
+        one.name,
+        one.offsetMs === null ? null : pastTheHour(one.offsetMs),
+        one.when,
+      ]),
+    ).toEqual([
+      ["After the news", "03:10", "After “News”"],
+      ["After the ident", "30:05", "After “Station ident”"],
+    ]);
+    expect(sourceRows(told).map((source) => [source.name, source.how, source.fills])).toEqual([
+      ["Tinbox planner", "Places the campaigns by their rules", "Fills After the ident and After the news"],
+      ["Network ads", "Another planner: its file of the day, as OnAir Spots writes it", "Fills Network"],
+    ]);
+
+    // Who sees the station reads the same set-up. The book is not theirs, so no campaign is counted.
+    const seen = await readProgramme(viewer, scene.orgId, dune.id);
+    expect(seen.breakTypes).toEqual(told.breakTypes);
+    expect(seen.adSources).toEqual(told.adSources);
+    expect((await failure(readAdsBook(viewer, scene.orgId))).status).toBe(403);
+    expect(typeRows(seen, null, dune.id).map((row) => row.campaigns)).toEqual([null, null, null, null]);
+
+    // A station that has named no break type has nothing to show but Tinbox's own planner.
+    const none = await readProgramme(owner, scene.orgId, polder.id);
+    expect(typeRows(none, book.campaigns, polder.id)).toEqual([]);
+    expect(setupNotes(none, book.campaigns, polder.id)).toEqual([]);
+    expect(sourceRows(none).map((source) => [source.name, source.fills])).toEqual([
+      ["Tinbox planner", "Fills no break type"],
+    ]);
   });
 
   test("a station's boxes set up: a code that enrols one machine, once; which box is on air; access taken away", async () => {
