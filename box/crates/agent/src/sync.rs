@@ -28,6 +28,7 @@ use crate::{
     plan::{Have, Plan, files_of, plan},
     session::Session,
     store::{Disk, Live, Media, StateFolder},
+    systems::NewSystems,
 };
 
 /// How the agent goes about it.
@@ -49,6 +50,13 @@ impl Default for Settings {
             tries: 3,
         }
     }
+}
+
+/// Where a fetched file goes: the audio the engine plays, or a new system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Media,
+    Systems,
 }
 
 /// When the cloud lists a day at another version than the log it then gives, the manifest
@@ -105,6 +113,12 @@ pub enum Note {
         free: u64,
         reserve: u64,
     },
+    /// The new system the cloud offers is here, and root was asked to install it and start
+    /// the machine again from it.
+    SystemAsked { version: String },
+    /// A new system did not work, or RAUC would not take it: the box is on the system it had,
+    /// and will not ask for that one again.
+    SystemGivenUp { version: String },
     /// Anything else that went wrong, in words.
     Problem(String),
 }
@@ -112,6 +126,16 @@ pub enum Note {
 impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::SystemAsked { version } => {
+                write!(
+                    f,
+                    "system {version} is here: asked to install it and start again from it"
+                )
+            }
+            Self::SystemGivenUp { version } => write!(
+                f,
+                "system {version} did not work here: the box stays on the system it has and will not take that one again"
+            ),
             Self::Unreachable(why) => write!(f, "the cloud cannot be reached: {why}"),
             Self::Reachable => f.write_str("the cloud answers again"),
             Self::SignedOut => f.write_str(
@@ -273,6 +297,8 @@ pub struct Sync<C, D> {
     said_other_station: bool,
     /// Who reads the station's devices, when anyone does: told what every manifest lists.
     devices: Option<watch::Sender<Plans>>,
+    /// Where a new system is fetched to and asked for, on a box that can take one.
+    systems: Option<NewSystems>,
 }
 
 impl<C, D> fmt::Debug for Sync<C, D> {
@@ -312,7 +338,14 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             signed_out: false,
             said_other_station: false,
             devices: None,
+            systems: None,
         }
+    }
+
+    /// From now on a new system the cloud offers is fetched into `systems` and asked for at
+    /// its moment. Without this the offer is left: the box takes no new system.
+    pub fn take_systems(&mut self, systems: NewSystems) {
+        self.systems = Some(systems);
     }
 
     /// From now on, what every manifest lists of the station's devices is told to `to`.
@@ -546,10 +579,56 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         self.settle(wanted, &plan, say)?;
 
         let Some(file) = plan.fetch.first() else {
-            return Ok(Step::Idle(self.until_poll()));
+            // Everything that plays is here: now a new system, if there is one.
+            return self.new_system(wanted, wall, say).await;
         };
-        self.fetch(wanted, file, wall, say).await?;
+        self.fetch(wanted, file, Target::Media, wall, say).await?;
         Ok(Step::Again)
+    }
+
+    /// A new system: fetched once everything that plays is here, and asked for at its moment.
+    async fn new_system(
+        &mut self,
+        wanted: &mut Wanted,
+        wall: DateTime<Utc>,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<Step, Halt> {
+        let idle = Step::Idle(self.until_poll());
+        let Some(systems) = &self.systems else {
+            return Ok(idle);
+        };
+        if let Some(gone) = systems.look_back()? {
+            say(Note::SystemGivenUp {
+                version: gone.version.to_string(),
+            });
+        }
+        let offered = wanted.manifest.system.as_ref();
+        systems.keep_only(offered.map(|offer| &offer.file.sha256))?;
+        let Some(offer) = offered.filter(|offer| systems.wants(offer)).cloned() else {
+            return Ok(idle);
+        };
+        let file = &offer.file;
+        if systems.bundles().size_of(&file.sha256) != Some(file.size_bytes) {
+            if wanted.never.contains(&file.sha256) {
+                return Ok(idle);
+            }
+            self.fetch(wanted, file, Target::Systems, wall, say).await?;
+            return Ok(Step::Again);
+        }
+        let Some(at) = offer.install_at.as_ref() else {
+            return Ok(idle);
+        };
+        if wall < **at {
+            let wait = (**at - wall).to_std().unwrap_or_default();
+            return Ok(Step::Idle(self.until_poll().min(wait)));
+        }
+        if !systems.asked() {
+            systems.ask(&offer)?;
+            say(Note::SystemAsked {
+                version: offer.version.to_string(),
+            });
+        }
+        Ok(idle)
     }
 
     /// Fetches the log of every listed day the box does not hold at the listed version.
@@ -654,18 +733,22 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         &mut self,
         wanted: &mut Wanted,
         file: &FileRef,
+        into: Target,
         wall: DateTime<Utc>,
         say: &mut dyn FnMut(Note),
     ) -> Result<(), Halt> {
         let sha256 = &file.sha256;
         let size = file.size_bytes;
-        let mut partial = self.media.resume(sha256)?;
+        let Some(store) = self.store(into) else {
+            return Ok(());
+        };
+        let mut partial = store.resume(sha256)?;
         if partial.len() > size || (partial.len() == size && !partial.is_whole()) {
             partial.restart()?;
         }
         if partial.len() == size && partial.is_whole() {
             // It was whole when the agent stopped, and had not been moved into place.
-            self.media.commit(partial)?;
+            self.commit(into, partial)?;
             wanted.here.insert(sha256.clone());
             say(Note::Fetched {
                 sha256: sha256.clone(),
@@ -700,7 +783,7 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             FileReply::Rest(body) => body,
             FileReply::Missing => {
                 drop(partial);
-                self.media.discard(sha256)?;
+                self.discard(into, sha256)?;
                 wanted.never.insert(sha256.clone());
                 say(Note::FileMissing(sha256.clone()));
                 return Ok(());
@@ -708,7 +791,7 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             FileReply::PastEnd => {
                 // What is here is longer than the file: start over next time.
                 drop(partial);
-                self.media.discard(sha256)?;
+                self.discard(into, sha256)?;
                 return Ok(());
             }
         };
@@ -718,7 +801,7 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         while body.chunk(&mut piece).await? {
             if partial.len() + piece.len() as u64 > size {
                 drop(partial);
-                self.media.discard(sha256)?;
+                self.discard(into, sha256)?;
                 self.broken(wanted, sha256, "longer than listed", say);
                 return Ok(());
             }
@@ -732,11 +815,11 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         }
         if !partial.is_whole() {
             drop(partial);
-            self.media.discard(sha256)?;
+            self.discard(into, sha256)?;
             self.broken(wanted, sha256, "not the bytes its name says", say);
             return Ok(());
         }
-        self.media.commit(partial)?;
+        self.commit(into, partial)?;
         wanted.here.insert(sha256.clone());
         say(Note::Fetched {
             sha256: sha256.clone(),
@@ -744,6 +827,24 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             from,
         });
         Ok(())
+    }
+
+    /// Where a file of this kind is kept: none for a new system on a box that takes none.
+    fn store(&self, into: Target) -> Option<&Media> {
+        match into {
+            Target::Media => Some(&self.media),
+            Target::Systems => self.systems.as_ref().map(NewSystems::bundles),
+        }
+    }
+
+    fn commit(&self, into: Target, partial: crate::store::Partial) -> io::Result<()> {
+        self.store(into)
+            .map_or(Ok(()), |store| store.commit(partial))
+    }
+
+    fn discard(&self, into: Target, sha256: &Sha256) -> io::Result<()> {
+        self.store(into)
+            .map_or(Ok(()), |store| store.discard(sha256))
     }
 
     fn broken(

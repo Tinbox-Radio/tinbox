@@ -543,6 +543,7 @@ fn only_the_trials_disk_holds_the_test_and_the_trial_builds_as_a_box_is_built() 
             "lrwxrwxrwx etc/systemd/system/default.target /usr/lib/systemd/system/tinbox-startup-test.target",
             "-rw-r--r-- usr/lib/systemd/system/tinbox-startup-test.service",
             "-rw-r--r-- usr/lib/systemd/system/tinbox-startup-test.target",
+            "-rw-r--r-- usr/lib/systemd/system/tinbox-system-install.service.d/tinbox-test.conf",
             "-rwxr-xr-x usr/lib/tinbox-test/startup-test",
             "-rw-r--r-- usr/lib/tinbox-test/tone.flac",
             PROGRAMS[0],

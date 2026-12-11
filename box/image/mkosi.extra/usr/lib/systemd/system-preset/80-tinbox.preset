@@ -25,6 +25,8 @@ enable tinbox-watchdog.service
 # one it had and gives the new one up. Each runs only at a start with a system on trial.
 enable tinbox-system-trial.service
 enable tinbox-system-back.service
+# A new system the agent fetched and asked for is installed by root (the agent may not).
+enable tinbox-system-install.path
 
 # The box's own screen, where a PC asks who logs in. That prompt is left off: nobody logs
 # in at a box. (It cannot be masked for the first screen alone: applying these lines takes

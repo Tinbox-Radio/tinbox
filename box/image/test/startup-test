@@ -244,6 +244,29 @@ takes() {
     timeout 900 rauc install "$new_at/$1.raucb" >>"$rauc_said" 2>&1
 }
 refuses() { ! takes "$1"; }
+# The way a box is asked for a new system: the agent, as the player's user, lays the bundle
+# into its folder under its SHA-256 and writes the request beside it, and root's unit
+# installs it (tinbox-system-install.path). In a tried system that unit leaves starting the
+# machine again to this test (tinbox-system-install.service.d/tinbox-test.conf).
+systems=/var/lib/tinbox/systems
+as_player() { runuser -u tinbox -- "$@"; }
+asked_for() {
+    bundle_sha=$(sha256sum <"$new_at/$1.raucb") || return 1
+    bundle_sha=${bundle_sha%% *}
+    bundle_at=$systems/bundles/$(printf '%.2s' "$bundle_sha")
+    as_player mkdir -p "$bundle_at" &&
+        as_player cp "$new_at/$1.raucb" "$bundle_at/$bundle_sha" &&
+        printf '%s trial-%s\n' "$bundle_sha" "$1" | as_player tee "$systems/install.new" >/dev/null &&
+        as_player mv "$systems/install.new" "$systems/install"
+}
+# Root's unit took the request, wrote down what it tried in this start, and RAUC wrote it.
+installed_by_root() {
+    [ ! -e "$systems/install" ] &&
+        grep -q -x "$bundle_sha trial-$1 $(cat /proc/sys/kernel/random/boot_id) installing" \
+            /var/lib/tinbox/system/tried &&
+        is tinbox-system-install.service ActiveState inactive &&
+        is tinbox-system-install.service Result success
+}
 # The place of the other system holds nothing (its first mebibyte, where a file system
 # begins).
 other_place_is_empty() { cmp --silent --bytes=1048576 /dev/zero "$(part "$other_part")"; }
@@ -414,7 +437,10 @@ if [ -e "$bundles" ]; then
         held "and said so on the box's screen" \
             screen_said "tinbox: system B was given one start and did not show that it works: it is given up. This is system A, the one the box had."
         held "GRUB does not start the other system again, and nothing is on trial" other_is_given_up
-        held "a bundle with a system that works is taken" takes works
+        held "the bundle of a system that works is asked for as the agent asks" asked_for works
+        held "root's unit installed it, and wrote down what it tried" within 900 installed_by_root works
+        printf '\n-- tinbox-system-install.service\n' >>"$rauc_said"
+        journalctl --no-pager --boot --output cat --unit tinbox-system-install.service >>"$rauc_said" 2>&1
         held "it is first in line, on trial, and has not had its start" other_is_on_trial
         starts_again kept "a system that works is in the second place"
         ;;

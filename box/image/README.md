@@ -279,7 +279,18 @@ against the keyring. The key is named by its file and is never read or shown by 
 certificate of the root real boxes know a new system by (see below). Until it is committed, a
 box from a disk built here takes no new system.
 
-On a box, as root, `rauc install <file>` writes it. The engine plays on meanwhile, and what is
+A box takes a new system from its cloud by itself. The cloud offers the newest one released
+(`apps/api/scripts/release-system.ts`) to a box that runs another; the agent fetches the
+bundle into `/var/lib/tinbox/systems/bundles` once everything that plays is there, and at the
+moment the cloud gives (04:00 at the station a week after the release, or at once when someone
+presses "Update now" in the web app) asks for it by writing `/var/lib/tinbox/systems/install`.
+The agent runs as the player's user and may not ask RAUC: root's `tinbox-system-install.path`
+watches for that file and `usr/lib/tinbox/system-install` checks the request and the bundle,
+writes down what it tries (`/var/lib/tinbox/system/tried`), has RAUC install it and starts the
+machine again. A bundle RAUC refuses, or a system the box came back from, is never asked for
+again.
+
+On a box, as root, `rauc install <file>` writes one by hand. The engine plays on meanwhile, and what is
 on air is cut only by the start that follows. What happens then is the box's own rule, and no
 person is needed for any of it:
 
