@@ -545,6 +545,15 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
     hook and the initrd's script to it. `disk.rs` holds the stick's `grub.cfg` to the
     box's, and `build_disk.rs` what `build.sh` lays on a stick. A change to what the
     installer does starts with a test in `install.rs`.
+  - A stick for a real box comes from GitHub (`.github/workflows/box-stick.yml`, "Box
+    stick"), and only when a person asks: never add another start to that workflow, and
+    never a step to CI that leaves a disk or a stick at GitHub (what is kept there is kept
+    at Stijn's cost). It runs for `main` alone, builds with the very steps of CI's job
+    "Box", tries the same code (`try.sh`) before it hands anything out, and leaves the
+    stick as one file for 1 to 7 days. What was typed into its form reaches a script as a
+    variable, never as text of the script. `infra/envs/box-stick.test.ts` holds all of
+    that, and runs the workflow's own two scripts against a stand-in for `build.sh`: a
+    change to the workflow starts there.
 - A line that closes a service in (`ProtectSystem`, `PrivateNetwork`, the system call filter) is
   only taken away with the reason written next to it. The sound server and its session are not
   kept from the machine's devices yet (`PrivateDevices`, `DeviceAllow`): that needs a real sound

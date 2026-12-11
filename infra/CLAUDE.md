@@ -21,6 +21,10 @@ Read `README.md` here first: what the test environment is, how it is set up and 
   that test.
 - **The workflow and the module name the same things.** The release job's name, the image's
   path and the OpenTofu version stand in both; `envs/deploy.test.ts` fails when they part.
+- **Every workflow is pinned here.** `envs/workflows.ts` reads them, and `deploy.test.ts` names
+  each one that exists: a new workflow is added to that list with tests of what it may do. The
+  one that makes a stick for a box (`box-stick.yml`) deploys nothing; its tests are here too
+  (`envs/box-stick.test.ts`), and its rules are in `box/CLAUDE.md`.
 - `tofu` cannot be installed in the cloud build environment (its hosts are blocked on purpose):
   CI's Infra job is where `tofu fmt -check` and `tofu validate` run. Keep to the formatter's
   alignment (the `=` of consecutive one-line arguments in one column).

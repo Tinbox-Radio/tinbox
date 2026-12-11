@@ -55,12 +55,13 @@ Dockerfile        The cloud's one image: the API with the web app, the loops, a 
 | Make a box a station's box    | At the box's own screen: Enter, then the web app's code (it runs `tinbox-enrol https://...`)    |
 | The box's disk, for a box     | `box/image/build.sh [--cloud https://...] [--stick <file>]` (the disk, and the stick for it)    |
 | The box's disk, tried         | `box/image/try.sh` (a virtual machine is made a box from the stick and runs the box's own test) |
+| A stick for a real box        | On GitHub: Actions, "Box stick", Run workflow (made of `main`, tried first, kept a few days)    |
 | Watch stations, raise alerts  | `bun run --filter @tinbox/api watch` (needs `DATABASE_URL` and `PUBLIC_URL`)                    |
 | Listen to public streams      | `bun run --filter @tinbox/worker streams` (needs `DATABASE_URL` and the analyser)               |
 | All three loops as one        | `bun apps/worker/scripts/loops.ts` (the watch, the feeds, the streams; what a deployment runs)  |
 | What a release does to the db | `DATABASE_OWNER_URL=... DATABASE_URL=... bun packages/db/scripts/release.ts`                    |
 | The cloud's image             | `docker build -t tinbox .`, then `scripts/try-image.sh tinbox` (needs `bun run db:up`)          |
-| The cloud environment's tests | `bun test infra` (the bootstrap against a stand-in for gcloud, the deploy workflow's rules)     |
+| The cloud environment's tests | `bun test infra` (the bootstrap against a stand-in for gcloud, every workflow's rules)          |
 | Deploy to test                | Nobody does by hand: `.github/workflows/deploy-test.yml`, after each merge (see `infra/`)       |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.
