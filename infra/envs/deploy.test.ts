@@ -41,12 +41,28 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 describe("every workflow", () => {
   test("parses, and has jobs with steps", async () => {
     const names = (await readdir(WORKFLOWS)).filter((name) => name.endsWith(".yml")).toSorted();
-    expect(names).toEqual(["ci.yml", "deploy-test.yml"]);
+    expect(names).toEqual(["ci.yml", "cla.yml", "deploy-test.yml"]);
     const all = await Promise.all(names.map((name) => workflow(name)));
     for (const { parsed } of all) {
       const jobs = Object.values(record(parsed["jobs"], "jobs"));
       expect(jobs.length).toBeGreaterThan(0);
       for (const job of jobs) expect(steps(record(job, "a job")).length).toBeGreaterThan(0);
+    }
+  });
+
+  test("the CLA workflow runs no code of the pull request, only a pinned action", async () => {
+    const { parsed } = await workflow("cla.yml");
+    const on = record(parsed["on"], "on");
+    expect(Object.keys(on).toSorted()).toEqual(["issue_comment", "pull_request_target"]);
+    const jobs = Object.values(record(parsed["jobs"], "jobs")).map((job) => record(job, "a job"));
+    expect(jobs).toHaveLength(1);
+    for (const job of jobs) {
+      // Only pull requests from forks are asked to sign.
+      expect(text(job["if"])).toContain("github.event.pull_request.head.repo.full_name != github.repository");
+      const used = steps(job).map((step) => text(step["uses"]));
+      expect(used).toHaveLength(1);
+      expect(used[0]).toMatch(/^contributor-assistant\/github-action@[0-9a-f]{40}$/);
+      expect(steps(job).some((step) => "run" in step)).toBe(false);
     }
   });
 

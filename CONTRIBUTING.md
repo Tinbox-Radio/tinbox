@@ -40,7 +40,7 @@ passwords. Make names up. Music titles and artists that are public are fine.
 
 Tinbox is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
 
-Before we can merge your first pull request we ask you to sign our Contributor License Agreement
+Before we can merge your first pull request we ask you to sign our [Contributor License Agreement](CLA.md)
 (CLA). It says that you wrote the change (or may give it), that you keep your copyright, and that
 you give Be-Solved the right to distribute your change under the AGPL and under other licences.
 That last part lets us offer Tinbox under a commercial licence to stations or partners who cannot
