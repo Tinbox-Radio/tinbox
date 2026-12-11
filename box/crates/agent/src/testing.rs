@@ -91,6 +91,8 @@ pub struct Inner {
     pub sent_at: Vec<DateTime<Utc>>,
     /// Answering a sign-in takes the cloud this long.
     pub sign_in_takes: Duration,
+    /// The system each sign-in said the box started, in order.
+    pub systems: Vec<Option<String>>,
 }
 
 /// The made-up cloud. Clones are the same cloud, so a test keeps one to look and change.
@@ -114,6 +116,7 @@ impl Default for FakeCloud {
             faults: VecDeque::new(),
             piece: 1000,
             outboxes: BTreeMap::new(),
+            systems: Vec::new(),
             refused_items: HashSet::new(),
             sent_at: Vec::new(),
             sign_in_takes: Duration::ZERO,
@@ -307,6 +310,12 @@ impl Cloud for FakeCloud {
             tokio::time::sleep(takes).await;
         }
         let mut inner = self.inner();
+        inner.systems.push(
+            request
+                .system_version
+                .as_ref()
+                .map(|v| v.as_str().to_owned()),
+        );
         let signed = inner
             .boxes
             .get(request.box_id.as_str())

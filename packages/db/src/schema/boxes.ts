@@ -54,6 +54,8 @@ export const box = pgTable(
     lastSeenAt: timestamptz("last_seen_at"),
     /** What the box said it runs when it last signed in. */
     agentVersion: text("agent_version"),
+    /** Which system the box said it started when it last signed in; null when it named none. */
+    systemVersion: text("system_version"),
     /**
      * How far the box's clock was ahead of the cloud's (behind when negative) the last time it
      * sent a report, in milliseconds: the report's own time against the moment it arrived, so a

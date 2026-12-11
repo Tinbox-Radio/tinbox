@@ -69,6 +69,8 @@ export interface BoxView {
   revokedAt: string | null;
   lastSeenAt: string | null;
   agentVersion: string | null;
+  /** The system the box started, as it last said; null when it named none. */
+  systemVersion: string | null;
   /** What the box last measured about itself; null when it has told nothing yet. */
   health: BoxHealthView | null;
   /** How far the box's clock is ahead of Tinbox's (behind when negative), and when that was measured. */
@@ -145,6 +147,7 @@ const viewOf = (row: BoxRow, now: Date, readings: readonly OwnReading[]): BoxVie
   revokedAt: iso(row.revokedAt),
   lastSeenAt: iso(row.lastSeenAt),
   agentVersion: row.agentVersion,
+  systemVersion: row.systemVersion,
   health: healthOf(readings.filter((reading) => reading.boxId === row.id)),
   clock:
     row.clockOffsetMs === null || row.clockCheckedAt === null
@@ -390,6 +393,8 @@ export async function enrolBox(db: Db, request: EnrolRequest, now: Date): Promis
         enrolCodeHash: null,
         enrolCodeExpiresAt: null,
         agentVersion: request.agentVersion,
+        // Another machine says which system it runs when it signs in.
+        systemVersion: null,
         // Another machine may enrol as this box: the card the last one had is none it can lose.
         soundCardSeenAt: null,
         updatedAt: now,
@@ -432,7 +437,7 @@ export async function signInBox(
   await db.withOrg(row.orgId, (tx) =>
     tx
       .update(box)
-      .set({ agentVersion: request.agentVersion, lastSeenAt: now })
+      .set({ agentVersion: request.agentVersion, systemVersion: request.systemVersion ?? null, lastSeenAt: now })
       .where(and(eq(box.orgId, row.orgId), eq(box.id, request.boxId))),
   );
   return { boxId: request.boxId, orgId: row.orgId, keyMark: keyMarkOf(row.publicKey) };

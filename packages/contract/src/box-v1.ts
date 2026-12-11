@@ -12,6 +12,15 @@ export const AgentVersion = z
   .max(64)
   .meta({ id: "AgentVersion", description: "The version of the software on the box, as it names itself." });
 
+export const SystemVersion = z
+  .string()
+  .regex(/^[0-9a-z][0-9a-z.~_-]{0,63}$/)
+  .meta({
+    id: "SystemVersion",
+    description:
+      "The version of the system the box started, as its disk names itself (IMAGE_VERSION in its os-release).",
+  });
+
 export const EnrolRequest = z
   .strictObject({
     code: z.string().min(8).max(40),
@@ -63,8 +72,13 @@ export const TokenRequest = z
     nonce: Nonce,
     signature: Signature,
     agentVersion: AgentVersion,
+    systemVersion: SystemVersion.optional(),
   })
-  .meta({ id: "TokenRequest", description: "POST /box/v1/token." });
+  .meta({
+    id: "TokenRequest",
+    description:
+      "POST /box/v1/token. A box that runs from a Tinbox disk also says which system it started; a box that does not leaves systemVersion out.",
+  });
 
 export const TokenReply = z
   .strictObject({

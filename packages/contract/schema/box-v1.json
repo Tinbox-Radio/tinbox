@@ -1338,6 +1338,12 @@
       "additionalProperties": false,
       "description": "Starts when the entry on air at this instant ends; entries before it that have not started by then are skipped. Starts earlier when everything before it has played."
     },
+    "SystemVersion": {
+      "title": "SystemVersion",
+      "type": "string",
+      "pattern": "^[0-9a-z][0-9a-z.~_-]{0,63}$",
+      "description": "The version of the system the box started, as its disk names itself (IMAGE_VERSION in its os-release)."
+    },
     "Timestamp": {
       "title": "Timestamp",
       "type": "string",
@@ -1380,6 +1386,9 @@
         },
         "agentVersion": {
           "$ref": "#/$defs/AgentVersion"
+        },
+        "systemVersion": {
+          "$ref": "#/$defs/SystemVersion"
         }
       },
       "required": [
@@ -1389,7 +1398,7 @@
         "agentVersion"
       ],
       "additionalProperties": false,
-      "description": "POST /box/v1/token."
+      "description": "POST /box/v1/token. A box that runs from a Tinbox disk also says which system it started; a box that does not leaves systemVersion out."
     }
   }
 }

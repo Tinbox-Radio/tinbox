@@ -431,6 +431,11 @@ function BoxEntry({
               <Mono>{box.agentVersion}</Mono>
             </Fact>
           )}
+          {box.systemVersion !== null && (
+            <Fact label="System">
+              <Mono>{box.systemVersion}</Mono>
+            </Fact>
+          )}
         </Facts>
       )}
       {gone && box.revokedAt !== null && (

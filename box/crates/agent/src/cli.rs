@@ -28,6 +28,7 @@ use crate::{
     enrol::{EnrolError, enrol},
     http::{AddressError, HttpCloud},
     identity::{IDENTITY_FILE, Identity, IdentityError},
+    os_release,
     outbox::{BROKEN_FILE, Opened, Outbox, OutboxError, Reading, random_id},
     reports::{Pace, Reports},
     session::Session,
@@ -284,7 +285,7 @@ fn keep(
     )
     .map_err(CliError::Report)?;
     let mut sync = Sync::new(
-        Session::new(cloud, identity),
+        Session::new(cloud, identity).with_system(os_release::system_version(Path::new("/"))),
         Media::new(media),
         StateFolder::new(state),
         RealDisk,
@@ -517,7 +518,8 @@ impl<C: Cloud + Clone> Reporting<C> {
             )?,
         }
         let mut reports = Reports::new(
-            Session::new(self.cloud.clone(), self.identity.clone()),
+            Session::new(self.cloud.clone(), self.identity.clone())
+                .with_system(os_release::system_version(Path::new("/"))),
             outbox,
             self.journal.clone(),
         );

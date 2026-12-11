@@ -37,6 +37,7 @@ export const Box = z.object({
   revokedAt: When.nullable(),
   lastSeenAt: When.nullable(),
   agentVersion: z.string().nullable(),
+  systemVersion: z.string().nullable(),
   health: BoxHealth.nullable(),
   /** How far the box's clock is ahead of Tinbox's (behind when negative). */
   clock: z.object({ offsetMs: z.number(), checkedAt: When }).nullable(),

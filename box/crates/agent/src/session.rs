@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use tinbox_contract::box_v1::{AgentVersion, ChallengeRequest, TokenRequest};
+use tinbox_contract::box_v1::{AgentVersion, ChallengeRequest, SystemVersion, TokenRequest};
 use tokio::time::Instant;
 
 use crate::{
@@ -34,6 +34,8 @@ struct Held {
 pub struct Session<C> {
     cloud: C,
     identity: Identity,
+    /// The system this box started, told at every sign-in; None on a machine that names none.
+    system: Option<SystemVersion>,
     held: Option<Held>,
 }
 
@@ -42,8 +44,16 @@ impl<C: Cloud> Session<C> {
         Self {
             cloud,
             identity,
+            system: None,
             held: None,
         }
+    }
+
+    /// Tells the cloud at every sign-in that this box started `system`.
+    #[must_use]
+    pub fn with_system(mut self, system: Option<SystemVersion>) -> Self {
+        self.system = system;
+        self
     }
 
     pub fn identity(&self) -> &Identity {
@@ -97,6 +107,7 @@ impl<C: Cloud> Session<C> {
                 box_id,
                 nonce: challenge.nonce,
                 signature,
+                system_version: self.system.clone(),
             })
             .await?;
         let lifetime = (*reply.expires_at - wall)
@@ -140,6 +151,21 @@ mod tests {
         let (cloud, identity) = FakeCloud::with_box();
         cloud.publish(manifest(&[], &[], &[], &[]));
         (cloud.clone(), Session::new(cloud, identity))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn every_sign_in_tells_the_system_the_box_started_and_a_machine_without_one_tells_none() {
+        let (cloud, identity) = FakeCloud::with_box();
+        cloud.publish(manifest(&[], &[], &[], &[]));
+        let mut plain = Session::new(cloud.clone(), identity.clone());
+        ask(&mut plain, t0()).await.unwrap();
+        let system = "20261211.d430157".parse().unwrap();
+        let mut boxed = Session::new(cloud.clone(), identity).with_system(Some(system));
+        ask(&mut boxed, t0()).await.unwrap();
+        assert_eq!(
+            cloud.inner().systems,
+            [None, Some("20261211.d430157".to_owned())]
+        );
     }
 
     #[tokio::test(start_paused = true)]

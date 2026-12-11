@@ -141,6 +141,13 @@
       "when": 1796951221675,
       "tag": "0019_box_sound_card_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796962082843,
+      "tag": "0020_box_system_version",
+      "breakpoints": true
     }
   ]
 }

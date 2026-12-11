@@ -27,6 +27,7 @@ const box = (id: string, over: Partial<Box> = {}): Box => ({
   revokedAt: null,
   lastSeenAt: "2026-12-14T09:25:50.000Z",
   agentVersion: "0.1.0",
+  systemVersion: null,
   health: null,
   clock: null,
   ...over,
@@ -39,6 +40,7 @@ const spare = box("spare", {
   enrolledAt: null,
   lastSeenAt: null,
   agentVersion: null,
+  systemVersion: null,
   codeExpiresAt: "2026-12-15T09:20:00.000Z",
 });
 const old = box("old", { name: "Old rack", state: "revoked", revokedAt: "2026-11-02T10:00:00.000Z" });

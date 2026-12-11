@@ -45,6 +45,7 @@ const box = (over: Partial<Box> = {}): Box => ({
   revokedAt: null,
   lastSeenAt: "2026-12-08T13:29:50.000Z",
   agentVersion: "0.1.0",
+  systemVersion: null,
   health: null,
   clock: null,
   ...over,

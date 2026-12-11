@@ -2,5 +2,6 @@
   "boxId": "box_01jeb7k4tq9v3m2x8c5n0p6r1a",
   "nonce": "c1.1799647030.Zm9yIHRoZSBnb2xkZW4gZml4dHVyZQ.q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA",
   "signature": "_KOu-Ubk7FqnpfOl6W5EWCnzpZLx4E_Kv0vfnbHN1AlFLymxE3hfA8IKzCpoaRUtU6ARv-GmFwdK4jbLdXwGDA",
-  "agentVersion": "2027.1.0"
+  "agentVersion": "2027.1.0",
+  "systemVersion": "20270111.4f60c20"
 }
