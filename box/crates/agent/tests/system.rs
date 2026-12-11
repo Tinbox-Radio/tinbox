@@ -63,6 +63,12 @@ fn read(path: &str) -> String {
     fs::read_to_string(in_tree(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
+/// A file of `box/image` that is not laid into the system: the trial and its test.
+fn read_image(path: &str) -> String {
+    let file = Path::new(TREE).join("..").join(path);
+    fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
 /// A unit file: every `Key=value` with its section, in the file's order. A line that ends
 /// in a backslash goes on on the next one.
 struct Unit {
@@ -520,6 +526,82 @@ fn the_engine_finds_the_sound_server_where_it_listens() {
     assert_eq!(setting("node.name"), ["\"tinbox-nowhere\""]);
     assert_eq!(setting("audio.position"), ["[ FL FR ]"]);
     assert_eq!(CHANNELS, 2);
+}
+
+#[test]
+fn the_box_plays_out_of_a_card_on_usb_and_out_of_nothing_else() {
+    // The session's rules for the cards it finds, as they stand in its settings: the first
+    // takes every card away, the second brings back the ones on USB. In that order, the
+    // later one wins for a card both are about.
+    let session = read("usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf");
+    let from = session
+        .find("\nmonitor.alsa.rules = [\n")
+        .expect("the session has rules for the cards it finds");
+    let rules: Vec<&str> = session[from..]
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    assert_eq!(
+        rules,
+        [
+            "monitor.alsa.rules = [",
+            "{",
+            "matches = [ { device.name = \"~alsa_card.*\" } ]",
+            "actions = { update-props = { device.disabled = true } }",
+            "}",
+            "{",
+            "matches = [ { device.bus = \"usb\" } ]",
+            "actions = { update-props = { device.disabled = false } }",
+            "}",
+            "]",
+        ]
+    );
+
+    // With no card, the sound goes to the sink that plays to nobody: any card comes
+    // before it, and it is there from the server's own start.
+    let server = read("usr/share/pipewire/pipewire.conf.d/50-tinbox.conf");
+    assert!(server.contains("priority.session = 1\n"), "{server}");
+    assert!(server.contains("priority.driver  = 1\n"), "{server}");
+
+    // The engine names no card: it plays into whatever the session connects it to, so
+    // that a card that is pulled out and put back is left and found again without it.
+    let Sink::Command(output) = engine_asks(&Unit::read(ENGINE)).sink else {
+        panic!("the engine's unit plays into a command");
+    };
+    assert!(output.starts_with("pw-cat --playback "), "{output}");
+    assert!(!output.contains("--target"), "{output}");
+
+    // The trial holds the rule on a machine that has both kinds of card, by what the
+    // machine itself wrote down of each, and pulls the card out when the test says so.
+    let trial = read_image("try.sh");
+    let test = read_image("test/startup-test");
+    for words in [
+        "the sound card is taken out now",
+        "the sound card is put back now",
+    ] {
+        assert!(
+            trial.contains(words),
+            "the trial does not look for: {words}"
+        );
+        assert!(test.contains(words), "the test does not say: {words}");
+    }
+    assert!(trial.contains("card=\"usb-audio,audiodev=card,bus=usb.0,id=card-in\""));
+    assert!(trial.contains("tell \"device_del card-in\""));
+    assert!(trial.contains("tell \"device_add $card\""));
+    assert!(trial.contains("start first \"$disk\" card own\n"));
+    assert!(trial.contains("start second \"$disk\" again stick own\n"));
+    assert!(trial.contains("[ \"$(sounded \"$work/first-own.wav\")\" = 0 ]"));
+    assert!(trial.contains("[ \"$(sounded \"$work/second-own.wav\")\" = 0 ]"));
+    assert!(trial.contains("[ \"$heard\" -gt 100000 ]"));
+    for held in [
+        "the sound card on USB is a card to the sound server",
+        "is no card to it",
+        "without its card the engine plays on, into the sink that plays to nobody",
+        "with its card back the engine plays out of it again",
+    ] {
+        assert!(test.contains(held), "the test does not hold: {held}");
+    }
 }
 
 #[test]
