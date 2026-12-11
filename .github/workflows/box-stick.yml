@@ -1,0 +1,136 @@
+name: Box stick
+
+# Makes the USB stick that makes a machine a box (box/image/README.md, "A stick for a box"),
+# for the person who asks for it here: Actions, "Box stick", "Run workflow". Nothing else
+# starts it, and it is made of what is on main alone.
+#
+# The run builds the disk and its stick as a box's are built, then tries the same code as CI's
+# job "Box" does: a virtual machine is made a box from a stick and runs the box's own test. Only
+# when all of that held is the stick left with this run, as one file, for the days asked for.
+# After those GitHub removes it: what is kept here is kept at the owner's cost.
+#
+# The stick holds no secret. A machine made from it is nobody's box until the code the web app
+# shows is typed at its screen.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cloud:
+        description: "Where the station's Tinbox is, as https://... (left empty: the box asks for it at its screen)"
+        type: string
+        required: false
+        default: ""
+      keep_days:
+        description: "Days the stick can be fetched here, before GitHub removes it"
+        type: choice
+        options: ["1", "2", "3", "7"]
+        default: "2"
+
+# One at a time, and each one finishes: two would build the same thing twice.
+concurrency:
+  group: box-stick
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  stick:
+    name: Stick (Debian 13 as a box's disk on a stick, handed out once the same code was tried here)
+    # Only what was merged becomes a station's box.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # These steps, up to the two programs, are the ones of CI's job "Box", word for word
+      # (infra/envs/box-stick.test.ts holds them to it): a stick is built with what the trial
+      # is built with.
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+      - uses: Swatinem/rust-cache@v2
+      - name: mkosi, which builds the disk
+        uses: systemd/mkosi@v27.1
+      - name: What mkosi makes a disk and a stick with, a virtual machine and its firmware, and the keys of Debian's archive
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            systemd-repart mtools dosfstools e2fsprogs fdisk zstd qemu-system-x86 ovmf debian-archive-keyring
+      # Without this the virtual machine still runs, several times slower.
+      - name: The virtual machine may use this machine's processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm-for-all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "this machine has no /dev/kvm"
+      - name: Build the box agent and the engine
+        run: cargo build --release --locked -p tinbox-agent -p tinbox-engine
+      # What was typed into the form reaches this script as a variable and never as a part of
+      # its text; build.sh takes one https address or refuses.
+      - name: The disk for a box, and the stick that puts it on a machine
+        id: stick
+        env:
+          CLOUD: ${{ inputs.cloud }}
+        run: |
+          words=()
+          if [ -n "$CLOUD" ]; then words=(--cloud "$CLOUD"); fi
+          box/image/build.sh --stick "$RUNNER_TEMP/stick.img" "${words[@]}"
+          # The disk's own name says which system this is: the day and the commit.
+          disks=(box/image/out/tinbox-box-*.raw)
+          if [ "${#disks[@]}" != 1 ] || [ ! -f "${disks[0]}" ]; then
+            echo "::error::build.sh left no disk, or more than one, in box/image/out"
+            exit 1
+          fi
+          version=${disks[0]##*/tinbox-box-}
+          version=${version%.raw}
+          case $version in
+          *-changed)
+            echo "::error::The files here are not the commit's own ($version): a stick is made of a commit as it is."
+            exit 1
+            ;;
+          esac
+          file="$RUNNER_TEMP/tinbox-stick-$version.img"
+          mv "$RUNNER_TEMP/stick.img" "$file"
+          {
+            echo "file=$file"
+            echo "version=$version"
+            echo "sha256=$(sha256sum "$file" | cut -d' ' -f1)"
+            echo "megabytes=$(du --apparent-size --block-size=1M "$file" | cut -f1)"
+          } >>"$GITHUB_OUTPUT"
+      - name: The same code tried; a machine is made a box from a stick, starts from its disk, plays, mends what ends or hangs, and comes back after a power cut and after a hang
+        run: box/image/try.sh
+      - name: What the stick is, for the person who fetches it
+        env:
+          FILE: ${{ steps.stick.outputs.file }}
+          VERSION: ${{ steps.stick.outputs.version }}
+          SHA256: ${{ steps.stick.outputs.sha256 }}
+          MEGABYTES: ${{ steps.stick.outputs.megabytes }}
+          CLOUD: ${{ inputs.cloud }}
+          KEEP_DAYS: ${{ inputs.keep_days }}
+        run: |
+          name=$(basename "$FILE")
+          {
+            echo "## A stick for a box: system $VERSION"
+            echo
+            echo "- The file is \`$name\` ($MEGABYTES MB), under **Artifacts** on this page once the run has ended."
+            echo "- GitHub removes it after $KEEP_DAYS day(s). Run this again for another."
+            echo "- SHA-256: \`$SHA256\`. Compare it after fetching: \`shasum -a 256 $name\` (macOS), \`sha256sum $name\` (Linux)."
+            if [ -n "$CLOUD" ]; then
+              echo "- A box made from it asks at its screen for the code of $CLOUD and for nothing else."
+            else
+              echo "- A box made from it asks at its screen where its Tinbox is, and then for the web app's code."
+            fi
+            echo "- The same code was tried in this run: a virtual machine was made a box from a stick and ran the box's own test."
+            echo
+            echo "Writing it to a USB stick and making a machine a box: \`box/image/README.md\`, \"A stick for a box\"."
+          } >>"$GITHUB_STEP_SUMMARY"
+      # As the one file it is: nothing to unpack before it is written to a USB stick.
+      - name: The stick, left here for the days asked for
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.stick.outputs.file }}
+          archive: false
+          if-no-files-found: error
+          retention-days: ${{ inputs.keep_days }}

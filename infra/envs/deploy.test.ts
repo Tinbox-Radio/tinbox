@@ -6,42 +6,12 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-
-const ROOT = join(import.meta.dir, "..", "..");
-const WORKFLOWS = join(ROOT, ".github", "workflows");
-
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function record(value: unknown, what: string): Json {
-  if (!isRecord(value)) throw new Error(`${what} is not a mapping`);
-  return value;
-}
-
-function list(value: unknown, what: string): unknown[] {
-  if (!Array.isArray(value)) throw new Error(`${what} is not a list`);
-  return value;
-}
-
-async function workflow(name: string): Promise<{ text: string; parsed: Json }> {
-  const text = await readFile(join(WORKFLOWS, name), "utf8");
-  return { text, parsed: record(Bun.YAML.parse(text), name) };
-}
-
-/** A job's steps, each as what it runs or uses. */
-function steps(job: Json): Json[] {
-  return list(job["steps"], "steps").map((step) => record(step, "a step"));
-}
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
+import { record, startedBy, steps, text, workflow, WORKFLOWS } from "./workflows.ts";
 
 describe("every workflow", () => {
   test("parses, and has jobs with steps", async () => {
     const names = (await readdir(WORKFLOWS)).filter((name) => name.endsWith(".yml")).toSorted();
-    expect(names).toEqual(["ci.yml", "deploy-test.yml"]);
+    expect(names).toEqual(["box-stick.yml", "ci.yml", "deploy-test.yml"]);
     const all = await Promise.all(names.map((name) => workflow(name)));
     for (const { parsed } of all) {
       const jobs = Object.values(record(parsed["jobs"], "jobs"));
@@ -91,8 +61,7 @@ describe("the providers", () => {
 describe("the deployment to test", () => {
   test("runs for main alone: after a merge, or by hand", async () => {
     const { parsed } = await workflow("deploy-test.yml");
-    // YAML reads a bare `on` as the word true: both spellings are looked at.
-    const on = record(parsed["on"] ?? parsed["true"], "on");
+    const on = startedBy(parsed);
     expect(Object.keys(on).toSorted()).toEqual(["push", "workflow_dispatch"]);
     expect(record(on["push"], "push")).toEqual({ branches: ["main"] });
   });

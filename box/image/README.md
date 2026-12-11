@@ -165,6 +165,27 @@ from that disk asks at its screen for the web app's code and nothing else. Witho
 is any station's, and the screen asks where its Tinbox is first. `--output` names another place
 for the disk, and what follows `--` goes to mkosi.
 
+### A stick from GitHub
+
+Nobody needs a Linux machine to get a stick. On GitHub, under Actions, the workflow "Box stick"
+(`.github/workflows/box-stick.yml`) makes one when a person asks: "Run workflow", from `main`,
+with the address of the station's Tinbox (left empty, the box asks for it at its screen) and the
+days the stick is to stay. Nothing else starts it, and it runs for `main` alone.
+
+The run builds the disk and its stick as above, and then tries the same code as `try.sh` does
+(see "Trying it" below). Only when all of it held is the stick left with the run: one file,
+`tinbox-stick-<version>.img`, under "Artifacts" on the run's page, fetched as it is by whoever may
+read this repository. The run's page also says the file's SHA-256, to compare after fetching
+(`shasum -a 256` on macOS, `sha256sum` on Linux). After the days asked for (1, 2, 3 or 7; 2 when
+nothing is chosen) GitHub removes the file, and another run makes another.
+
+It is not free, and it is cheap. The run is about a quarter of an hour of a GitHub machine
+(0.6 cents a minute for a private repository in December 2026: about ten cents), and the stick
+is half a gigabyte kept for the days asked for (0.25 dollars a gigabyte a month beyond what the
+plan includes: under a cent for two days). CI never leaves a disk or a stick at GitHub by itself.
+
+### Writing it to a USB stick
+
 The stick's file is written over the whole of a USB stick of a gigabyte or more, as it is.
 Everything on the stick is gone:
 
