@@ -1809,6 +1809,8 @@ test("clocks: the station's clocks, and one clock place by place as it lies in t
   await menu(page).getByRole("link", { name: "Rules" }).click();
   await expect(rowsOf(page, "The rules Radio Dune picks its songs by")).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Change the rules" })).toHaveCount(0);
+  await expect(rowsOf(page, "How Radio Dune's box plays")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Change how it plays" })).toHaveCount(0);
 });
 
 test("clocks: the week hour by hour, the days it is made of and the special days", async ({ page }) => {
@@ -2445,6 +2447,76 @@ test("rules: the rotation's rules are changed by who programmes the station, and
   await expect(rules.nth(1)).toContainText("2 hours apart");
   await expect(rules.nth(2)).toContainText("Kept");
   await expect(rules.nth(3)).toContainText("Among the first 10 %");
+});
+
+test("rules: how the box plays is changed by who programmes the station, and said with what it does", async ({
+  page,
+}) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/polder/rules`);
+  await signIn(page, scene.owner, scene.password);
+  const settings = rowsOf(page, "How Radio Polder's box plays");
+  // A station starts at the level most stations start at, its emergency list from the whole library.
+  await expect(settings).toHaveCount(3);
+  await expect(settings.nth(0)).toContainText("−18 LUFS");
+  await expect(settings.nth(1)).toContainText("−1 dBTP");
+  await expect(settings.nth(2)).toContainText("The whole library");
+  await expect(settings.nth(2)).toContainText(
+    "60 songs are drawn anew every Monday from all the songs of the library.",
+  );
+  const panel = page.getByRole("region", { name: "How the box plays" });
+  await panel.scrollIntoViewIfNeeded();
+  await shot(page, "rules-playout-light");
+
+  await page.getByRole("button", { name: "Change how it plays" }).click();
+  const form = page.getByRole("form", { name: "Change how the box plays" });
+  const loudness = form.getByLabel("Loudness, LUFS");
+  const ceiling = form.getByLabel("Peak ceiling, dBTP");
+  const from = form.getByLabel("Emergency list from");
+  await expect(loudness).toHaveValue("−18");
+  await expect(ceiling).toHaveValue("−1");
+  await expect(from).toHaveValue("");
+  await expect(form).toContainText("The station's box takes it up within a minute");
+
+  // What is not a level is said at its field, and nothing is sent.
+  await loudness.fill("18");
+  await ceiling.fill("-1,5");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(loudness).toHaveAttribute("aria-invalid", "true");
+  await expect(form.getByRole("alert")).toHaveText("Give a level from −40 to −5 LUFS, to a tenth, such as −18.");
+  // The categories are said with what they lie under, and what the one chosen holds.
+  await from.selectOption({ label: "Music / Gold" });
+  await expect(form).toContainText(/Music \/ Gold holds \d+ items with what lies below it\./);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "rules-playout-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "rules-playout-change-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // Saved: the form closes and the settings stand, also for who opens the page anew.
+  await loudness.fill("-23");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(settings.nth(0)).toContainText("−23 LUFS");
+  await expect(settings.nth(1)).toContainText("−1.5 dBTP");
+  await expect(settings.nth(2)).toContainText("Music / Gold");
+  await expect(settings.nth(2)).toContainText("from Music / Gold and the categories below it.");
+  await page.reload();
+  await expect(settings.nth(0)).toContainText("−23 LUFS");
+  await expect(settings.nth(2)).toContainText("Music / Gold");
+
+  // The station gets back what every station starts with.
+  await page.getByRole("button", { name: "Change how it plays" }).click();
+  await loudness.fill("−18");
+  await ceiling.fill("−1");
+  await from.selectOption({ label: "The whole library" });
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(settings.nth(0)).toContainText("−18 LUFS");
+  await expect(settings.nth(1)).toContainText("−1 dBTP");
+  await expect(settings.nth(2)).toContainText("The whole library");
 });
 
 test("on air at a station with no box and nothing planned says so", async ({ page }) => {

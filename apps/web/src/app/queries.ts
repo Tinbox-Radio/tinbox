@@ -20,6 +20,7 @@ import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readInvitations, readMembers } from "../api/people.ts";
 import { readTrail, type TrailAsk } from "../api/trail.ts";
+import { readPlayoutSettings } from "../api/playout.ts";
 import { readPool, readProgramme } from "../api/programme.ts";
 import { readScheduleDay } from "../api/schedule.ts";
 import { readMe } from "../api/session.ts";
@@ -148,6 +149,13 @@ export const monitoringQuery = (api: Api, orgId: string, stationId: string) =>
     queryKey: [...stationKey(orgId, stationId), "monitoring"] as const,
     queryFn: ({ signal }) => readMonitoring(api, orgId, stationId, { signal }),
     refetchInterval: LIVE_EVERY_MS,
+  });
+
+/** How the station's boxes play: its loudness, its ceiling and where its emergency list comes from. */
+export const playoutSettingsQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "playout", "settings"] as const,
+    queryFn: ({ signal }) => readPlayoutSettings(api, orgId, stationId, { signal }),
   });
 
 /** Who hears of the station's alerts, and who could: asked when its page opens and after a change. */

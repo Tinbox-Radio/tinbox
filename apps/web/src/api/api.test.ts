@@ -62,6 +62,15 @@ import {
   saveSpecialDay,
   saveWeek,
 } from "./programme.ts";
+import { readPlayoutSettings, savePlayoutSettings } from "./playout.ts";
+import {
+  emergencyChoices,
+  isPlayoutChanged,
+  playoutOf,
+  playoutProblems,
+  playoutRows,
+  typedPlayoutOf,
+} from "../lib/playout-words.ts";
 import {
   addEntry,
   changeEntry,
@@ -2162,6 +2171,61 @@ describe("the web app and the API", () => {
     // The station gets back the rules every station starts with.
     expect(await saveRules(...at, before)).toEqual(before);
     expect((await readProgramme(...at)).rules).toEqual(before);
+  });
+
+  test("how a station's box plays, said anew by who programmes the station, and only by them", async () => {
+    const [dune, polder] = scene.stations;
+    if (!dune || !polder) throw new Error("the scene has two stations");
+    programme ??= await addProgramme(app, scene);
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const owner = browser(app, scene.owner).api;
+    const at = [owner, scene.orgId, polder.id] as const;
+
+    // A station starts at -18 LUFS with a ceiling of -1 dBTP, its emergency list from the whole library.
+    const before = await readPlayoutSettings(...at);
+    expect(before).toEqual({ loudnessLufs: -18, peakCeilingDbtp: -1, emergencyCategoryId: null });
+    const typed = typedPlayoutOf(before);
+    expect(isPlayoutChanged(before, typed)).toBe(false);
+    expect(playoutOf(typed)).toEqual(before);
+
+    // The scene's categories as the form offers them, with what lies below each counted.
+    const categories = await readCategories(owner, scene.orgId);
+    const choices = emergencyChoices(categories);
+    expect(choices.map((choice) => choice.name)).toEqual(["Music", "Music / Gold", "Music / Hits"]);
+    const gold = choices.find((choice) => choice.name === "Music / Gold");
+    if (!gold) throw new Error("the scene has gold");
+    expect(choices[0]?.items).toBeGreaterThan(gold.items);
+
+    // The bounds of the form are the API's: the widest it lets through is saved, one past it refused by both.
+    const widest = { loudness: "−40", ceiling: "0", category: gold.id };
+    expect(playoutProblems(widest, categories)).toEqual({});
+    const most = playoutOf(widest);
+    if (most === null) throw new Error("the form can be read");
+    expect(await savePlayoutSettings(...at, most)).toEqual(most);
+    const set = await readPlayoutSettings(...at);
+    expect(set).toEqual(most);
+    expect(playoutRows(set, categories).map((row) => row.value)).toEqual(["−40 LUFS", "0 dBTP", "Music / Gold"]);
+    expect(playoutOf({ ...widest, loudness: "-41" })).toBeNull();
+    expect((await failure(savePlayoutSettings(...at, { ...most, loudnessLufs: -41 }))).status).toBe(400);
+    expect(playoutOf({ ...widest, ceiling: "0.1" })).toBeNull();
+    expect((await failure(savePlayoutSettings(...at, { ...most, peakCeilingDbtp: 0.1 }))).status).toBe(400);
+    // A category the library does not have is the API's to say, at the field the form shows it under.
+    // An id of the right kind that names nothing: the last letter of Gold's own, changed.
+    const nothing = `${gold.id.slice(0, -1)}${gold.id.endsWith("a") ? "b" : "a"}`;
+    const unknown = await failure(savePlayoutSettings(...at, { ...most, emergencyCategoryId: nothing }));
+    expect(unknown.status).toBe(400);
+    expect(issueWords(unknown, "emergencyCategoryId")).toBe("This category is not in the library.");
+    expect(await readPlayoutSettings(...at)).toEqual(most);
+
+    // Who only looks reads how the box plays and changes nothing; at a station they have no role at, it does not exist.
+    expect(await readPlayoutSettings(viewer, scene.orgId, dune.id)).toEqual(before);
+    expect((await failure(savePlayoutSettings(viewer, scene.orgId, dune.id, most))).status).toBe(403);
+    expect((await failure(readPlayoutSettings(viewer, scene.orgId, polder.id))).status).toBe(404);
+
+    // The station gets back what every station starts with.
+    expect(await savePlayoutSettings(...at, before)).toEqual(before);
+    expect(await readPlayoutSettings(...at)).toEqual(before);
   });
 
   test("what a station plays now: nothing without a plan or a box, then an hour as its box tells it", async () => {

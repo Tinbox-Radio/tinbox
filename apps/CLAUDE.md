@@ -308,6 +308,19 @@
   the field once the form was sent), the rules are saved whole (`saveRules`), and a form
   that says what is set sends nothing. Saving says that planned hours keep their songs
   (`RULES_SAVING`): only what is generated from then on is picked by the new rules.
+- How the box plays (`PlayoutPanel` of `src/routes/playout-panel.tsx`,
+  `src/lib/playout-words.ts`), below the rules on the Rules page, for anyone who sees the
+  station (`playoutSettingsQuery`, the API's `playout/settings`): the loudness every item is
+  brought to, the peak ceiling and where the emergency list comes from, each with what it does
+  (`playoutRows`). Who holds `programming.edit` changes them: "Change how it plays" opens the
+  form above the table, and the settings are saved whole. A level is typed as people type it
+  (either minus, a comma or a point, the unit after it) to a tenth, within the API's bounds
+  (`playoutProblems`). The emergency list is drawn from the whole library or a category with
+  what lies below it, each said with what it lies under (`emergencyChoices`); one that holds
+  nothing is refused, since the box would have no songs to fall back on, and one with fewer
+  items than the list's 60 songs is said to come round more often. A category the library does
+  not have is the API's to say, at the field. Saving says when the box takes it up
+  (`PLAYOUT_SAVING`).
 - A station's ad breaks (`src/routes/ads.tsx`, `.../ads?day=&hour=&nr=`): a day as a grid, a
   row per hour and a column per break an hour can have, and one break spot by spot
   (`OneBreak` of `src/routes/ads-break.tsx`); for anyone who sees the station. The address names the day like the schedule's (`DayBar` of
