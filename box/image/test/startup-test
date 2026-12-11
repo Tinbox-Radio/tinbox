@@ -396,8 +396,10 @@ if [ -e "$bundles" ]; then
         held "the box is back on system A by itself" runs_as A
         held "the start before this one was the new system's, on trial" \
             start_before_said 'rauc.slot=B tinbox.trial=this'
-        held "it said that it did not work, three minutes after it began, and started the machine again" \
-            screen_said_before 'tinbox: system B did not show in three minutes that it works. The machine starts again, with the system it had.'
+        # Its engine ends at once and is started again a fifth of a second later: the
+        # trial gives it up at the tenth start, not after its three minutes.
+        held "it said that its engine did not work, and started the machine again" \
+            screen_said_before 'tinbox: system B does not work: tinbox-engine.service was started again 10 times. The machine starts again, with the system it had.'
         held "this system was told that the other is on trial" was_told tinbox.trial=other
         held "it gave the other system up" ran_well tinbox-system-back.service
         held "and said so on the box's screen" \

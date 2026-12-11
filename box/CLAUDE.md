@@ -570,7 +570,9 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     refuses while the running system is on trial itself.
   - `tinbox-system-trial.service` runs in a system told `this`
     (`usr/lib/tinbox/system-trial`): within three minutes the sound server, its session and
-    the engine must each have run for a minute without being started again. Then RAUC
+    the engine must each have run for a minute without being started again, and one of them
+    that systemd has started again ten times (`NRestarts`, `most_restarts`) gives the
+    system up at once. Then RAUC
     marks the system good, the script reads back that it did, and only then takes `TRIAL`
     away. Otherwise the service fails, and its failure starts the machine again
     (`FailureAction=reboot-force`): the failing system writes nothing.
