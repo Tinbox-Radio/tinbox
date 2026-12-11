@@ -1,5 +1,6 @@
 import type { BulletinDeps } from "@tinbox/bulletins/ingest";
 import type { Db } from "@tinbox/db";
+import type { DirectUploads } from "@tinbox/media";
 import type { StreamListener } from "@tinbox/monitoring/probe";
 import type { Auth } from "./auth.ts";
 import type { BoxTokens } from "./box-auth.ts";
@@ -23,6 +24,12 @@ export interface AppDeps {
    * is kept, how a source is read, and a folder for files on their way in.
    */
   bulletins: Omit<BulletinDeps, "db" | "now">;
+  /**
+   * Uploads that go to the bucket directly, where the media store is a mounted bucket: the only
+   * way a file of more than 32 MiB reaches a deployed Tinbox. Without it the web app sends
+   * files to the API itself.
+   */
+  uploads?: DirectUploads;
   /** Listens to a public stream, for "listen now"; the worker does the standing listening. */
   listenStream: StreamListener;
   /** Makes and reads the challenges and tokens boxes sign in with. */

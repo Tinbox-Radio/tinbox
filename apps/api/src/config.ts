@@ -12,6 +12,15 @@ const Config = z.object({
   /** The media store's folder (a disk, or a mounted bucket): the same one the worker writes to. */
   TINBOX_MEDIA_ROOT: z.string().min(1),
   /**
+   * The Cloud Storage bucket mounted at `TINBOX_MEDIA_ROOT`, where there is one: uploads then go
+   * to it directly (a deployed API takes no request over 32 MiB), opened with the token of the
+   * service the API runs as. Not set on a disk, where files are sent to the API itself.
+   */
+  TINBOX_MEDIA_BUCKET: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/)
+    .optional(),
+  /**
    * 32 random bytes in base64 (`openssl rand -base64 32`). Seals the passwords of feed sources,
    * and the tokens boxes sign in with are made with a key derived from it.
    */

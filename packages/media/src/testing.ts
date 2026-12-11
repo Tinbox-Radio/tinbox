@@ -3,9 +3,9 @@
  * analyser that answers from the contract's golden fixture instead of decoding.
  */
 import { openSync, readSync, closeSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { AudioAnalysis, type AudioMeasurement } from "@tinbox/contract";
 import type { Analyzer } from "./analyzer.ts";
 import { sha256OfFile } from "./store.ts";
@@ -95,4 +95,112 @@ export function contentAnalyzer(): ReturnType<typeof fakeAnalyzer> {
     if (start.startsWith("<html")) return "unreadable";
     return start.startsWith("silence") ? NOTHING_TO_HEAR : {};
   });
+}
+
+/** What the stand-in bucket was asked to open, as a test checks it. */
+export interface OpenedUpload {
+  object: string;
+  bytes: number;
+  origin: string | null;
+  ifGenerationMatch: string | null;
+}
+
+export interface StandInBucket {
+  /** Where it answers: give it to `bucketUploads` as `storage`. */
+  url: string;
+  /** The one token it takes. */
+  token: string;
+  opened: readonly OpenedUpload[];
+  stop(): Promise<void>;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cloud Storage's resumable uploads as far as Tinbox uses them, writing into `root` as a mounted
+ * bucket shows its objects. Opening takes the token and answers with the session's address in
+ * `Location`; the address takes one PUT of exactly the bytes announced, with no token, and
+ * answers a browser of the origin given at opening (and no other) with CORS, as the real one
+ * does. An object that is there is not written over when `ifGenerationMatch=0` is asked.
+ */
+export async function standInBucket(root: string, bucket = "stand-in-media"): Promise<StandInBucket> {
+  const token = `stand-in-${crypto.randomUUID()}`;
+  const opened: OpenedUpload[] = [];
+  const sessions = new Map<string, OpenedUpload>();
+  const cors = (session: OpenedUpload, request: Request): Record<string, string> => {
+    const origin = request.headers.get("origin");
+    return origin !== null && origin === session.origin
+      ? { "access-control-allow-origin": origin, "access-control-expose-headers": "*" }
+      : {};
+  };
+
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname !== `/upload/storage/v1/b/${bucket}/o` || url.searchParams.get("uploadType") !== "resumable") {
+        return new Response("no such thing", { status: 404 });
+      }
+      const sessionId = url.searchParams.get("upload_id");
+      if (sessionId === null) {
+        if (request.method !== "POST") return new Response(null, { status: 405 });
+        if (request.headers.get("authorization") !== `Bearer ${token}`) return new Response(null, { status: 401 });
+        const object = url.searchParams.get("name") ?? "";
+        const bytes = Number(request.headers.get("x-upload-content-length"));
+        if (object === "" || !Number.isSafeInteger(bytes) || bytes < 0) return new Response(null, { status: 400 });
+        const upload: OpenedUpload = {
+          object,
+          bytes,
+          origin: request.headers.get("origin"),
+          ifGenerationMatch: url.searchParams.get("ifGenerationMatch"),
+        };
+        if (upload.ifGenerationMatch === "0" && (await exists(join(root, object)))) {
+          return new Response(null, { status: 412 });
+        }
+        opened.push(upload);
+        const id = crypto.randomUUID();
+        sessions.set(id, upload);
+        const location = new URL(url.pathname, url);
+        location.search = `uploadType=resumable&upload_id=${id}`;
+        return new Response(null, { status: 200, headers: { location: location.href } });
+      }
+      const session = sessions.get(sessionId);
+      if (session === undefined) return new Response(null, { status: 404 });
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            ...cors(session, request),
+            "access-control-allow-methods": "PUT",
+            "access-control-allow-headers": request.headers.get("access-control-request-headers") ?? "",
+          },
+        });
+      }
+      if (request.method !== "PUT") return new Response(null, { status: 405, headers: cors(session, request) });
+      const body = new Uint8Array(await request.arrayBuffer());
+      if (body.byteLength !== session.bytes)
+        return new Response(null, { status: 400, headers: cors(session, request) });
+      const target = join(root, session.object);
+      await mkdir(dirname(target), { recursive: true });
+      await Bun.write(target, body);
+      sessions.delete(sessionId);
+      return Response.json(
+        { bucket, name: session.object, size: String(body.byteLength) },
+        { status: 200, headers: cors(session, request) },
+      );
+    },
+  });
+  return {
+    url: server.url.origin,
+    token,
+    opened,
+    stop: () => server.stop(true),
+  };
 }

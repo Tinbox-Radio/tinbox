@@ -234,23 +234,32 @@ export const GivenAudio = z.object({
 });
 export type GivenAudio = z.infer<typeof GivenAudio>;
 
+/** An upload straight to the bucket, as the API opens it; null where files go to the API itself. */
+const OpenedUpload = z.union([
+  z.object({ sendTo: z.string(), upload: z.string() }),
+  z.object({ sendTo: z.null(), upload: z.null() }),
+]);
+
 /**
  * Sends a file in as the item's audio. The API measures and stores it, and refuses what holds
  * nothing to play. `cues` says what becomes of the item's cue points: `keep` leaves what a
  * person or an import set, `measure` takes them from the file.
+ *
+ * Where Tinbox is deployed the file goes to the bucket directly (a long recording is more than
+ * one request to the API may hold) and the API is then told it is there; elsewhere it goes to
+ * the API as it is. Either way the answer is the same.
  */
-export const sendItemAudio = (
+export const sendItemAudio = async (
   api: Api,
   orgId: string,
   itemId: string,
   file: Blob,
   name: string,
   cues: "keep" | "measure",
-): Promise<GivenAudio> =>
-  api.sendFile(
-    "PUT",
-    `${library(orgId)}/items/${encodeURIComponent(itemId)}/audio?cues=${cues}`,
-    file,
-    name,
-    GivenAudio,
-  );
+): Promise<GivenAudio> => {
+  const audio = `${library(orgId)}/items/${encodeURIComponent(itemId)}/audio`;
+  const opened = await api.send("POST", `${audio}/upload`, { bytes: file.size }, OpenedUpload);
+  if (opened.sendTo === null) return api.sendFile("PUT", `${audio}?cues=${cues}`, file, name, GivenAudio);
+  await api.sendAway(opened.sendTo, file);
+  return api.send("POST", `${audio}/uploaded?cues=${cues}`, { upload: opened.upload, name }, GivenAudio);
+};

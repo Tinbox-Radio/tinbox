@@ -8,6 +8,19 @@ resource "google_storage_bucket" "media" {
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
   force_destroy               = !var.protected
+
+  # A long recording sent in from the web app lands under uploads/ first (an upload's address
+  # holds for a week), and the API takes it into the store from there. One nobody finished is
+  # taken away after that week.
+  lifecycle_rule {
+    condition {
+      age            = 8
+      matches_prefix = ["uploads/"]
+    }
+    action {
+      type = "Delete"
+    }
+  }
 }
 
 resource "google_storage_bucket_iam_member" "media" {

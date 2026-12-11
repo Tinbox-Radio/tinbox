@@ -29,22 +29,25 @@ import { stationAdsRoutes } from "./routes/station-ads.ts";
  * What a browser may load and do on a page of Tinbox: only what comes from Tinbox's own
  * address. The web app is built with its scripts, styles and fonts as files of its own, so
  * nothing written into a page (a title, a name) can run as a script. Styles set from the app's
- * own code are allowed: the menus and dialogs place themselves that way.
+ * own code are allowed: the menus and dialogs place themselves that way. A page may also send
+ * to the bucket that takes uploads directly (`uploads`), where there is one.
  */
-export const CONTENT_SECURITY_POLICY = {
-  defaultSrc: ["'self'"],
-  scriptSrc: ["'self'"],
-  styleSrc: ["'self'", "'unsafe-inline'"],
-  imgSrc: ["'self'", "data:", "blob:"],
-  mediaSrc: ["'self'", "blob:"],
-  // The build writes its smallest font files into the style sheet itself (`data:`).
-  fontSrc: ["'self'", "data:"],
-  connectSrc: ["'self'"],
-  objectSrc: ["'none'"],
-  baseUri: ["'self'"],
-  formAction: ["'self'"],
-  frameAncestors: ["'none'"],
-};
+export function contentSecurityPolicy(uploads?: string) {
+  return {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'"],
+    styleSrc: ["'self'", "'unsafe-inline'"],
+    imgSrc: ["'self'", "data:", "blob:"],
+    mediaSrc: ["'self'", "blob:"],
+    // The build writes its smallest font files into the style sheet itself (`data:`).
+    fontSrc: ["'self'", "data:"],
+    connectSrc: uploads === undefined ? ["'self'"] : ["'self'", uploads],
+    objectSrc: ["'none'"],
+    baseUri: ["'self'"],
+    formAction: ["'self'"],
+    frameAncestors: ["'none'"],
+  };
+}
 
 /**
  * The API as a plain Hono app with no I/O at import time, so tests call app.request() directly.
@@ -62,7 +65,7 @@ export const CONTENT_SECURITY_POLICY = {
  */
 export function createApp(deps: AppDeps) {
   const app = new Hono()
-    .use(secureHeaders({ contentSecurityPolicy: CONTENT_SECURITY_POLICY, xFrameOptions: "DENY" }))
+    .use(secureHeaders({ contentSecurityPolicy: contentSecurityPolicy(deps.uploads?.origin), xFrameOptions: "DENY" }))
     // A form posted from another site is refused. JSON from another site never gets this far:
     // the browser asks first (CORS), and this API allows no other origin.
     .use("/api/*", csrf({ origin: new URL(deps.publicUrl).origin }))

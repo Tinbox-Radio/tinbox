@@ -236,7 +236,17 @@ that is fetched or sent in.
 - `takeFile(deps, orgId, file, { refuse })` is the one way in: hash, analyse unless today's
   analysis is stored, judge (`faultsOf`), ask `refuse` (a reason there stores nothing and throws
   `FileRefused`), copy into the store, save `media_file`. The same bytes again only hash.
-- `@tinbox/media/testing`: `scratchFolder()`, `audioFixture()`, `fakeAnalyzer()` (the contract's
+- `DirectUploads` (`bucketUploads`, `src/uploads.ts`): uploads that go to the Cloud Storage
+  bucket directly, by the JSON API's resumable uploads. `open` starts one for an object (never
+  over one that is there: `ifGenerationMatch=0`) and a page's origin (without it the bucket
+  answers a browser without CORS) and gives the session's address, which is the sender's
+  permission for a week; `file` finds the object whole through the mount, `remove` takes it
+  away. An object's name is folders of letters, digits, `_` and `-`. The token is the
+  service's own from the metadata server (`metadataToken`: kept until a minute before it runs
+  out, one asking at a time). Nothing is signed with a key.
+- `@tinbox/media/testing`: `scratchFolder()`, `audioFixture()`, `standInBucket(root)` (Cloud
+  Storage's resumable uploads as far as Tinbox uses them, writing into a folder as the mount
+  shows it), `fakeAnalyzer()` (the contract's
   golden measurement instead of decoding) and `contentAnalyzer()` (judges by how the file starts:
   `<html` cannot be read, `silence` has nothing to hear), for tests that send bytes in.
 

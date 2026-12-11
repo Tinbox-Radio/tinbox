@@ -106,6 +106,15 @@ export const ItemQuery = z.strictObject({
 /** How an item's cue points follow the file it is given (`cuesForFile` of @tinbox/library). */
 export const ItemAudioQuery = z.strictObject({ cues: z.enum(["keep", "measure"]).default("keep") });
 
+/** An upload of an item's audio straight to the bucket, asked for with the file's length. */
+export const NewItemUpload = z.strictObject({ bytes: z.int().min(1) });
+
+/** An upload to the bucket that has been sent: the ticket it was opened with, and the file's name. */
+export const ItemUploaded = z.strictObject({
+  upload: z.string().min(1).max(2000),
+  name: z.string().max(1000).nullable().default(null),
+});
+
 export const NewCategory = z.strictObject({ name: LibraryName, parentId: idOf("category").nullable().default(null) });
 export const CategoryPatch = z.strictObject({
   name: LibraryName.optional(),

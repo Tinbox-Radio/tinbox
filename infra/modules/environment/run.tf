@@ -4,8 +4,9 @@
 locals {
   # What the API and the loops are started with: apps/api/src/config.ts and the loops' scripts.
   app_settings = {
-    PUBLIC_URL        = local.public_url
-    TINBOX_MEDIA_ROOT = "/media"
+    PUBLIC_URL          = local.public_url
+    TINBOX_MEDIA_ROOT   = "/media"
+    TINBOX_MEDIA_BUCKET = google_storage_bucket.media.name
   }
   app_secrets = {
     AUTH_SECRET       = google_secret_manager_secret.this["auth-secret"].secret_id
