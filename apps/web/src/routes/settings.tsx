@@ -3,7 +3,15 @@ import { Link, Outlet, createRoute } from "@tanstack/react-router";
 import { Alert, Badge, Button, EmptyState, FormField, Mono, Panel, Tab, Tabs } from "@tinbox/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { OrgHome, Station } from "../api/orgs.ts";
-import { changeBox, makeBox, newBoxCode, revokeBox, type Box, type BoxWithCode } from "../api/system.ts";
+import {
+  changeBox,
+  makeBox,
+  newBoxCode,
+  revokeBox,
+  updateBoxSystem,
+  type Box,
+  type BoxWithCode,
+} from "../api/system.ts";
 import { useApi } from "../app/context.tsx";
 import { boxesQuery, stationKey } from "../app/queries.ts";
 import {
@@ -16,6 +24,7 @@ import {
   enrolSteps,
   listedBoxes,
   nameProblem,
+  newSystemWords,
   setupWords,
   type Asked,
   type BoxAct,
@@ -385,6 +394,7 @@ function BoxEntry({
       if (what.act === "rename") return changeBox(...at, { name: what.name });
       if (what.act === "on_air" || what.act === "standby") return changeBox(...at, { role: what.act });
       if (what.act === "revoke") return revokeBox(...at);
+      if (what.act === "system") return updateBoxSystem(...at);
       const made = await newBoxCode(...at);
       onCode(givenOf(made));
       return made.box;
@@ -398,6 +408,7 @@ function BoxEntry({
   const at = (moment: string | null): string | null =>
     moment === null ? null : whenWords(new Date(moment), station.timezone, now);
   const acts = actsOf(box);
+  const newSystem = newSystemWords(box, station.timezone, now);
   const gone = box.state === "revoked";
   const start = (act: BoxAct) => {
     change.reset();
@@ -436,6 +447,7 @@ function BoxEntry({
               <Mono>{box.systemVersion}</Mono>
             </Fact>
           )}
+          {newSystem !== null && <Fact label="New system">{newSystem}</Fact>}
         </Facts>
       )}
       {gone && box.revokedAt !== null && (

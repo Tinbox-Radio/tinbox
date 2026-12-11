@@ -10,6 +10,7 @@ import {
   enrolSteps,
   listedBoxes,
   nameProblem,
+  newSystemWords,
   onAirBox,
   setupWords,
 } from "./box-words.ts";
@@ -28,6 +29,7 @@ const box = (id: string, over: Partial<Box> = {}): Box => ({
   lastSeenAt: "2026-12-14T09:25:50.000Z",
   agentVersion: "0.1.0",
   systemVersion: null,
+  newSystem: null,
   health: null,
   clock: null,
   ...over,
@@ -41,6 +43,7 @@ const spare = box("spare", {
   lastSeenAt: null,
   agentVersion: null,
   systemVersion: null,
+  newSystem: null,
   codeExpiresAt: "2026-12-15T09:20:00.000Z",
 });
 const old = box("old", { name: "Old rack", state: "revoked", revokedAt: "2026-11-02T10:00:00.000Z" });
@@ -102,6 +105,36 @@ describe("what a person may do, and what is asked first", () => {
     expect(actsOf(spare)).toEqual(["rename", "on_air", "code", "revoke"]);
     expect(actsOf(old)).toEqual([]);
     expect(ACT_WORDS.on_air).toBe("Put on air");
+  });
+
+  test("a box with a new system it takes later can be updated now, once", () => {
+    const offered = { version: "20261218.ab12cd3", installAt: "2026-12-23T03:00:00.000Z", asked: false };
+    expect(actsOf({ ...rack, newSystem: offered })).toEqual(["rename", "standby", "code", "system", "revoke"]);
+    expect(actsOf({ ...rack, newSystem: { ...offered, asked: true } })).toEqual([
+      "rename",
+      "standby",
+      "code",
+      "revoke",
+    ]);
+    expect(ACT_WORDS.system).toBe("Update now");
+    expect(askWords("system", { ...rack, newSystem: offered }, [rack])).toEqual({
+      question: "Update Studio rack now?",
+      said: "Studio rack fetches system 20261218.ab12cd3, installs it and starts again from it as soon as it has it: about a minute in which it plays nothing. If the new system does not work, it goes back to the one it has.",
+      yes: "Update now",
+      doing: "Asking it…",
+    });
+  });
+
+  test("when a box takes its new system, in a line", () => {
+    const offered = { version: "20261218.ab12cd3", installAt: "2026-12-23T03:00:00.000Z", asked: false };
+    expect(newSystemWords(rack, ZONE, NOW)).toBeNull();
+    expect(newSystemWords({ ...rack, newSystem: offered }, ZONE, NOW)).toMatch(
+      /^20261218\.ab12cd3, by itself .+ \(about a minute off air\)$/,
+    );
+    expect(newSystemWords({ ...rack, newSystem: { ...offered, asked: true } }, ZONE, NOW)).toBe(
+      "20261218.ab12cd3, as soon as it has it (about a minute off air)",
+    );
+    expect(newSystemWords({ ...old, newSystem: offered }, ZONE, NOW)).toBeNull();
   });
 
   test("putting a box on air says who then stands by", () => {

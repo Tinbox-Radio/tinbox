@@ -38,6 +38,11 @@ export const Box = z.object({
   lastSeenAt: When.nullable(),
   agentVersion: z.string().nullable(),
   systemVersion: z.string().nullable(),
+  /**
+   * The system the box is offered and when it takes it (about a minute off air); null when there
+   * is none for it. `asked`: a person had it take it now.
+   */
+  newSystem: z.object({ version: z.string(), installAt: When, asked: z.boolean() }).nullable(),
   health: BoxHealth.nullable(),
   /** How far the box's clock is ahead of Tinbox's (behind when negative). */
   clock: z.object({ offsetMs: z.number(), checkedAt: When }).nullable(),
@@ -161,6 +166,10 @@ export const changeBox = (
 /** A new code for a box, for a machine that must enrol (again). The one before it stops working. */
 export const newBoxCode = (api: Api, orgId: string, stationId: string, boxId: string): Promise<BoxWithCode> =>
   api.send("POST", `${boxOf(orgId, stationId, boxId)}/code`, undefined, BoxWithCode);
+
+/** Has a box take its new system now: it installs it and starts again from it (about a minute off air). */
+export const updateBoxSystem = (api: Api, orgId: string, stationId: string, boxId: string): Promise<Box> =>
+  api.send("POST", `${boxOf(orgId, stationId, boxId)}/system`, undefined, Box);
 
 /** Takes a box's access away, for good. */
 export const revokeBox = (api: Api, orgId: string, stationId: string, boxId: string): Promise<Box> =>

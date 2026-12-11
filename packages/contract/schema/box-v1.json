@@ -1033,6 +1033,16 @@
           "items": {
             "$ref": "#/$defs/DevicePlan"
           }
+        },
+        "system": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SystemOffer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1042,10 +1052,11 @@
         "editions",
         "filler",
         "files",
-        "devices"
+        "devices",
+        "system"
       ],
       "additionalProperties": false,
-      "description": "GET /box/v1/manifest: everything one box should hold and do. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. devices are the devices at the station this box reads; empty for a box that reads none. playerVersion is the software the box should run, null to stay as it is. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304."
+      "description": "GET /box/v1/manifest: everything one box should hold and do. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. devices are the devices at the station this box reads; empty for a box that reads none. playerVersion is the software the box should run, null to stay as it is. system is a new system for a box that runs from a Tinbox disk, null when there is none for it. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304."
     },
     "Metric": {
       "title": "Metric",
@@ -1337,6 +1348,35 @@
       ],
       "additionalProperties": false,
       "description": "Starts when the entry on air at this instant ends; entries before it that have not started by then are skipped. Starts earlier when everything before it has played."
+    },
+    "SystemOffer": {
+      "title": "SystemOffer",
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/SystemVersion"
+        },
+        "file": {
+          "$ref": "#/$defs/FileRef"
+        },
+        "installAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "file",
+        "installAt"
+      ],
+      "additionalProperties": false,
+      "description": "A new system for the box: a signed RAUC bundle at GET /box/v1/files/{sha256}. The box may fetch it at once. It installs it and starts again from it at installAt or as soon after as it can; null means not yet, and a later manifest says when."
     },
     "SystemVersion": {
       "title": "SystemVersion",

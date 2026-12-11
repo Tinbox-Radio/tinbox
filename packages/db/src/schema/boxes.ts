@@ -69,6 +69,11 @@ export const box = pgTable(
      * that never has since it enrolled: only a box that had a card can have lost one.
      */
     soundCardSeenAt: timestamptz("sound_card_seen_at"),
+    /**
+     * When a person asked this box to take the newest system now. It covers the systems released
+     * before that moment; one released later waits for its own moment.
+     */
+    updateAskedAt: timestamptz("update_asked_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
