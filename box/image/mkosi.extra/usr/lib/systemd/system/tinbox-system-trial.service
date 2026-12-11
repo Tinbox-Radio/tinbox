@@ -1,0 +1,54 @@
+# A new system on trial shows that it works (/usr/lib/tinbox/system-trial, which says how).
+#
+# Run only by a system that GRUB said is on trial (grub.cfg hands the kernel
+# tinbox.trial=this through start.cfg): at the one start such a system is given. At every
+# other start nothing here runs and nothing looks at the firmware's partition.
+#
+# A system that does not show in time that it works ends this service with a failure,
+# and so does one in which this service cannot run at all. For that systemd itself
+# starts the machine again, at once and without asking any service to stop first: what
+# does not work is not waited for. GRUB has written down the system's one start and
+# passes it over, and the box is back on the system it had (tinbox-system-back.service).
+
+[Unit]
+Description=Tinbox: a new system shows that it works, or the box goes back to the one it had
+ConditionKernelCommandLine=tinbox.trial=this
+# What must run for a system to be one that works has been started, or could not be.
+After=tinbox-sound.service tinbox-sound-session.service tinbox-engine.service
+# The firmware's partition, where GRUB keeps which system is on trial (/etc/fstab).
+After=local-fs.target
+FailureAction=reboot-force
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tinbox/system-trial
+# The script gives a system three minutes. One that hangs here is ended as one that did
+# not work.
+TimeoutStartSec=5min
+
+# It asks systemd how long the services have run, asks RAUC to mark the system good and
+# writes into grubenv on the firmware's partition: nothing else of the system is its to
+# change, and nothing of the network.
+ProtectSystem=strict
+ReadWritePaths=/efi
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

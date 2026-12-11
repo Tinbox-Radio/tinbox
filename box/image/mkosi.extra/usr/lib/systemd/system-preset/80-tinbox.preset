@@ -21,6 +21,11 @@ disable chrony-wait.service
 # The driver of the machine's own watchdog.
 enable tinbox-watchdog.service
 
+# A new system that was put on the box shows that it works, or the box goes back to the
+# one it had and gives the new one up. Each runs only at a start with a system on trial.
+enable tinbox-system-trial.service
+enable tinbox-system-back.service
+
 # The box's own screen, where a PC asks who logs in. That prompt is left off: nobody logs
 # in at a box. (It cannot be masked for the first screen alone: applying these lines takes
 # such a mask away again. No other screen starts one either, logind.conf.d/50-tinbox.conf.)

@@ -45,10 +45,12 @@ chmod 0644 "$boot/vmlinuz" "$boot/initrd.img"
 esp=/usr/lib/tinbox/esp/EFI/BOOT
 grub-mkimage --format x86_64-efi --output "$esp/BOOTX64.EFI" --prefix /EFI/BOOT \
     part_gpt fat ext2 normal configfile linux loadenv regexp test echo sleep efi_gop reboot halt
-# What GRUB remembers from start to start: the order in which the two systems are tried.
+# What GRUB remembers from start to start, as a disk begins: this system is in the first
+# place and may be started, the second place is empty, and nothing is on trial. The first
+# system put on a box from afar goes into that second place (/etc/rauc/system.conf).
 rm -f "$esp/grubenv"
 grub-editenv "$esp/grubenv" create
-grub-editenv "$esp/grubenv" set ORDER="A B"
+grub-editenv "$esp/grubenv" set ORDER="A B" A_OK=1 B_OK=0 A_TRY=0 B_TRY=0
 
 # What a Tinbox stick starts a machine with is this system's own: its GRUB, its kernel and
 # its initrd, which holds the installer (/usr/share/initramfs-tools/hooks/tinbox-install).

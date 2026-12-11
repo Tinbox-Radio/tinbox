@@ -1,0 +1,99 @@
+#!/bin/sh
+# A new system shows that it works. Run by the system on trial itself, at the one start
+# GRUB gives it (tinbox-system-trial.service; grub.cfg tells the kernel tinbox.trial=this
+# through start.cfg).
+#
+# A new system is on trial from before it is written (system-trial-begins). It has three
+# minutes here to show that it works: the sound server, its session and the engine have
+# each run for a minute without being started again, and RAUC answers (a system that
+# could not be given a next one is not kept either). Then RAUC marks it good, it is taken
+# off trial, and it is the box's system.
+#
+# When the three minutes are over first, this ends with 1, and for that the service
+# starts the machine again. GRUB wrote down the system's one start before it ran and
+# passes it over: the box is back on the system it had, which gives this one up
+# (system-back). Nothing is written here for that. A system that does not work is not
+# trusted to write.
+#
+# TINBOX_SYSTEM_ROOT and TINBOX_KERNEL_LOG are for the test
+# (box/crates/agent/tests/new_system.rs).
+set -u
+
+root=${TINBOX_SYSTEM_ROOT:-}
+kept=$root/efi/EFI/BOOT/grubenv
+log=${TINBOX_KERNEL_LOG:-/dev/kmsg}
+# What must run for a system to be one that works, for how long each, and how long a
+# system has to get there.
+needed="tinbox-sound.service tinbox-sound-session.service tinbox-engine.service"
+runs=60
+limit=180
+
+# On the box's screen and its serial port, like what a start that cannot go on says
+# (start-again).
+say() {
+    printf '<2>tinbox: %s\n' "$1" 2>/dev/null >>"$log" || printf 'tinbox: %s\n' "$1"
+}
+# What the kernel was told under this name.
+told() {
+    read -r words <"$root/proc/cmdline" || words=""
+    for word in $words; do
+        case $word in
+        "$1="*)
+            printf '%s' "${word#*=}"
+            return
+            ;;
+        esac
+    done
+}
+# What grubenv holds, whole, and what a text of it holds under a name.
+remembered() { grub-editenv "$kept" list 2>/dev/null; }
+under() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
+# Seconds since the machine was started.
+seconds() {
+    read -r up _ <"$root/proc/uptime" || up=0
+    printf '%s' "${up%%.*}"
+}
+# Whether a service runs, and has for $runs seconds without being started again.
+has_run() {
+    shown=$(systemctl show "$1" --property ActiveState --property ActiveEnterTimestampMonotonic 2>/dev/null) || return 1
+    [ "$(printf '%s\n' "$shown" | sed -n 's/^ActiveState=//p')" = active ] || return 1
+    since=$(printf '%s\n' "$shown" | sed -n 's/^ActiveEnterTimestampMonotonic=//p')
+    case $since in
+    '' | *[!0-9]*) return 1 ;;
+    esac
+    [ $(($(seconds) - since / 1000000)) -ge "$runs" ]
+}
+works() {
+    for service in $needed; do
+        has_run "$service" || return 1
+    done
+}
+# RAUC marks the running system good, and then it is taken off trial. Each step is
+# taken for done only as GRUB will read it: a system that is off trial and not marked
+# good would be started for ever, working or not.
+keep() {
+    timeout 60 rauc status mark-good >/dev/null 2>&1 || return 1
+    marked=$(remembered) || return 1
+    [ "$(under "$marked" "${this}_OK")" = 1 ] && [ "$(under "$marked" "${this}_TRY")" = 0 ] || return 1
+    grub-editenv "$kept" unset TRIAL 2>/dev/null || return 1
+    taken_off=$(remembered) || return 1
+    [ -z "$(under "$taken_off" TRIAL)" ]
+}
+
+# Only a system that GRUB said is on trial is judged.
+[ "$(told tinbox.trial)" = this ] || exit 0
+this=$(told rauc.slot)
+
+say "system $this is on trial: it is kept once the sound server and the player have run for a minute."
+began=$(seconds)
+while :; do
+    if works && keep; then
+        say "system $this is kept: it is the box's system from now on."
+        exit 0
+    fi
+    if [ $(($(seconds) - began)) -ge "$limit" ]; then
+        say "system $this did not show in three minutes that it works. The machine starts again, with the system it had."
+        exit 1
+    fi
+    sleep 5
+done

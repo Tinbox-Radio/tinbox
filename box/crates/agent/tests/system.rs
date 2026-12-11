@@ -49,6 +49,8 @@ const SESSION: &str = "tinbox-sound-session.service";
 const WATCHDOG_DRIVER: &str = "tinbox-watchdog.service";
 /// The box's own screen, in place of a prompt to log in (held to its rules in `screen.rs`).
 const SCREEN: &str = "tinbox-console.service";
+/// The two that judge a new system (`new_system.rs` holds them to their rules).
+const NEW_SYSTEM: [&str; 2] = ["tinbox-system-trial.service", "tinbox-system-back.service"];
 
 /// Everything the player keeps is under this folder, on the box's data partition.
 const HOME: &str = "/var/lib/tinbox";
@@ -296,10 +298,17 @@ fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
     }
     // Who the box is, with its key: the player's alone.
     assert_eq!(made(&folders.data)[2..5], ["0700", USER, USER]);
+    // What RAUC notes about the systems it wrote is root's alone (`new_system.rs` holds
+    // the folder to RAUC's settings).
+    assert_eq!(
+        made(Path::new("/var/lib/rauc"))[..5],
+        ["d", "/var/lib/rauc", "0700", "root", "root"]
+    );
     // Nothing is made that no program uses: these five, where the sound server's socket
-    // is (`the_engine_finds_the_sound_server_where_it_listens`), and where the box's name
-    // for itself is kept (`tests/disk.rs`), which is root's and not the player's.
-    assert_eq!(folders_made.len(), 7);
+    // is (`the_engine_finds_the_sound_server_where_it_listens`), where the box's name
+    // for itself is kept (`tests/disk.rs`), which is root's and not the player's, and
+    // RAUC's.
+    assert_eq!(folders_made.len(), 8);
 }
 
 #[test]
@@ -407,13 +416,16 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         .lines()
         .filter_map(|line| line.strip_prefix("enable "))
         .collect();
-    let (players, systems): (Vec<&str>, Vec<&str>) = enabled
-        .iter()
-        .partition(|unit| ![WATCHDOG_DRIVER, SCREEN].contains(unit) && unit.starts_with("tinbox-"));
+    let (players, systems): (Vec<&str>, Vec<&str>) = enabled.iter().partition(|unit| {
+        ![WATCHDOG_DRIVER, SCREEN].contains(unit)
+            && !NEW_SYSTEM.contains(unit)
+            && unit.starts_with("tinbox-")
+    });
     assert_eq!(players, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
     // And with it what a box left alone needs from the system: a network, names, the
-    // right time, the machine's own watchdog (`alone.rs` holds those to their rules), and
-    // a screen that says how the box stands (`screen.rs`).
+    // right time, the machine's own watchdog (`alone.rs` holds those to their rules), the
+    // two that judge a new system (`new_system.rs`), and a screen that says how the box
+    // stands (`screen.rs`).
     assert_eq!(
         systems,
         [
@@ -421,6 +433,8 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
             "systemd-resolved.service",
             "chrony.service",
             WATCHDOG_DRIVER,
+            NEW_SYSTEM[0],
+            NEW_SYSTEM[1],
             SCREEN
         ]
     );

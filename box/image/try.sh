@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Builds the box's disk as a box's is built (build.sh: mkosi.conf, mkosi.extra/, the two
 # programs), with the start-up test in it, and the stick that puts that disk on a machine.
-# Then a virtual machine is made a box the way a real one is, and switched on four more
-# times. The first two of those run the start-up test (test/startup-test) on the started
-# system:
+# Then a virtual machine is made a box the way a real one is, and switched on five more
+# times. Three of those run the start-up test (test/startup-test) on the started system:
 #
 #   0. A machine with an empty disk, a gibibyte larger than the one built, is started from
 #      the stick. The installer shows the disk; the word tinbox is typed on the machine's
@@ -24,15 +23,25 @@
 #      system switches itself off in order.
 #   3. A copy of the disk whose system partition was wiped: GRUB finds nothing to start,
 #      says so, and starts the machine again.
-#   4. The disk with its data partition wiped: the system cannot go on without it, says
+#   4. The disk again, in a machine that is also given a small disk of bundles, made
+#      here and signed with a key of the trial's own. With it the test puts new systems
+#      on the box, as RAUC does on a real one, and starts the machine again after each.
+#      A bundle signed by a stranger and one for another kind of machine are refused. A
+#      system that cannot be started, and then one whose engine cannot run, are each
+#      started once, and each time the box is back on the system it had by itself, and
+#      has given the other up. A system that works is kept: the box runs it from then
+#      on, and all of the start-up test holds in it. Then the power is cut.
+#   5. The disk with its data partition wiped: the system cannot go on without it, says
 #      so, and starts the machine again. A box never waits for a person.
 #
 # What breaks in a box's system, or on the way to one, breaks here and not at a mast.
 #
 #   cargo build --release --locked -p tinbox-agent -p tinbox-engine && box/image/try.sh
 #
-# Needs what build.sh needs (mkosi and root for it, zstd), qemu-system-x86_64 and UEFI firmware
-# for it (Debian, Ubuntu: qemu-system-x86, ovmf) and sfdisk (fdisk). The machine is quick
+# Needs what build.sh needs (mkosi and root for it, zstd, rauc with squashfs-tools, sfdisk
+# of fdisk), qemu-system-x86_64 and UEFI firmware for it (Debian, Ubuntu: qemu-system-x86,
+# ovmf), and for the disk of bundles openssl, debugfs (e2fsprogs), mkfs.vfat (dosfstools)
+# and mcopy (mtools). The machine is quick
 # where /dev/kvm can be used and correct where it cannot. What it builds and starts is in a
 # folder of its own that is removed when it ends. Whatever follows the script's name goes
 # to mkosi as it is, for a machine that cannot reach Debian's archive or keeps a copy of it:
@@ -60,6 +69,11 @@ tool() { command -v "$1" || fail "$1 is not on this machine ($2)"; }
 
 qemu=$(tool qemu-system-x86_64 "the package qemu-system-x86")
 sfdisk=$(tool sfdisk "the package fdisk")
+rauc=$(tool rauc "the package rauc")
+openssl=$(tool openssl "the package openssl")
+debugfs=$(tool debugfs "the package e2fsprogs")
+mkfs_vfat=$(tool mkfs.vfat "the package dosfstools")
+mcopy=$(tool mcopy "the package mtools")
 for file in OVMF_CODE_4M.fd OVMF_VARS_4M.fd; do
   [ -r "$firmware/$file" ] || fail "$firmware/$file is not there (the package ovmf, or TINBOX_FIRMWARE)"
 done
@@ -75,10 +89,76 @@ cleanup() {
 }
 trap cleanup EXIT
 
-say "The disk, built as a box's is, and given what only a system that is tried is given: the test as what it starts for. And the stick that puts it on a machine"
+say "A key of the trial's own, to sign new systems with, and a stranger's"
+# Made here and gone with this folder: no box but the trial's knows them.
+keys="$work/keys"
+mkdir "$keys"
+for whose in trial stranger; do
+  "$openssl" req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/O=Tinbox trial/CN=$whose" \
+    -keyout "$keys/$whose.key" -out "$keys/$whose.pem" 2>/dev/null ||
+    fail "openssl made no key for the $whose"
+done
+
+say "The disk, built as a box's is, and given what only a system that is tried is given: the test as what it starts for. The stick that puts it on a machine, and the same system as a bundle"
 built="$work/built.raw"
 stick="$work/stick.img"
-"$here/build.sh" --trial --output "$built" --stick "$stick" -- "$@"
+new="$work/new"
+mkdir "$new"
+"$here/build.sh" --trial --output "$built" --stick "$stick" --keyring "$keys/trial.pem" \
+  --bundle "$new/works.raucb" --cert "$keys/trial.pem" --key "$keys/trial.key" -- "$@"
+
+say "The bundles a box must not keep, or not take at all"
+# What a box holds a bundle to (mkosi.extra/etc/rauc/system.conf), as build.sh says it.
+compatible=tinbox-box-amd64
+# bundle <name> <for which kind of machine> <whose key> <system>: a bundle as build.sh
+# makes one, of that system.
+bundle() {
+  holds="$work/holds"
+  mkdir "$holds"
+  cp --sparse=always "$4" "$holds/system.ext4"
+  cat >"$holds/manifest.raucm" <<MANIFEST
+[update]
+compatible=$2
+version=trial-$1
+
+[bundle]
+format=verity
+
+[image.rootfs]
+filename=system.ext4
+MANIFEST
+  "$rauc" bundle --cert="$keys/$3.pem" --key="$keys/$3.key" "$holds" "$new/$1.raucb" >/dev/null ||
+    fail "rauc made no bundle $1"
+  rm -r "$holds"
+}
+# A system with nothing in it: a mebibyte of noise where a file system begins. (Noise,
+# because RAUC makes no bundle of what packs down to nothing.)
+head --bytes=1M /dev/urandom >"$work/nothing.ext4"
+bundle nothing-to-start "$compatible" trial "$work/nothing.ext4"
+bundle stranger "$compatible" stranger "$work/nothing.ext4"
+bundle another-kind another-kind-of-machine trial "$work/nothing.ext4"
+# The system just built, without its engine: everything starts but the player.
+at=$("$sfdisk" --dump "$built" | sed -n 's/.*start= *\([0-9]*\),.*name="system-a".*/\1/p')
+size=$("$sfdisk" --dump "$built" | sed -n 's/.*size= *\([0-9]*\),.*name="system-a".*/\1/p')
+if [ -z "$at" ] || [ -z "$size" ]; then fail "the disk has no partition called system-a"; fi
+dd if="$built" of="$work/no-engine.ext4" bs=1M iflag=skip_bytes,count_bytes \
+  skip="$((at * 512))" count="$((size * 512))" conv=sparse status=none
+"$debugfs" -w -R "rm /usr/lib/tinbox/tinbox-engine" "$work/no-engine.ext4" 2>/dev/null
+left=$("$debugfs" -R "ls /usr/lib/tinbox" "$work/no-engine.ext4" 2>/dev/null)
+case $left in
+*tinbox-engine*) fail "the engine could not be taken out of a copy of the system" ;;
+*tinbox-agent*) ;;
+*) fail "a copy of the system could not be read" ;;
+esac
+bundle no-engine "$compatible" trial "$work/no-engine.ext4"
+rm "$work/no-engine.ext4" "$work/nothing.ext4"
+# The small disk they are on: one FAT file system by the name the test looks for.
+room=$(($(du --summarize --apparent-size --block-size=1M "$new" | cut -f1) + 64))
+truncate --size="${room}M" "$work/new.img"
+"$mkfs_vfat" -F 32 -n TINBOX-NEW "$work/new.img" >/dev/null
+"$mcopy" -i "$work/new.img" "$new"/*.raucb ::
+ls -l "$new"
+rm -r "$new"
 # The machine's own disk: nothing on it, and a gibibyte larger than the disk built here.
 # A box must take all of it.
 disk="$work/disk.raw"
@@ -93,19 +173,21 @@ mkfifo "$work/monitor.in" "$work/monitor.out"
 # card that was pulled out is put back.
 card="usb-audio,audiodev=card,bus=usb.0,id=card-in"
 
-# start <name> <disk> [again] [stick] [card] [own]: a machine with that disk is switched
+# start <name> <disk> [again] [stick] [card] [own] [new]: a machine with that disk is switched
 # on. What it says on its serial port goes to $work/<name>.said and from there to this
 # script's output. A machine that starts itself again ends instead, so that nothing here
 # goes round in circles, unless "again" says that starting again is what is tried. With
 # "stick" the stick is in, and the machine's firmware starts from it before the disk.
 # With "card" it has a sound card on USB, and with "own" the sound a PC has of its own
 # (as its HDMI and its headphone jack are): what each is given to play is written to
-# $work/<name>-card.wav and $work/<name>-own.wav.
+# $work/<name>-card.wav and $work/<name>-own.wav. With "new" it has the small disk of
+# bundles, which nothing can write to.
 start() {
   said="$work/$1.said"
   : >"$said"
   once=(-no-reboot)
   with_stick=()
+  with_new=()
   sound=()
   for word in "${@:3}"; do
     case $word in
@@ -121,6 +203,10 @@ start() {
       sound+=(-audiodev "wav,id=own,path=$work/$1-own.wav,out.frequency=48000"
         -device ich9-intel-hda -device "hda-output,audiodev=own")
       ;;
+    new)
+      with_new=(-drive "if=none,id=new,format=raw,readonly=on,file=$work/new.img"
+        -device "virtio-blk-pci,drive=new")
+      ;;
     esac
   done
   # An NVMe disk, as a box has, that gives back what is written as nothing and what is
@@ -134,7 +220,7 @@ start() {
     -drive "if=pflash,format=raw,unit=1,file=$work/firmware-settings.fd" \
     -drive "if=none,id=disk,format=raw,file=$2,discard=unmap,detect-zeroes=unmap" \
     -device nvme,drive=disk,serial=tinbox-try,bootindex=1 \
-    -device qemu-xhci,id=usb "${with_stick[@]}" "${sound[@]}" \
+    -device qemu-xhci,id=usb "${with_stick[@]}" "${with_new[@]}" "${sound[@]}" \
     -nic user,model=virtio-net-pci \
     -global ICH9-LPC.noreboot=off \
     -device virtio-rng-pci -display none -monitor "pipe:$work/monitor" "${once[@]}" \
@@ -325,6 +411,36 @@ cut_the_power
 [ "$found" = 0 ] || fail "with nothing to start, GRUB did not say that it starts the machine again"
 [ "$still" = 0 ] || fail "with nothing to start, GRUB did not start the machine again"
 
+say "New systems are put on the box: two it must refuse, two it must leave again by itself, and one it keeps"
+start new "$disk" again own new
+# The test says how far it came each time it starts the machine again (test/startup-test).
+for step in \
+  'a system that cannot be started is in the second place' \
+  'a system whose engine cannot run is in the second place' \
+  'a system that works is in the second place' \
+  'the power may be cut now'; do
+  found=0
+  until_said "$step" || found=$?
+  case $found in
+  1)
+    cut_the_power
+    fail "the machine ended before the test said: $step"
+    ;;
+  2)
+    cut_the_power
+    fail "the test did not say in $at_most seconds: $step"
+    ;;
+  esac
+done
+cut_the_power
+# The last of those starts ran in the new system, and all of the test held in it.
+grep --quiet --text '== a new system that works' "$work/new.said" ||
+  fail "the box did not come to run the system that works"
+[ "$(grep --count --text "$held" "$work/new.said")" = 1 ] ||
+  fail "the start-up test did not hold in the new system"
+[ "$(sounded "$work/new-own.wav")" = 0 ] ||
+  fail "while new systems were put on it, the box played out of the machine's own sound"
+
 say "A start from the disk with nothing on its data partition"
 # All of the partition: a file system that only lost its beginning is mended from its copies.
 at=$("$sfdisk" --dump "$disk" | sed -n 's/.*start= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
@@ -347,4 +463,4 @@ grep --quiet --text 'this start cannot go on' "$work/lost.said" ||
   fail "without its data partition, the system did not say that its start cannot go on"
 [ "$still" = 0 ] || fail "without its data partition, the system did not start the machine again"
 
-say "The stick makes a machine a box. The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, also with a stick left in it, and waits for nobody"
+say "The stick makes a machine a box. The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, also with a stick left in it, takes a new system that works and leaves one that does not, and waits for nobody"

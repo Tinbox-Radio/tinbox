@@ -40,7 +40,7 @@ jobs:
     # Only what was merged becomes a station's box.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       # These steps, up to the two programs, are the ones of CI's job "Box", word for word
       # (infra/envs/box-stick.test.ts holds them to it): a stick is built with what the trial
@@ -52,11 +52,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: mkosi, which builds the disk
         uses: systemd/mkosi@v27.1
-      - name: What mkosi makes a disk and a stick with, a virtual machine and its firmware, and the keys of Debian's archive
+      - name: What mkosi makes a disk and a stick with, what makes and signs a bundle of a new system, a virtual machine and its firmware, and the keys of Debian's archive
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            systemd-repart mtools dosfstools e2fsprogs fdisk zstd qemu-system-x86 ovmf debian-archive-keyring
+            systemd-repart mtools dosfstools e2fsprogs fdisk zstd rauc squashfs-tools openssl \
+            qemu-system-x86 ovmf debian-archive-keyring
       # Without this the virtual machine still runs, several times slower.
       - name: The virtual machine may use this machine's processor
         run: |
@@ -99,7 +100,7 @@ jobs:
             echo "sha256=$(sha256sum "$file" | cut -d' ' -f1)"
             echo "megabytes=$(du --apparent-size --block-size=1M "$file" | cut -f1)"
           } >>"$GITHUB_OUTPUT"
-      - name: The same code tried; a machine is made a box from a stick, starts from its disk, plays, mends what ends or hangs, and comes back after a power cut and after a hang
+      - name: The same code tried; a machine is made a box from a stick, starts from its disk, plays, mends what ends or hangs, comes back after a power cut and after a hang, and keeps a new system only when it works
         run: box/image/try.sh
       - name: What the stick is, for the person who fetches it
         env:

@@ -12,6 +12,13 @@
 # must still have after a power cut, and ends by making the whole system hang: only the
 # machine's own watchdog can start it again. The third time it finds that this happened,
 # and the system switches itself off.
+#
+# Then the machine is given a small disk of bundles (the trial makes them: try.sh), and
+# with it the test puts new systems on the box it runs on, the way RAUC does it on a
+# real one ("a new system", below). It starts the machine again after each and goes on
+# where it was, by what it left on the data partition: a bundle a box must refuse, a
+# system that cannot be started, a system whose engine cannot run, and a system that
+# works, in which all of the above is run once more.
 
 set -u
 
@@ -23,6 +30,9 @@ looked=0
 left=/var/lib/tinbox-test/first-start
 # What the second start leaves for the third: which start it was that hung.
 hung=/var/lib/tinbox-test/second-start
+# With the disk of bundles in the machine: how far the test has come with it.
+came_to=/var/lib/tinbox-test/new-system
+bundles=/dev/disk/by-label/TINBOX-NEW
 sha=$(printf 'a%.0s' $(seq 64))
 
 ok() {
@@ -160,7 +170,26 @@ has_a_kept_name() {
         [ "$name" = "$(cat /var/lib/tinbox/system/machine-id)" ] && mountpoint --quiet /etc/machine-id
 }
 own_kernel() { [ -s /usr/lib/tinbox/boot/vmlinuz ] && [ -d "/usr/lib/modules/$(uname -r)/kernel" ]; }
-started_as_a() { mounted_from / system-a && grep -qw rauc.slot=A /proc/cmdline; }
+# What the kernel was told, word for word, and what it was told under a name.
+was_told() { tr ' ' '\n' </proc/cmdline | grep -q -x -F -- "$1"; }
+told() { tr ' ' '\n' </proc/cmdline | sed -n "s/^$1=//p" | head -n 1; }
+# Which of the disk's two systems this is, and the other one: by their letters, and by
+# the names of the partitions they are in.
+this=$(told rauc.slot)
+case $this in
+B)
+    other=A
+    this_part=system-b
+    other_part=system-a
+    ;;
+*)
+    this=A
+    other=B
+    this_part=system-a
+    other_part=system-b
+    ;;
+esac
+started_as_this() { mounted_from / "$this_part" && was_told "rauc.slot=$this"; }
 written_down() { cat /var/lib/tinbox/journal/* 2>/dev/null | wc -l; }
 # The kernel mended the data partition's file system when it was first mounted in this start.
 mended() { journalctl --dmesg --boot --no-pager --output cat | grep -q 'EXT4-fs (.*): recovery complete'; }
@@ -168,14 +197,88 @@ logged_before() {
     journalctl --boot -1 --unit tinbox-engine.service --output cat --no-pager | grep -q ' started clip '
 }
 # The firmware's partition holds GRUB and what GRUB remembers from start to start. Nothing
-# keeps it mounted; here it is looked into, read-only, with the tool the system has for it.
+# keeps it mounted. It is mounted when something asks for it (/efi, /etc/fstab) and put
+# away again half a minute after; here it is looked into as the system itself does, with
+# the tool the system has for it.
 firmware_partition_is_left_alone() { ! findmnt --source "$(readlink -f "$(part tinbox-esp)")" >/dev/null 2>&1; }
-grub_remembers() {
-    at=/run/tinbox-test-esp
-    mkdir -p "$at" && mount -o ro "$(part tinbox-esp)" "$at" || return 1
-    kept=$(grub-editenv "$at/EFI/BOOT/grubenv" list 2>/dev/null)
-    umount "$at"
-    [ "$kept" = "$1" ]
+kept=/efi/EFI/BOOT/grubenv
+grub_says() { [ "$(grub-editenv "$kept" list 2>/dev/null | sed -n "s/^$1=//p")" = "$2" ]; }
+no_trial() { listed=$(grub-editenv "$kept" list 2>/dev/null) && ! printf '%s\n' "$listed" | grep -q '^TRIAL=.'; }
+this_is_the_boxs_system() { grub_says "${this}_OK" 1 && no_trial; }
+# A new system (RAUC; what GRUB does with one is in grub.cfg). What the two services of
+# a trial did at this start, and what the box said on its screen about it.
+did_not_run() { is "$1" ConditionResult no && is "$1" ActiveState inactive; }
+ran_well() { is "$1" ConditionResult yes && is "$1" Result success && is "$1" ExecMainStatus 0; }
+# (A line a program writes into the kernel's log, "tinbox: ...", is kept by the journal
+# under the name before its colon, and without it.)
+box_said() { journalctl --dmesg --identifier tinbox --no-pager --output cat "$@" | grep -q -x -F -- "${said#tinbox: }"; }
+screen_said() { said=$1 && box_said --boot; }
+# RAUC answers root, and knows the box: its kind, and which of its systems runs.
+rauc_knows() {
+    known=$(timeout 60 rauc status --output-format=shell 2>/dev/null) || return 1
+    printf '%s\n' "$known" | grep -q "^RAUC_SYSTEM_COMPATIBLE='\{0,1\}tinbox-box-amd64'\{0,1\}\$" &&
+        printf '%s\n' "$known" | grep -q "^RAUC_SYSTEM_BOOTED_BOOTNAME='\{0,1\}$this'\{0,1\}\$"
+}
+# The player's user, as which the engine and the agent run, is refused by the system's
+# bus before RAUC hears of it: the words are the bus's own ("Rejected send message, 3
+# matched rules; ...").
+player_is_refused() {
+    answer=$(runuser -u tinbox -- timeout 20 rauc status 2>&1) && return 1
+    printf '%s\n' "$answer" | grep -q 'Rejected send message'
+}
+# The disk of bundles, and what RAUC does with one of them. What RAUC says is kept, and
+# shown when something did not hold.
+new_at=/run/tinbox-test-new
+rauc_said=/run/tinbox-test-rauc.log
+takes() {
+    printf '\n-- rauc install %s\n' "$1" >>"$rauc_said"
+    timeout 900 rauc install "$new_at/$1.raucb" >>"$rauc_said" 2>&1
+}
+refuses() { ! takes "$1"; }
+# The place of the other system holds nothing (its first mebibyte, where a file system
+# begins).
+other_place_is_empty() { cmp --silent --bytes=1048576 /dev/zero "$(part "$other_part")"; }
+# The other system was written and is first in line, on trial, and has not had its start.
+other_is_on_trial() {
+    grub_says ORDER "$other $this" && grub_says TRIAL "$other" &&
+        grub_says "${other}_OK" 1 && grub_says "${other}_TRY" 0 && grub_says "${this}_OK" 1
+}
+# This is the system with that letter, and what the test goes by when it says so.
+runs_as() { [ "$this" = "$1" ] && started_as_this; }
+first_system_untouched() { runs_as A && this_is_the_boxs_system; }
+nothing_changed() { other_place_is_empty && this_is_the_boxs_system && grub_says ORDER "A B"; }
+new_is_the_boxs() { grub_says ORDER "B A" && grub_says B_OK 1 && grub_says B_TRY 0 && no_trial; }
+# The other system is one GRUB does not start, and nothing is on trial.
+other_is_given_up() { grub_says "${other}_OK" 0 && grub_says "${other}_TRY" 0 && no_trial; }
+# The start before this one: the kernel's own first words say which system it was, and
+# the log kept on the data partition has what that system said on the screen.
+start_before_said() { journalctl --boot -1 --dmesg --no-pager --output cat | grep -q -F -- "$1"; }
+screen_said_before() { said=$1 && box_said --boot -1; }
+# Ends a step with the disk of bundles: what did not hold is said, and the machine goes
+# off; when all held, how far the test came is on the disk before the machine is started
+# again. At once and without asking any service to stop: the test's own service would
+# take its end for the test's.
+ends_badly() {
+    printf '\nWhat RAUC said:\n'
+    cat "$rauc_said" 2>/dev/null
+    journalctl --no-pager --boot --output short-precise --unit rauc.service \
+        --unit tinbox-system-trial.service --unit tinbox-system-back.service | tail -n 60
+    grub-editenv "$kept" list
+    last_word "$failed of $looked did not hold"
+    journalctl --sync
+    sleep 2
+    exit 1
+}
+starts_again() {
+    [ "$failed" = 0 ] || ends_badly
+    printf '%s\n' "$1" >"$came_to.new" && mv "$came_to.new" "$came_to"
+    sync
+    last_word "== $2: $looked of $looked held, and the machine is started again"
+    journalctl --sync
+    systemctl reboot --force
+    sleep 120
+    printf 'FAIL  the machine was not started again\n'
+    exit 1
 }
 # The station's network, as a machine sees it from the inside: an address it was given, a
 # way out, a name server to ask.
@@ -248,6 +351,87 @@ root_has_no_password() {
     esac
 }
 
+if [ -e "$bundles" ]; then
+    # A new system, put on this box by the test itself. Each step but the last ends
+    # with the machine started again; which step this is was left on the data partition.
+    step=$(cat "$came_to" 2>/dev/null) || step=refused
+    if was_told tinbox.trial=this && ! ran_well tinbox-system-trial.service; then
+        # A system on trial that was not kept is on its way out: nothing is said here.
+        sleep 60
+        exit 1
+    fi
+    if ! { mkdir -p "$new_at" && mount -o ro "$bundles" "$new_at"; }; then
+        bad "the disk of bundles can be read"
+    fi
+    case $step in
+    refused)
+        last_word '== a new system: what a box refuses, and a system that cannot be started'
+        held "this is system A, as the stick wrote it, and no system is on trial" \
+            first_system_untouched
+        held "the place of the second system holds nothing" other_place_is_empty
+        held "a bundle signed with a key the box does not know is refused" refuses stranger
+        held "a bundle made for another kind of machine is refused" refuses another-kind
+        held "nothing was written for either, and nothing is on trial" \
+            nothing_changed
+        held "a bundle signed for this box is taken, with the engine on air" takes nothing-to-start
+        held "the engine played on while it was written" runs_after 0
+        held "what was written is first in line, on trial, and has not had its start" other_is_on_trial
+        starts_again unstartable "a system that cannot be started is in the second place"
+        ;;
+    unstartable)
+        last_word '== a new system that cannot be started'
+        held "the box is on system A, which GRUB started when the other could not be" runs_as A
+        held "it was told that the other system is on trial" was_told tinbox.trial=other
+        held "it gave the other system up" ran_well tinbox-system-back.service
+        held "and said so on the box's screen" \
+            screen_said "tinbox: system B was given one start and did not show that it works: it is given up. This is system A, the one the box had."
+        held "GRUB does not start the other system again, and nothing is on trial" other_is_given_up
+        held "this system was not judged" did_not_run tinbox-system-trial.service
+        held "a bundle with a system whose engine cannot run is taken" takes no-engine
+        held "it is first in line, on trial, and has not had its start" other_is_on_trial
+        starts_again unplayable "a system whose engine cannot run is in the second place"
+        ;;
+    unplayable)
+        last_word '== a new system whose engine cannot run'
+        held "the box is back on system A by itself" runs_as A
+        held "the start before this one was the new system's, on trial" \
+            start_before_said 'rauc.slot=B tinbox.trial=this'
+        held "it said that it did not work, three minutes after it began, and started the machine again" \
+            screen_said_before 'tinbox: system B did not show in three minutes that it works. The machine starts again, with the system it had.'
+        held "this system was told that the other is on trial" was_told tinbox.trial=other
+        held "it gave the other system up" ran_well tinbox-system-back.service
+        held "and said so on the box's screen" \
+            screen_said "tinbox: system B was given one start and did not show that it works: it is given up. This is system A, the one the box had."
+        held "GRUB does not start the other system again, and nothing is on trial" other_is_given_up
+        held "a bundle with a system that works is taken" takes works
+        held "it is first in line, on trial, and has not had its start" other_is_on_trial
+        starts_again kept "a system that works is in the second place"
+        ;;
+    kept)
+        last_word '== a new system that works'
+        held "the new system runs: system B, from the partition system-b" runs_as B
+        held "GRUB starts it first from now on, and its starts are counted no more" new_is_the_boxs
+        held "the system the box had is still one GRUB may start" grub_says A_OK 1
+        held "the box is who it was" [ "$(cat /etc/machine-id)" = "$(sed -n 1p "$left")" ]
+        held "what went on air under the system it had is still written down" \
+            [ "$(written_down)" -ge "$(sed -n 2p "$left")" ]
+        held "the firmware's partition is put away again, half a minute after the trial" \
+            within 60 firmware_partition_is_left_alone
+        [ "$failed" = 0 ] || ends_badly
+        # Everything a box must do by itself, once more, in the system that was put on
+        # it: as on a first start, which ends with the power cut.
+        printf 'done\n' >"$came_to"
+        rm -f "$left" "$hung"
+        sync
+        ;;
+    *)
+        bad "the test knows what to do with the disk of bundles (it came to: $step)"
+        ends_badly
+        ;;
+    esac
+    umount "$new_at" 2>/dev/null
+fi
+
 printf '== what runs here\n'
 systemctl --version | head -n 1
 sound pipewire --version 2>/dev/null | tail -n 1
@@ -278,6 +462,7 @@ loose=$(find /usr/lib/tinbox /usr/bin/tinbox-enrol /usr/lib/systemd/system/tinbo
     /usr/lib/systemd/system.conf.d /usr/lib/systemd/logind.conf.d /usr/lib/sysctl.d/90-tinbox-screen.conf \
     /usr/lib/sysusers.d/tinbox.conf /usr/lib/tmpfiles.d/tinbox.conf \
     /usr/share/pipewire/pipewire.conf.d /usr/share/wireplumber/wireplumber.conf.d \
+    /etc/rauc /etc/dbus-1/system.d/tinbox-rauc.conf \
     \( ! -user root -o ! -group root -o -perm /022 \) 2>&1)
 if [ -z "$loose" ]; then
     ok "the player's programs, services and settings are root's, and only root writes them"
@@ -288,15 +473,16 @@ fi
 held "nobody logs in as root with a password" root_has_no_password
 
 printf '== the disk the box started from\n'
-held "the system was started from the partition system-a, as system A" started_as_a
+held "the system was started from the partition $this_part, as system $this" started_as_this
 held "the system partition is read-only" read_only /
 held "nothing can be written to it" cannot_write /etc
 held "the kernel that runs is the system's own, with its drivers" own_kernel
 held "the next system has its place, as large as this one's" \
     [ "$(bytes_of "$(part system-b)")" = "$(bytes_of "$(part system-a)")" ]
 held "nothing keeps the firmware's partition mounted" firmware_partition_is_left_alone
-held "what GRUB remembers can be read from the running system: system A first, then B" \
-    grub_remembers "ORDER=A B"
+held "what GRUB remembers can be read from the running system: system $this first, then $other" \
+    grub_says ORDER "$this $other"
+held "GRUB may start this system, and no system is on trial" this_is_the_boxs_system
 held "/var is the data partition" mounted_from /var tinbox-data
 held "the data partition has taken the rest of the disk" data_fills_the_disk
 held "and its file system the whole partition" data_fills_its_partition
@@ -318,6 +504,27 @@ if [ -e "$hung" ]; then
     held "the machine was started again, and nobody did it" another_start
     held "what the box said up to the hang can be read" said_before_the_hang
 fi
+
+printf '== a new system\n'
+held "RAUC answers root and knows the box: its kind, and that system $this runs" rauc_knows
+if player_is_refused; then
+    ok "the player's user is refused when it asks RAUC for anything"
+else
+    bad "the player's user is refused when it asks RAUC for anything"
+    printf 'It was answered: %s\n' "$answer"
+fi
+if was_told tinbox.trial=this; then
+    held "this start was the new system's trial: it showed that it works and was kept" \
+        ran_well tinbox-system-trial.service
+    held "and it said so on the box's screen" \
+        screen_said "tinbox: system $this is kept: it is the box's system from now on."
+else
+    held "the kernel was told that no system is on trial" was_told tinbox.trial=
+    held "so no system was judged at this start" did_not_run tinbox-system-trial.service
+fi
+held "and none was given up" did_not_run tinbox-system-back.service
+held "the firmware's partition is put away again, half a minute after it was looked at" \
+    within 60 firmware_partition_is_left_alone
 
 printf '== the station'"'"'s network and the clock\n'
 held "the box was given an address by the network it is on" within 30 has_an_address

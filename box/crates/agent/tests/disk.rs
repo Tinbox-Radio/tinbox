@@ -23,9 +23,11 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use image::{image, in_tree, lines, one, read, settings};
+use tinbox_testkit::Scratch;
 
 /// Where the box's name for itself is kept, as the running system sees it.
 const KEPT_NAME: &str = "/var/lib/tinbox/system/machine-id";
@@ -205,6 +207,10 @@ fn grub_starts_each_system_from_its_own_partition_with_its_own_kernel() {
             body,
             [
                 format!("set tinbox_slot={slot}"),
+                format!(
+                    "set tinbox_trial=\"${{tinbox_tells_{}}}\"",
+                    slot.to_lowercase()
+                ),
                 format!("set tinbox_root={label}"),
                 format!("set root=\"${{tinbox_disk}},gpt{number}\""),
                 format!("source {start}"),
@@ -213,13 +219,13 @@ fn grub_starts_each_system_from_its_own_partition_with_its_own_kernel() {
         );
     }
     // A is the first entry and B the second: `default` and `fallback` go by their place.
-    assert!(config.find("system A").unwrap() < config.find("system B").unwrap());
+    assert!(
+        config.find("menuentry \"Tinbox, system A").unwrap()
+            < config.find("menuentry \"Tinbox, system B").unwrap()
+    );
     // GRUB never waits for a person: when neither system starts, the machine starts again.
     let last = lines(entry(&config, "No system could be started"));
     assert_eq!(last.last(), Some(&"reboot"));
-    assert!(config.contains("set fallback=\"1 2\"") && config.contains("set fallback=\"0 2\""));
-    // Only the order is taken from what GRUB remembers.
-    assert!(config.contains("load_env --file \"${prefix}/grubenv\" ORDER\n"));
 
     // What the chosen system says about its own start: its kernel and initrd beside the
     // file, its own partition by name as a root nothing writes to.
@@ -234,6 +240,8 @@ fn grub_starts_each_system_from_its_own_partition_with_its_own_kernel() {
         "root=PARTLABEL=${tinbox_root}",
         "ro",
         "rauc.slot=${tinbox_slot}",
+        // Which system is on trial, as GRUB's rule found it.
+        "tinbox.trial=${tinbox_trial}",
         // Nobody is at a box to answer a question or to read a kernel's last words.
         "fsck.repair=yes",
         "panic=30",
@@ -254,6 +262,7 @@ fn grub_starts_each_system_from_its_own_partition_with_its_own_kernel() {
     let modules = grub_modules(&build);
     for (command, module) in [
         ("load_env ", "loadenv"),
+        ("save_env ", "loadenv"),
         ("regexp ", "regexp"),
         ("if [ ", "test"),
         ("menuentry ", "normal"),
@@ -275,6 +284,322 @@ fn grub_starts_each_system_from_its_own_partition_with_its_own_kernel() {
     for module in ["part_gpt", "fat", "ext2", "linux"] {
         assert!(modules.contains(&module), "{module} is not in {modules:?}");
     }
+}
+
+/// The lines of grub.cfg that choose the system, between their two marks.
+fn the_rule() -> String {
+    let config = read(&in_tree("/usr/lib/tinbox/esp/EFI/BOOT/grub.cfg"));
+    let from = "# -- which system is started: from here\n";
+    let to = "# -- which system is started: to here\n";
+    let start = config.find(from).expect("the rule's first mark") + from.len();
+    let end = config.find(to).expect("the rule's last mark");
+    assert!(start < end);
+    config[start..end].to_owned()
+}
+
+/// What GRUB's rule came to.
+#[derive(Debug, PartialEq, Eq)]
+struct Started {
+    /// The entry that is started: 0 is system A, 1 system B.
+    default: String,
+    /// The entries tried after it, in order: 2 starts the machine again.
+    fallback: String,
+    /// What system A and system B are told about a system on trial, when started.
+    tells: (String, String),
+    /// What GRUB wrote back to grubenv.
+    saved: Vec<String>,
+}
+
+fn started(system: (&str, &str), tells: (&str, &str), saved: &[&str]) -> Started {
+    Started {
+        default: system.0.to_owned(),
+        fallback: system.1.to_owned(),
+        tells: (tells.0.to_owned(), tells.1.to_owned()),
+        saved: saved.iter().map(|&line| line.to_owned()).collect(),
+    }
+}
+
+/// GRUB's rule run on what grubenv holds (`None`: a grubenv that cannot be read), by a
+/// GRUB that can write to grubenv or one that cannot.
+///
+/// The rule's lines are run as they stand, by `sh`: they are written in the part of
+/// GRUB's language that a shell reads the same way (`a_rule_a_shell_reads_as_grub_does`).
+/// `load_env` and `save_env` are GRUB's own, and stand-ins here: the first takes the
+/// names it is told from the file, the second says what it would write.
+fn which_system_when(name: &str, grubenv: Option<&str>, can_write: bool) -> Started {
+    let scratch = Scratch::new(name).unwrap();
+    let kept = scratch.join("grubenv");
+    if let Some(text) = grubenv {
+        fs::write(&kept, text).unwrap();
+    }
+    let script = format!(
+        r#"prefix=/EFI/BOOT
+asked() {{
+    [ "$1 $2" = "--file /EFI/BOOT/grubenv" ] || {{ echo "told: $*"; exit 9; }}
+}}
+load_env() {{
+    asked "$@"; shift 2
+    [ -r "$KEPT" ] || return 1
+    for name in "$@"; do
+        while IFS= read -r line; do
+            case $line in "$name="*) eval "$name=\${{line#*=}}" ;; esac
+        done <"$KEPT"
+    done
+}}
+save_env() {{
+    asked "$@"; shift 2
+    [ "$CAN_WRITE" = yes ] || return 1
+    for name in "$@"; do eval "printf 'saved %s=%s\n' $name \"\$$name\""; done
+}}
+{rule}
+printf 'default %s\nfallback %s\n' "$default" "$fallback"
+printf 'tells_a %s\ntells_b %s\n' "$tinbox_tells_a" "$tinbox_tells_b"
+"#,
+        rule = the_rule()
+    );
+    let output = Command::new("sh")
+        .args(["-u", "-c", &script])
+        .env("KEPT", &kept)
+        .env("CAN_WRITE", if can_write { "yes" } else { "no" })
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        output.status.success(),
+        "{name}: {said}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let of = |word: &str| -> String {
+        said.lines()
+            .find_map(|line| line.strip_prefix(word))
+            .unwrap_or_else(|| panic!("{name}: no {word} in {said:?}"))
+            .trim()
+            .to_owned()
+    };
+    Started {
+        default: of("default"),
+        fallback: of("fallback"),
+        tells: (of("tells_a"), of("tells_b")),
+        saved: said
+            .lines()
+            .filter_map(|line| line.strip_prefix("saved "))
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
+fn which_system(name: &str, grubenv: Option<&str>) -> Started {
+    which_system_when(name, grubenv, true)
+}
+
+/// The entry that is started and what is tried after it: system A, system B.
+const A: (&str, &str) = ("0", "1 2");
+const B: (&str, &str) = ("1", "0 2");
+/// What the two systems are told: nothing, that A is on trial, that B is.
+const NO_TRIAL: (&str, &str) = ("", "");
+const A_ON_TRIAL: (&str, &str) = ("this", "other");
+const B_ON_TRIAL: (&str, &str) = ("other", "this");
+
+#[test]
+fn a_new_system_is_started_once_and_a_system_that_worked_however_often() {
+    let none: [&str; 0] = [];
+    for (name, grubenv, system, tells, saved) in [
+        // A disk as it is built: its one system, and an empty place.
+        (
+            "built",
+            "ORDER=A B\nA_OK=1\nB_OK=0\nA_TRY=0\nB_TRY=0\n",
+            A,
+            NO_TRIAL,
+            &none[..],
+        ),
+        // A new system was put in the second place: it is started, and that it was is
+        // written down before it runs.
+        (
+            "new",
+            "ORDER=B A\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=B\n",
+            B,
+            B_ON_TRIAL,
+            &["B_TRY=1"][..],
+        ),
+        // It never said that it works: the box is back on the system it had, which is
+        // told so.
+        (
+            "passed-over",
+            "ORDER=B A\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=1\nTRIAL=B\n",
+            A,
+            B_ON_TRIAL,
+            &none[..],
+        ),
+        // The system the box had gave it up.
+        (
+            "given-up",
+            "ORDER=B A\nA_OK=1\nB_OK=0\nA_TRY=0\nB_TRY=0\n",
+            A,
+            NO_TRIAL,
+            &none[..],
+        ),
+        // It said that it works: it is the box's system, whatever was once written of
+        // its starts, and nothing is written at a start any more.
+        (
+            "kept",
+            "ORDER=B A\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=\n",
+            B,
+            NO_TRIAL,
+            &none[..],
+        ),
+        (
+            "kept-and-a-start-once-counted",
+            "ORDER=B A\nA_OK=1\nB_OK=1\nA_TRY=1\nB_TRY=1\n",
+            B,
+            NO_TRIAL,
+            &none[..],
+        ),
+        // The next new system goes into the first place again.
+        (
+            "new-in-the-first-place",
+            "ORDER=A B\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=A\n",
+            A,
+            A_ON_TRIAL,
+            &["A_TRY=1"][..],
+        ),
+        (
+            "passed-over-in-the-first-place",
+            "ORDER=A B\nA_OK=1\nB_OK=1\nA_TRY=1\nB_TRY=0\nTRIAL=A\n",
+            B,
+            A_ON_TRIAL,
+            &none[..],
+        ),
+        // A system that is being written (RAUC marks its place first) is not started,
+        // whatever the order says.
+        (
+            "half-written",
+            "ORDER=B A\nA_OK=1\nB_OK=0\nA_TRY=0\nB_TRY=0\nTRIAL=B\n",
+            A,
+            B_ON_TRIAL,
+            &none[..],
+        ),
+    ] {
+        assert_eq!(
+            which_system(name, Some(grubenv)),
+            started(system, tells, saved),
+            "{name}"
+        );
+    }
+}
+
+/// A system on trial is started only when that start can be written down: one that
+/// never says that it works would otherwise be started for ever.
+#[test]
+fn a_start_that_cannot_be_written_down_is_not_given() {
+    for (name, grubenv, system, tells) in [
+        (
+            "b",
+            "ORDER=B A\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=B\n",
+            A,
+            B_ON_TRIAL,
+        ),
+        (
+            "a",
+            "ORDER=A B\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=A\n",
+            B,
+            A_ON_TRIAL,
+        ),
+    ] {
+        assert_eq!(
+            which_system_when(name, Some(grubenv), false),
+            started(system, tells, &[]),
+            "{name}"
+        );
+    }
+    // A GRUB that cannot write starts a system that is not on trial as ever.
+    assert_eq!(
+        which_system_when("kept", Some("ORDER=B A\nA_OK=1\nB_OK=1\n"), false),
+        started(B, NO_TRIAL, &[])
+    );
+}
+
+#[test]
+fn grub_starts_something_whatever_it_remembers() {
+    // A grubenv that is gone or cannot be read says nothing: A, then B, then again.
+    assert_eq!(which_system("gone", None), started(A, NO_TRIAL, &[]));
+    assert_eq!(which_system("empty", Some("")), started(A, NO_TRIAL, &[]));
+    for (name, grubenv, system, tells) in [
+        // Only the order is known: the first in it.
+        ("order-only", "ORDER=B A\n", B, NO_TRIAL),
+        // No system may be started: they are tried all the same.
+        ("none-ok", "ORDER=B A\nA_OK=0\nB_OK=0\n", A, NO_TRIAL),
+        // A system on trial whose start is used, and the other given up: tried all the same.
+        (
+            "only-a-used-trial",
+            "ORDER=B A\nA_OK=0\nB_OK=1\nB_TRY=1\nTRIAL=B\n",
+            A,
+            B_ON_TRIAL,
+        ),
+        // Words nobody wrote there are not handed on to a kernel, nor started.
+        (
+            "other-words",
+            "ORDER=C D\nTRIAL=x y\nA_OK=yes\n",
+            A,
+            NO_TRIAL,
+        ),
+        ("order-of-one", "ORDER=B\nB_OK=1\n", B, NO_TRIAL),
+    ] {
+        assert_eq!(
+            which_system(name, Some(grubenv)),
+            started(system, tells, &[]),
+            "{name}"
+        );
+    }
+}
+
+/// The rule is run by a shell in these tests and by GRUB on a box. Its lines are of the
+/// few kinds both read the same way: a name given a value (never GRUB's `set`, which a
+/// shell takes for something else), `if` and `for` over GRUB's own `[`, and the two
+/// commands that read and write grubenv.
+#[test]
+fn a_rule_a_shell_reads_as_grub_does() {
+    let rule = the_rule();
+    let said = lines(&rule);
+    assert!(said.len() > 20, "{said:?}");
+    let names = "ORDER A_OK B_OK A_TRY B_TRY TRIAL";
+    for line in &said {
+        let words = line.split_whitespace().count();
+        let fine = match line.split_whitespace().next().unwrap() {
+            "if" if line.contains("save_env") => {
+                *line == "if save_env --file \"${prefix}/grubenv\" A_TRY; then"
+                    || *line == "if save_env --file \"${prefix}/grubenv\" B_TRY; then"
+            }
+            "if" => line.starts_with("if [ \"${") && line.ends_with(" ]; then"),
+            "for" => *line == "for slot in ${ORDER}; do",
+            "fi" | "done" | "break" => words == 1,
+            "load_env" => *line == format!("load_env --file \"${{prefix}}/grubenv\" {names}"),
+            word => word.split_once('=').is_some_and(|(name, value)| {
+                let plain = !value.contains(['$', '`']) || value.starts_with("\"${");
+                let a_word =
+                    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                a_word && plain && words <= 2
+            }),
+        };
+        assert!(fine, "{line:?} is not a line a shell and GRUB read alike");
+    }
+    // Each system is told what the rule found for it, by its own entry.
+    let config = read(&in_tree("/usr/lib/tinbox/esp/EFI/BOOT/grub.cfg"));
+    for (title, tells) in [
+        ("Tinbox, system A", "tinbox_tells_a"),
+        ("Tinbox, system B", "tinbox_tells_b"),
+    ] {
+        let told = format!("set tinbox_trial=\"${{{tells}}}\"");
+        assert!(
+            lines(entry(&config, title)).contains(&told.as_str()),
+            "{title}"
+        );
+    }
+    // What the build writes into grubenv is what the rule reads, and nothing else is
+    // kept there by the disk itself.
+    let build = read(&image("mkosi.finalize.chroot"));
+    assert!(build.contains(
+        "grub-editenv \"$esp/grubenv\" set ORDER=\"A B\" A_OK=1 B_OK=0 A_TRY=0 B_TRY=0\n"
+    ));
 }
 
 /// GRUB's modules, as the build makes them into the one file a disk and a stick start from.
@@ -333,7 +658,14 @@ fn a_stick_starts_the_installer_and_a_box_it_was_left_in_from_the_boxs_own_disk(
     );
     let own_config = read(&in_tree("/usr/lib/tinbox/esp/EFI/BOOT/grub.cfg"));
     assert!(own_config.contains("regexp --set=1:tinbox_disk '^([^,]+),' \"${root}\"\n"));
-    assert!(own_config.contains("load_env --file \"${prefix}/grubenv\" ORDER\n"));
+    // What the disk's file reads and writes of what it remembers goes by `prefix` too.
+    assert!(own_config.contains("load_env --file \"${prefix}/grubenv\" ORDER "));
+    assert_eq!(
+        own_config
+            .matches("env --file \"${prefix}/grubenv\" ")
+            .count(),
+        own_config.matches("_env ").count()
+    );
     assert_eq!(
         one(&partitions()[0], "CopyFiles"),
         "/usr/lib/tinbox/esp:/",
@@ -412,16 +744,20 @@ fn what_the_box_keeps_is_on_the_data_partition() {
     let data = number_of("tinbox-data");
     assert_eq!(data, partitions().len(), "the data partition is the last");
 
-    // /var is the data partition and nothing else is mounted by name: checked before it is
-    // used, grown with its partition, and no way into the system for what lies on it.
+    // /var is the data partition, and nothing else is mounted at a start: checked before
+    // it is used, grown with its partition, and no way into the system for what lies on
+    // it. The one other line is the firmware's partition, which is mounted when it is
+    // asked for and at no start (`new_system.rs` holds that line to what asks for it).
     let table = read(&in_tree("/etc/fstab"));
     let mounts: Vec<Vec<&str>> = lines(&table)
         .iter()
         .map(|line| line.split_whitespace().collect())
         .collect();
-    let [var] = mounts.as_slice() else {
-        panic!("one mount: {mounts:?}");
+    let [var, firmware] = mounts.as_slice() else {
+        panic!("two lines: {mounts:?}");
     };
+    assert_eq!(firmware[..2], ["PARTLABEL=tinbox-esp", "/efi"]);
+    assert!(firmware[3].split(',').any(|option| option == "noauto"));
     assert_eq!(var[..3], ["PARTLABEL=tinbox-data", "/var", "ext4"]);
     let options: Vec<&str> = var[3].split(',').collect();
     for needed in [

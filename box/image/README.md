@@ -16,12 +16,12 @@ the USB stick that puts the disk on a machine (`stick/` is what only the stick h
 | ------------- | ------------ | ------------------------------------------------------------------------------- |
 | `tinbox-esp`  | 512 MiB      | What the firmware starts: GRUB, `grub.cfg`, and what GRUB remembers (`grubenv`) |
 | `system-a`    | 4 GiB        | A whole system but `/var`, with its own kernel and initrd. Mounted read-only    |
-| `system-b`    | 4 GiB        | The place of the next system. Empty until an update is written there            |
+| `system-b`    | 4 GiB        | The place of the next system. Empty until a new system is written there         |
 | `tinbox-data` | all the rest | `/var`: everything the box keeps from one start, and one system, to the next    |
 
 - The firmware starts GRUB (`EFI/BOOT/BOOTX64.EFI`, the name every UEFI machine looks for, so
-  nothing has to be set in the firmware). GRUB picks a system by the order kept in `grubenv`,
-  A first, and reads from the chosen system's own partition how that system is started
+  nothing has to be set in the firmware). GRUB picks a system by what it remembers in `grubenv`,
+  A first on a new disk (see "A new system"), and reads from the chosen system's own partition how that system is started
   (`/usr/lib/tinbox/boot/start.cfg`, with `vmlinuz` and `initrd.img` beside it). So the first
   partition never has to change when a system is renewed. A system partition that has nothing
   to start is passed over; when neither has, the machine starts again. GRUB never waits for
@@ -112,41 +112,46 @@ is. Nobody has a password to answer it with.
 
 ## What the system is given
 
-| File                                                                        | What it is                                                              |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `usr/lib/systemd/system/tinbox-engine.service`                              | The engine as a service: plays whatever else is down, never given up on |
-| `usr/lib/systemd/system/tinbox-agent.service`                               | The agent as a service, once the machine is a station's box             |
-| `usr/lib/systemd/system/tinbox-sound.socket`                                | Where the engine finds the sound server, held by systemd                |
-| `usr/lib/systemd/system/tinbox-sound.service`                               | The sound server (PipeWire) the engine plays into                       |
-| `usr/lib/systemd/system/tinbox-sound-session.service`                       | Its session (WirePlumber): connects what plays to the sound card        |
-| `usr/lib/systemd/system-preset/80-tinbox.preset`                            | All of them run from the first start; no prompt to log in; no renewing  |
-| `usr/lib/sysusers.d/tinbox.conf`                                            | The user they run as                                                    |
-| `usr/lib/tmpfiles.d/tinbox.conf`                                            | The player's folders under `/var/lib/tinbox`, the sound server's socket |
-| `usr/share/pipewire/pipewire.conf.d/50-tinbox.conf`                         | 48 kHz only, and a silent sink for when no sound card is there          |
-| `usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf`                   | The session without a desktop, nothing remembered, cards on USB only    |
-| `usr/bin/tinbox-enrol`                                                      | A person's one step at the box: makes it a station's box                |
-| `usr/lib/repart.d/*.conf`                                                   | The disk's four partitions                                              |
-| `usr/lib/tinbox/esp/EFI/BOOT/grub.cfg`                                      | GRUB's choice between the two systems (the first partition's content)   |
-| `usr/lib/tinbox/boot/start.cfg`                                             | How this system is started: its kernel and what the kernel is told      |
-| `usr/share/initramfs-tools/scripts/local-bottom/tinbox-machine-id`          | The initrd's step that gives the box its name                           |
-| `usr/share/initramfs-tools/conf.d/tinbox.conf`                              | An initrd for a machine that is not known when it is built              |
-| `etc/fstab`                                                                 | `/var` is the data partition                                            |
-| `usr/lib/systemd/journald.conf.d/50-tinbox.conf`                            | The log is kept, and has an end                                         |
-| `usr/lib/systemd/system/systemd-growfs@var.service.d/`                      | The data partition's file system grows after its partition              |
-| `usr/lib/systemd/network/80-tinbox-wired.network`                           | Every wired card asks the station's network for an address              |
-| `usr/lib/systemd/resolved.conf.d/50-tinbox.conf`, `etc/resolv.conf`         | Names are asked of the name servers the network gave                    |
-| `etc/systemd/system/systemd-networkd-wait-online.service`                   | A link to nowhere: nothing waits for the network                        |
-| `etc/chrony/chrony.conf`, `usr/lib/tmpfiles.d/tinbox-clock.conf`            | The clock, and where it remembers how fast this machine's runs          |
-| `usr/lib/systemd/system.conf.d/50-tinbox.conf`                              | The machine's own watchdog: half a minute. Ctrl-Alt-Delete seven times  |
-| `usr/lib/systemd/system/tinbox-watchdog.service`                            | Asks for the watchdog's driver by name                                  |
-| `usr/lib/systemd/system/emergency.service.d/`, `usr/lib/tinbox/start-again` | A start that cannot go on says why and starts again                     |
-| `usr/lib/systemd/system/tinbox-console.service`, `usr/lib/tinbox/console`   | The box's own screen, where a PC asks who logs in                       |
-| `usr/lib/systemd/logind.conf.d/50-tinbox.conf`                              | No screen starts a prompt to log in                                     |
-| `etc/systemd/system/ctrl-alt-del.target`                                    | A link to nowhere: the three keys that start a PC again start nothing   |
-| `usr/lib/sysctl.d/90-tinbox-screen.conf`                                    | The kernel says warnings and worse on a console, and no more            |
-| `usr/lib/tinbox/installer`                                                  | Puts the system on a machine's disk, for a machine started from a stick |
-| `usr/share/initramfs-tools/hooks/tinbox-install`                            | The installer and its four tools, laid into the initrd                  |
-| `usr/share/initramfs-tools/scripts/tinbox-install`                          | The initrd's start of the installer, only when the stick's GRUB asks    |
+| File                                                                                | What it is                                                               |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `usr/lib/systemd/system/tinbox-engine.service`                                      | The engine as a service: plays whatever else is down, never given up on  |
+| `usr/lib/systemd/system/tinbox-agent.service`                                       | The agent as a service, once the machine is a station's box              |
+| `usr/lib/systemd/system/tinbox-sound.socket`                                        | Where the engine finds the sound server, held by systemd                 |
+| `usr/lib/systemd/system/tinbox-sound.service`                                       | The sound server (PipeWire) the engine plays into                        |
+| `usr/lib/systemd/system/tinbox-sound-session.service`                               | Its session (WirePlumber): connects what plays to the sound card         |
+| `usr/lib/systemd/system-preset/80-tinbox.preset`                                    | All of them run from the first start; no prompt to log in; no renewing   |
+| `usr/lib/sysusers.d/tinbox.conf`                                                    | The user they run as                                                     |
+| `usr/lib/tmpfiles.d/tinbox.conf`                                                    | The player's folders under `/var/lib/tinbox`, the sound server's socket  |
+| `usr/share/pipewire/pipewire.conf.d/50-tinbox.conf`                                 | 48 kHz only, and a silent sink for when no sound card is there           |
+| `usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf`                           | The session without a desktop, nothing remembered, cards on USB only     |
+| `usr/bin/tinbox-enrol`                                                              | A person's one step at the box: makes it a station's box                 |
+| `usr/lib/repart.d/*.conf`                                                           | The disk's four partitions                                               |
+| `usr/lib/tinbox/esp/EFI/BOOT/grub.cfg`                                              | GRUB's choice between the two systems (the first partition's content)    |
+| `usr/lib/tinbox/boot/start.cfg`                                                     | How this system is started: its kernel and what the kernel is told       |
+| `usr/share/initramfs-tools/scripts/local-bottom/tinbox-machine-id`                  | The initrd's step that gives the box its name                            |
+| `usr/share/initramfs-tools/conf.d/tinbox.conf`                                      | An initrd for a machine that is not known when it is built               |
+| `etc/fstab`                                                                         | `/var` is the data partition; `/efi` the firmware's, only when asked for |
+| `etc/rauc/system.conf`                                                              | How a new system is put on the box: the two places, whose bundles count  |
+| `etc/dbus-1/system.d/tinbox-rauc.conf`                                              | Only root asks RAUC for anything                                         |
+| `usr/lib/tinbox/system-trial-begins`                                                | RAUC's step before it writes: the new system is put on trial             |
+| `usr/lib/systemd/system/tinbox-system-trial.service`, `usr/lib/tinbox/system-trial` | A new system shows that it works, or the machine starts again            |
+| `usr/lib/systemd/system/tinbox-system-back.service`, `usr/lib/tinbox/system-back`   | The system the box had gives up the one that did not work                |
+| `usr/lib/systemd/journald.conf.d/50-tinbox.conf`                                    | The log is kept, and has an end                                          |
+| `usr/lib/systemd/system/systemd-growfs@var.service.d/`                              | The data partition's file system grows after its partition               |
+| `usr/lib/systemd/network/80-tinbox-wired.network`                                   | Every wired card asks the station's network for an address               |
+| `usr/lib/systemd/resolved.conf.d/50-tinbox.conf`, `etc/resolv.conf`                 | Names are asked of the name servers the network gave                     |
+| `etc/systemd/system/systemd-networkd-wait-online.service`                           | A link to nowhere: nothing waits for the network                         |
+| `etc/chrony/chrony.conf`, `usr/lib/tmpfiles.d/tinbox-clock.conf`                    | The clock, and where it remembers how fast this machine's runs           |
+| `usr/lib/systemd/system.conf.d/50-tinbox.conf`                                      | The machine's own watchdog: half a minute. Ctrl-Alt-Delete seven times   |
+| `usr/lib/systemd/system/tinbox-watchdog.service`                                    | Asks for the watchdog's driver by name                                   |
+| `usr/lib/systemd/system/emergency.service.d/`, `usr/lib/tinbox/start-again`         | A start that cannot go on says why and starts again                      |
+| `usr/lib/systemd/system/tinbox-console.service`, `usr/lib/tinbox/console`           | The box's own screen, where a PC asks who logs in                        |
+| `usr/lib/systemd/logind.conf.d/50-tinbox.conf`                                      | No screen starts a prompt to log in                                      |
+| `etc/systemd/system/ctrl-alt-del.target`                                            | A link to nowhere: the three keys that start a PC again start nothing    |
+| `usr/lib/sysctl.d/90-tinbox-screen.conf`                                            | The kernel says warnings and worse on a console, and no more             |
+| `usr/lib/tinbox/installer`                                                          | Puts the system on a machine's disk, for a machine started from a stick  |
+| `usr/share/initramfs-tools/hooks/tinbox-install`                                    | The installer and its four tools, laid into the initrd                   |
+| `usr/share/initramfs-tools/scripts/tinbox-install`                                  | The initrd's start of the installer, only when the stick's GRUB asks     |
 
 The two programs go to `/usr/lib/tinbox/`. The build writes what the system is made of to
 `/usr/lib/tinbox/packages`.
@@ -249,6 +254,48 @@ Disk 1 of 1: nvme0n1, 256 GB, Samsung SSD 980
 The trial's disk and stick are made by the same script (`--trial` adds the start-up test), so
 what is tried is what a box gets.
 
+## A new system
+
+A box is renewed as a whole: a new system is written into the place the running system is not
+in, and the box starts from it the next time. RAUC does the writing. It takes a bundle, which is
+a system partition packed into one file and signed, and only one that says it is for this kind
+of box and whose signature the box's certificate (`/usr/lib/tinbox/keyring.pem`) vouches for.
+Only root can ask it.
+
+```
+box/image/build.sh --keyring boxes.pem --bundle tinbox-<version>.raucb --cert signer.pem --key signer.key
+```
+
+builds the disk and, of the same system, the bundle. `--keyring` is the certificate a box from
+this disk knows a new system by; a disk built without one makes a box that takes none.
+`--cert` and `--key` sign the bundle, and the script hands it out only when it verifies
+against the keyring. The key is named by its file and is never read or shown by the script.
+There is no certificate for real boxes in this folder yet (`keyring.pem`, which `build.sh`
+takes when nothing else is said): who holds that key is not decided.
+
+On a box, as root, `rauc install <file>` writes it. The engine plays on meanwhile, and what is
+on air is cut only by the start that follows. What happens then is the box's own rule, and no
+person is needed for any of it:
+
+- Before RAUC writes, the new system is put on trial (`TRIAL` in `grubenv`). GRUB gives a
+  system on trial one start, and writes that down before the system runs.
+- A system that was started on trial must show that it works: within three minutes the sound
+  server, its session and the engine must each have run for a minute without being started
+  again. Then it is kept, and it is the box's system from then on.
+- One that does not show it starts the machine again. One that cannot be started at all, or
+  whose kernel gives up, or that hangs, is passed over by GRUB after its one start. Either
+  way the box is back on the system it had, which gives the other one up and says so on the
+  screen.
+- A system that is not on trial is started however often the power goes: a station whose
+  power comes and goes never loses a system that works.
+- While a new system is on trial, the place of the system the box had is not written to.
+
+`rauc status` says which system runs and what is in each place. What GRUB remembers is
+`/efi/EFI/BOOT/grubenv` (`grub-editenv /efi/EFI/BOOT/grubenv list`); `/efi` is mounted when it
+is asked for and put away half a minute later.
+
+How a new system reaches a box from the cloud, and when a box takes it, is not built yet.
+
 ## Trying it
 
 ```
@@ -259,7 +306,7 @@ box/image/try.sh
 builds the disk as a box's is built, with the start-up test in it, and the stick. A virtual
 machine with an empty disk is started from the stick: the installer shows that disk, the word
 `tinbox` is typed on the machine's keyboard, the system is written and read back, the stick is
-taken out and the machine starts again. The machine is then switched on four more times. The
+taken out and the machine starts again. The machine is then switched on five more times. The
 first two of those starts run `test/startup-test` on the started system: the disk is as told above, the network gave an address and the clock asks its
 time servers, the services come up, the box's own screen says what is true of this machine,
 its keyboard is read as a US one and
@@ -276,12 +323,19 @@ line, as somebody may leave it: the box must start from its own disk all the sam
 test makes the whole system hang: the machine's watchdog starts it again, past the stick once
 more, and the test finds that it did. The third start is from a
 copy of the disk with nothing on its system partition: GRUB says so and starts the machine
-again. The fourth is from the disk with nothing on its data partition: the system says that its
-start cannot go on, and starts the machine again.
+again. For the fourth the machine is also given a small disk of bundles, which the trial makes
+and signs with a key of its own that is gone when it ends. The test puts new systems on the box
+from it and starts the machine again after each: a bundle signed by a stranger and one for
+another kind of machine are refused and leave nothing behind; a system with nothing in it, and
+then the built system without its engine, are each given their one start, and each time the box
+is back on the system it had and has given the other up; the built system itself is kept, and
+all of the test holds in it. The fifth is from the disk with nothing on its data partition: the
+system says that its start cannot go on, and starts the machine again.
 
 It needs mkosi 26 or newer (with `systemd-repart`, `mtools` and the mkfs tools), `zstd`,
-`qemu-system-x86_64` with OVMF, `sfdisk`, and root for mkosi, and reaches Debian's archive. It
-is quick where `/dev/kvm` can be used and takes some twenty minutes where it cannot. CI's job
+`qemu-system-x86_64` with OVMF, `sfdisk`, `rauc` with `squashfs-tools`, `openssl`, `debugfs`,
+and root for mkosi, and reaches Debian's archive. It
+is quick where `/dev/kvm` can be used and takes some forty minutes where it cannot. CI's job
 "Box" runs it for every change. `test/` is given to a system that is being tried and never to a
 box.
 
@@ -298,8 +352,9 @@ box/image/try.sh --distribution=ubuntu --release=resolute --repositories=main,un
 
 Keyboards as they are laid out (a disk that was not built for one Tinbox asks for an address,
 and its dots are on another key on a keyboard that is not a US one), a way in from outside
-(SSH, WireGuard), an address that is set by hand for a station without DHCP, system updates
-(RAUC, which writes the next system to `system-b` and has GRUB count its tries), Secure Boot,
+(SSH, WireGuard), an address that is set by hand for a station without DHCP, a new system
+that reaches a box from the cloud (today it is put on a box by hand, see "A new system") and
+the key real boxes know one by, Secure Boot,
 and a seal on the system partition (dm-verity): a system partition is not checked for damage
 when it is started. A box whose data partition is lost for good starts again once a minute and
 says why; nothing makes it a new one. What the power button does is systemd's own choice: it
@@ -309,6 +364,7 @@ The rules these files follow are in `box/CLAUDE.md` under "The box as a system".
 hold them to the programs and to each other are `box/crates/agent/tests/system.rs`, `disk.rs`,
 `alone.rs`, `screen.rs` (the box's screen, run against stand-ins for what it calls),
 `install.rs` (the installer, run against a made-up machine: its disks as the kernel tells
-them, files for the disks themselves) and `build_disk.rs` (`build.sh` against stand-ins for
-mkosi, zstd and systemd-repart):
-`cargo test -p tinbox-agent --test system --test disk --test alone --test screen --test install --test build_disk`.
+them, files for the disks themselves), `build_disk.rs` (`build.sh` against stand-ins for
+mkosi, zstd, systemd-repart and rauc) and `new_system.rs` (the three scripts of a new system,
+run on a made-up box):
+`cargo test -p tinbox-agent --test system --test disk --test alone --test screen --test install --test build_disk --test new_system`.
