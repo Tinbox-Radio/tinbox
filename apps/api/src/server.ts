@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFetcher, createSecretBox } from "@tinbox/bulletins/ingest";
 import { createDb } from "@tinbox/db";
-import { commandAnalyzer, diskStore, findAnalyzerBinary } from "@tinbox/media";
+import { bucketUploads, commandAnalyzer, diskStore, findAnalyzerBinary, metadataToken } from "@tinbox/media";
 import { createListener } from "@tinbox/monitoring/probe";
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
@@ -47,6 +47,16 @@ const app = createApp({
   boxTokens: await createBoxTokens(config.TINBOX_SECRET_KEY),
   drivers: await loadDrivers(),
   onError: (error) => console.error(error),
+  ...(config.TINBOX_MEDIA_BUCKET === undefined
+    ? {}
+    : {
+        uploads: bucketUploads({
+          bucket: config.TINBOX_MEDIA_BUCKET,
+          mountedAt: config.TINBOX_MEDIA_ROOT,
+          token: metadataToken(fetch, () => new Date()),
+          fetch,
+        }),
+      }),
   ...(config.TINBOX_WEB_DIST === undefined ? {} : { pages: await createWebPages(config.TINBOX_WEB_DIST) }),
   ...(config.TINBOX_REVISION === undefined ? {} : { revision: config.TINBOX_REVISION }),
 });

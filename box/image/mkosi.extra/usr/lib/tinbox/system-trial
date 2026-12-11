@@ -9,6 +9,10 @@
 # could not be given a next one is not kept either). Then RAUC marks it good, it is taken
 # off trial, and it is the box's system.
 #
+# A service of those that systemd has started again ten times by then does not work,
+# however long it is given (the engine is started again a fifth of a second after it
+# ends): the system is given up at once, and the box is back on the air sooner.
+#
 # When the three minutes are over first, this ends with 1, and for that the service
 # starts the machine again. GRUB wrote down the system's one start before it ran and
 # passes it over: the box is back on the system it had, which gives this one up
@@ -27,6 +31,7 @@ log=${TINBOX_KERNEL_LOG:-/dev/kmsg}
 needed="tinbox-sound.service tinbox-sound-session.service tinbox-engine.service"
 runs=60
 limit=180
+most_restarts=10
 
 # On the box's screen and its serial port, like what a start that cannot go on says
 # (start-again).
@@ -68,6 +73,22 @@ works() {
         has_run "$service" || return 1
     done
 }
+# The first of the services that systemd has started again $most_restarts times, in
+# $broken; a count systemd does not give counts as none.
+broken=""
+breaks_down() {
+    for service in $needed; do
+        restarts=$(systemctl show "$service" --property NRestarts 2>/dev/null | sed -n 's/^NRestarts=//p')
+        case $restarts in
+        '' | *[!0-9]*) continue ;;
+        esac
+        if [ "$restarts" -ge "$most_restarts" ]; then
+            broken=$service
+            return 0
+        fi
+    done
+    return 1
+}
 # RAUC marks the running system good, and then it is taken off trial. Each step is
 # taken for done only as GRUB will read it: a system that is off trial and not marked
 # good would be started for ever, working or not.
@@ -90,6 +111,10 @@ while :; do
     if works && keep; then
         say "system $this is kept: it is the box's system from now on."
         exit 0
+    fi
+    if breaks_down; then
+        say "system $this does not work: $broken was started again $most_restarts times. The machine starts again, with the system it had."
+        exit 1
     fi
     if [ $(($(seconds) - began)) -ge "$limit" ]; then
         say "system $this did not show in three minutes that it works. The machine starts again, with the system it had."

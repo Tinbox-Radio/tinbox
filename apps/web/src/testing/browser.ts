@@ -28,24 +28,33 @@ export function browser(app: TestApp, person?: Person): Browser {
     jar.size === 0 ? null : [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
   const calls: string[] = [];
 
-  const api = createApi(async (path, init) => {
-    calls.push(`${init.method ?? "GET"} ${path}`);
-    const headers = new Headers(init.headers);
-    headers.set("origin", TEST_PUBLIC_URL);
-    const held = cookies();
-    if (held !== null) headers.set("cookie", held);
-    const response = await app.app.request(path, { ...init, headers });
-    for (const cookie of response.headers.getSetCookie()) {
-      const [pair = ""] = cookie.split(";");
-      const at = pair.indexOf("=");
-      if (at <= 0) continue;
-      const name = pair.slice(0, at).trim();
-      const value = pair.slice(at + 1);
-      // A cookie set to nothing, or to end at once, is a cookie taken away.
-      if (value === "" || /;\s*max-age=0\b/i.test(cookie)) jar.delete(name);
-      else jar.set(name, value);
-    }
-    return response;
-  });
+  const api = createApi(
+    async (path, init) => {
+      calls.push(`${init.method ?? "GET"} ${path}`);
+      const headers = new Headers(init.headers);
+      headers.set("origin", TEST_PUBLIC_URL);
+      const held = cookies();
+      if (held !== null) headers.set("cookie", held);
+      const response = await app.app.request(path, { ...init, headers });
+      for (const cookie of response.headers.getSetCookie()) {
+        const [pair = ""] = cookie.split(";");
+        const at = pair.indexOf("=");
+        if (at <= 0) continue;
+        const name = pair.slice(0, at).trim();
+        const value = pair.slice(at + 1);
+        // A cookie set to nothing, or to end at once, is a cookie taken away.
+        if (value === "" || /;\s*max-age=0\b/i.test(cookie)) jar.delete(name);
+        else jar.set(name, value);
+      }
+      return response;
+    },
+    async (address, init) => {
+      // An address the API gave elsewhere (the stand-in bucket) is a real server: as a browser, no cookie goes there.
+      calls.push(`${init.method ?? "GET"} ${new URL(address).origin}`);
+      const headers = new Headers(init.headers);
+      headers.set("origin", TEST_PUBLIC_URL);
+      return fetch(address, { ...init, headers });
+    },
+  );
   return { api, cookies, calls };
 }

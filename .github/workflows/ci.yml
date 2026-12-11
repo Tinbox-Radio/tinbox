@@ -13,6 +13,36 @@ permissions:
   contents: read
 
 jobs:
+  # What a pull request changes. The box's disk is built and tried in a virtual machine only when
+  # something it is made of changed; on main it always is.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      box: ${{ steps.box.outputs.box }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: box
+        name: Does the box's disk change?
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "box=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BASE"...HEAD)
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(box/|packages/contract/|Cargo\.(toml|lock)$|rust-toolchain|\.github/workflows/ci\.yml$)'; then
+            echo "box=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "box=false" >>"$GITHUB_OUTPUT"
+          fi
+
   cloud:
     name: TypeScript (format, lint + types, generated files, tests)
     runs-on: ubuntu-24.04
@@ -186,10 +216,17 @@ jobs:
         run: scripts/try-image.sh tinbox:ci
 
   box-system:
-    name: Box (the box's disk built, started in a virtual machine and tried on itself)
+    name: Box, ${{ matrix.part }} (the box's disk built, started in a virtual machine and tried on itself)
+    needs: changes
+    if: needs.changes.outputs.box == 'true'
     runs-on: ubuntu-24.04
-    # The trial waits out the three minutes a box gives a new system that does not work.
-    timeout-minutes: 45
+    # Two halves of try.sh side by side: the starts of a box (power cut, hang, lost data) and the
+    # new systems it is given. Each builds its own disk.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [starts, new-systems]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -215,6 +252,8 @@ jobs:
       - name: Build the box agent and the engine
         run: cargo build --release --locked -p tinbox-agent -p tinbox-engine
       - name: Debian 13 as a disk and its stick; a machine is made a box from the stick, starts from its disk, plays, mends what ends or hangs, comes back after a power cut and after a hang, keeps a new system only when it works, and waits for nobody
+        env:
+          TINBOX_TRY_PART: ${{ matrix.part }}
         run: box/image/try.sh
 
   infra:

@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { isUniqueViolation, nameKey, newId, postgresError } from "@tinbox/db";
 import { artist, attribute, category, dayPart } from "@tinbox/db/schema";
 import { and, eq } from "drizzle-orm";
+import { SecretError } from "@tinbox/bulletins/ingest";
 import { Hono } from "hono";
+import { z } from "zod";
 import { writeAudit } from "../audit.ts";
 import type { AppDeps } from "../deps.ts";
 import { conflict, invalid, jsonBody, notFound, queryParams, refused } from "../http.ts";
@@ -16,11 +18,13 @@ import {
   DayPartPatch,
   ItemAudioQuery,
   ItemPatch,
+  ItemUploaded,
   ItemQuery,
   NewAttribute,
   NewCategory,
   NewDayPart,
   NewItem,
+  NewItemUpload,
 } from "../schemas-library.ts";
 import { audioRecord, giveItemAudio, MAX_ITEM_AUDIO_BYTES } from "../services/item-audio.ts";
 import { followItem } from "../services/item-follow.ts";
@@ -42,6 +46,78 @@ import {
 import { saveBody, sentName } from "../upload.ts";
 
 const TOO_LARGE = "The file is larger than an item's audio can be (1 GB).";
+
+/** Where uploads that go to the bucket directly lie until they are taken in. */
+const UPLOADS = "uploads";
+/** An upload's address holds for a week (the bucket's own rule); so does its ticket. */
+const UPLOAD_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What the API gives with an upload it opened, sealed: only it can read it or make one. */
+const UploadTicket = z.strictObject({
+  object: z.string().regex(/^uploads\/[\w-]+\/[\w-]+$/),
+  bytes: z.int().min(1),
+  until: z.int(),
+});
+type UploadTicket = z.infer<typeof UploadTicket>;
+
+/** A ticket is sealed to its organisation and item: it opens for that one item and no other. */
+const uploadContext = (orgId: string, itemId: string): string => `item-upload:${orgId}:${itemId}`;
+
+const notAnUpload = () => refused("not_an_upload", "This is no upload of this item's audio. Send the file again.");
+
+async function openTicket(deps: AppDeps, sealed: string, orgId: string, itemId: string): Promise<UploadTicket> {
+  let plain: string;
+  try {
+    plain = await deps.bulletins.secrets.open(sealed, uploadContext(orgId, itemId));
+  } catch (error) {
+    if (error instanceof SecretError) throw notAnUpload();
+    throw error;
+  }
+  const ticket = UploadTicket.safeParse(JSON.parse(plain));
+  if (!ticket.success || !ticket.data.object.startsWith(`${UPLOADS}/${orgId}/`)) throw notAnUpload();
+  if (ticket.data.until <= deps.now().getTime()) throw notAnUpload();
+  return ticket.data;
+}
+
+/**
+ * A file given to an item as its audio, however it arrived: measured, stored, and the item plays
+ * it from then on, with an audit entry and what the stations planned brought in line.
+ */
+async function takeAudio(
+  deps: AppDeps,
+  principal: { orgId: string; userId: string },
+  itemId: string,
+  file: { path: string; name: string | null },
+  cues: "keep" | "measure",
+) {
+  const { orgId } = principal;
+  const given = await giveItemAudio(
+    { db: deps.db, now: deps.now, store: deps.bulletins.store, analyzer: deps.bulletins.analyzer },
+    orgId,
+    itemId,
+    file,
+    cues,
+    {
+      // The audit entry and what the stations planned are written with the file, or not at all.
+      given: async (tx, before, after) => {
+        await writeAudit(tx, {
+          orgId,
+          actor: { kind: "user", id: principal.userId },
+          action: "item.audio",
+          entityType: "item",
+          entityId: itemId,
+          before: audioRecord(before),
+          after: { ...audioRecord(after), fileName: file.name },
+        });
+        if (before.lengthMs !== after.lengthMs) await followItem(tx, orgId, itemId, deps.now());
+      },
+    },
+  );
+  if (given.kind === "no_item") throw notFound();
+  if (given.kind === "refused") throw refused("not_audio", given.message);
+  return { changed: given.kind === "given", item: given.item };
+}
 
 /** A row that other rows still point at cannot be removed (SQLSTATE 23503 on delete). */
 const isInUse = (error: unknown): boolean => postgresError(error)?.code === "23503";
@@ -157,33 +233,63 @@ export const libraryRoutes = (deps: AppDeps) =>
         const bytes = await saveBody(c.req.raw.body, path, MAX_ITEM_AUDIO_BYTES, TOO_LARGE);
         if (bytes === 0) throw invalid([{ path: "", message: "Send the audio file as the body of the request." }]);
         const fileName = sentName(c.req.header("x-file-name"));
-        const given = await giveItemAudio(
-          { db: deps.db, now: deps.now, store: deps.bulletins.store, analyzer: deps.bulletins.analyzer },
-          orgId,
-          itemId,
-          { path, name: fileName },
-          cues,
-          {
-            // The audit entry and what the stations planned are written with the file, or not at all.
-            given: async (tx, before, after) => {
-              await writeAudit(tx, {
-                orgId,
-                actor: { kind: "user", id: principal.userId },
-                action: "item.audio",
-                entityType: "item",
-                entityId: itemId,
-                before: audioRecord(before),
-                after: { ...audioRecord(after), fileName },
-              });
-              if (before.lengthMs !== after.lengthMs) await followItem(tx, orgId, itemId, deps.now());
-            },
-          },
-        );
-        if (given.kind === "no_item") throw notFound();
-        if (given.kind === "refused") throw refused("not_audio", given.message);
-        return c.json({ changed: given.kind === "given", item: given.item });
+        return c.json(await takeAudio(deps, principal, itemId, { path, name: fileName }, cues));
       } finally {
         await rm(folder, { recursive: true, force: true });
+      }
+    })
+
+    /**
+     * An upload of the item's audio that goes to the bucket directly (`{ bytes }`), for a file
+     * larger than a deployed API takes in one request. The answer is the address to PUT the
+     * bytes to, as they are, and the ticket to name the upload by once they are sent
+     * (`.../audio/uploaded`). Where uploads do not go to a bucket, `sendTo` is null: send the
+     * file with `PUT .../audio` instead.
+     */
+    .post("/items/:itemId/audio/upload", jsonBody(NewItemUpload), async (c) => {
+      const principal = c.get("principal");
+      requireInOrg(principal, "library.edit");
+      const { orgId } = principal;
+      const itemId = idParam(c, "itemId", "item");
+      const { bytes } = c.req.valid("json");
+      if (bytes > MAX_ITEM_AUDIO_BYTES) throw invalid([{ path: "bytes", message: TOO_LARGE }]);
+      const found = await deps.db.withOrg(orgId, (tx) => getItem(tx, orgId, itemId));
+      if (!found) throw notFound();
+      if (deps.uploads === undefined) return c.json({ sendTo: null, upload: null });
+
+      const object = `${UPLOADS}/${orgId}/${crypto.randomUUID()}`;
+      const sendTo = await deps.uploads.open(object, bytes, new URL(deps.publicUrl).origin);
+      const ticket: UploadTicket = { object, bytes, until: deps.now().getTime() + UPLOAD_DAYS * DAY_MS };
+      const upload = await deps.bulletins.secrets.seal(JSON.stringify(ticket), uploadContext(orgId, itemId));
+      return c.json({ sendTo, upload });
+    })
+
+    /**
+     * The upload `.../audio/upload` opened has been sent: the file is measured and stored as
+     * `PUT .../audio` does it, with the same answer, and the upload is removed. One that has not
+     * arrived whole is refused (`not_sent`), and so is a ticket of another item, of another
+     * organisation or one too old (`not_an_upload`).
+     */
+    .post("/items/:itemId/audio/uploaded", queryParams(ItemAudioQuery), jsonBody(ItemUploaded), async (c) => {
+      const principal = c.get("principal");
+      requireInOrg(principal, "library.edit");
+      const { orgId } = principal;
+      const itemId = idParam(c, "itemId", "item");
+      const { cues } = c.req.valid("query");
+      const body = c.req.valid("json");
+      const uploads = deps.uploads;
+      if (uploads === undefined) throw notFound();
+      const ticket = await openTicket(deps, body.upload, orgId, itemId);
+      const sent = await uploads.file(ticket.object);
+      if (sent === null || sent.bytes !== ticket.bytes) {
+        throw refused("not_sent", "The file has not arrived whole. Send it again.");
+      }
+      try {
+        return c.json(
+          await takeAudio(deps, principal, itemId, { path: sent.path, name: sentName(body.name ?? undefined) }, cues),
+        );
+      } finally {
+        await uploads.remove(ticket.object);
       }
     })
 

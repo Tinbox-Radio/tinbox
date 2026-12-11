@@ -283,7 +283,9 @@ person is needed for any of it:
 - A system that was started on trial must show that it works: within three minutes the sound
   server, its session and the engine must each have run for a minute without being started
   again. Then it is kept, and it is the box's system from then on.
-- One that does not show it starts the machine again. One that cannot be started at all, or
+- One that does not show it starts the machine again: after the three minutes, or at once
+  when systemd has started one of those three again ten times (an engine that ends at once
+  is started again every fifth of a second, and the box is back on the air sooner). One that cannot be started at all, or
   whose kernel gives up, or that hangs, is passed over by GRUB after its one start. Either
   way the box is back on the system it had, which gives the other one up and says so on the
   screen.

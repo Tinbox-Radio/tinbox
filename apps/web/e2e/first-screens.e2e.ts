@@ -7,7 +7,7 @@
  *
  * Every screen is also kept as a picture, in light and in dark, under `e2e/shots/`.
  */
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
@@ -1612,11 +1612,21 @@ test("library: an item's audio is sent in from this computer, and replaced after
   // The file is measured and stored, and the item plays it. Its cue points were set for a
   // recording of three minutes forty and the file is two seconds long: the page says so, and
   // the item is on air for no longer than a box will play it.
+  // The file goes to the bucket itself, past the API, as where Tinbox is deployed (a stand-in
+  // here): the page may send there, and the bucket answers the page.
+  const sent: string[] = [];
+  const noteSent = (request: Request): void => {
+    if (request.method() === "PUT") sent.push(new URL(request.url()).origin);
+  };
+  page.on("request", noteSent);
   const take = fileOf("lantern row.mp3", "audio/mpeg", "audio: lantern row");
   await file.getByRole("button", { name: "Send a file in" }).click();
   await audio.setInputFiles(take);
   await form.getByRole("button", { name: "Send it in" }).click();
   await expect(file.getByText("The file is stored, and the item plays it from now on: 0:01 on air.")).toBeVisible();
+  page.off("request", noteSent);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).not.toBe(new URL(page.url()).origin);
   await expect(factOf(page, "Audio file", "Length")).toHaveText("0:02");
   await expect(factOf(page, "Lantern Row", "On air for")).toHaveText("0:01");
   await expect(page.getByText("This item cannot go on air")).toHaveCount(0);

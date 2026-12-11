@@ -99,8 +99,11 @@ nothing is left that costs. Then empty the settings file again, so that deployme
 
 ## What it does not do yet
 
-- A request or a reply of more than 32 MiB is refused by Cloud Run: longer audio needs uploads and
-  downloads that go to the bucket directly (signed addresses), which are not built.
+- A request of more than 32 MiB is refused by Cloud Run. An item's audio goes to the media
+  bucket directly instead (the API opens the upload, `TINBOX_MEDIA_BUCKET`); a bulletin and an
+  ad source's file still go through the API, which their size allows. A reply has no such limit
+  when it is streamed, as the files a box downloads are. Neither has been tried on Google's
+  own yet, only against stand-ins.
 - Mail is printed to the log, where whoever may read the project's logs can read it.
 - The sign-in rate limit counts per instance of the API, not across them.
 - No address of our own (`tinbox...`), only Google's.

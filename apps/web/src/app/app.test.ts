@@ -11,6 +11,7 @@ const closedApi: Api = {
   get: () => Promise.reject(signedOut()),
   send: () => Promise.reject(signedOut()),
   sendFile: () => Promise.reject(signedOut()),
+  sendAway: () => Promise.reject(signedOut()),
 };
 
 describe("what the app has read", () => {
@@ -101,6 +102,7 @@ describe("the alerts that are over, a page at a time", () => {
       },
       send: () => Promise.reject(signedOut()),
       sendFile: () => Promise.reject(signedOut()),
+      sendAway: () => Promise.reject(signedOut()),
     };
     const queries = createQueries();
     const read = await queries.client.fetchInfiniteQuery({ ...alertHistoryQuery(api, "org_1", "sta_1"), pages: 5 });

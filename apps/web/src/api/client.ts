@@ -115,9 +115,19 @@ export interface Api {
     reply: S,
     options?: CallOptions,
   ): Promise<z.output<S>>;
+  /**
+   * Sends a file as it is to an address the API gave for it (an upload straight to the bucket),
+   * with one PUT and nothing of the session: no cookie goes with it. Nothing is read of the
+   * answer but that it took the file.
+   */
+  sendAway(address: string, file: Blob, options?: CallOptions): Promise<void>;
 }
 
-export function createApi(fetcher: Fetcher): Api {
+/**
+ * `fetcher` reaches the API; `away` reaches an address elsewhere that the API gave, the
+ * browser's own `fetch` unless a test says otherwise.
+ */
+export function createApi(fetcher: Fetcher, away: Fetcher = (address, init) => fetch(address, init)): Api {
   async function call<S extends z.ZodType>(
     path: string,
     init: RequestInit,
@@ -182,6 +192,25 @@ export function createApi(fetcher: Fetcher): Api {
         reply,
         options,
       ),
+    async sendAway(address, file, options) {
+      let response: Response;
+      try {
+        response = await away(address, {
+          method: "PUT",
+          headers: { "content-type": "application/octet-stream" },
+          body: file,
+          credentials: "omit",
+          ...(options?.signal ? { signal: options.signal } : {}),
+        });
+        await response.body?.cancel();
+      } catch (error) {
+        if (options?.signal?.aborted === true) throw error;
+        throw new ApiError(0, "unreachable", "The file could not be sent. Check the connection and try again.");
+      }
+      if (!response.ok) {
+        throw new ApiError(response.status, "not_sent", "The file did not arrive whole. Send it again.");
+      }
+    },
   };
 }
 

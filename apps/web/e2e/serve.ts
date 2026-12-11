@@ -45,7 +45,13 @@ const origin = `http://127.0.0.1:${port}`;
 // The API hands the built app out itself, as it does wherever Tinbox is deployed: the browser
 // tests then also see what a browser is allowed to load on a page (the API's headers). It
 // refuses to start when the app is not built.
-const app = await createTestApp({ publicUrl: origin, webDist: join(import.meta.dir, "..", "dist") });
+// Uploads go to a stand-in bucket, as they go to Cloud Storage where Tinbox is deployed: the
+// browser then sends there itself, past the API, and what the page may reach is tried too.
+const app = await createTestApp({
+  publicUrl: origin,
+  webDist: join(import.meta.dir, "..", "dist"),
+  directUploads: true,
+});
 const scene = await makeScene(app);
 await look(app);
 /** The stream and the UPS of the first station, once a test has asked for them. */

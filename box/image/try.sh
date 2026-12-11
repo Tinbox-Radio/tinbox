@@ -58,6 +58,19 @@ firmware=${TINBOX_FIRMWARE:-/usr/share/OVMF}
 # limit is ten minutes (tinbox-startup-test.service). With /dev/kvm a start and its test
 # take about a minute and a half.
 at_most=${TINBOX_TRY_SECONDS:-900}
+# Which part of the trial runs: all of it (the default), or one of its two halves, which CI
+# runs at once on two machines. Both build the disk and install it from the stick (0).
+# "starts" is 1, 2, 3 and 5; "new-systems" is a first start without the sound card on USB
+# (what step 4 needs the disk to have had) and 4.
+part=${TINBOX_TRY_PART:-all}
+case $part in
+all | starts | new-systems) ;;
+*)
+  echo "TINBOX_TRY_PART is all, starts or new-systems, not $part" >&2
+  exit 2
+  ;;
+esac
+runs_part() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 
 say() { printf '\n== %s\n' "$1"; }
 fail() {
@@ -113,7 +126,6 @@ mkdir "$new"
 "$here/build.sh" --trial --output "$built" --stick "$stick" --keyring "$keys/root/root.pem" \
   --bundle "$new/works.raucb" --cert "$keys/trial.pem" --key "$keys/trial.key" -- "$@"
 
-say "The bundles a box must not keep, or not take at all"
 # What a box holds a bundle to (mkosi.extra/etc/rauc/system.conf), as build.sh says it.
 compatible=tinbox-box-amd64
 # bundle <name> <for which kind of machine> <whose key> <system>: a bundle as build.sh
@@ -137,33 +149,36 @@ MANIFEST
     fail "rauc made no bundle $1"
   rm -r "$holds"
 }
-# A system with nothing in it: a mebibyte of noise where a file system begins. (Noise,
-# because RAUC makes no bundle of what packs down to nothing.)
-head --bytes=1M /dev/urandom >"$work/nothing.ext4"
-bundle nothing-to-start "$compatible" trial "$work/nothing.ext4"
-bundle stranger "$compatible" stranger "$work/nothing.ext4"
-bundle another-kind another-kind-of-machine trial "$work/nothing.ext4"
-# The system just built, without its engine: everything starts but the player.
-at=$("$sfdisk" --dump "$built" | sed -n 's/.*start= *\([0-9]*\),.*name="system-a".*/\1/p')
-size=$("$sfdisk" --dump "$built" | sed -n 's/.*size= *\([0-9]*\),.*name="system-a".*/\1/p')
-if [ -z "$at" ] || [ -z "$size" ]; then fail "the disk has no partition called system-a"; fi
-dd if="$built" of="$work/no-engine.ext4" bs=1M iflag=skip_bytes,count_bytes \
-  skip="$((at * 512))" count="$((size * 512))" conv=sparse status=none
-"$debugfs" -w -R "rm /usr/lib/tinbox/tinbox-engine" "$work/no-engine.ext4" 2>/dev/null
-left=$("$debugfs" -R "ls /usr/lib/tinbox" "$work/no-engine.ext4" 2>/dev/null)
-case $left in
-*tinbox-engine*) fail "the engine could not be taken out of a copy of the system" ;;
-*tinbox-agent*) ;;
-*) fail "a copy of the system could not be read" ;;
-esac
-bundle no-engine "$compatible" trial "$work/no-engine.ext4"
-rm "$work/no-engine.ext4" "$work/nothing.ext4"
-# The small disk they are on: one FAT file system by the name the test looks for.
-room=$(($(du --summarize --apparent-size --block-size=1M "$new" | cut -f1) + 64))
-truncate --size="${room}M" "$work/new.img"
-"$mkfs_vfat" -F 32 -n TINBOX-NEW "$work/new.img" >/dev/null
-"$mcopy" -i "$work/new.img" "$new"/*.raucb ::
-ls -l "$new"
+if runs_part new-systems; then
+  say "The bundles a box must not keep, or not take at all"
+  # A system with nothing in it: a mebibyte of noise where a file system begins. (Noise,
+  # because RAUC makes no bundle of what packs down to nothing.)
+  head --bytes=1M /dev/urandom >"$work/nothing.ext4"
+  bundle nothing-to-start "$compatible" trial "$work/nothing.ext4"
+  bundle stranger "$compatible" stranger "$work/nothing.ext4"
+  bundle another-kind another-kind-of-machine trial "$work/nothing.ext4"
+  # The system just built, without its engine: everything starts but the player.
+  at=$("$sfdisk" --dump "$built" | sed -n 's/.*start= *\([0-9]*\),.*name="system-a".*/\1/p')
+  size=$("$sfdisk" --dump "$built" | sed -n 's/.*size= *\([0-9]*\),.*name="system-a".*/\1/p')
+  if [ -z "$at" ] || [ -z "$size" ]; then fail "the disk has no partition called system-a"; fi
+  dd if="$built" of="$work/no-engine.ext4" bs=1M iflag=skip_bytes,count_bytes \
+    skip="$((at * 512))" count="$((size * 512))" conv=sparse status=none
+  "$debugfs" -w -R "rm /usr/lib/tinbox/tinbox-engine" "$work/no-engine.ext4" 2>/dev/null
+  left=$("$debugfs" -R "ls /usr/lib/tinbox" "$work/no-engine.ext4" 2>/dev/null)
+  case $left in
+  *tinbox-engine*) fail "the engine could not be taken out of a copy of the system" ;;
+  *tinbox-agent*) ;;
+  *) fail "a copy of the system could not be read" ;;
+  esac
+  bundle no-engine "$compatible" trial "$work/no-engine.ext4"
+  rm "$work/no-engine.ext4" "$work/nothing.ext4"
+  # The small disk they are on: one FAT file system by the name the test looks for.
+  room=$(($(du --summarize --apparent-size --block-size=1M "$new" | cut -f1) + 64))
+  truncate --size="${room}M" "$work/new.img"
+  "$mkfs_vfat" -F 32 -n TINBOX-NEW "$work/new.img" >/dev/null
+  "$mcopy" -i "$work/new.img" "$new"/*.raucb ::
+  ls -l "$new"
+fi
 rm -r "$new"
 # The machine's own disk: nothing on it, and a gibibyte larger than the disk built here.
 # A box must take all of it.
@@ -335,11 +350,16 @@ grep --quiet --text 'The machine starts again' "$work/install.said" ||
 printf 'the disk the installer wrote: %s of %s are written\n' \
   "$(du --human-readable "$disk" | cut -f1)" "$(du --apparent-size --human-readable "$disk" | cut -f1)"
 
-say "The first start, from the disk the installer wrote, with a sound card on USB and the machine's own sound"
-start first "$disk" card own
+if runs_part starts; then
+  say "The first start, from the disk the installer wrote, with a sound card on USB and the machine's own sound"
+  start first "$disk" card own
+else
+  say "The first start, from the disk the installer wrote, with the machine's own sound"
+  start first "$disk" own
+fi
 # The test says when the card is to go and when it is to come back (test/startup-test). A
 # test that ended before it said so is told about below, by what it did say.
-if until_said 'the sound card is taken out now'; then
+if runs_part starts && until_said 'the sound card is taken out now'; then
   say "The sound card is pulled out, with the engine on air"
   tell "device_del card-in" || fail "the sound card could not be pulled out"
   if until_said 'the sound card is put back now'; then
@@ -358,115 +378,127 @@ grep --quiet --text "$held" "$work/first.said" || fail "the first start-up test 
 say "The power was cut, with the engine on air"
 # What the machine's two cards were given to play, as the machine itself wrote it down:
 # the box's own word for where its sound goes is not taken for it.
-heard=$(sounded "$work/first-card.wav")
-printf 'the sound card on USB was given %s bytes that are not silence, the machine'"'"'s own sound %s\n' \
-  "$heard" "$(sounded "$work/first-own.wav")"
-[ "$heard" -gt 100000 ] || fail "nothing was played out of the sound card on USB"
+if runs_part starts; then
+  heard=$(sounded "$work/first-card.wav")
+  printf 'the sound card on USB was given %s bytes that are not silence, the machine'"'"'s own sound %s\n' \
+    "$heard" "$(sounded "$work/first-own.wav")"
+  [ "$heard" -gt 100000 ] || fail "nothing was played out of the sound card on USB"
+fi
 [ "$(sounded "$work/first-own.wav")" = 0 ] || fail "the box played out of the machine's own sound"
 
-say "The second start, from the disk as the power cut left it, with the stick left in and without the sound card"
-start second "$disk" again stick own
-found=0
-until_said 'the system hangs now' || found=$?
-case $found in
-1)
-  cut_the_power
-  fail "the second start ended before the start-up test held"
-  ;;
-2)
-  cut_the_power
-  fail "the second start took more than $at_most seconds"
-  ;;
-esac
-grep --quiet --text '== after a power cut' "$work/second.said" ||
-  fail "the second start did not find what the first left on the data partition"
-grep --quiet --text 'Tinbox: this machine starts from its own disk' "$work/second.said" ||
-  fail "the machine did not start from the stick that was left in it"
-say "The system hangs, with the engine on air: only the machine's own watchdog can start it again"
-found=0
-until_said 'reboot: Power down' || found=$?
-cut_the_power
-[ "$found" != 2 ] || fail "the machine did not start again and end its test in $at_most seconds"
-grep --quiet --text '== after a hang' "$work/second.said" ||
-  fail "the machine was not started again after the system hung"
-[ "$(grep --count --text "$held" "$work/second.said")" = 2 ] ||
-  fail "the start-up test did not hold after the hang"
-[ "$(grep --count --text 'Tinbox: this machine starts from its own disk' "$work/second.said")" = 2 ] ||
-  fail "after the hang the machine did not start past the stick again"
-[ "$found" = 0 ] || fail "the system did not switch itself off in order after the test"
-# Twice the engine was on air in a machine without a sound card on USB.
-[ "$(sounded "$work/second-own.wav")" = 0 ] ||
-  fail "without a sound card on USB, the box played out of the machine's own sound"
-
-say "A start from a disk whose system partition holds nothing"
-empty="$work/empty.raw"
-cp --sparse=always "$disk" "$empty"
-# The first mebibytes of system A, where its file system says what it is.
-at=$("$sfdisk" --dump "$empty" | sed -n 's/.*start= *\([0-9]*\),.*name="system-a".*/\1/p')
-[ -n "$at" ] || fail "the disk has no partition called system-a"
-dd if=/dev/zero of="$empty" bs=512 seek="$at" count=16384 conv=notrunc status=none
-start empty "$empty"
-found=0
-until_said 'The machine starts again' || found=$?
-# It says so, waits ten seconds and starts again, which ends this machine (-no-reboot).
-ends=$(($(date +%s) + 60))
-while runs && [ "$(date +%s)" -lt "$ends" ]; do sleep 1; done
-still=0
-runs && still=1
-cut_the_power
-[ "$found" = 0 ] || fail "with nothing to start, GRUB did not say that it starts the machine again"
-[ "$still" = 0 ] || fail "with nothing to start, GRUB did not start the machine again"
-
-say "New systems are put on the box: two it must refuse, two it must leave again by itself, and one it keeps"
-start new "$disk" again own new
-# The test says how far it came each time it starts the machine again (test/startup-test).
-for step in \
-  'a system that cannot be started is in the second place' \
-  'a system whose engine cannot run is in the second place' \
-  'a system that works is in the second place' \
-  'the power may be cut now'; do
+if runs_part starts; then
+  say "The second start, from the disk as the power cut left it, with the stick left in and without the sound card"
+  start second "$disk" again stick own
   found=0
-  until_said "$step" || found=$?
+  until_said 'the system hangs now' || found=$?
   case $found in
   1)
     cut_the_power
-    fail "the machine ended before the test said: $step"
+    fail "the second start ended before the start-up test held"
     ;;
   2)
     cut_the_power
-    fail "the test did not say in $at_most seconds: $step"
+    fail "the second start took more than $at_most seconds"
     ;;
   esac
-done
-cut_the_power
-# The last of those starts ran in the new system, and all of the test held in it.
-grep --quiet --text '== a new system that works' "$work/new.said" ||
-  fail "the box did not come to run the system that works"
-[ "$(grep --count --text "$held" "$work/new.said")" = 1 ] ||
-  fail "the start-up test did not hold in the new system"
-[ "$(sounded "$work/new-own.wav")" = 0 ] ||
-  fail "while new systems were put on it, the box played out of the machine's own sound"
+  grep --quiet --text '== after a power cut' "$work/second.said" ||
+    fail "the second start did not find what the first left on the data partition"
+  grep --quiet --text 'Tinbox: this machine starts from its own disk' "$work/second.said" ||
+    fail "the machine did not start from the stick that was left in it"
+  say "The system hangs, with the engine on air: only the machine's own watchdog can start it again"
+  found=0
+  until_said 'reboot: Power down' || found=$?
+  cut_the_power
+  [ "$found" != 2 ] || fail "the machine did not start again and end its test in $at_most seconds"
+  grep --quiet --text '== after a hang' "$work/second.said" ||
+    fail "the machine was not started again after the system hung"
+  [ "$(grep --count --text "$held" "$work/second.said")" = 2 ] ||
+    fail "the start-up test did not hold after the hang"
+  [ "$(grep --count --text 'Tinbox: this machine starts from its own disk' "$work/second.said")" = 2 ] ||
+    fail "after the hang the machine did not start past the stick again"
+  [ "$found" = 0 ] || fail "the system did not switch itself off in order after the test"
+  # Twice the engine was on air in a machine without a sound card on USB.
+  [ "$(sounded "$work/second-own.wav")" = 0 ] ||
+    fail "without a sound card on USB, the box played out of the machine's own sound"
 
-say "A start from the disk with nothing on its data partition"
-# All of the partition: a file system that only lost its beginning is mended from its copies.
-at=$("$sfdisk" --dump "$disk" | sed -n 's/.*start= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
-size=$("$sfdisk" --dump "$disk" | sed -n 's/.*size= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
-if [ -z "$at" ] || [ -z "$size" ]; then fail "the disk has no partition called tinbox-data"; fi
-fallocate --punch-hole --offset "$((at * 512))" --length "$((size * 512))" "$disk" 2>/dev/null ||
-  dd if=/dev/zero of="$disk" bs=1M seek="$((at * 512))" count="$((size * 512))" \
-    oflag=seek_bytes iflag=count_bytes conv=notrunc status=none
-start lost "$disk"
-found=0
-until_said 'The machine starts again' || found=$?
-# It says so, waits half a minute and starts again, which ends this machine (-no-reboot).
-ends=$(($(date +%s) + 120))
-while runs && [ "$(date +%s)" -lt "$ends" ]; do sleep 1; done
-still=0
-runs && still=1
-cut_the_power
-[ "$found" = 0 ] || fail "without its data partition, the system did not say that it starts the machine again"
-grep --quiet --text 'this start cannot go on' "$work/lost.said" ||
-  fail "without its data partition, the system did not say that its start cannot go on"
-[ "$still" = 0 ] || fail "without its data partition, the system did not start the machine again"
+  say "A start from a disk whose system partition holds nothing"
+  empty="$work/empty.raw"
+  cp --sparse=always "$disk" "$empty"
+  # The first mebibytes of system A, where its file system says what it is.
+  at=$("$sfdisk" --dump "$empty" | sed -n 's/.*start= *\([0-9]*\),.*name="system-a".*/\1/p')
+  [ -n "$at" ] || fail "the disk has no partition called system-a"
+  dd if=/dev/zero of="$empty" bs=512 seek="$at" count=16384 conv=notrunc status=none
+  start empty "$empty"
+  found=0
+  until_said 'The machine starts again' || found=$?
+  # It says so, waits ten seconds and starts again, which ends this machine (-no-reboot).
+  ends=$(($(date +%s) + 60))
+  while runs && [ "$(date +%s)" -lt "$ends" ]; do sleep 1; done
+  still=0
+  runs && still=1
+  cut_the_power
+  [ "$found" = 0 ] || fail "with nothing to start, GRUB did not say that it starts the machine again"
+  [ "$still" = 0 ] || fail "with nothing to start, GRUB did not start the machine again"
+fi
 
-say "The stick makes a machine a box. The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, also with a stick left in it, takes a new system that works and leaves one that does not, and waits for nobody"
+if runs_part new-systems; then
+  say "New systems are put on the box: two it must refuse, two it must leave again by itself, and one it keeps"
+  start new "$disk" again own new
+  # The test says how far it came each time it starts the machine again (test/startup-test).
+  for step in \
+    'a system that cannot be started is in the second place' \
+    'a system whose engine cannot run is in the second place' \
+    'a system that works is in the second place' \
+    'the power may be cut now'; do
+    found=0
+    until_said "$step" || found=$?
+    case $found in
+    1)
+      cut_the_power
+      fail "the machine ended before the test said: $step"
+      ;;
+    2)
+      cut_the_power
+      fail "the test did not say in $at_most seconds: $step"
+      ;;
+    esac
+  done
+  cut_the_power
+  # The last of those starts ran in the new system, and all of the test held in it.
+  grep --quiet --text '== a new system that works' "$work/new.said" ||
+    fail "the box did not come to run the system that works"
+  [ "$(grep --count --text "$held" "$work/new.said")" = 1 ] ||
+    fail "the start-up test did not hold in the new system"
+  [ "$(sounded "$work/new-own.wav")" = 0 ] ||
+    fail "while new systems were put on it, the box played out of the machine's own sound"
+fi
+
+if runs_part starts; then
+  say "A start from the disk with nothing on its data partition"
+  # All of the partition: a file system that only lost its beginning is mended from its copies.
+  at=$("$sfdisk" --dump "$disk" | sed -n 's/.*start= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
+  size=$("$sfdisk" --dump "$disk" | sed -n 's/.*size= *\([0-9]*\),.*name="tinbox-data".*/\1/p')
+  if [ -z "$at" ] || [ -z "$size" ]; then fail "the disk has no partition called tinbox-data"; fi
+  fallocate --punch-hole --offset "$((at * 512))" --length "$((size * 512))" "$disk" 2>/dev/null ||
+    dd if=/dev/zero of="$disk" bs=1M seek="$((at * 512))" count="$((size * 512))" \
+      oflag=seek_bytes iflag=count_bytes conv=notrunc status=none
+  start lost "$disk"
+  found=0
+  until_said 'The machine starts again' || found=$?
+  # It says so, waits half a minute and starts again, which ends this machine (-no-reboot).
+  ends=$(($(date +%s) + 120))
+  while runs && [ "$(date +%s)" -lt "$ends" ]; do sleep 1; done
+  still=0
+  runs && still=1
+  cut_the_power
+  [ "$found" = 0 ] || fail "without its data partition, the system did not say that it starts the machine again"
+  grep --quiet --text 'this start cannot go on' "$work/lost.said" ||
+    fail "without its data partition, the system did not say that its start cannot go on"
+  [ "$still" = 0 ] || fail "without its data partition, the system did not start the machine again"
+fi
+
+case $part in
+all) say "The stick makes a machine a box. The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, also with a stick left in it, takes a new system that works and leaves one that does not, and waits for nobody" ;;
+starts) say "The stick makes a machine a box. The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, also with a stick left in it, and waits for nobody" ;;
+new-systems) say "The stick makes a machine a box, which takes a new system that works and leaves one that does not" ;;
+esac

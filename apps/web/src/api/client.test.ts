@@ -42,6 +42,36 @@ describe("the API client", () => {
     expect(seen[0]?.init.body).toBe('{"name":"Radio Dune"}');
   });
 
+  test("a file sent away goes as it is, to that address alone and without the page's cookies", async () => {
+    const api = createApi(answering(500, "never asked"), answering(200, '{"name":"uploads/x"}', []));
+    const seen: { path: string; init: RequestInit }[] = [];
+    const away = createApi(answering(500, "never asked"), answering(200, "", seen));
+    const file = new Blob(["audio"]);
+    expect(await api.sendAway("https://storage.example/upload?upload_id=1", file)).toBeUndefined();
+    await away.sendAway("https://storage.example/upload?upload_id=1", file);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.path).toBe("https://storage.example/upload?upload_id=1");
+    expect(seen[0]?.init.method).toBe("PUT");
+    expect(seen[0]?.init.credentials).toBe("omit");
+    expect(seen[0]?.init.body).toBe(file);
+    expect(new Headers(seen[0]?.init.headers).get("content-type")).toBe("application/octet-stream");
+  });
+
+  test("a file the address did not take, or that could not leave, is an ApiError with words for people", async () => {
+    const refused = await failure(
+      createApi(answering(500, ""), answering(410, "gone")).sendAway("https://s.example/u", new Blob(["a"])),
+    );
+    expect([refused.status, refused.code]).toEqual([410, "not_sent"]);
+    const lost = await failure(
+      createApi(answering(500, ""), () => Promise.reject(new TypeError("Failed to fetch"))).sendAway(
+        "https://s.example/u",
+        new Blob(["a"]),
+      ),
+    );
+    expect([lost.status, lost.code]).toEqual([0, "unreachable"]);
+    expect(lost.message).not.toContain("Failed to fetch");
+  });
+
   test("a file is sent as it is, with its name where a header can carry it", async () => {
     const seen: { path: string; init: RequestInit }[] = [];
     const api = createApi(answering(201, '{"id":"edn_1"}', seen));

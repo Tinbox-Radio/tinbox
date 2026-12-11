@@ -185,6 +185,13 @@ if [ -x "$TEST_NOTES/on-sleep" ]; then "$TEST_NOTES/on-sleep" "$n"; fi"#,
         .unwrap();
     }
 
+    /// How many times systemd has started `unit` again, as `systemctl show` says it.
+    fn restarted(&self, unit: &str, times: u32) {
+        let file = self.scratch.join(format!("{unit}.state"));
+        let state = fs::read_to_string(&file).unwrap_or_default() + &format!("NRestarts={times}\n");
+        fs::write(file, state).unwrap();
+    }
+
     /// Everything a system needs runs, since `since` seconds after the start.
     fn everything_runs_since(&self, since: u32) {
         for unit in NEEDED {
@@ -397,6 +404,57 @@ fn a_new_system_that_does_not_work_ends_as_a_failure_and_writes_nothing() {
     machine.remembers(B_STARTED);
     let output = machine.run(TRIAL);
     assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn a_new_system_whose_service_keeps_ending_is_given_up_at_once() {
+    for unit in NEEDED {
+        let machine = Machine::new(
+            &format!("restarts-{unit}"),
+            "rauc.slot=B tinbox.trial=this",
+            12,
+        );
+        machine.remembers(B_STARTED);
+        machine.everything_runs_since(25);
+        // The engine without its program: ended at once and started again, over and over.
+        machine.service(unit, "activating", 11);
+        machine.restarted(unit, 10);
+        let output = machine
+            .command(TRIAL)
+            .env("TEST_SLOT", "B")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{unit}");
+        // At the first look, not after three minutes.
+        assert_eq!(machine.waited(), 0, "{unit}");
+        assert!(machine.told("rauc").is_empty());
+        assert_eq!(machine.kept().get("TRIAL").map(String::as_str), Some("B"));
+        assert_eq!(machine.kept().get("B_TRY").map(String::as_str), Some("1"));
+        assert_eq!(
+            machine.screen().last().unwrap(),
+            &format!(
+                "<2>tinbox: system B does not work: {unit} was started again 10 times. The machine starts again, with the system it had."
+            )
+        );
+    }
+}
+
+#[test]
+fn a_service_started_again_a_few_times_still_has_its_three_minutes() {
+    // Nine times, then it runs: the system is judged as any other.
+    let machine = Machine::new("restarts-nine", "rauc.slot=B tinbox.trial=this", 40);
+    machine.remembers(B_STARTED);
+    machine.everything_runs_since(25);
+    machine.restarted("tinbox-engine.service", 9);
+    machine.restarted("tinbox-sound.service", 0);
+    let output = machine
+        .command(TRIAL)
+        .env("TEST_SLOT", "B")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(machine.waited(), 45);
+    assert_eq!(machine.kept().get("TRIAL"), None);
 }
 
 #[test]
@@ -1081,7 +1139,11 @@ fn a_trial_is_judged_only_at_a_start_grub_names_and_only_a_trial_starts_the_mach
         assert!(after.contains(&unit), "{unit} is not in {after:?}");
         assert!(in_tree(&format!("{units}/{unit}")).exists(), "{unit}");
     }
-    assert!(script.contains("runs=60\n") && script.contains("limit=180\n"));
+    assert!(
+        script.contains("runs=60\n")
+            && script.contains("limit=180\n")
+            && script.contains("most_restarts=10\n")
+    );
     assert_eq!(one(&settings(&trial, "Service"), "TimeoutStartSec"), "5min");
 
     // Going back starts nothing again, whatever happens to it: it runs in the system

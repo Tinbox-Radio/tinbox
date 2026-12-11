@@ -57,6 +57,42 @@ const ok = <T extends z.ZodType>(schema: T, reply: Reply): z.output<T> => {
   return schema.parse(reply.body);
 };
 const sha = (index: number): string => index.toString(16).padStart(64, "0");
+/**
+ * A GET as it goes over the wire, and the reply's head and body as they came: what a proxy in
+ * front of the API sees, which a `Response` in the test does not tell (it hides how it was framed).
+ */
+async function rawGet(url: URL, headers: Record<string, string>): Promise<{ head: string[]; body: Buffer }> {
+  const { connect } = await import("node:net");
+  const port = Number(url.port);
+  const lines = [`GET ${url.pathname} HTTP/1.1`, `host: ${url.host}`, "connection: close"];
+  for (const [name, value] of Object.entries(headers)) lines.push(`${name}: ${value}`);
+  const raw = await new Promise<Buffer>((resolve, reject) => {
+    const parts: Buffer[] = [];
+    const socket = connect(port, "127.0.0.1", () => socket.write(`${lines.join("\r\n")}\r\n\r\n`));
+    socket.on("data", (part: Buffer) => parts.push(part));
+    socket.on("end", () => resolve(Buffer.concat(parts)));
+    socket.on("error", reject);
+  });
+  const split = raw.indexOf("\r\n\r\n");
+  const head = raw
+    .subarray(0, split)
+    .toString("latin1")
+    .split("\r\n")
+    .map((line, index) => (index === 0 ? line : line.toLowerCase()));
+  let rest = raw.subarray(split + 4);
+  if (!head.includes("transfer-encoding: chunked")) return { head, body: rest };
+  // Unframed: each chunk is its length in hex, a line end, the bytes and a line end; 0 ends it.
+  const body: Buffer[] = [];
+  for (;;) {
+    const end = rest.indexOf("\r\n");
+    const size = Number.parseInt(rest.subarray(0, end).toString("latin1"), 16);
+    if (size === 0) break;
+    body.push(rest.subarray(end + 2, end + 2 + size));
+    rest = rest.subarray(end + 2 + size + 2);
+  }
+  return { head, body: Buffer.concat(body) };
+}
+
 const codeOf = async (response: Response): Promise<string> => ErrorBody.parse(await response.json()).error.code;
 
 describe("a station's boxes", () => {
@@ -604,7 +640,7 @@ describe("a station's boxes", () => {
     test("comes whole, named by its hash", async () => {
       const reply = await api.box("GET", `/files/${tone.sha256}`, { token });
       expect(reply.status).toBe(200);
-      expect(reply.headers.get("content-length")).toBe(String(tone.bytes));
+      expect(reply.headers.get("content-length")).toBeNull();
       expect(reply.headers.get("content-type")).toBe("application/octet-stream");
       expect(reply.headers.get("accept-ranges")).toBe("bytes");
       expect(reply.headers.get("etag")).toBe(`"${tone.sha256}"`);
@@ -615,7 +651,7 @@ describe("a station's boxes", () => {
       const reply = await api.box("GET", `/files/${tone.sha256}`, { token, headers: { range: "bytes=1000-" } });
       expect(reply.status).toBe(206);
       expect(reply.headers.get("content-range")).toBe(`bytes 1000-${tone.bytes - 1}/${tone.bytes}`);
-      expect(reply.headers.get("content-length")).toBe(String(tone.bytes - 1000));
+      expect(reply.headers.get("content-length")).toBeNull();
       expect(Buffer.compare(await reply.bytes(), original.subarray(1000))).toBe(0);
       const last = await api.box("GET", `/files/${tone.sha256}`, {
         token,
@@ -623,6 +659,26 @@ describe("a station's boxes", () => {
       });
       expect(last.status).toBe(206);
       expect((await last.bytes()).byteLength).toBe(1);
+    });
+
+    test("is streamed, so a long recording is not cut off by a limit on the size of a reply", async () => {
+      // Cloud Run refuses a reply of more than 32 MiB that says its length, and lets a streamed
+      // one through. The whole of it and the rest of it are both sent as they are read.
+      const server = Bun.serve({ port: 0, fetch: api.app.fetch });
+      try {
+        for (const range of [undefined, "bytes=1000-"]) {
+          const { head, body } = await rawGet(new URL(`/box/v1/files/${tone.sha256}`, server.url), {
+            authorization: `Bearer ${token}`,
+            ...(range === undefined ? {} : { range }),
+          });
+          expect(head[0]).toBe(range === undefined ? "HTTP/1.1 200 OK" : "HTTP/1.1 206 Partial Content");
+          expect(head).toContain("transfer-encoding: chunked");
+          expect(head.filter((line) => line.startsWith("content-length:"))).toEqual([]);
+          expect(Buffer.compare(body, Buffer.from(original.subarray(range === undefined ? 0 : 1000)))).toBe(0);
+        }
+      } finally {
+        await server.stop(true);
+      }
     });
 
     test("a range past its end is refused with its length; another kind of range gets the whole file", async () => {

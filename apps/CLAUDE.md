@@ -231,7 +231,12 @@
 - An item's audio is sent in on its page (`SendAudio`, `src/lib/item-audio-words.ts`): "Send a
   file in", or "Replace the file", in the Audio file panel, open alone like the other three.
   The file goes as it is (`sendItemAudio`, a `FileField`), and what the API refuses is said in
-  its words under the field (`audioRefusedWords`). What becomes of the cue points is asked
+  its words under the field (`audioRefusedWords`). Where the API opens uploads to a bucket
+  (`.../audio/upload` answers an address) the page PUTs the file there itself, without the
+  session (`sendAway` of the client), and then names the upload to the API
+  (`.../audio/uploaded`); where it answers none, the file goes to the API. The page policy
+  lets a page send to the bucket's address and nowhere else; the browser tests go the bucket's
+  way, through a stand-in (`directUploads` of `e2e/serve.ts`). What becomes of the cue points is asked
   only when a file takes the place of another and the cue points are a person's or an
   import's (`asksForCues`): they were set for the recording that goes, so nothing is chosen
   for the person. Otherwise the form says what happens (`cuesWords`) and the API's own rule
@@ -816,8 +821,9 @@
   their name and are kept by a browser for good; the page is asked for anew each time, so a
   release shows at the next visit. Nothing outside the folder is handed out, however the
   address spells it and wherever a link inside it leads. Every answer says what a browser may
-  load on a page (`CONTENT_SECURITY_POLICY` of `app.ts`: only what comes from Tinbox's own
-  address, no script written into a page) and that no site may frame it. A new thing a page
+  load on a page (`contentSecurityPolicy` of `app.ts`: only what comes from Tinbox's own
+  address and, where uploads go to a bucket, sending to that bucket; no script written into a
+  page) and that no site may frame it. A new thing a page
   loads from elsewhere needs a line there; the browser tests run through the same handler
   (`e2e/serve.ts`) and fail on anything the policy blocks. Development is unchanged: Vite
   serves the app and passes `/api` on.
@@ -841,6 +847,21 @@
   nothing (`changed: false`). Cue points follow `cuesForFile`: kept as an analysis keeps them,
   or the file's own with `cues=measure`. A body sent as a file is read with `saveBody` and
   `sentName` (`upload.ts`), for bulletins too.
+- Where Tinbox is deployed a request over 32 MiB never reaches the API (Cloud Run), so an
+  item's audio can go to the media bucket directly (`deps.uploads`, `DirectUploads` of
+  `@tinbox/media`, set when `TINBOX_MEDIA_BUCKET` names the bucket mounted at
+  `TINBOX_MEDIA_ROOT`). `POST items/:itemId/audio/upload` (`{ bytes }`) opens a resumable
+  upload of `uploads/<org>/<random>` for the page's own origin and answers its address
+  (`sendTo`) and a ticket (`upload`: what was opened, sealed by the secret box to the
+  organisation and the item, for a week); without a bucket both are null. `POST
+  items/:itemId/audio/uploaded?cues=` (`{ upload, name }`) opens the ticket (another item's,
+  another organisation's or an old one is `not_an_upload`), finds the object whole through
+  the mount (`not_sent` until it is), takes it in as `PUT .../audio` does (`takeAudio`) and
+  removes it, also when it is refused. The address is the permission: nothing is signed with
+  a key, and the API needs no right beyond writing objects. Every page's policy names the
+  bucket's address (`contentSecurityPolicy(deps.uploads?.origin)`). `createTestApp({
+  directUploads: true })` puts a stand-in bucket behind it (`standInBucket` of
+  `@tinbox/media/testing`).
 - An item whose time on air changes, or that is put away or brought back, is followed by what
   the stations planned with it (`followItem`, `services/item-follow.ts`, in the transaction of
   the change): its campaigns are planned again, the hours to come that play it take its length
@@ -1004,7 +1025,9 @@
   messages. Open: `POST /enrol`, `/challenge`, `/token`. With `Authorization: Bearer <token>`:
   `GET /manifest` (an `ETag`; `If-None-Match` answers 304), `GET /days/:day` (the log as the
   manifest last listed it), `GET /files/:sha256` (any file of the box's own organisation;
-  `Range: bytes=N-` answers 206, past the end 416) and `POST /outbox`. `src/box-auth.ts` holds
+  `Range: bytes=N-` answers 206, past the end 416; sent chunked, never with a length, so Cloud
+  Run's 32 MiB limit on a reply does not apply: `streamed()` hides from Bun that the stream is a
+  file, or Bun puts the length back) and `POST /outbox`. `src/box-auth.ts` holds
   the rules of signing in: a challenge (120 s) and a token (50 minutes) are not stored but
   sealed with a key derived from `TINBOX_SECRET_KEY`; the box proves itself with an Ed25519
   signature over the challenge. Every request looks the box up, so a revoked box, or one that

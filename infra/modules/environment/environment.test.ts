@@ -30,21 +30,47 @@ const DATABASE_OWNER_URL = `postgres://tinbox_owner:${PASSWORD}@localhost/tinbox
 const EXAMPLE: Record<string, string> = {
   PUBLIC_URL: "https://tinbox-123456789012.europe-west1.run.app",
   TINBOX_MEDIA_ROOT: "/media",
+  TINBOX_MEDIA_BUCKET: "tinbox-test-4711-tinbox-media",
   AUTH_SECRET: PASSWORD + PASSWORD.slice(0, 24),
   DATABASE_URL,
   DATABASE_OWNER_URL,
   TINBOX_SECRET_KEY: Buffer.from(PASSWORD.slice(0, 32)).toString("base64"),
 };
 
+describe("the media bucket", () => {
+  test("uploads nobody finished are taken away after the week their address holds, and nothing else is", async () => {
+    const media = await file("media.tf");
+    expect(media).toContain('matches_prefix = ["uploads/"]');
+    expect(media).toMatch(/age\s+= 8\n/);
+    expect([...media.matchAll(/lifecycle_rule \{/g)]).toHaveLength(1);
+    expect([...media.matchAll(/type = "Delete"/g)]).toHaveLength(1);
+  });
+});
+
 describe("what the environment starts the image with", () => {
   test("the API and the loops get every setting the API asks for, under its own names", async () => {
     const run = await file("run.tf");
     const names = [...namesIn(run, "app_settings"), ...namesIn(run, "app_secrets")].toSorted();
-    expect(names).toEqual(["AUTH_SECRET", "DATABASE_URL", "PUBLIC_URL", "TINBOX_MEDIA_ROOT", "TINBOX_SECRET_KEY"]);
+    expect(names).toEqual([
+      "AUTH_SECRET",
+      "DATABASE_URL",
+      "PUBLIC_URL",
+      "TINBOX_MEDIA_BUCKET",
+      "TINBOX_MEDIA_ROOT",
+      "TINBOX_SECRET_KEY",
+    ]);
     const env = Object.fromEntries(names.map((name) => [name, EXAMPLE[name]]));
     // The image itself adds where the web app and the analyser are, and which commit it is.
-    expect(readConfig(env)).toMatchObject({ PORT: 8080, TINBOX_MEDIA_ROOT: "/media" });
-    for (const name of names) {
+    expect(readConfig(env)).toMatchObject({
+      PORT: 8080,
+      TINBOX_MEDIA_ROOT: "/media",
+      TINBOX_MEDIA_BUCKET: "tinbox-test-4711-tinbox-media",
+    });
+    // The bucket is the one mounted at the media root, under the name the module gives it.
+    expect(run).toContain("TINBOX_MEDIA_BUCKET = google_storage_bucket.media.name");
+    expect(await file("media.tf")).toContain('name                        = "${var.project_id}-${var.name}-media"');
+    // Everything but the bucket is asked for: on a disk there is none.
+    for (const name of names.filter((one) => one !== "TINBOX_MEDIA_BUCKET")) {
       const { [name]: _left, ...without } = env;
       expect(() => readConfig(without)).toThrow(name);
     }
@@ -52,7 +78,7 @@ describe("what the environment starts the image with", () => {
 
   test("what is a secret is read from Secret Manager, and never written into the code", async () => {
     const run = await file("run.tf");
-    expect(namesIn(run, "app_settings").toSorted()).toEqual(["PUBLIC_URL", "TINBOX_MEDIA_ROOT"]);
+    expect(namesIn(run, "app_settings").toSorted()).toEqual(["PUBLIC_URL", "TINBOX_MEDIA_BUCKET", "TINBOX_MEDIA_ROOT"]);
     const everything = (await Promise.all(["main.tf", "database.tf", "secrets.tf", "run.tf"].map(file))).join("\n");
     // A secret's value only ever comes from an ephemeral value, into a write-only argument.
     expect(everything).not.toMatch(/\n\s*secret_data\s*=/);

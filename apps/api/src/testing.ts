@@ -8,8 +8,8 @@ import { BOX_API_PREFIX, signInMessage, type AudioFormat } from "@tinbox/contrac
 import { newId } from "@tinbox/db";
 import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import type { OrgRole, StationRole } from "@tinbox/db/schema";
-import { diskStore, type MediaStore } from "@tinbox/media";
-import { contentAnalyzer, scratchFolder } from "@tinbox/media/testing";
+import { bucketUploads, diskStore, type MediaStore } from "@tinbox/media";
+import { contentAnalyzer, scratchFolder, standInBucket, type StandInBucket } from "@tinbox/media/testing";
 import type { StreamDeps } from "@tinbox/monitoring/probe";
 import { scriptedListener, type ScriptedSound } from "@tinbox/monitoring/testing";
 import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
@@ -66,6 +66,10 @@ export interface TestApp {
   analysed: readonly string[];
   /** Where the API keeps audio, for a test that needs a real file behind an item. */
   store: MediaStore;
+  /** The stand-in bucket uploads go to, when the app was made with `directUploads`. */
+  bucket: StandInBucket | null;
+  /** The media store's folder, which is also where the stand-in bucket's objects lie. */
+  mediaRoot: string;
   /**
    * What the watch runs on (`watchOnce`, `sendDueNotices` of `./watch.ts`): this app's database,
    * mailer and clock. What breaks there lands in `errors` too.
@@ -180,6 +184,11 @@ export interface TestAppOptions {
   webDist?: string;
   /** Which commit the API says it is at `/health`, as a built image does. */
   revision?: string;
+  /**
+   * Uploads that go to a bucket directly, as where Tinbox is deployed: a stand-in for Cloud
+   * Storage that writes where the media store is (`bucket`).
+   */
+  directUploads?: boolean;
 }
 
 export async function createTestApp(settings: TestAppOptions = {}): Promise<TestApp> {
@@ -202,6 +211,8 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
   const sounds: ScriptedSound[] = [];
   const listenStream = scriptedListener(sounds);
   const drivers = await loadDrivers();
+  const media = join(folder.path, "media");
+  const bucket = settings.directUploads === true ? await standInBucket(media) : null;
   const deps = {
     db: t.db,
     auth,
@@ -209,7 +220,7 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
     publicUrl,
     now: () => now,
     bulletins: {
-      store: diskStore(join(folder.path, "media")),
+      store: diskStore(media),
       analyzer,
       secrets: await createSecretBox(TEST_SECRET_KEY),
       fetchSource: sources,
@@ -221,6 +232,17 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
     onError: (error: unknown) => {
       errors.push(error);
     },
+    ...(bucket === null
+      ? {}
+      : {
+          uploads: bucketUploads({
+            bucket: "stand-in-media",
+            mountedAt: media,
+            token: async () => bucket.token,
+            fetch,
+            storage: bucket.url,
+          }),
+        }),
     ...(settings.webDist === undefined ? {} : { pages: await createWebPages(settings.webDist) }),
     ...(settings.revision === undefined ? {} : { revision: settings.revision }),
   };
@@ -318,7 +340,10 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
     signIn(email, password = TEST_PASSWORD) {
       return call("POST", "/api/auth/sign-in/email", { body: { email, password } });
     },
+    bucket,
+    mediaRoot: media,
     async dispose() {
+      await bucket?.stop();
       await t.dispose();
       await folder.dispose();
     },
