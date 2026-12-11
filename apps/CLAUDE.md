@@ -594,8 +594,10 @@
   the screen keeps it in `useState` until it is closed, and never in the browser's storage.
   While it shows, the panel follows its box (`codeStanding`): once a machine has enrolled it
   says so instead of the code, which is how the person at the machine knows it worked, and a
-  code that ran out or was replaced is not shown as if it were good. The command to type on
-  the machine names this site's own address (`enrolCommand(window.location.origin)`).
+  code that ran out or was replaced is not shown as if it were good. Next to the code stand
+  the steps at the box's own screen (`enrolSteps(name)`: Enter, then the code; a machine that
+  is a box already wants the word `enrol` first) and this site's own address
+  (`window.location.origin`), for a machine whose disk was built without one.
   The streams page adds a public stream by its address, changes its name or address, has it
   listened to now and ends the listening (after being asked). The API judges an address; the
   screen says before sending what shows without asking (`src/lib/stream-words.ts`: no name, no
@@ -952,8 +954,11 @@
   :boxId` takes its access away for good (the row and what it reported stay; changing it after
   that is 409 `box_revoked`). All changes need `boxes.manage` (admin) and are audited, never
   with a code or a key. A station's first box is on air, later ones stand by; putting one on
-  air makes the other stand by. A code is 12 symbols a person can read out (no I, L, O, U; typed
-  O, I and L are read as 0 and 1), works once and for 24 hours, and only its hash is kept.
+  air makes the other stand by. A code is 15 letters out of `BCDFGHJKLNPRSTVX`, shown as three
+  groups of five: the keys that sit in the same place on QWERTY, AZERTY and QWERTZ keyboards,
+  without the vowels, because a box reads every keyboard as a US one. Only the letters typed
+  count, in either case; whatever else is among them is passed over. A code works once and for
+  24 hours, and only its hash is kept.
 - Boxes, for boxes: `/box/v1` (`routes/box.ts`, the same service), spoken in the contract's
   messages. Open: `POST /enrol`, `/challenge`, `/token`. With `Authorization: Bearer <token>`:
   `GET /manifest` (an `ETag`; `If-None-Match` answers 304), `GET /days/:day` (the log as the
