@@ -193,6 +193,9 @@ mkfifo "$work/monitor.in" "$work/monitor.out"
 # What a sound card on USB is to the machine: put in when it starts, and again when the
 # card that was pulled out is put back.
 card="usb-audio,audiodev=card,bus=usb.0,id=card-in"
+# And a second one of the same kind, plugged in while the first plays (a box stays on the
+# first).
+second="usb-audio,audiodev=second,bus=usb.0,id=second-in"
 
 # start <name> <disk> [again] [stick] [card] [own] [new]: a machine with that disk is switched
 # on. What it says on its serial port goes to $work/<name>.said and from there to this
@@ -218,7 +221,8 @@ start() {
         -device "usb-storage,bus=usb.0,drive=stick,id=stick-in,removable=on,bootindex=0")
       ;;
     card)
-      sound+=(-audiodev "wav,id=card,path=$work/$1-card.wav,out.frequency=48000" -device "$card")
+      sound+=(-audiodev "wav,id=card,path=$work/$1-card.wav,out.frequency=48000" -device "$card"
+        -audiodev "wav,id=second,path=$work/$1-second.wav,out.frequency=48000")
       ;;
     own)
       sound+=(-audiodev "wav,id=own,path=$work/$1-own.wav,out.frequency=48000"
@@ -366,6 +370,23 @@ if runs_part starts && until_said 'the sound card is taken out now'; then
     say "The sound card is put back"
     tell "device_add $card" || fail "the sound card could not be put back"
   fi
+  # Then a second card of the same kind, and the first pulled out from under it and put back.
+  if until_said 'a second sound card is plugged in now'; then
+    say "A second sound card is plugged in"
+    tell "device_add $second" || fail "the second sound card could not be plugged in"
+    if until_said 'the first sound card is taken out now'; then
+      say "The first sound card is pulled out"
+      tell "device_del card-in" || fail "the first sound card could not be pulled out"
+    fi
+    if until_said 'the first sound card is put back now'; then
+      say "The first sound card is put back"
+      tell "device_add $card" || fail "the first sound card could not be put back"
+    fi
+    if until_said 'the second sound card is taken out now'; then
+      say "The second sound card is pulled out"
+      tell "device_del second-in" || fail "the second sound card could not be pulled out"
+    fi
+  fi
 fi
 found=0
 until_said 'the power may be cut now' || found=$?
@@ -383,6 +404,12 @@ if runs_part starts; then
   printf 'the sound card on USB was given %s bytes that are not silence, the machine'"'"'s own sound %s\n' \
     "$heard" "$(sounded "$work/first-own.wav")"
   [ "$heard" -gt 100000 ] || fail "nothing was played out of the sound card on USB"
+  # The second card played only while the first was out, and the test held that it stayed
+  # on the first until then.
+  grep --quiet --text 'ok    the box stays on the card it plays out of' "$work/first.said" ||
+    fail "the box was not tried with a second sound card"
+  [ "$(sounded "$work/first-second.wav")" -gt 100000 ] ||
+    fail "nothing was played out of the second sound card while the first was out"
 fi
 [ "$(sounded "$work/first-own.wav")" = 0 ] || fail "the box played out of the machine's own sound"
 

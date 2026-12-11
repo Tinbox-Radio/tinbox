@@ -619,6 +619,69 @@ fn the_box_plays_out_of_a_card_on_usb_and_out_of_nothing_else() {
 }
 
 #[test]
+fn a_box_stays_on_the_sound_card_it_plays_out_of() {
+    // The box's own profile asks for the script, and the settings say what it is: a script
+    // of the session's that needs the session's default metadata.
+    let session = read("usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf");
+    let profile = &session[session
+        .find("\n  tinbox = {\n")
+        .expect("the box has its own profile")..];
+    let profile = &profile[..profile.find("\n  }\n").expect("the profile ends")];
+    assert!(
+        profile.contains("\n    tinbox.keep-the-card = required"),
+        "{profile}"
+    );
+    assert!(session.contains(
+        "\nwireplumber.components = [\n  {\n    name = tinbox/keep-the-card.lua, type = script/lua\n    provides = tinbox.keep-the-card\n    requires = [ metadata.default ]\n  }\n]\n"
+    ));
+
+    // The script writes the card the session plays out of down as the one that was chosen,
+    // which the session then keeps to for as long as that card is there. A sound card only:
+    // never the sink that plays to nobody.
+    let script = read("usr/share/wireplumber/scripts/tinbox/keep-the-card.lua");
+    for words in [
+        "Constraint { \"event.subject.key\", \"=\", \"default.audio.sink\" }",
+        "if playing == nil or not playing:find (\"^alsa_output%.\") then",
+        "metadata:set (0, \"default.configured.audio.sink\", \"Spa:String:JSON\",",
+    ] {
+        assert!(script.contains(words), "the script does not say: {words}");
+    }
+    // What is chosen is not kept across a start of the session: each start chooses afresh.
+    assert!(session.contains("\n    hooks.default-nodes.state = disabled\n"));
+
+    // The trial plugs a second card of the same kind in while the first plays, pulls the
+    // first out from under it and puts it back, and holds what the box played out of each.
+    let trial = read_image("try.sh");
+    let test = read_image("test/startup-test");
+    for words in [
+        "a second sound card is plugged in now",
+        "the first sound card is taken out now",
+        "the first sound card is put back now",
+        "the second sound card is taken out now",
+    ] {
+        assert!(
+            trial.contains(words),
+            "the trial does not look for: {words}"
+        );
+        assert!(test.contains(words), "the test does not say: {words}");
+    }
+    assert!(trial.contains("second=\"usb-audio,audiodev=second,bus=usb.0,id=second-in\""));
+    assert!(trial.contains("tell \"device_add $second\""));
+    assert!(trial.contains("tell \"device_del second-in\""));
+    assert!(trial.contains("[ \"$(sounded \"$work/first-second.wav\")\" -gt 100000 ]"));
+    assert!(trial.contains("'ok    the box stays on the card it plays out of'"));
+    for held in [
+        "the box stays on the card it plays out of",
+        "nothing arrives at the second card",
+        "the second card takes over",
+        "the box stays on the second card, the one it plays out of now",
+        "the first card takes over again",
+    ] {
+        assert!(test.contains(held), "the test does not hold: {held}");
+    }
+}
+
+#[test]
 fn the_agent_counts_the_sound_card_from_inside_its_own_service() {
     // What the cloud knows of a box's sound card is what the agent counts, and the agent
     // counts from inside a service that closes much of the machine off. So the start-up
