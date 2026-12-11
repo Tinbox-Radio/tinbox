@@ -388,11 +388,18 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     whether a time server keeps the clock, and whether the engine, the sound server and (on a
     station's box) the agent run. It looks again every ten seconds. What it cannot find out it
     says as not there; it makes nothing up.
-  - It takes three things, each typed and ended with Enter. On a machine that is nobody's box,
+  - It takes five things, each typed and ended with Enter. On a machine that is nobody's box,
     anything starts `tinbox-enrol`, with the address from `/usr/lib/tinbox/cloud` when the
     disk was built for one Tinbox and asked for when not (`https://` may be left out). On a
     box, `enrol` starts `tinbox-enrol --replace`. `reboot` asks systemd to start the machine
-    again. Anything else is nothing.
+    again. `fixed` asks for a fixed address, for a network that gives none: the box's
+    address with its network's length, the way out, and who answers names (Enter: the way
+    out), each typed as numbers with anything between them (the dot is on another key on
+    other keyboards; digits on the top row and the space bar are not). It is kept as
+    `/var/lib/tinbox/network/10-tinbox-fixed.network` (one for every wired card, before
+    `80-tinbox-wired.network`), laid into `/run/systemd/network` at once and at every start
+    (`tinbox-network-fixed.service`, before the network service), and taken with
+    `networkctl reload`. `dhcp` takes it away again. Anything else is nothing.
   - The box reads every keyboard as a US one and cannot know which is plugged in (Radio
     Beach's is Belgian). So everything a person is asked to type is spelled with the twenty
     letters a QWERTY, an AZERTY and a QWERTZ keyboard have in the same place (b c d e f g h i
@@ -700,7 +707,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   refuses the engine, and nothing arrives at the sink.
 - Not there yet: keyboards as they are laid out (an address typed at a box whose disk was
   not built for one Tinbox has its dots on another key on a keyboard that is not a US one),
-  WireGuard and SSH, an address set by hand for a station without DHCP,
+  WireGuard and SSH, a fixed address for one of several wired cards (it is every card's),
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), a real card's level and real-time
   priority tried on it, the moment of a new system put off by a programme on air (today it is the cloud's

@@ -7,6 +7,8 @@ enable tinbox-agent.service
 
 # The station's network, the name servers it gave, and the clock.
 enable systemd-networkd.service
+# A fixed address typed at the box's screen, for a network that gives none.
+enable tinbox-network-fixed.service
 enable systemd-resolved.service
 enable chrony.service
 # Debian's chrony comes with a second service for the same program, which a system that

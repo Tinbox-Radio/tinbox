@@ -7,14 +7,19 @@
 # box. On a machine that is nobody's box yet, Enter starts tinbox-enrol, which asks for
 # the code the web app shows; a machine that is a box already becomes another one (or
 # itself again, with a new code) when "enrol" is typed. And "reboot" starts the machine
-# again in order, which is kinder to it than pulling its plug. Nothing else that is typed
-# does anything.
+# again in order, which is kinder to it than pulling its plug. On a network that gives no
+# addresses, "fixed" asks for one to keep (an address, the way out, a name server), and
+# "dhcp" goes back to asking the network. Nothing else that is typed does anything.
 #
 # The box reads whatever keyboard is plugged into it as a US one, and does not know which
 # it is. So what a person is asked to type is the same on every keyboard: Enter, and words
 # and codes spelled with letters that a QWERTY, an AZERTY and a QWERTZ keyboard have in
 # the same place (b c d e f g h i j k l n o p r s t u v x). A new word here is spelled
 # with those.
+#
+# A fixed address is typed as numbers with spaces between them: digits on the top row and
+# the space bar are where they are on every keyboard (a top-row key pressed without Shift
+# is its digit when it is read as a US one), the dot is not.
 #
 # Where the station's Tinbox is, is in /usr/lib/tinbox/cloud when the disk was built for
 # one (box/image/build.sh --cloud). Without that file the address is asked for, and an
@@ -28,6 +33,11 @@ root=${TINBOX_CONSOLE_ROOT:-}
 every=${TINBOX_CONSOLE_EVERY:-10}
 agent=/usr/lib/tinbox/tinbox-agent
 data=/var/lib/tinbox/agent
+# The fixed address, as the network service reads it: kept on the data partition, and laid
+# where the network service looks (/etc is the system's, and read-only) at every start by
+# tinbox-network-fixed.service and here at once.
+fixed=/var/lib/tinbox/network/10-tinbox-fixed.network
+in_use=/run/systemd/network/10-tinbox-fixed.network
 
 say() { printf '%s\n' "$*"; }
 
@@ -52,6 +62,8 @@ addresses() {
       [ -n "${address:-}" ] && printf '%s %s\n' "$card" "${address%%/*}"
     done
 }
+
+has_fixed() { [ -e "$root$fixed" ]; }
 
 clock_is_right() { chronyc -n tracking 2>/dev/null | grep -q '^Leap status *: Normal'; }
 
@@ -79,8 +91,13 @@ compose() {
     printf '%s\n' "$found" | while read -r card address; do
       say "Network   $address ($card)"
     done
+  elif has_fixed; then
+    say "Network   NO ADDRESS. Is the network cable in?"
   else
     say "Network   NO ADDRESS. Is the network cable in, and does the network give addresses?"
+  fi
+  if has_fixed; then
+    say "          a fixed address, typed at this screen"
   fi
   if clock_is_right; then
     say "Clock     $(date -u '+%Y-%m-%d %H:%M:%S') UTC, kept right by time servers"
@@ -152,6 +169,95 @@ enrol() {
   IFS= read -r _ || true
 }
 
+# numbers <how many> <words>: that many numbers of 0 to 255 with anything between them, as
+# the dotted address they make; with five, the last is a network's length (1 to 32) after
+# a slash. Nothing when it is not that.
+numbers() {
+  want=$1
+  text=$2
+  # Every sign that is not a digit is a space.
+  text=${text//[^0-9]/ }
+  read -r -a found <<<"$text"
+  [ "${#found[@]}" -eq "$want" ] || return 1
+  for number in "${found[@]}"; do
+    [ "${#number}" -le 3 ] && [ "$((10#$number))" -le 255 ] || return 1
+  done
+  address="$((10#${found[0]})).$((10#${found[1]})).$((10#${found[2]})).$((10#${found[3]}))"
+  if [ "$want" = 5 ]; then
+    length=$((10#${found[4]}))
+    [ "$length" -ge 1 ] && [ "$length" -le 32 ] || return 1
+    address="$address/$length"
+  fi
+  printf '%s\n' "$address"
+}
+
+# asks <question> <how many numbers> [<when nothing is typed>]: until it is answered with
+# that many numbers; nothing when nobody answers.
+asks() {
+  while :; do
+    printf '%s ' "$1" >&2
+    typed=""
+    IFS= read -r typed || return 1
+    if [ -z "${typed// /}" ] && [ -n "${3:-}" ]; then
+      printf '%s\n' "$3"
+      return 0
+    fi
+    if numbers "$2" "$typed"; then
+      return 0
+    fi
+    say "That is not what was asked: numbers of 0 to 255 with spaces between them." >&2
+  done
+}
+
+# The network service takes what is in its folders now.
+network_again() { networkctl reload >/dev/null 2>&1 || true; }
+
+# Asks for a fixed address and keeps it: in use at once, and at every start.
+fix_address() {
+  say "A fixed address, for a network that gives none. Type each as numbers with spaces"
+  say "between them, such as 192 168 1 20 for 192.168.1.20: the dot is not on the same key"
+  say "on every keyboard."
+  own=$(asks "The box's address and the length of its network, such as 192 168 1 20 24:" 5) || return 0
+  way_out=$(asks "The way out of the network (the router), such as 192 168 1 1:" 4) || return 0
+  if [ "$way_out" = "${own%/*}" ]; then
+    say "The way out cannot be the box itself. Nothing has changed."
+    printf 'Press Enter. '
+    IFS= read -r _ || true
+    return 0
+  fi
+  names=$(asks "Who answers names, such as 192 168 1 1 (only Enter: the way out):" 4 "$way_out") || return 0
+  mkdir -p "$(dirname "$root$fixed")" "$(dirname "$root$in_use")"
+  cat >"$root$fixed.new" <<NETWORK
+# Typed at the box's own screen (usr/lib/tinbox/console): goes before 80-tinbox-wired.network.
+[Match]
+Type=ether
+
+[Network]
+Address=$own
+Gateway=$way_out
+DNS=$names
+LLMNR=no
+MulticastDNS=no
+NETWORK
+  mv "$root$fixed.new" "$root$fixed"
+  cp "$root$fixed" "$root$in_use"
+  network_again
+  say
+  say "The box is $own from now on, also after a start; its way out is $way_out."
+  printf 'Press Enter. '
+  IFS= read -r _ || true
+}
+
+# Back to asking the network for an address.
+ask_the_network() {
+  has_fixed || return 0
+  rm -f "$root$fixed" "$root$in_use"
+  network_again
+  say "The box asks the network for an address again."
+  printf 'Press Enter. '
+  IFS= read -r _ || true
+}
+
 # The machine is started again in order: what is on air ends as cut and is written down.
 start_again() {
   say "The machine starts again now."
@@ -170,6 +276,11 @@ while :; do
     say "The web app shows a code. Press Enter here when you have it."
     say "To start the machine again, type reboot and press Enter."
   fi
+  if has_fixed; then
+    say "The address is fixed: to ask the network for one, type dhcp and press Enter."
+  else
+    say "On a network that gives no addresses, type fixed and press Enter."
+  fi
   printf '> '
   typed=""
   status=0
@@ -184,6 +295,10 @@ while :; do
   word=${typed,,}
   if [ "$word" = reboot ]; then
     start_again
+  elif [ "$word" = fixed ]; then
+    fix_address
+  elif [ "$word" = dhcp ]; then
+    ask_the_network
   elif ! is_a_box; then
     enrol
   elif [ "$word" = enrol ] || [ "$word" = enroll ]; then
