@@ -188,8 +188,7 @@ if [ -x "$TEST_NOTES/on-sleep" ]; then "$TEST_NOTES/on-sleep" "$n"; fi"#,
     /// How many times systemd has started `unit` again, as `systemctl show` says it.
     fn restarted(&self, unit: &str, times: u32) {
         let file = self.scratch.join(format!("{unit}.state"));
-        let mut state = fs::read_to_string(&file).unwrap_or_default();
-        state.push_str(&format!("NRestarts={times}\n"));
+        let state = fs::read_to_string(&file).unwrap_or_default() + &format!("NRestarts={times}\n");
         fs::write(file, state).unwrap();
     }
 
