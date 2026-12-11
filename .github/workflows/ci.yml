@@ -188,7 +188,8 @@ jobs:
   box-system:
     name: Box (the box's disk built, started in a virtual machine and tried on itself)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The trial waits out the three minutes a box gives a new system that does not work.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -197,11 +198,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: mkosi, which builds the disk
         uses: systemd/mkosi@v27.1
-      - name: What mkosi makes a disk and a stick with, a virtual machine and its firmware, and the keys of Debian's archive
+      - name: What mkosi makes a disk and a stick with, what makes and signs a bundle of a new system, a virtual machine and its firmware, and the keys of Debian's archive
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            systemd-repart mtools dosfstools e2fsprogs fdisk zstd qemu-system-x86 ovmf debian-archive-keyring
+            systemd-repart mtools dosfstools e2fsprogs fdisk zstd rauc squashfs-tools openssl \
+            qemu-system-x86 ovmf debian-archive-keyring
       # Without this the virtual machine still runs, several times slower.
       - name: The virtual machine may use this machine's processor
         run: |
@@ -212,7 +214,7 @@ jobs:
           ls -l /dev/kvm || echo "this machine has no /dev/kvm"
       - name: Build the box agent and the engine
         run: cargo build --release --locked -p tinbox-agent -p tinbox-engine
-      - name: Debian 13 as a disk and its stick; a machine is made a box from the stick, starts from its disk, plays, mends what ends or hangs, comes back after a power cut and after a hang, and waits for nobody
+      - name: Debian 13 as a disk and its stick; a machine is made a box from the stick, starts from its disk, plays, mends what ends or hangs, comes back after a power cut and after a hang, keeps a new system only when it works, and waits for nobody
         run: box/image/try.sh
 
   infra:
@@ -247,5 +249,8 @@ jobs:
           box/image/mkosi.extra/usr/lib/tinbox/start-again
           box/image/mkosi.extra/usr/lib/tinbox/console
           box/image/mkosi.extra/usr/lib/tinbox/installer
+          box/image/mkosi.extra/usr/lib/tinbox/system-trial
+          box/image/mkosi.extra/usr/lib/tinbox/system-back
+          box/image/mkosi.extra/usr/lib/tinbox/system-trial-begins
           box/image/mkosi.extra/usr/share/initramfs-tools/hooks/tinbox-install
           box/image/mkosi.extra/usr/share/initramfs-tools/scripts/tinbox-install

@@ -575,9 +575,9 @@ fn a_rule_a_shell_reads_as_grub_does() {
             "load_env" => *line == format!("load_env --file \"${{prefix}}/grubenv\" {names}"),
             word => word.split_once('=').is_some_and(|(name, value)| {
                 let plain = !value.contains(['$', '`']) || value.starts_with("\"${");
-                let named =
+                let a_word =
                     !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-                named && plain && words <= 2
+                a_word && plain && words <= 2
             }),
         };
         assert!(fine, "{line:?} is not a line a shell and GRUB read alike");

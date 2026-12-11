@@ -12,6 +12,11 @@
 # wrote it): GRUB starts no system that is not marked as one it may start, and the word
 # that it is on trial is taken away.
 #
+# And when nothing was written at all: the trial is written down before RAUC touches the
+# place (system-trial-begins), and RAUC may stop after that. Then the place still holds
+# what it held, a system GRUB may start, not first in line: the word is taken away. (A
+# new system that was written is first in line, RAUC's last step.)
+#
 # The running system is not judged here, and nothing here starts the machine again or
 # ends with anything but 0: it is the system that works.
 #
@@ -70,6 +75,18 @@ elif [ "$(remembered "${trial}_OK")" != 1 ]; then
     grub-editenv "$kept" unset TRIAL 2>/dev/null
     say "a new system was not written whole into the place of system $trial: it is not started. This is system $this."
 else
-    say "system $trial is on trial and has not had its start. This is system $this."
+    # Which system GRUB starts first. It goes by A when it remembers no order (grub.cfg).
+    order=$(remembered ORDER)
+    first=${order%% *}
+    [ -n "$first" ] || first=A
+    if [ "$first" = "$trial" ]; then
+        say "system $trial is on trial and has not had its start. This is system $this."
+    else
+        if grub-editenv "$kept" unset TRIAL 2>/dev/null; then
+            say "a new system was to be written into the place of system $trial and never was: nothing is on trial. This is system $this."
+        else
+            say "a new system was to be written into the place of system $trial and never was. That nothing is on trial could not be written ($kept). This is system $this."
+        fi
+    fi
 fi
 exit 0

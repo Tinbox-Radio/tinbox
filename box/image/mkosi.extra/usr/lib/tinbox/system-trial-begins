@@ -10,8 +10,16 @@
 #
 # RAUC says which place it is about to write to (RAUC_TARGET_SLOTS, a number, and
 # RAUC_SLOT_BOOTNAME_<number>, the letter GRUB knows the place by) and which system runs
-# (RAUC_CURRENT_BOOTNAME). TINBOX_SYSTEM_ROOT is for the test
-# (box/crates/agent/tests/new_system.rs).
+# (RAUC_CURRENT_BOOTNAME).
+#
+# RAUC asks here before it holds the bundle to the kind of machine this box is. A bundle
+# it then refuses would leave a system on trial that was never written. So the same is
+# looked at here first: what the bundle says it is for (manifest.raucm, where RAUC has
+# the bundle open, RAUC_BUNDLE_MOUNT_POINT) against what the box is (RAUC's settings,
+# RAUC_SYSTEM_CONFIG). Should RAUC still stop before it touches the place, the system
+# the box runs takes the word away at its next start (system-back).
+#
+# TINBOX_SYSTEM_ROOT is for the test (box/crates/agent/tests/new_system.rs).
 set -u
 
 kept=${TINBOX_SYSTEM_ROOT:-}/efi/EFI/BOOT/grubenv
@@ -20,6 +28,16 @@ refuse() {
     printf 'tinbox: no new system is written: %s\n' "$1" >&2
     exit 1
 }
+# value_of <file> <heading> <key>: what a file of RAUC's kind says under a heading.
+value_of() {
+    sed -n "/^\[$2\]/,/^\[/{s/^$3[[:space:]]*=[[:space:]]*//p;}" "$1" 2>/dev/null | sed -n 1p
+}
+
+kind=$(value_of "${RAUC_SYSTEM_CONFIG:-}" system compatible)
+[ -n "$kind" ] || refuse "what kind of machine this box is cannot be read (${RAUC_SYSTEM_CONFIG:-no settings named})"
+made_for=$(value_of "${RAUC_BUNDLE_MOUNT_POINT:-}/manifest.raucm" update compatible)
+[ "$made_for" = "$kind" ] ||
+    refuse "it was made for another kind of machine (${made_for:-none named}), and this box is a $kind"
 
 new=""
 places=0

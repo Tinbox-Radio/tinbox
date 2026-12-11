@@ -209,7 +209,10 @@ this_is_the_boxs_system() { grub_says "${this}_OK" 1 && no_trial; }
 # a trial did at this start, and what the box said on its screen about it.
 did_not_run() { is "$1" ConditionResult no && is "$1" ActiveState inactive; }
 ran_well() { is "$1" ConditionResult yes && is "$1" Result success && is "$1" ExecMainStatus 0; }
-screen_said() { journalctl --dmesg --boot --no-pager --output cat | grep -q -F -- "$1"; }
+# (A line a program writes into the kernel's log, "tinbox: ...", is kept by the journal
+# under the name before its colon, and without it.)
+box_said() { journalctl --dmesg --identifier tinbox --no-pager --output cat "$@" | grep -q -x -F -- "${said#tinbox: }"; }
+screen_said() { said=$1 && box_said --boot; }
 # RAUC answers root, and knows the box: its kind, and which of its systems runs.
 rauc_knows() {
     known=$(timeout 60 rauc status --output-format=shell 2>/dev/null) || return 1
@@ -217,10 +220,11 @@ rauc_knows() {
         printf '%s\n' "$known" | grep -q "^RAUC_SYSTEM_BOOTED_BOOTNAME='\{0,1\}$this'\{0,1\}\$"
 }
 # The player's user, as which the engine and the agent run, is refused by the system's
-# bus before RAUC hears of it.
+# bus before RAUC hears of it: the words are the bus's own ("Rejected send message, 3
+# matched rules; ...").
 player_is_refused() {
     answer=$(runuser -u tinbox -- timeout 20 rauc status 2>&1) && return 1
-    printf '%s\n' "$answer" | grep -q 'AccessDenied'
+    printf '%s\n' "$answer" | grep -q 'Rejected send message'
 }
 # The disk of bundles, and what RAUC does with one of them. What RAUC says is kept, and
 # shown when something did not hold.
@@ -249,6 +253,7 @@ other_is_given_up() { grub_says "${other}_OK" 0 && grub_says "${other}_TRY" 0 &&
 # The start before this one: the kernel's own first words say which system it was, and
 # the log kept on the data partition has what that system said on the screen.
 start_before_said() { journalctl --boot -1 --dmesg --no-pager --output cat | grep -q -F -- "$1"; }
+screen_said_before() { said=$1 && box_said --boot -1; }
 # Ends a step with the disk of bundles: what did not hold is said, and the machine goes
 # off; when all held, how far the test came is on the disk before the machine is started
 # again. At once and without asking any service to stop: the test's own service would
@@ -392,7 +397,7 @@ if [ -e "$bundles" ]; then
         held "the start before this one was the new system's, on trial" \
             start_before_said 'rauc.slot=B tinbox.trial=this'
         held "it said that it did not work, three minutes after it began, and started the machine again" \
-            start_before_said 'tinbox: system B did not show in three minutes that it works. The machine starts again, with the system it had.'
+            screen_said_before 'tinbox: system B did not show in three minutes that it works. The machine starts again, with the system it had.'
         held "this system was told that the other is on trial" was_told tinbox.trial=other
         held "it gave the other system up" ran_well tinbox-system-back.service
         held "and said so on the box's screen" \
@@ -502,7 +507,12 @@ fi
 
 printf '== a new system\n'
 held "RAUC answers root and knows the box: its kind, and that system $this runs" rauc_knows
-held "the player's user is refused when it asks RAUC for anything" player_is_refused
+if player_is_refused; then
+    ok "the player's user is refused when it asks RAUC for anything"
+else
+    bad "the player's user is refused when it asks RAUC for anything"
+    printf 'It was answered: %s\n' "$answer"
+fi
 if was_told tinbox.trial=this; then
     held "this start was the new system's trial: it showed that it works and was kept" \
         ran_well tinbox-system-trial.service

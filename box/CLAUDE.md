@@ -309,7 +309,8 @@ real folder and tokio's paused clock.
 `image/mkosi.conf` is the box's system: Debian 13 with a kernel and a sound server, built by
 mkosi as a disk a machine starts from by itself. `image/mkosi.extra/` is what it is given on
 top, as the box sees it from its root: the two programs and the sound server as services of
-systemd, and what makes the disk (see "The disk" below). System updates (RAUC) are to come.
+systemd, and what makes the disk (see "The disk" below). A new system is put on a box as a
+whole, by RAUC (see "A new system" below); how one reaches a box from the cloud is to come.
 
 - The programs are `/usr/lib/tinbox/tinbox-engine` and `tinbox-agent`. Everything they keep is
   under `/var/lib/tinbox`, on the box's data partition: `agent` (who the box is, its key, the
@@ -407,8 +408,9 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   start): `tinbox-esp` (what the firmware starts), `system-a` and `system-b` (a system each, 4
   GiB, B empty until an update is written there), `tinbox-data` (the rest of the disk).
   - The firmware starts GRUB, one file made by `mkosi.finalize.chroot` with every module in
-    it. `usr/lib/tinbox/esp/EFI/BOOT/grub.cfg` picks a system by the order in `grubenv` (A
-    first) and reads from that system's own partition how it is started
+    it. `usr/lib/tinbox/esp/EFI/BOOT/grub.cfg` picks a system by what `grubenv` remembers (A
+    first on a new disk; the rule is under "A new system") and reads from that system's own
+    partition how it is started
     (`usr/lib/tinbox/boot/start.cfg`, with `vmlinuz` and `initrd.img` beside it, put there by
     the build). What a system needs to be started comes and goes with the system, and the
     first partition is never renewed. A partition with nothing to start is passed over; when
@@ -500,18 +502,20 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   started as `tinbox-agent-look.service`, which the test makes of the agent's own unit with
   that one command in place of `run`, so the look is taken under everything the unit closes
   off: a list of sound cards the service could not read would read as "no card", and a box
-  that never had one is no alert).
+  that never had one is no alert); RAUC answers root and refuses the player's user, no
+  system is on trial, and the firmware's partition is put away again.
   `image/build.sh` is the one way a disk is made: it lays the two programs in, tells mkosi
   what the system calls itself (`--image-version`: the day and the commit), and leaves the
   disk as one file. `--cloud https://...` writes `/usr/lib/tinbox/cloud` for the screen;
   `--trial` adds the start-up test, and never goes with `--cloud`; `--stick <file>` also
-  leaves the stick (see the installer below).
+  leaves the stick (see the installer below); `--keyring` and `--bundle` are told under "A
+  new system".
   `crates/agent/tests/build_disk.rs` runs it against stand-ins for mkosi, zstd and
   systemd-repart.
   `image/try.sh` builds the disk and the stick through it (`--trial`) and switches a virtual
   machine (QEMU with UEFI firmware, an NVMe disk, a network of its own, the chipset's
   watchdog, USB and a keyboard, and for two of its starts sound cards that write what they
-  are given to play to a file) on five times. The first time its disk is empty, a gibibyte
+  are given to play to a file) on six times. The first time its disk is empty, a gibibyte
   larger than the one built, and the machine starts from the stick: the trial reads the
   installer on the serial port, types the word on the machine's keyboard (`sendkey` through
   QEMU's monitor), takes the stick out when it is asked for, and the machine must start
@@ -526,12 +530,67 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   went on air, a data partition that was mended. At its end the test makes the kernel stop
   for good; the watchdog starts the machine again, past the stick once more, and the test's
   third run must find that the start before it ended in a hang. The third start is from a copy with nothing on its system
-  partition, the fourth from the disk with nothing on its data partition: each must say so
-  and start the machine again by itself. CI's job "Box" does that for every
+  partition: GRUB must say so and start the machine again. For the fourth the machine has a
+  small disk of bundles besides, made by the trial and signed with a key of its own that is
+  gone with it. The test finds that disk and puts new systems on the box, each followed by
+  a start: a bundle signed by a stranger and one for another kind of machine must be
+  refused and leave nothing behind; a system with nothing in it, and then the built system
+  without its engine, must each be started once and given up, with the box back on the
+  system it had by itself; the built system itself must be kept, and all of the test must
+  hold in it. The last start is from the disk with nothing on its data partition: the
+  system must say so and start the machine again. CI's job "Box" does that for every
   change. The test is what a tried system starts for (`test/tinbox-startup-test.target` as
   its `default.target`); it and its units are given to a system that is being tried, never
   to a box (`system.rs` holds that too). A new rule for what a box does by itself starts
   with a line there.
+- A new system is put on a box as a whole (`image/README.md`, "A new system"): RAUC writes a
+  signed bundle into the place the running system is not in, GRUB starts it once, and it is
+  kept only when it shows that it works. A box never ends up on a system that does not play.
+  - `etc/rauc/system.conf`: the two places by the letters GRUB knows them by (`rootfs.0` =
+    `system-a` = A, `rootfs.1` = `system-b` = B), a bundle must say `tinbox-box-amd64` and
+    be of the kind whose every block is checked as it is read (`verity`), and be signed for
+    `/usr/lib/tinbox/keyring.pem`. RAUC is the Debian package (1.13: use nothing newer), is
+    started when it is asked (`rauc.service`, over D-Bus) and notes what it wrote under
+    `/var/lib/rauc`. `etc/dbus-1/system.d/tinbox-rauc.conf` lets only root ask it: RAUC's own
+    file lets every user, and the player's user talks to the internet.
+  - `grubenv` (on the firmware's partition, `EFI/BOOT/grubenv`) holds RAUC's five words
+    (`ORDER`, `A_OK`, `B_OK`, `A_TRY`, `B_TRY`) and one of the box's own: `TRIAL`, the letter
+    of a system that is on trial. GRUB's rule (`grub.cfg`, between the two marks): the first
+    system in `ORDER` that is marked as one to start is started. Only the starts of the
+    system on trial are counted: it is given one (`X_TRY=1`, written before it runs; a
+    start that cannot be written down is not given). A system that is not on trial is
+    started however often the power goes, which RAUC's own example does not do: there a
+    box that loses its power a few times in its first minute would give up a system that
+    works. GRUB tells each system which it is (`tinbox.trial=this`, `other` or nothing,
+    `start.cfg`).
+  - `usr/lib/tinbox/system-trial-begins` is RAUC's `pre-install` handler: `TRIAL` is written
+    before anything else is, and RAUC writes nothing when it cannot be. A system in its
+    place without that word would be started for ever, working or not. It refuses a bundle
+    for another kind of machine itself, because RAUC asks it before it looks, and it
+    refuses while the running system is on trial itself.
+  - `tinbox-system-trial.service` runs in a system told `this`
+    (`usr/lib/tinbox/system-trial`): within three minutes the sound server, its session and
+    the engine must each have run for a minute without being started again. Then RAUC
+    marks the system good, the script reads back that it did, and only then takes `TRIAL`
+    away. Otherwise the service fails, and its failure starts the machine again
+    (`FailureAction=reboot-force`): the failing system writes nothing.
+  - `tinbox-system-back.service` runs in a system told `other`
+    (`usr/lib/tinbox/system-back`): a system that had its start and is still on trial is
+    given up (`X_OK=0`), one that was never written whole is taken off trial, and so is one
+    whose trial was written down and that RAUC then never wrote. It never fails and never
+    starts the machine again: it runs in the system that works.
+  - `/efi` is the firmware's partition, mounted when something asks for it and put away
+    half a minute later (`etc/fstab`). Nothing asks at a start without a trial.
+  - `build.sh --keyring <certificate>` lays the certificate in (`image/keyring.pem` when
+    there is one and nothing is said; there is none yet, so a box takes no new system).
+    `--bundle <file> --cert <pem> --key <pem>` cuts `system-a` out of the disk just built,
+    signs it, and hands the bundle out only when it verifies against the keyring. The key
+    is named by its file and never read or shown. Who holds the key of real boxes is
+    Stijn's to decide: never make one, and never put one in the repository or in CI.
+  - `crates/agent/tests/new_system.rs` runs the three scripts on a made-up box (stand-ins
+    for `grub-editenv`, `systemctl`, `rauc`) and holds the settings, the units, the build
+    and the trial to each other; `disk.rs` runs GRUB's rule as a shell reads it;
+    `build_disk.rs` holds what `build.sh` signs. A change to any of it starts there.
 - A machine is made a box from a USB stick, at its own screen and keyboard (`image/README.md`,
   "A stick for a box"):
   - The stick (`build.sh --stick`) is one partition named `tinbox-stick`, FAT, made by
@@ -598,8 +657,11 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), a choice between two sound cards on USB, a real card's level and real-time
-  priority tried on it, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
-  system comes with it, and so does starting system B at all, which nothing tries yet),
+  priority tried on it, the cloud's side of a new system (releases, the agent fetching one
+  and asking RAUC at a moment that costs no programme, the system's build told to the
+  cloud, a new system that must also have reached the cloud before it is kept), the key
+  real boxes know a new system by (there is no `image/keyring.pem`: a box from today's
+  stick takes none),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is
   started), a data partition that is lost for good made new (today the box starts again once
   a minute and says why), the audio on a second disk, and the player in versioned folders

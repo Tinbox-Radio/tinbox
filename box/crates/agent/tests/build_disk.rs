@@ -381,9 +381,14 @@ fn a_bundle_is_the_disks_first_system_partition_signed_for_its_boxes() {
     assert!(shown.contains(&format!("takes this one: system {VERSION}")));
     // Nothing of the key is shown.
     assert!(!shown.contains("bm90IGEga2V5"), "{shown}");
+}
 
-    // A bundle that the disk's own boxes would refuse is not handed out.
+#[test]
+fn a_bundle_the_disks_own_boxes_would_refuse_is_not_handed_out() {
     let builder = Builder::new("build-disk-bundle-stranger");
+    let keyring = builder.file("box.pem", CERTIFICATE);
+    let cert = builder.file("signer.pem", CERTIFICATE);
+    let key = builder.file("signer.key", KEY);
     fs::write(builder.scratch.join("sectors"), sectors()).unwrap();
     let bundle = builder.bundle();
     let all = [

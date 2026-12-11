@@ -35,6 +35,8 @@ const BEGINS: &str = "/usr/lib/tinbox/system-trial-begins";
 const RAUC: &str = "/etc/rauc/system.conf";
 /// Where the running system finds what GRUB remembers.
 const KEPT: &str = "/efi/EFI/BOOT/grubenv";
+/// The kind of machine a box is, as RAUC's settings and every bundle for a box say it.
+const KIND: &str = "tinbox-box-amd64";
 /// What must run for a system to be one that works.
 const NEEDED: [&str; 3] = [
     "tinbox-sound.service",
@@ -211,6 +213,27 @@ if [ -x "$TEST_NOTES/on-sleep" ]; then "$TEST_NOTES/on-sleep" "$n"; fi"#,
 
     fn run(&self, script: &str) -> Output {
         self.command(script).output().unwrap()
+    }
+
+    /// RAUC's handler before a system is written, told what RAUC tells it besides the
+    /// places: where the box's settings are, and where the bundle is mounted. The
+    /// bundle says of itself that it is for `kind` of machine.
+    fn handler(&self, kind: &str) -> Command {
+        self.handler_with(&format!(
+            "[update]\ncompatible={kind}\nversion=20261211\n\n[bundle]\nformat=verity\n\n[image.rootfs]\nfilename=system.ext4\n"
+        ))
+    }
+
+    /// The same, for a bundle with this manifest.
+    fn handler_with(&self, manifest: &str) -> Command {
+        let bundle = self.scratch.join("bundle");
+        fs::create_dir_all(&bundle).unwrap();
+        fs::write(bundle.join("manifest.raucm"), manifest).unwrap();
+        let mut command = self.command(BEGINS);
+        command
+            .env("RAUC_SYSTEM_CONFIG", in_tree(RAUC))
+            .env("RAUC_BUNDLE_MOUNT_POINT", bundle);
+        command
     }
 
     /// What a stand-in was told, a call a line. Nothing when it was never called.
@@ -537,6 +560,65 @@ fn a_system_that_was_never_written_whole_is_taken_off_trial_and_one_not_started_
 }
 
 #[test]
+fn a_trial_that_was_written_down_for_a_system_never_written_is_taken_away() {
+    // RAUC began (the trial is written down first) and went no further: it refused the
+    // bundle after all, or the power went before it touched the place. What is in that
+    // place is what was there: the system the box had before this one, which GRUB may
+    // start, second in line. It is on trial for nothing.
+    for (case, this, before, after) in [
+        (
+            "second",
+            "A",
+            "ORDER=A B\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=B\n",
+            map(&[
+                ("ORDER", "A B"),
+                ("A_OK", "1"),
+                ("B_OK", "1"),
+                ("A_TRY", "0"),
+                ("B_TRY", "0"),
+            ]),
+        ),
+        (
+            "first",
+            "B",
+            "ORDER=B A\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=A\n",
+            map(&[
+                ("ORDER", "B A"),
+                ("A_OK", "1"),
+                ("B_OK", "1"),
+                ("A_TRY", "0"),
+                ("B_TRY", "0"),
+            ]),
+        ),
+        // GRUB remembers no order: it goes by A first, and so does this.
+        (
+            "no-order",
+            "A",
+            "A_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=B\n",
+            map(&[("A_OK", "1"), ("B_OK", "1"), ("A_TRY", "0"), ("B_TRY", "0")]),
+        ),
+    ] {
+        let machine = Machine::new(
+            &format!("stale-{case}"),
+            &format!("rauc.slot={this} tinbox.trial=other"),
+            30,
+        );
+        machine.remembers(before);
+        let output = machine.run(BACK);
+        assert!(output.status.success(), "{case}: {}", said(&output));
+        assert_eq!(machine.kept(), after, "{case}");
+        let other = if this == "A" { "B" } else { "A" };
+        assert_eq!(
+            machine.screen(),
+            [format!(
+                "<2>tinbox: a new system was to be written into the place of system {other} and never was: nothing is on trial. This is system {this}."
+            )],
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn going_back_never_fails_and_never_starts_the_machine_again() {
     // What GRUB remembers is not there.
     let machine = Machine::new("unreadable", "rauc.slot=A tinbox.trial=other", 30);
@@ -555,6 +637,23 @@ fn going_back_never_fails_and_never_starts_the_machine_again() {
     assert!(output.status.success(), "{}", said(&output));
     assert!(machine.screen()[0].contains("could not be written"));
     assert_eq!(machine.kept().get("B_TRY").map(String::as_str), Some("1"));
+    // The same for a trial of nothing: what was not taken away is not said to be gone.
+    let machine = Machine::new("unwritable-stale", "rauc.slot=A tinbox.trial=other", 30);
+    machine.remembers("ORDER=A B\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\nTRIAL=B\n");
+    let output = machine
+        .command(BACK)
+        .env("TEST_GRUBENV", "cannot-write")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        machine.screen(),
+        [format!(
+            "<2>tinbox: a new system was to be written into the place of system B and never was. That nothing is on trial could not be written ({}{KEPT}). This is system A.",
+            machine.root().display()
+        )]
+    );
+    assert_eq!(machine.kept().get("TRIAL").map(String::as_str), Some("B"));
     // A system that was not told that the other is on trial does nothing at all.
     for words in [
         "rauc.slot=A tinbox.trial=",
@@ -598,9 +697,7 @@ fn a_new_system_is_on_trial_before_it_is_written() {
     let built = "ORDER=A B\nA_OK=1\nB_OK=0\nA_TRY=0\nB_TRY=0\n";
     let machine = Machine::new("begins", "rauc.slot=A tinbox.trial=", 500);
     machine.remembers(built);
-    let output = rauc_writes_b(&mut machine.command(BEGINS))
-        .output()
-        .unwrap();
+    let output = rauc_writes_b(&mut machine.handler(KIND)).output().unwrap();
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(
         machine.kept(),
@@ -615,16 +712,14 @@ fn a_new_system_is_on_trial_before_it_is_written() {
     );
     assert!(said(&output).contains("system B is on trial"));
     // Again after a write that failed: the word is there already and stays.
-    let output = rauc_writes_b(&mut machine.command(BEGINS))
-        .output()
-        .unwrap();
+    let output = rauc_writes_b(&mut machine.handler(KIND)).output().unwrap();
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(machine.kept().get("TRIAL").map(String::as_str), Some("B"));
     // And into the first place, from a box that runs its second system.
     let machine = Machine::new("begins-a", "rauc.slot=B tinbox.trial=", 500);
     machine.remembers("ORDER=B A\nA_OK=1\nB_OK=1\nA_TRY=0\nB_TRY=0\n");
     let output = machine
-        .command(BEGINS)
+        .handler(KIND)
         .env("RAUC_CURRENT_BOOTNAME", "B")
         .env("RAUC_TARGET_SLOTS", "1")
         .env("RAUC_SLOT_BOOTNAME_1", "A")
@@ -640,15 +735,13 @@ fn nothing_is_written_when_the_trial_cannot_be_written_down() {
     let built = "ORDER=A B\nA_OK=1\nB_OK=0\nA_TRY=0\nB_TRY=0\n";
     // What GRUB remembers cannot be read, cannot be written, or does not keep the word.
     let machine = Machine::new("begins-unreadable", "rauc.slot=A", 500);
-    let output = rauc_writes_b(&mut machine.command(BEGINS))
-        .output()
-        .unwrap();
+    let output = rauc_writes_b(&mut machine.handler(KIND)).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(said(&output).contains("no new system is written"));
     for day in ["cannot-write", "forgets"] {
         let machine = Machine::new(&format!("begins-{day}"), "rauc.slot=A", 500);
         machine.remembers(built);
-        let output = rauc_writes_b(&mut machine.command(BEGINS))
+        let output = rauc_writes_b(&mut machine.handler(KIND))
             .env("TEST_GRUBENV", day)
             .output()
             .unwrap();
@@ -660,7 +753,7 @@ fn nothing_is_written_when_the_trial_cannot_be_written_down() {
     let machine = Machine::new("begins-on-trial", "rauc.slot=B tinbox.trial=this", 60);
     machine.remembers(B_STARTED);
     let output = machine
-        .command(BEGINS)
+        .handler(KIND)
         .env("RAUC_CURRENT_BOOTNAME", "B")
         .env("RAUC_TARGET_SLOTS", "1")
         .env("RAUC_SLOT_BOOTNAME_1", "A")
@@ -683,7 +776,7 @@ fn nothing_is_written_when_the_trial_cannot_be_written_down() {
         let machine = Machine::new(&format!("begins-{kind}"), "rauc.slot=A", 500);
         machine.remembers(built);
         let output = machine
-            .command(BEGINS)
+            .handler(KIND)
             .env("RAUC_CURRENT_BOOTNAME", current)
             .env("RAUC_TARGET_SLOTS", target)
             .env("RAUC_SLOT_BOOTNAME_1", "A")
@@ -693,6 +786,75 @@ fn nothing_is_written_when_the_trial_cannot_be_written_down() {
         assert_eq!(output.status.code(), Some(1), "{kind}: {}", said(&output));
         assert_eq!(machine.kept().get("TRIAL"), None, "{kind}");
     }
+}
+
+#[test]
+fn a_bundle_rauc_will_refuse_puts_nothing_on_trial() {
+    // RAUC asks its handler before it holds the bundle to the kind of machine the box
+    // is. A trial that was written down for a bundle RAUC then refuses would be a trial
+    // of nothing: the handler looks for itself, and says no first.
+    let built = "ORDER=A B\nA_OK=1\nB_OK=0\nA_TRY=0\nB_TRY=0\n";
+    for (case, manifest) in [
+        (
+            "another-kind",
+            "[update]\ncompatible=another-kind-of-machine\nversion=1\n",
+        ),
+        // Almost the box's kind, and the box's kind as part of a longer word.
+        ("longer", "[update]\ncompatible=tinbox-box-amd64-v2\n"),
+        ("shorter", "[update]\ncompatible=tinbox-box\n"),
+        // No kind at all, a kind under another heading, and no manifest worth the name.
+        ("none", "[update]\nversion=1\n"),
+        (
+            "elsewhere",
+            "[update]\nversion=1\n\n[meta.box]\ncompatible=tinbox-box-amd64\n",
+        ),
+        ("empty", ""),
+    ] {
+        let machine = Machine::new(&format!("begins-kind-{case}"), "rauc.slot=A", 500);
+        machine.remembers(built);
+        let output = rauc_writes_b(&mut machine.handler_with(manifest))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{case}: {}", said(&output));
+        assert!(
+            said(&output).contains("no new system is written"),
+            "{case}: {}",
+            said(&output)
+        );
+        assert_eq!(machine.kept().get("TRIAL"), None, "{case}");
+        // What GRUB remembers was not even opened to be written.
+        assert!(
+            machine
+                .told("grub-editenv")
+                .iter()
+                .all(|words| words.starts_with("list ")),
+            "{case}"
+        );
+    }
+    // A manifest as RAUC also reads it: spaces round the sign, the kind not on the
+    // heading's next line.
+    let machine = Machine::new("begins-kind-spaced", "rauc.slot=A", 500);
+    machine.remembers(built);
+    let spaced = format!("[bundle]\nformat=verity\n\n[update]\nversion=1\ncompatible = {KIND}\n");
+    let output = rauc_writes_b(&mut machine.handler_with(&spaced))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(machine.kept().get("TRIAL").map(String::as_str), Some("B"));
+    // A box that cannot say what kind of machine it is takes nothing.
+    let machine = Machine::new("begins-kind-unknown", "rauc.slot=A", 500);
+    machine.remembers(built);
+    let output = rauc_writes_b(&mut machine.handler(KIND))
+        .env(
+            "RAUC_SYSTEM_CONFIG",
+            machine.scratch.join("no-such-settings"),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    assert_eq!(machine.kept().get("TRIAL"), None);
+    // The kind in these tests is the one the box's settings name.
+    assert_eq!(one(&settings(&in_tree(RAUC), "system"), "compatible"), KIND);
 }
 
 /// The lines of `/etc/fstab` that mount something, by where.
