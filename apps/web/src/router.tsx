@@ -7,6 +7,7 @@ import { adsAdvertiserNewRoute, adsAdvertiserRoute, adsAdvertisersRoute } from "
 import { adsCampaignNewRoute, adsCampaignRoute, adsCampaignsRoute } from "./routes/ads-campaigns.tsx";
 import { adsProofRoute, adsReportsRoute } from "./routes/ads-reports.tsx";
 import { adsSetupRoute } from "./routes/ads-setup.tsx";
+import { adsSourcesRoute } from "./routes/ads-sources.tsx";
 import { adsBreaksRoute, adsRoute } from "./routes/ads.tsx";
 import { clocksListRoute, clocksNewRoute, clocksRoute } from "./routes/clocks.tsx";
 import { devicesRoute } from "./routes/devices.tsx";
@@ -70,6 +71,7 @@ const routeTree = rootRoute.addChildren([
           adsAdvertiserNewRoute,
           adsAdvertiserRoute,
           adsSetupRoute,
+          adsSourcesRoute,
           adsReportsRoute,
           adsProofRoute,
         ]),

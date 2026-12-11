@@ -42,6 +42,7 @@ import {
   readAdSource,
   receiveSourceDay,
   replaceAdSource,
+  withoutClients,
   type AdSourceSaved,
 } from "../services/ad-sources.ts";
 import type { PlanOutcome } from "../services/ad-plan.ts";
@@ -320,13 +321,15 @@ export const stationAdsRoutes = (deps: AppDeps) =>
     })
 
     .get("/sources/:sourceId/days", queryParams(SourceDaysQuery), async (c) => {
-      const { orgId } = c.get("principal");
+      const principal = c.get("principal");
+      const { orgId } = principal;
       const { id: stationId } = c.get("station");
       const sourceId = idParam(c, "sourceId", "adSource");
       const { from, days } = c.req.valid("query");
       const found = await deps.db.withOrg(orgId, (tx) => listSourceDays(tx, orgId, stationId, sourceId, from, days));
       if (!found) throw notFound();
-      return c.json(found);
+      // A spot the library does not know names its client: only for who may see the clients.
+      return c.json(canInOrg(principal, "ads.view") ? found : found.map(withoutClients));
     })
     /**
      * The source's file for a day, sent as it is (`application/octet-stream`), with its name in
@@ -370,6 +373,6 @@ export const stationAdsRoutes = (deps: AppDeps) =>
             value: { ...done.day, hoursChanged: done.hoursChanged },
           };
         });
-        return c.json(saved);
+        return c.json(canInOrg(c.get("principal"), "ads.view") ? saved : { ...saved, ...withoutClients(saved) });
       },
     );

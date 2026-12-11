@@ -4828,7 +4828,7 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await signIn(page, scene.viewer, viewerPassword);
   await expect(heading(page, "Ads")).toBeVisible();
   // The breaks and how they are set up are theirs to read; what is booked has no page for them.
-  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Reports"]);
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Sources", "Reports"]);
 
   // The address of the campaigns says whose they are to see, and leads back to the breaks.
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
@@ -4994,7 +4994,7 @@ test("ads: who has no part in the ads reads how the breaks are set up, without w
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/setup`);
   await signIn(page, scene.viewer, viewerPassword);
   await expect(heading(page, "Break setup")).toBeVisible();
-  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Reports"]);
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Sources", "Reports"]);
   await expect(breakTypes(page).locator("tbody").getByRole("row")).toHaveCount(4);
   // The campaigns of a break type are what is booked: not counted for them.
   await expect(breakTypes(page).getByRole("columnheader")).toHaveText([
@@ -5181,6 +5181,121 @@ test("ads: a break type is made with its limits and its tune, changed, put away 
   await page.getByRole("button", { name: "Put Top of the hour away" }).click();
   await asked.getByRole("button", { name: "Put it away" }).click();
   await expect(cells("Top of the hour").first()).toHaveText("Top of the hourPut away");
+});
+
+/** A line of an OnAir Spots file: when, the file to play, its title and whose it is, in their columns. */
+const spotsLine = (day: string, time: string, code: string, title: string, advertiser: string): string =>
+  `${day.replaceAll("-", "")}${time} ${code.padEnd(20)} ${title.padEnd(40)} ${advertiser.padEnd(25)}`;
+const sourceDays = (page: Page, name: string) => rowsOf(page, `The days of ${name}`);
+
+test("ads: another planner's file of the day is sent in, and its source is set up by who programmes the station", async ({
+  page,
+}) => {
+  // The station has had the network's planner since the break setup came: it fills a break type no clock has.
+  const today = inBrussels(await happens(page, "setup")).day;
+  const tomorrow = dayPlus(today, 1);
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/setup`);
+  await signIn(page, scene.owner, scene.password);
+  await adsPages(page).getByRole("link", { name: "Sources" }).click();
+  await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/sources`);
+  await expect(heading(page, "Sources")).toBeVisible();
+  const source = page.getByRole("region", { name: "Network ads" });
+  await expect(source).toContainText("OnAir Spots: a text file for each day. It fills Network");
+  await expect(rowsOf(page, "The breaks of Network ads's file")).toHaveText([/^15Network, the first of the hour$/]);
+  const days = sourceDays(page, "Network ads");
+  await expect(days).toHaveCount(7);
+  await expect(days.nth(0)).toContainText(fullDaySaid(today));
+  await expect(days.nth(0)).toContainText("Waited for");
+
+  // A file for tomorrow: a break the source names, which no clock has, and one it does not name.
+  const sendIn = page.getByRole("form", { name: "Send a day's file of Network ads in" });
+  await expect(sendIn.getByLabel("For the day")).toHaveValue(today);
+  await sendIn.getByLabel("For the day").fill(tomorrow);
+  await sendIn.getByRole("button", { name: "Send it in" }).click();
+  await expect(sendIn.getByRole("alert")).toHaveText("Choose the day's file to send in.");
+  const file = [
+    [spotsLine(tomorrow, "0815", "NW00000001", "Made up spot", "Somebody made up")].join("\r\n"),
+    [spotsLine(tomorrow, "0842", "NW00000002", "Another made up spot", "Somebody made up")].join("\r\n"),
+  ].join("\r\n\r\n");
+  await sendIn.getByLabel("The day's file").setInputFiles(fileOf("network.asc", "text/plain", `${file}\r\n`));
+  await sendIn.getByRole("button", { name: "Send it in" }).click();
+  await expect(sendIn.getByRole("status")).toContainText(
+    `The file for ${fullDaySaid(tomorrow)} is in: 2 breaks, 2 spots.`,
+  );
+  await expect(days.nth(1)).toContainText("In, 2 things to look at");
+  await expect(days.nth(1)).toContainText("network.asc");
+  const toLook = page.getByRole("region", { name: `What to look at on ${fullDaySaid(tomorrow)}` });
+  await expect(toLook.getByRole("listitem")).toHaveCount(2);
+  await expect(toLook.getByRole("listitem")).toHaveText([
+    "08:15: the clock of that hour has no Network, the first of the hour, so its spot has nowhere to play.",
+    "08:42: the source's break “42” stands for none of the station's breaks, so its spot does not play. Add the name to the source.",
+  ]);
+  await shot(page, "ads-sources-light");
+
+  // Another name for a break: the source's days to come wait for its file again.
+  await source.getByRole("button", { name: "Change" }).click();
+  const form = page.getByRole("form", { name: "Change Network ads" });
+  await expect(form.getByRole("group", { name: "Break 1" }).getByLabel("Name in the file")).toHaveValue("15");
+  await form.getByRole("button", { name: "Add a break" }).click();
+  const second = form.getByRole("group", { name: "Break 2" });
+  // It starts in the break type of the break above it.
+  await expect(second.getByLabel("Break type").locator("option:checked")).toHaveText("Network");
+  await second.getByLabel("Name in the file").fill("15");
+  await form.getByRole("button", { name: "Save" }).click();
+  // The same name twice, and the very break the first stands for: both are said at the break.
+  await expect(second.getByRole("alert")).toHaveText([
+    "This name is listed twice.",
+    "Two names stand for the same break.",
+  ]);
+  await second.getByLabel("Name in the file").fill("42");
+  await second.getByLabel("Which of the hour").fill("2");
+  await expect(form).toContainText("Other break names forget what the source placed in the hours to come");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(page);
+  await shot(page, "ads-sources-change-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(rowsOf(page, "The breaks of Network ads's file")).toHaveText([
+    /^15Network, the first of the hour$/,
+    /^42Network, the second of the hour$/,
+  ]);
+  await expect(days.nth(1)).toContainText("Waited for");
+
+  // A second source by the same name is the API's to refuse, at the name.
+  await page.getByRole("button", { name: "Add a source" }).click();
+  const added = page.getByRole("form", { name: "A new ad source" });
+  await added.getByLabel("Name").fill("network ADS");
+  await added.getByRole("button", { name: "Add the source" }).click();
+  await expect(added.getByLabel("Name")).toHaveAttribute("aria-invalid", "true");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "ads-sources-new-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await added.getByRole("button", { name: "Leave it" }).click();
+
+  // The source gets back the one break it had.
+  await source.getByRole("button", { name: "Change" }).click();
+  await form.getByRole("group", { name: "Break 2" }).getByRole("button", { name: "Take out" }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(rowsOf(page, "The breaks of Network ads's file")).toHaveCount(1);
+
+  // Removing is asked first; leaving it keeps the source.
+  await source.getByRole("button", { name: "Remove" }).click();
+  await expect(source.getByRole("region", { name: "Remove Network ads?" })).toContainText(
+    "Network goes back to Tinbox's planner",
+  );
+  await source.getByRole("button", { name: "Leave it as it is" }).click();
+  await expect(source.getByRole("region", { name: "Remove Network ads?" })).toHaveCount(0);
+
+  // Who only looks reads the sources and their days, and changes nothing.
+  await page.getByRole("button", { name: /your account/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(heading(page, "Sign in")).toBeVisible();
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads/sources`);
+  await signIn(page, scene.viewer, viewerPassword);
+  await expect(sourceDays(page, "Network ads")).toHaveCount(7);
+  await expect(page.getByRole("button", { name: /^(Change|Remove|Add a source|Send it in)$/ })).toHaveCount(0);
 });
 
 /** A station's boxes as its settings list them, one item each. */

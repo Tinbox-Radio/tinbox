@@ -261,6 +261,22 @@ const dayJson = (row: typeof adSourceDay.$inferSelect): AdSourceDayJson => ({
   problems: row.problems,
 });
 
+/**
+ * A day as told to who may not see the clients: a spot the library does not know keeps its
+ * code and title, as a break shows a spot by its title, and loses whose it is.
+ */
+export function withoutClients(day: AdSourceDayJson): AdSourceDayJson {
+  if (!Array.isArray(day.problems)) return day;
+  return {
+    ...day,
+    problems: day.problems.map((problem: unknown) => {
+      if (typeof problem !== "object" || problem === null || !("advertiser" in problem)) return problem;
+      const { advertiser: _, ...rest } = problem;
+      return rest;
+    }),
+  };
+}
+
 /** The days whose file arrived, in order. A day that is not listed is still waited for. */
 export async function listSourceDays(
   tx: Tx,
