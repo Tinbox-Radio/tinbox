@@ -89,22 +89,28 @@ cleanup() {
 }
 trap cleanup EXIT
 
-say "A key of the trial's own, to sign new systems with, and a stranger's"
-# Made here and gone with this folder: no box but the trial's knows them.
+say "A root of the trial's own and a signing key it vouches for, made as a real box's are (keys.sh), and a stranger's key"
+# Made here and gone with this folder: no box but the trial's knows them. The box knows the
+# root (the keyring); bundles are signed with the key the root vouches for.
 keys="$work/keys"
 mkdir "$keys"
-for whose in trial stranger; do
-  "$openssl" req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/O=Tinbox trial/CN=$whose" \
-    -keyout "$keys/$whose.key" -out "$keys/$whose.pem" 2>/dev/null ||
-    fail "openssl made no key for the $whose"
-done
+TINBOX_ROOT_PASSPHRASE=$("$openssl" rand -hex 16)
+export TINBOX_ROOT_PASSPHRASE
+{ "$here/keys.sh" root "$keys/root" && "$here/keys.sh" signing "$keys/root" "$keys/signing" --days 7; } >/dev/null ||
+  fail "keys.sh made no root and signing key"
+unset TINBOX_ROOT_PASSPHRASE
+cp "$keys/signing/signing.pem" "$keys/trial.pem"
+cp "$keys/signing/signing.key" "$keys/trial.key"
+"$openssl" req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/O=Tinbox trial/CN=stranger" \
+  -keyout "$keys/stranger.key" -out "$keys/stranger.pem" 2>/dev/null ||
+  fail "openssl made no key for the stranger"
 
 say "The disk, built as a box's is, and given what only a system that is tried is given: the test as what it starts for. The stick that puts it on a machine, and the same system as a bundle"
 built="$work/built.raw"
 stick="$work/stick.img"
 new="$work/new"
 mkdir "$new"
-"$here/build.sh" --trial --output "$built" --stick "$stick" --keyring "$keys/trial.pem" \
+"$here/build.sh" --trial --output "$built" --stick "$stick" --keyring "$keys/root/root.pem" \
   --bundle "$new/works.raucb" --cert "$keys/trial.pem" --key "$keys/trial.key" -- "$@"
 
 say "The bundles a box must not keep, or not take at all"
