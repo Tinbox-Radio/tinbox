@@ -322,6 +322,14 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
     starts `wireplumber --profile=tinbox`): the main profile without what needs a person's
     session (D-Bus, portals, logind, Bluetooth, cameras) and without anything remembered from
     the last start, so a box starts the same every time.
+  - A box plays out of a sound card on USB and out of nothing else (`monitor.alsa.rules` in
+    that file: every card is taken away from the session, then the ones on USB are brought
+    back, in that order). The machine's own sound, the HDMI of a screen or a headphone jack,
+    is no card to it. Without the rules a box whose card was pulled out went on out of the
+    machine's own sound (seen in the trial's machine). The engine names no card (`pw-cat`
+    without `--target`): the session connects it to the card, to `tinbox-nowhere` when the
+    card is gone, and to the card again when it is back, and nothing is started again for
+    any of it. Which of two cards on USB is played out of is not decided yet.
 - `tinbox-engine.service` waits for nothing but its disk: no network, no agent, no clock that
   is set. It plays into the sound server through `pw-cat` and wants the server without needing
   it: an output that refuses audio is the engine's own to try again, and it keeps time
@@ -475,7 +483,10 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   box's own screen says which build this is, that the machine is nobody's box, the address
   it has and that the player runs (read from `/dev/vcs1`), the keys where a Belgian and a
   German keyboard differ from a US one are read the US way (asked of the kernel), no screen
-  asks who logs in, and what the three keys send systemd (`kill -INT 1`) starts nothing.
+  asks who logs in, and what the three keys send systemd (`kill -INT 1`) starts nothing;
+  a sound card on USB is the session's card and the machine's own sound is not, the engine
+  plays into the card when there is one and into `tinbox-nowhere` when there is none, and
+  a card pulled out and put back with the engine on air is left and found again.
   `image/build.sh` is the one way a disk is made: it lays the two programs in, tells mkosi
   what the system calls itself (`--image-version`: the day and the commit), and leaves the
   disk as one file. `--cloud https://...` writes `/usr/lib/tinbox/cloud` for the screen;
@@ -485,12 +496,17 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   systemd-repart.
   `image/try.sh` builds the disk and the stick through it (`--trial`) and switches a virtual
   machine (QEMU with UEFI firmware, an NVMe disk, a network of its own, the chipset's
-  watchdog, USB and a keyboard) on five times. The first time its disk is empty, a gibibyte
+  watchdog, USB and a keyboard, and for two of its starts sound cards that write what they
+  are given to play to a file) on five times. The first time its disk is empty, a gibibyte
   larger than the one built, and the machine starts from the stick: the trial reads the
   installer on the serial port, types the word on the machine's keyboard (`sendkey` through
   QEMU's monitor), takes the stick out when it is asked for, and the machine must start
   again. From then on the system is only what the installer wrote. The first start from
-  that disk ends with the power cut while the engine is on air. The second has the stick
+  that disk is in a machine with a sound card on USB and sound of its own: the test says
+  when the card is to be pulled out and put back (`device_del`, `device_add`), and the
+  trial then reads what each card was given to play: sound for the one on USB, none at all
+  for the machine's own. It ends with the power cut while the engine is on air. The second
+  has no card on USB (the sound goes to nobody, and still none to the machine's own), the stick
   back in and first in line, and must start from the disk all the same; it runs the test
   again on what the cut left, with what a box must still have then: its name, its log, what
   went on air, a data partition that was mended. At its end the test makes the kernel stop
@@ -567,8 +583,8 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   not built for one Tinbox has its dots on another key on a keyboard that is not a US one),
   WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
-  stays off), the sound card by name with HDMI off and real-time priority tried on
-  it, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
+  stays off), a choice between two sound cards on USB, a real card's level and real-time
+  priority tried on it, word to the cloud that the card is gone, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
   system comes with it, and so does starting system B at all, which nothing tries yet),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is
   started), a data partition that is lost for good made new (today the box starts again once

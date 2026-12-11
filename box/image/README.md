@@ -49,6 +49,10 @@ plays without one, keeps its clock right, and never waits for a person.
   off is set in the first three answers after a start, and after that only made to run faster
   or slower, so what is on air is never cut for a clock that drifted. The machine's own clock is
   kept right for a start without a network.
+- It plays out of a sound card on USB, and out of nothing else. The machine's own sound (the
+  HDMI of a screen, a headphone jack) is not used, with or without a card. A card that is
+  pulled out leaves the engine playing to nobody, in time; put back, it is played out of
+  again, and nothing is started again for it.
 - The machine's own watchdog (a timer in its hardware) starts the machine again when the whole
   system gave no sign of life for half a minute. A program that hangs is its own service's
   business and is back long before that.
@@ -117,7 +121,7 @@ is. Nobody has a password to answer it with.
 | `usr/lib/sysusers.d/tinbox.conf`                                            | The user they run as                                                    |
 | `usr/lib/tmpfiles.d/tinbox.conf`                                            | The player's folders under `/var/lib/tinbox`, the sound server's socket |
 | `usr/share/pipewire/pipewire.conf.d/50-tinbox.conf`                         | 48 kHz only, and a silent sink for when no sound card is there          |
-| `usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf`                   | The session without a desktop, and with nothing remembered              |
+| `usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf`                   | The session without a desktop, nothing remembered, cards on USB only    |
 | `usr/bin/tinbox-enrol`                                                      | A person's one step at the box: makes it a station's box                |
 | `usr/lib/repart.d/*.conf`                                                   | The disk's four partitions                                              |
 | `usr/lib/tinbox/esp/EFI/BOOT/grub.cfg`                                      | GRUB's choice between the two systems (the first partition's content)   |
@@ -259,9 +263,12 @@ time servers, the services come up, the box's own screen says what is true of th
 its keyboard is read as a US one and
 no screen asks who logs in, the engine plays a tone into the sound server and the tone arrives,
 an engine that is killed and a sound server that hangs are back by themselves, a stop leaves
-nothing on air. After the
-first start the power is cut with everything running; the second start must find the box's name,
-its log and what went on air as they were. The stick is back in for that start and first in
+nothing on air. The machine of the first start has a sound card on USB and sound of its own, and
+each writes what it is given to play to a file: the tone must arrive at the card on USB, the
+card is pulled out and put back with the engine on air, and nothing at all may have been played
+out of the machine's own sound. After the
+first start the power is cut with everything running; the second start, without the card, must
+find the box's name, its log and what went on air as they were, and plays to nobody. The stick is back in for that start and first in
 line, as somebody may leave it: the box must start from its own disk all the same. Then the
 test makes the whole system hang: the machine's watchdog starts it again, past the stick once
 more, and the test finds that it did. The third start is from a

@@ -73,10 +73,32 @@ said_more_than() { [ "$(times_said "$2")" -gt "$1" ]; }
 # What the engine wrote down for the agent: anywhere, and as its last line.
 wrote_down() { cat /var/lib/tinbox/journal/* 2>/dev/null | grep -q -- "$1"; }
 wrote_down_last() { cat /var/lib/tinbox/journal/* 2>/dev/null | tail -n 1 | grep -q -- "$1"; }
-# The engine's two channels are connected to the sink for when there is no sound card.
+# A box plays out of a sound card on USB and out of nothing else. Whether this machine has
+# one is asked of the kernel, which lists every card it found with the driver that took it.
+card_on_usb() { grep -q 'USB-Audio' /proc/asound/cards 2>/dev/null; }
+no_card_on_usb() { ! card_on_usb; }
+own_sound() { grep -q -e 'HDA-Intel' -e 'ICH' /proc/asound/cards 2>/dev/null; }
+# The cards the sound server has, by the names its session gave them.
+cards() {
+    listed=$(sound pw-cli ls Device 2>/dev/null) || return 1
+    printf '%s\n' "$listed" | sed -n 's/^.*device\.name = "\(alsa_card\.[^"]*\)".*$/\1/p'
+}
+has_the_card() { cards | grep -q '^alsa_card\.usb-'; }
+has_no_card_but_on_usb() { found=$(cards) && ! printf '%s\n' "$found" | grep -q -v -e '^alsa_card\.usb-' -e '^$'; }
+# Where the engine's sound is to go on this machine: the card on USB when it has one, and
+# the sink that plays to nobody when it has none. As the start of the name of what the
+# engine's two channels are connected to. Said once the kernel has found its cards
+# ("the sound card", below).
+sink='tinbox-nowhere'
+into="the sink for when there is no sound card"
+# What the engine's left channel is connected to, by its whole name.
+plays_into() {
+    sound pw-link --links 2>/dev/null | sed -n "s/^\(${sink}[^:]*\):playback_FL\$/\1/p" | head -n 1
+}
+# The engine's two channels are connected to it.
 linked() {
     [ "$(sound pw-link --links 2>/dev/null | grep -c 'pw-cat:output_F[LR]$')" -ge 2 ] &&
-        sound pw-link --links 2>/dev/null | grep -q '^tinbox-nowhere:playback_FL$'
+        [ -n "$(plays_into)" ]
 }
 # The engine runs, and has been started again this many times.
 runs_after() { is tinbox-engine.service NRestarts "$1" && is tinbox-engine.service ActiveState active; }
@@ -322,8 +344,25 @@ held "pressed, they start nothing" goes_on
 held "pressed seven times in a row, they are still taken as nothing" \
     [ "$(systemctl show --property CtrlAltDelBurstAction --value)" = none ]
 
+printf '== the sound card\n'
+# Everything that was plugged in when the machine started has been taken into use by now.
+udevadm settle --timeout=30
+if card_on_usb; then
+    sink='alsa_output\.usb-'
+    into="the sound card on USB"
+    held "the sound card on USB is a card to the sound server" within 20 has_the_card
+else
+    printf 'this machine has no sound card on USB\n'
+fi
+if own_sound; then
+    held "the machine's own sound (the HDMI of a screen, a headphone jack) is no card to it" \
+        has_no_card_but_on_usb
+else
+    printf 'this machine has no sound of its own\n'
+fi
+
 printf '== the engine plays into the sound server\n'
-held "what the engine plays is connected to the sink for when there is no sound card" within 20 linked
+held "what the engine plays is connected to $into" within 20 linked
 
 # A day of tones that started an hour ago: whenever the engine looks, something plays.
 now=$(date --utc +%s)
@@ -353,18 +392,41 @@ held "given a day and its audio, the engine plays it within fifteen seconds" \
     within 15 said " started clip "
 held "what went on air is written down for the agent to report" within 5 wrote_down started
 
-# Two seconds of what arrives at the sink, as samples. Silence is all zeroes; a tone is not.
-# shellcheck disable=SC2086  # $raw is one word or none
-heard=$(sound timeout 2 pw-cat --record $raw --target tinbox-nowhere \
-    --properties '{ stream.capture.sink = true }' \
-    --format=s16 --rate=48000 --channels=2 - 2>/dev/null | tr -d '\000' | wc -c)
-if [ "$heard" -gt 20000 ]; then
-    ok "the tone arrives at the sink ($heard bytes of two seconds are not silence)"
-else
-    bad "the tone arrives at the sink (only $heard bytes of two seconds are not silence)"
-fi
+# Two seconds of what arrives where the engine plays into, as samples. Silence is all
+# zeroes; a tone is not.
+arrives() {
+    # shellcheck disable=SC2086  # $raw is one word or none
+    heard=$(sound timeout 2 pw-cat --record $raw --target "$(plays_into)" \
+        --properties '{ stream.capture.sink = true }' \
+        --format=s16 --rate=48000 --channels=2 - 2>/dev/null | tr -d '\000' | wc -c)
+    if [ "$heard" -gt 20000 ]; then
+        ok "$1 ($heard bytes of two seconds are not silence)"
+    else
+        bad "$1 (only $heard bytes of two seconds are not silence)"
+    fi
+}
+arrives "the tone arrives at $into"
 held "the sound server never refused the engine's sound" [ "$(times_said 'the output refuses audio')" = 0 ]
 held "nothing has been started a second time" runs_after 0
+
+if card_on_usb; then
+    printf '== a sound card that is pulled out and put back, with the engine on air\n'
+    # Whoever tries this machine reads the next line and takes the card out (try.sh).
+    last_word '== the sound card is taken out now'
+    held "the card was taken out (by whoever tries this machine, at the line above)" \
+        within 60 no_card_on_usb
+    sink='tinbox-nowhere'
+    held "without its card the engine plays on, into the sink that plays to nobody" within 20 linked
+    arrives "the tone arrives there"
+    last_word '== the sound card is put back now'
+    held "the card was put back (by whoever tries this machine, at the line above)" \
+        within 60 card_on_usb
+    sink='alsa_output\.usb-'
+    held "with its card back the engine plays out of it again" within 30 linked
+    arrives "the tone arrives at the card again"
+    held "the sound server never refused the engine's sound" [ "$(times_said 'the output refuses audio')" = 0 ]
+    held "nothing was started again for any of it" runs_after 0
+fi
 
 printf '== an engine that ends is back at once\n'
 starts=$(times_said ' started clip ')
@@ -425,6 +487,11 @@ wide=$(stty -F /dev/tty1 size 2>/dev/null | cut -d' ' -f2)
 tr -d '\000' </dev/vcs1 2>/dev/null | fold -w "${wide:-80}" |
     sed -e 's/ *$//' -e '/^$/d' -e 's/^/  | /' | head -n 25
 journalctl --boot --no-pager --output cat | grep -i 'hardware watchdog' | head -n 3
+printf 'sound cards, as the kernel has them:\n'
+sed -e 's/^/  | /' /proc/asound/cards 2>/dev/null
+printf 'sound cards, as the sound server has them:\n'
+cards | sed -e 's/^/  | /'
+printf 'the engine plays into: %s\n' "$(plays_into)"
 # shellcheck disable=SC2009  # the threads' names are what is looked for, not processes
 ps -eLo cls,rtprio,ni,comm | grep -E 'pipewire|data-loop|wireplumber|tinbox|pw-cat' | sort | uniq -c
 for unit in tinbox-sound tinbox-sound-session tinbox-engine; do

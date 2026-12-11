@@ -9,15 +9,19 @@
 #      the stick. The installer shows the disk; the word tinbox is typed on the machine's
 #      keyboard; the system is written and read back; the stick is taken out, and the
 #      machine starts again by itself.
-#   1. The first start of the disk the installer wrote: the box names itself, takes the
-#      whole disk into use, is given an address by the network, plays, and mends what
-#      ends or hangs. When all of that held, the power is cut, with everything running.
-#   2. The second start, from the disk as the power cut left it, with the stick put back
-#      in and first in line, as somebody may leave it: the stick starts the box from its
-#      own disk when nobody is there. All of the test again, and what a box must still
-#      have after a cut. Then the test makes the whole system hang. The machine's own
-#      watchdog starts it again, past the stick once more, the test finds that this
-#      happened, and the system switches itself off in order.
+#   1. The first start of the disk the installer wrote, in a machine with a sound card
+#      on USB and with sound of its own, as a PC has: the box names itself, takes the
+#      whole disk into use, is given an address by the network, plays out of the card on
+#      USB and never out of the machine's own sound, and mends what ends or hangs. With
+#      the engine on air the card is pulled out and put back. When all of that held,
+#      the power is cut, with everything running.
+#   2. The second start, from the disk as the power cut left it, without the sound card,
+#      and with the stick put back in and first in line, as somebody may leave it: the
+#      stick starts the box from its own disk when nobody is there. All of the test
+#      again, with the sound going to nobody, and what a box must still have after a
+#      cut. Then the test makes the whole system hang. The machine's own watchdog starts
+#      it again, past the stick once more, the test finds that this happened, and the
+#      system switches itself off in order.
 #   3. A copy of the disk whose system partition was wiped: GRUB finds nothing to start,
 #      says so, and starts the machine again.
 #   4. The disk with its data partition wiped: the system cannot go on without it, says
@@ -85,16 +89,24 @@ cp "$firmware/OVMF_VARS_4M.fd" "$work/firmware-settings.fd"
 # What the machine is told from outside: a key pressed, a stick taken out.
 mkfifo "$work/monitor.in" "$work/monitor.out"
 
-# start <name> <disk> [again] [stick]: a machine with that disk is switched on. What it
-# says on its serial port goes to $work/<name>.said and from there to this script's
-# output. A machine that starts itself again ends instead, so that nothing here goes
-# round in circles, unless "again" says that starting again is what is tried. With
+# What a sound card on USB is to the machine: put in when it starts, and again when the
+# card that was pulled out is put back.
+card="usb-audio,audiodev=card,bus=usb.0,id=card-in"
+
+# start <name> <disk> [again] [stick] [card] [own]: a machine with that disk is switched
+# on. What it says on its serial port goes to $work/<name>.said and from there to this
+# script's output. A machine that starts itself again ends instead, so that nothing here
+# goes round in circles, unless "again" says that starting again is what is tried. With
 # "stick" the stick is in, and the machine's firmware starts from it before the disk.
+# With "card" it has a sound card on USB, and with "own" the sound a PC has of its own
+# (as its HDMI and its headphone jack are): what each is given to play is written to
+# $work/<name>-card.wav and $work/<name>-own.wav.
 start() {
   said="$work/$1.said"
   : >"$said"
   once=(-no-reboot)
   with_stick=()
+  sound=()
   for word in "${@:3}"; do
     case $word in
     again) once=() ;;
@@ -102,20 +114,27 @@ start() {
       with_stick=(-drive "if=none,id=stick,format=raw,readonly=on,file=$stick"
         -device "usb-storage,bus=usb.0,drive=stick,id=stick-in,removable=on,bootindex=0")
       ;;
+    card)
+      sound+=(-audiodev "wav,id=card,path=$work/$1-card.wav,out.frequency=48000" -device "$card")
+      ;;
+    own)
+      sound+=(-audiodev "wav,id=own,path=$work/$1-own.wav,out.frequency=48000"
+        -device ich9-intel-hda -device "hda-output,audiodev=own")
+      ;;
     esac
   done
   # An NVMe disk, as a box has, that gives back what is written as nothing and what is
   # thrown away, so that a system mostly of nothing stays small here. A network as a
   # station's router makes it: the machine is given an address, the way out and a name
   # server. Nothing that is tried depends on what is beyond that router. The chipset's
-  # watchdog, as a PC has it, allowed to start the machine again. USB, for a stick, and
-  # the keyboard every PC has.
+  # watchdog, as a PC has it, allowed to start the machine again. USB, for a stick and a
+  # sound card, and the keyboard every PC has.
   "$qemu" -machine q35,accel=kvm:tcg -cpu max -smp 2 -m 2048 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware/OVMF_CODE_4M.fd" \
     -drive "if=pflash,format=raw,unit=1,file=$work/firmware-settings.fd" \
     -drive "if=none,id=disk,format=raw,file=$2,discard=unmap,detect-zeroes=unmap" \
     -device nvme,drive=disk,serial=tinbox-try,bootindex=1 \
-    -device qemu-xhci,id=usb "${with_stick[@]}" \
+    -device qemu-xhci,id=usb "${with_stick[@]}" "${sound[@]}" \
     -nic user,model=virtio-net-pci \
     -global ICH9-LPC.noreboot=off \
     -device virtio-rng-pci -display none -monitor "pipe:$work/monitor" "${once[@]}" \
@@ -160,6 +179,12 @@ until_said() {
     [ "$(date +%s)" -lt "$ends" ] || return 2
     sleep 1
   done
+}
+# sounded <file>: how many bytes of what a card was given to play are not silence. The
+# file begins with 44 bytes that say what it is; a card nothing was played out of has
+# left nothing, or nothing but those.
+sounded() {
+  if [ -s "$1" ]; then tail --bytes=+45 "$1" | tr --delete '\000' | wc --bytes; else printf '0\n'; fi
 }
 # The test's last word when everything held, as the kernel puts it on the console
 # (test/startup-test, last_word).
@@ -218,8 +243,18 @@ grep --quiet --text 'The machine starts again' "$work/install.said" ||
 printf 'the disk the installer wrote: %s of %s are written\n' \
   "$(du --human-readable "$disk" | cut -f1)" "$(du --apparent-size --human-readable "$disk" | cut -f1)"
 
-say "The first start, from the disk the installer wrote"
-start first "$disk"
+say "The first start, from the disk the installer wrote, with a sound card on USB and the machine's own sound"
+start first "$disk" card own
+# The test says when the card is to go and when it is to come back (test/startup-test). A
+# test that ended before it said so is told about below, by what it did say.
+if until_said 'the sound card is taken out now'; then
+  say "The sound card is pulled out, with the engine on air"
+  tell "device_del card-in" || fail "the sound card could not be pulled out"
+  if until_said 'the sound card is put back now'; then
+    say "The sound card is put back"
+    tell "device_add $card" || fail "the sound card could not be put back"
+  fi
+fi
 found=0
 until_said 'the power may be cut now' || found=$?
 cut_the_power
@@ -229,9 +264,16 @@ case $found in
 esac
 grep --quiet --text "$held" "$work/first.said" || fail "the first start-up test did not hold"
 say "The power was cut, with the engine on air"
+# What the machine's two cards were given to play, as the machine itself wrote it down:
+# the box's own word for where its sound goes is not taken for it.
+heard=$(sounded "$work/first-card.wav")
+printf 'the sound card on USB was given %s bytes that are not silence, the machine'"'"'s own sound %s\n' \
+  "$heard" "$(sounded "$work/first-own.wav")"
+[ "$heard" -gt 100000 ] || fail "nothing was played out of the sound card on USB"
+[ "$(sounded "$work/first-own.wav")" = 0 ] || fail "the box played out of the machine's own sound"
 
-say "The second start, from the disk as the power cut left it, with the stick left in"
-start second "$disk" again stick
+say "The second start, from the disk as the power cut left it, with the stick left in and without the sound card"
+start second "$disk" again stick own
 found=0
 until_said 'the system hangs now' || found=$?
 case $found in
@@ -260,6 +302,9 @@ grep --quiet --text '== after a hang' "$work/second.said" ||
 [ "$(grep --count --text 'Tinbox: this machine starts from its own disk' "$work/second.said")" = 2 ] ||
   fail "after the hang the machine did not start past the stick again"
 [ "$found" = 0 ] || fail "the system did not switch itself off in order after the test"
+# Twice the engine was on air in a machine without a sound card on USB.
+[ "$(sounded "$work/second-own.wav")" = 0 ] ||
+  fail "without a sound card on USB, the box played out of the machine's own sound"
 
 say "A start from a disk whose system partition holds nothing"
 empty="$work/empty.raw"
