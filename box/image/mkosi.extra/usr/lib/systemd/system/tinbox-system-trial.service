@@ -22,9 +22,9 @@ FailureAction=reboot-force
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/tinbox/system-trial
-# The script gives a system three minutes. One that hangs here is ended as one that did
-# not work.
-TimeoutStartSec=5min
+# The script gives a system three minutes, and a station's box ten to reach its cloud. One
+# that hangs here is ended as one that did not work.
+TimeoutStartSec=12min
 
 # It asks systemd how long the services have run, asks RAUC to mark the system good and
 # writes into grubenv on the firmware's partition: nothing else of the system is its to

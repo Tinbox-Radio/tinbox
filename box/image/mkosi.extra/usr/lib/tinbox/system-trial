@@ -9,6 +9,12 @@
 # could not be given a next one is not kept either). Then RAUC marks it good, it is taken
 # off trial, and it is the box's system.
 #
+# On a station's box (one that has enrolled) the agent must also have reached the cloud from
+# the new system: a box that kept a system from which it cannot reach its cloud would never
+# be given another. The agent writes down the start of the machine in which the cloud first
+# answered (/var/lib/tinbox/systems/reached, its boot id). For that the system has ten
+# minutes: the network, the address, signing in.
+#
 # A service of those that systemd has started again ten times by then does not work,
 # however long it is given (the engine is started again a fifth of a second after it
 # ends): the system is given up at once, and the box is back on the air sooner.
@@ -31,7 +37,11 @@ log=${TINBOX_KERNEL_LOG:-/dev/kmsg}
 needed="tinbox-sound.service tinbox-sound-session.service tinbox-engine.service"
 runs=60
 limit=180
+cloud_limit=600
 most_restarts=10
+# Who the box is (the agent's), and the start in which its agent last heard the cloud.
+enrolled=$root/var/lib/tinbox/agent/identity.json
+reached=$root/var/lib/tinbox/systems/reached
 
 # On the box's screen and its serial port, like what a start that cannot go on says
 # (start-again).
@@ -73,6 +83,14 @@ works() {
         has_run "$service" || return 1
     done
 }
+# A machine that is nobody's box has no cloud to reach.
+station_s_box() { [ -e "$enrolled" ]; }
+reached_the_cloud() {
+    station_s_box || return 0
+    read -r heard <"$reached" 2>/dev/null || return 1
+    read -r boot <"$root/proc/sys/kernel/random/boot_id" || return 1
+    [ -n "$heard" ] && [ "$heard" = "$boot" ]
+}
 # The first of the services that systemd has started again $most_restarts times, in
 # $broken; a count systemd does not give counts as none.
 broken=""
@@ -105,19 +123,33 @@ keep() {
 [ "$(told tinbox.trial)" = this ] || exit 0
 this=$(told rauc.slot)
 
-say "system $this is on trial: it is kept once the sound server and the player have run for a minute."
+if station_s_box; then
+    say "system $this is on trial: it is kept once the sound server and the player have run for a minute and the box has reached its cloud from it."
+else
+    say "system $this is on trial: it is kept once the sound server and the player have run for a minute."
+fi
 began=$(seconds)
 while :; do
-    if works && keep; then
-        say "system $this is kept: it is the box's system from now on."
-        exit 0
+    # Only the cloud is waited for past three minutes, and only while the system works.
+    for_the_cloud=no
+    if works; then
+        if ! reached_the_cloud; then
+            for_the_cloud=yes
+        elif keep; then
+            say "system $this is kept: it is the box's system from now on."
+            exit 0
+        fi
     fi
     if breaks_down; then
         say "system $this does not work: $broken was started again $most_restarts times. The machine starts again, with the system it had."
         exit 1
     fi
-    if [ $(($(seconds) - began)) -ge "$limit" ]; then
+    if [ $(($(seconds) - began)) -ge "$limit" ] && [ "$for_the_cloud" = no ]; then
         say "system $this did not show in three minutes that it works. The machine starts again, with the system it had."
+        exit 1
+    fi
+    if [ $(($(seconds) - began)) -ge "$cloud_limit" ]; then
+        say "system $this did not reach the box's cloud in ten minutes: from it the box would never get another system. The machine starts again, with the system it had."
         exit 1
     fi
     sleep 5

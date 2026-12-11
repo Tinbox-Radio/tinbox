@@ -16,6 +16,11 @@
 //! with `tried` still naming the other one. The agent then writes that bundle down under its
 //! own `refused/` and never asks for it again, as it does for a bundle RAUC refused: a box that
 //! went back is not sent round in circles.
+//!
+//! Each start of the machine in which the cloud answered is written down (`reached`: the boot
+//! id). A new system on trial is kept only once its agent has reached the cloud from it, on a
+//! machine that is a station's box: a box that took a system from which it can no longer reach
+//! its cloud would never get another.
 
 use std::{
     fs::{self, File},
@@ -35,6 +40,9 @@ pub const TRIED: &str = "/var/lib/tinbox/system/tried";
 pub const REFUSED: &str = "refused";
 /// The bundles, as the media folder holds audio.
 pub const BUNDLES: &str = "bundles";
+/// The boot id of the start of the machine in which the agent last heard the cloud answer.
+/// A new system on trial is kept only once this names its start (`system-trial`).
+pub const REACHED: &str = "reached";
 
 /// The box's folder of new systems, and the system it runs.
 #[derive(Debug, Clone)]
@@ -46,6 +54,8 @@ pub struct NewSystems {
     running: Option<SystemVersion>,
     /// This start of the machine (`/proc/sys/kernel/random/boot_id`).
     boot: String,
+    /// Whether `reached` was written in this start.
+    told_reached: bool,
 }
 
 /// What a line of `install` or `trying` says.
@@ -73,6 +83,7 @@ impl NewSystems {
             tried: tried.into(),
             running,
             boot: boot.into(),
+            told_reached: false,
         }
     }
 
@@ -117,6 +128,16 @@ impl NewSystems {
             &self.folder.join(REQUEST),
             &format!("{} {}", offer.file.sha256.as_str(), offer.version.as_str()),
         )
+    }
+
+    /// The cloud answered in this start of the machine: it has the system the box runs,
+    /// which the agent tells it as it signs in. Written once.
+    pub fn reached(&mut self) -> io::Result<()> {
+        if !self.told_reached {
+            write_line(&self.folder.join(REACHED), &self.boot)?;
+            self.told_reached = true;
+        }
+        Ok(())
     }
 
     /// Looks at what root's unit tried last. When RAUC refused it, or the box runs another
@@ -327,6 +348,18 @@ mod tests {
         assert!(systems.asked());
         assert_eq!(systems.look_back().unwrap(), None);
         assert!(!systems.is_refused(&sha('b')));
+    }
+
+    #[test]
+    fn the_start_in_which_the_cloud_answered_is_written_down() {
+        let scratch = Scratch::new("agent-systems-8").unwrap();
+        systems(&scratch, Some("20261201.aaaaaaa"))
+            .reached()
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(scratch.join("systems").join(REACHED)).unwrap(),
+            format!("{BOOT}\n")
+        );
     }
 
     #[test]

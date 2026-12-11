@@ -592,7 +592,10 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     (`usr/lib/tinbox/system-trial`): within three minutes the sound server, its session and
     the engine must each have run for a minute without being started again, and one of them
     that systemd has started again ten times (`NRestarts`, `most_restarts`) gives the
-    system up at once. Then RAUC
+    system up at once. On a station's box (`agent/identity.json`) the agent must also have
+    reached the cloud from it (`systems/reached` names this start's boot id), within ten
+    minutes (`cloud_limit`; the unit's `TimeoutStartSec=12min`): a box that kept a system
+    from which it cannot reach its cloud would never get another. Then RAUC
     marks the system good, the script reads back that it did, and only then takes `TRIAL`
     away. Otherwise the service fails, and its failure starts the machine again
     (`FailureAction=reboot-force`): the failing system writes nothing.
@@ -700,8 +703,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), a real card's level and real-time
-  priority tried on it, a new system that must also have reached the cloud before it is kept,
-  the moment of a new system put off by a programme on air (today it is the cloud's
+  priority tried on it, the moment of a new system put off by a programme on air (today it is the cloud's
   `installAt` alone: by default 04:00 a week after the release, or at once when someone
   presses "Update now"), the root's
   certificate in the repository (until Stijn commits `image/keyring.pem`, a box from

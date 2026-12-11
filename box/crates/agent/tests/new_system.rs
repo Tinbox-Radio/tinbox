@@ -347,6 +347,84 @@ fn a_service_that_is_started_again_begins_its_minute_again() {
     assert_eq!(machine.kept().get("TRIAL"), None);
 }
 
+/// The start of the machine the trial runs in, as the kernel names it.
+const BOOT: &str = "6c1d7c1e-0000-4000-8000-000000000002";
+
+/// A machine that is a station's box: it has enrolled, and the trial runs in the start `BOOT`.
+fn station_s_box(name: &str) -> Machine {
+    let machine = Machine::new(name, "rauc.slot=B tinbox.trial=this", 40);
+    machine.remembers(B_STARTED);
+    machine.everything_runs_since(25);
+    machine.lay("var/lib/tinbox/agent/identity.json", "{}\n");
+    machine.lay("proc/sys/kernel/random/boot_id", &format!("{BOOT}\n"));
+    machine
+}
+
+#[test]
+fn a_station_s_box_keeps_a_new_system_once_it_has_reached_its_cloud_from_it() {
+    // The agent reached the cloud in an earlier start only (the system the box had)...
+    let machine = station_s_box("cloud-later");
+    machine.lay(
+        "var/lib/tinbox/systems/reached",
+        "6c1d7c1e-0000-4000-8000-000000000001\n",
+    );
+    // ... and from this one five minutes in: the 55th wait is over then.
+    let reached = machine.root().join("var/lib/tinbox/systems/reached");
+    program(
+        &machine.scratch.join("on-sleep"),
+        &format!(
+            "[ \"$1\" != 55 ] || printf '%s\\n' {BOOT} > {}",
+            reached.display()
+        ),
+    );
+    let output = machine
+        .command(TRIAL)
+        .env("TEST_SLOT", "B")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    // Past the three minutes the services were given: those had run.
+    assert_eq!(machine.waited(), 275);
+    assert_eq!(machine.told("rauc"), ["status mark-good"]);
+    assert_eq!(machine.kept().get("TRIAL"), None);
+    assert_eq!(
+        machine.screen(),
+        [
+            "<2>tinbox: system B is on trial: it is kept once the sound server and the player have run for a minute and the box has reached its cloud from it.",
+            "<2>tinbox: system B is kept: it is the box's system from now on.",
+        ]
+    );
+}
+
+#[test]
+fn a_station_s_box_that_cannot_reach_its_cloud_from_a_new_system_gives_it_up() {
+    let machine = station_s_box("cloud-never");
+    let output = machine
+        .command(TRIAL)
+        .env("TEST_SLOT", "B")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    // Ten minutes, and no longer.
+    assert_eq!(machine.waited(), 600);
+    assert!(machine.told("rauc").is_empty());
+    assert_eq!(machine.kept().get("TRIAL").map(String::as_str), Some("B"));
+    assert_eq!(
+        machine.screen().last().unwrap(),
+        "<2>tinbox: system B did not reach the box's cloud in ten minutes: from it the box would never get another system. The machine starts again, with the system it had."
+    );
+    // Its services that do not run are still given up at three minutes.
+    let machine = station_s_box("cloud-and-engine");
+    machine.service("tinbox-engine.service", "failed", 25);
+    let output = machine
+        .command(TRIAL)
+        .env("TEST_SLOT", "B")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(machine.waited(), 180);
+}
+
 #[test]
 fn a_new_system_that_does_not_work_ends_as_a_failure_and_writes_nothing() {
     for (name, broken) in [
@@ -1142,9 +1220,13 @@ fn a_trial_is_judged_only_at_a_start_grub_names_and_only_a_trial_starts_the_mach
     assert!(
         script.contains("runs=60\n")
             && script.contains("limit=180\n")
+            && script.contains("cloud_limit=600\n")
             && script.contains("most_restarts=10\n")
     );
-    assert_eq!(one(&settings(&trial, "Service"), "TimeoutStartSec"), "5min");
+    assert_eq!(
+        one(&settings(&trial, "Service"), "TimeoutStartSec"),
+        "12min"
+    );
 
     // Going back starts nothing again, whatever happens to it: it runs in the system
     // that works.
