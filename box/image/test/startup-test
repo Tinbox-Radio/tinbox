@@ -87,6 +87,8 @@ wrote_down_last() { cat /var/lib/tinbox/journal/* 2>/dev/null | tail -n 1 | grep
 # one is asked of the kernel, which lists every card it found with the driver that took it.
 card_on_usb() { grep -q 'USB-Audio' /proc/asound/cards 2>/dev/null; }
 no_card_on_usb() { ! card_on_usb; }
+# cards_on_usb <n>: the kernel has exactly that many sound cards on USB.
+cards_on_usb() { [ "$(grep -c 'USB-Audio' /proc/asound/cards 2>/dev/null)" = "$1" ]; }
 own_sound() { grep -q -e 'HDA-Intel' -e 'ICH' /proc/asound/cards 2>/dev/null; }
 # The cards the sound server has, by the names its session gave them.
 cards() {
@@ -134,6 +136,13 @@ into="the sink for when there is no sound card"
 plays_into() {
     sound pw-link --links 2>/dev/null | sed -n "s/^\(${sink}[^:]*\):playback_FL\$/\1/p" | head -n 1
 }
+# sinks_on_usb <n>: the sound server has that many sound cards on USB to play out of,
+# and says their whole names, a name a line.
+sinks_on_usb() {
+    found=$(sound pw-cli ls Node 2>/dev/null | sed -n 's/^.*node\.name = "\(alsa_output\.usb-[^"]*\)".*$/\1/p')
+    [ "$(printf '%s\n' "$found" | grep -c .)" = "$1" ] && printf '%s\n' "$found"
+}
+plays_into_is() { [ "$(plays_into)" = "$1" ]; }
 # The engine's two channels are connected to it.
 linked() {
     [ "$(sound pw-link --links 2>/dev/null | grep -c 'pw-cat:output_F[LR]$')" -ge 2 ] &&
@@ -645,6 +654,14 @@ arrives() {
         bad "$1 (only $heard bytes of two seconds are not silence)"
     fi
 }
+# silent_at <sink> <words>: two seconds of what that sink is given are silence.
+silent_at() {
+    # shellcheck disable=SC2086  # $raw is one word or none
+    heard=$(sound timeout 2 pw-cat --record $raw --target "$1" \
+        --properties '{ stream.capture.sink = true }' \
+        --format=s16 --rate=48000 --channels=2 - 2>/dev/null | tr -d '\000' | wc -c)
+    if [ "$heard" = 0 ]; then ok "$2"; else bad "$2 ($heard bytes of two seconds are not silence)"; fi
+}
 arrives "the tone arrives at $into"
 held "the sound server never refused the engine's sound" [ "$(times_said 'the output refuses audio')" = 0 ]
 held "nothing has been started a second time" runs_after 0
@@ -666,6 +683,39 @@ if card_on_usb; then
     held "with its card back the engine plays out of it again" within 30 linked
     arrives "the tone arrives at the card again"
     held "and the agent counts one again" agent_counts 1
+
+    printf '== a second sound card plugged in, with the engine on air\n'
+    # A box stays on the card it plays out of. A second card takes over only when the first
+    # is pulled out, and then stays on, also when the first comes back. Whoever tries this
+    # machine plugs a second card in at the next line, if they have one (try.sh always does).
+    first=$(plays_into)
+    last_word '== a second sound card is plugged in now'
+    if within 60 cards_on_usb 2; then
+        ok "a second card was plugged in (by whoever tries this machine, at the line above)"
+        held "the sound server has both" within 20 sinks_on_usb 2
+        second=$(sinks_on_usb 2 | grep -v -x -F -- "$first")
+        sleep 3
+        held "the box stays on the card it plays out of" [ "$(plays_into)" = "$first" ]
+        arrives "the tone arrives at the first card"
+        silent_at "$second" "nothing arrives at the second card"
+        held "the agent counts two sound cards" agent_counts 2
+        last_word '== the first sound card is taken out now'
+        held "the first card was taken out (at the line above)" within 60 cards_on_usb 1
+        held "the second card takes over" within 30 plays_into_is "$second"
+        arrives "the tone arrives at the second card"
+        last_word '== the first sound card is put back now'
+        held "the first card was put back (at the line above)" within 60 cards_on_usb 2
+        held "the sound server has both again" within 20 sinks_on_usb 2
+        sleep 3
+        held "the box stays on the second card, the one it plays out of now" [ "$(plays_into)" = "$second" ]
+        arrives "the tone arrives at the second card still"
+        last_word '== the second sound card is taken out now'
+        held "the second card was taken out (at the line above)" within 60 cards_on_usb 1
+        held "the first card takes over again" within 30 linked
+        arrives "the tone arrives at the first card again"
+    else
+        printf 'no second sound card was plugged in: a box with two cards is not tried\n'
+    fi
     held "the sound server never refused the engine's sound" [ "$(times_said 'the output refuses audio')" = 0 ]
     held "nothing was started again for any of it" runs_after 0
 fi

@@ -55,6 +55,10 @@ plays without one, keeps its clock right, and never waits for a person.
   again, and nothing is started again for it. The agent tells the cloud how many sound cards
   on USB the box has, within a minute or so of a change: a box that had one and has none is
   an alert in Tinbox.
+- With two sound cards on USB it stays on the one it plays out of: a second card plugged in
+  is not played out of, and takes over only when the first is pulled out or dies. It then stays
+  on the second, also when the first comes back. Each start of the sound server chooses afresh
+  (`usr/share/wireplumber/scripts/tinbox/keep-the-card.lua`).
 - The machine's own watchdog (a timer in its hardware) starts the machine again when the whole
   system gave no sign of life for half a minute. A program that hangs is its own service's
   business and is back long before that.
@@ -124,6 +128,7 @@ is. Nobody has a password to answer it with.
 | `usr/lib/tmpfiles.d/tinbox.conf`                                                    | The player's folders under `/var/lib/tinbox`, the sound server's socket  |
 | `usr/share/pipewire/pipewire.conf.d/50-tinbox.conf`                                 | 48 kHz only, and a silent sink for when no sound card is there           |
 | `usr/share/wireplumber/wireplumber.conf.d/50-tinbox.conf`                           | The session without a desktop, nothing remembered, cards on USB only     |
+| `usr/share/wireplumber/scripts/tinbox/keep-the-card.lua`                            | The session stays on the card it plays out of                            |
 | `usr/bin/tinbox-enrol`                                                              | A person's one step at the box: makes it a station's box                 |
 | `usr/lib/repart.d/*.conf`                                                           | The disk's four partitions                                               |
 | `usr/lib/tinbox/esp/EFI/BOOT/grub.cfg`                                              | GRUB's choice between the two systems (the first partition's content)    |
@@ -355,7 +360,9 @@ nothing on air. The machine of the first start has a sound card on USB and sound
 each writes what it is given to play to a file: the tone must arrive at the card on USB, the
 card is pulled out and put back with the engine on air, and nothing at all may have been played
 out of the machine's own sound. The agent, asked from inside its own service, must count one
-card, none and one again. After the
+card, none and one again. Then a second card of the same kind is plugged in: the box must stay
+on the first, take the second when the first is pulled out, and stay on the second when the
+first is put back; the second card's file must have the tone. After the
 first start the power is cut with everything running; the second start, without the card, must
 find the box's name, its log and what went on air as they were, and plays to nobody. The stick is back in for that start and first in
 line, as somebody may leave it: the box must start from its own disk all the same. Then the

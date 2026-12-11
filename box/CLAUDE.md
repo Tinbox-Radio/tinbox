@@ -339,7 +339,12 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     machine's own sound (seen in the trial's machine). The engine names no card (`pw-cat`
     without `--target`): the session connects it to the card, to `tinbox-nowhere` when the
     card is gone, and to the card again when it is back, and nothing is started again for
-    any of it. Which of two cards on USB is played out of is not decided yet.
+    any of it. Of two cards on USB the box stays on the one it plays out of (Stijn's choice,
+    11 Dec 2026): `scripts/tinbox/keep-the-card.lua`, a script of the session's, writes the
+    card WirePlumber chose (`default.audio.sink`) down as the chosen one
+    (`default.configured.audio.sink`), which WirePlumber keeps to while it is there; never
+    `tinbox-nowhere`. Without it a second card with a higher priority took the sound at once
+    (seen with stand-in sinks). Nothing is kept across a start of the session.
 - `tinbox-engine.service` waits for nothing but its disk: no network, no agent, no clock that
   is set. It plays into the sound server through `pw-cat` and wants the server without needing
   it: an output that refuses audio is the engine's own to try again, and it keeps time
@@ -668,7 +673,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   not built for one Tinbox has its dots on another key on a keyboard that is not a US one),
   WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
-  stays off), a choice between two sound cards on USB, a real card's level and real-time
+  stays off), a real card's level and real-time
   priority tried on it, the cloud's side of a new system (releases, the agent fetching one
   and asking RAUC at a moment that costs no programme, the system's build told to the
   cloud, a new system that must also have reached the cloud before it is kept), the root's
