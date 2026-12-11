@@ -80,6 +80,7 @@ export const ADVERTISERS = "/o/$org/s/$station/ads/advertisers";
 export const ADVERTISER = "/o/$org/s/$station/ads/advertisers/$advertiserId";
 export const NEW_ADVERTISER = "/o/$org/s/$station/ads/advertisers/new";
 export const SETUP = "/o/$org/s/$station/ads/setup";
+export const SOURCES = "/o/$org/s/$station/ads/sources";
 export const REPORTS = "/o/$org/s/$station/ads/reports";
 export const PROOF = "/o/$org/s/$station/ads/reports/proof";
 /** Who holds this in the organisation sees whose spots these are, and what is booked for whom. */
@@ -133,6 +134,11 @@ export function AdsPages({ station }: { station: Station }) {
       <Tab asChild>
         <Link to={SETUP} params={params}>
           Break setup
+        </Link>
+      </Tab>
+      <Tab asChild>
+        <Link to={SOURCES} params={params}>
+          Sources
         </Link>
       </Tab>
       <Tab asChild>

@@ -504,6 +504,30 @@
   day plays, one put away that the week still has, a tune that will not play, and, for who
   sees the book, campaigns that ask for a type Tinbox does not plan. Who fills what
   (`sourceRows`): Tinbox's planner first, then the station's ad sources by name.
+- A station's ad sources (`src/routes/ads-sources.tsx`, `.../ads/sources`, the Ads tab
+  "Sources"), for anyone who sees the station: every other planner whose file of the day fills
+  some of its break types (`adSourcesQuery`), with the break types it fills, which of the
+  station's breaks each of its own break names stands for (`mappingRows`: "Network, the second
+  of the hour"), and today and the six days after it (`sourceDaysQuery`, asked again every
+  minute; `dayRows`): waited for (its breaks keep what they usually take), in, or in with things
+  to look at, each said in a sentence (`problemWords` of `src/lib/ad-source-words.ts`: a line
+  out of the layout, a break the source does not name, a break no clock has, two breaks on
+  one, a code no spot of the library has, more than a break type allows; a kind this page
+  does not know is still something to look at). Whose an unknown spot is comes only to who
+  holds `ads.view`: the API leaves it out for everybody else. Who holds `ads.plan` sends a
+  day's file in as it is (`sendSourceDay`, a `FileField` and the day, the first day still
+  waited for to start with), and the answer says what it held and how many hours it changed
+  (`receivedWords`). Who holds `programming.edit` adds a source, changes one and removes one
+  after being asked (`removeWords`: its break types go back to Tinbox's planner); one form or
+  question is open at a time (`Open`). The form is text until it is checked (`TypedSource`,
+  `sourceProblems`): a name and a row per break of the file (its name there, a break type and
+  which of the hour, from 1), where a name listed twice and two names for one break are said
+  at the row. The break types offered are those Tinbox plans and the source's own, never
+  another source's or one put away unless the form has it (`typeChoices`), and a new row
+  takes the type of the row above it. The source is sent whole (`sourceBodyOf`); a form that
+  says what the source says sends nothing, and one that names other breaks says that the days
+  to come wait for the source's files again (`SOURCE_SAVING`). A name another source has is
+  the API's to say, at the name.
 - Making and changing a break type (`src/routes/break-type-form.tsx`,
   `src/lib/break-type-form-words.ts`), on the Break setup page for who holds
   `programming.edit` at the station; nobody else is shown a button. "New break type" and a
@@ -883,6 +907,8 @@
   `/api/orgs/:orgId/ads` (`routes/ads.ts`, `services/ads.ts`); a station's breaks, placements and
   ad sources under `.../stations/:stationId/ads` (`routes/station-ads.ts`): `breaks`, `plan`,
   `placements`, `sources`, and `sources/:id/days/:day` for a planner's daily file (the raw bytes).
+  A day's `problems` name the client of a spot the library does not know only for who holds
+  `ads.view` (`withoutClients` of `services/ad-sources.ts`).
   Seeing clients needs `ads.view`, saving them `ads.edit` plus `ads.plan` at every station a
   campaign plays on; ad sources need `programming.edit`. A spot (`PUT spots/:itemId`) is a
   library item of kind spot or promo; one that a campaign names stays its advertiser's

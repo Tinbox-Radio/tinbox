@@ -798,6 +798,14 @@ describe("ads in a station's breaks", () => {
       expect((await breakOf(second, day(4), 8, secondTop)).waiting).toBe(true);
       const days = await at(second, sales).get(`/ads/sources/${source}/days?from=${day(0)}`);
       expect(ok(z.array(z.object({ day: z.string() })), days)).toEqual([{ day: day(3) }]);
+      // Who may not see the clients reads the day too, without whose the unknown spot is.
+      const looker = await api.newMember(org, "looker@dune.test", [{ stationId: second, role: "viewer" }]);
+      const looked = await at(second, looker).get(`/ads/sources/${source}/days?from=${day(0)}`);
+      expect(ok(z.array(z.object({ problems: z.unknown() })), looked)[0]?.problems).toEqual([
+        { kind: "unknown_spot", hour: 9, minute: 42, code: "CP99999999", title: "Not in the library" },
+        { kind: "unmapped_break", hour: 10, minute: 55, key: "55", spots: 1 },
+      ]);
+      expect(ok(z.array(z.object({ problems: z.unknown() })), days)[0]?.problems).toEqual(received.problems);
     });
 
     test("the same file again changes nothing", async () => {

@@ -63,6 +63,16 @@ import {
   saveWeek,
 } from "./programme.ts";
 import { readPlayoutSettings, savePlayoutSettings } from "./playout.ts";
+import { makeAdSource, readAdSources, readSourceDays, saveAdSource, sendSourceDay } from "./ad-sources.ts";
+import {
+  dayRows,
+  mappingRows,
+  problemWords,
+  receivedWords,
+  sourceBodyOf,
+  typedSourceOf,
+  withBreak,
+} from "../lib/ad-source-words.ts";
 import {
   emergencyChoices,
   isPlayoutChanged,
@@ -4170,6 +4180,67 @@ describe("the web app and the API", () => {
 
     // The second station keeps it put away: no clock has it, and nothing of it plays.
     await changeBreakType(...at, made.id, { archived: true });
+  });
+
+  test("an ad source's file of the day sent in, read by anyone at the station without whose an unknown spot is", async () => {
+    const [dune] = scene.stations;
+    if (!dune) throw new Error("the scene has a station");
+    const owner = browser(app, scene.owner).api;
+    const viewer = browser(app).api;
+    await signIn(viewer, { email: scene.viewer.email, password: viewerPassword });
+    const types = (await readProgramme(owner, scene.orgId, dune.id)).breakTypes;
+
+    // The network's planner, since the break setup: its break "15" is the first Network break of an hour.
+    const [source, ...others] = await readAdSources(viewer, scene.orgId, dune.id);
+    if (!source) throw new Error("the station has an ad source");
+    expect(others).toEqual([]);
+    expect(mappingRows(source, types)).toEqual([{ key: "15", stands: "Network, the first of the hour" }]);
+    const today = todayAt(app.now(), dune.timezone);
+    const tomorrow = dayFrom(today, 1);
+    expect(await readSourceDays(viewer, scene.orgId, dune.id, source.id, today, 7)).toEqual([]);
+
+    // A file for tomorrow, sent as the planner wrote it: no clock has the break, and nobody has the code.
+    const line = `${tomorrow.replaceAll("-", "")}0815 ${"XX00000001".padEnd(20)} ${"Made up".padEnd(40)} ${"Somebody".padEnd(25)}`;
+    const file = new Blob([`${line}\r\n`]);
+    const received = await sendSourceDay(owner, scene.orgId, dune.id, source.id, tomorrow, file, "tomorrow.asc");
+    expect(received).toMatchObject({ day: tomorrow, fileName: "tomorrow.asc", breaks: 1, spots: 1, hoursChanged: 0 });
+    expect(receivedWords(received)).toContain("1 break, 1 spot. No hour changed");
+    // A file for another day than it says is refused, in the API's words.
+    const refused = await failure(sendSourceDay(owner, scene.orgId, dune.id, source.id, today, file, "a.asc"));
+    expect(refused.status).toBe(400);
+
+    // The owner sees whose the spot is; the viewer reads the day without it.
+    const seen = await readSourceDays(owner, scene.orgId, dune.id, source.id, today, 7);
+    const looked = await readSourceDays(viewer, scene.orgId, dune.id, source.id, today, 7);
+    expect(seen.map((one) => one.problems.map((problem) => problemWords(problem, types)))).toEqual([
+      ["08:15: the clock of that hour has no Network, the first of the hour, so its spot has nowhere to play."],
+    ]);
+    expect(dayRows(today, looked).map((row) => row.came?.spots ?? null)).toEqual([
+      null,
+      1,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(
+      (await failure(sendSourceDay(viewer, scene.orgId, dune.id, source.id, tomorrow, file, "a.asc"))).status,
+    ).toBe(403);
+
+    // The form says the source back as it is; a second source by its name is refused, a change by who only looks too.
+    const body = sourceBodyOf(typedSourceOf(source));
+    if (body === null) throw new Error("the form can be read");
+    expect(await saveAdSource(owner, scene.orgId, dune.id, source.id, body)).toEqual(source);
+    const twice = await failure(
+      makeAdSource(owner, scene.orgId, dune.id, { ...body, name: "NETWORK ads", breaks: [] }),
+    );
+    expect(twice.status).toBe(409);
+    expect((await failure(saveAdSource(viewer, scene.orgId, dune.id, source.id, body))).status).toBe(403);
+    // A break that is not filled yet, named twice, is the form's to refuse before anything is sent.
+    expect(sourceBodyOf(withBreak(typedSourceOf(source), "x"))).toBeNull();
+    // The same body again kept the day that came in: nothing about the breaks changed.
+    expect(await readSourceDays(owner, scene.orgId, dune.id, source.id, today, 7)).toEqual(seen);
   });
 
   test("a feed made, changed, put away and brought back by who programmes the station; its password never comes back", async () => {

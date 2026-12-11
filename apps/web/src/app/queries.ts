@@ -20,6 +20,7 @@ import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readInvitations, readMembers } from "../api/people.ts";
 import { readTrail, type TrailAsk } from "../api/trail.ts";
+import { readAdSources, readSourceDays } from "../api/ad-sources.ts";
 import { readPlayoutSettings } from "../api/playout.ts";
 import { readPool, readProgramme } from "../api/programme.ts";
 import { readScheduleDay } from "../api/schedule.ts";
@@ -149,6 +150,28 @@ export const monitoringQuery = (api: Api, orgId: string, stationId: string) =>
     queryKey: [...stationKey(orgId, stationId), "monitoring"] as const,
     queryFn: ({ signal }) => readMonitoring(api, orgId, stationId, { signal }),
     refetchInterval: LIVE_EVERY_MS,
+  });
+
+/** The station's ad sources: other planners whose file of the day fills some of its break types. */
+export const adSourcesQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "ad-sources"] as const,
+    queryFn: ({ signal }) => readAdSources(api, orgId, stationId, { signal }),
+  });
+
+/** The days from `from` on whose file came in from a source; asked again every minute, as a planner's file may come any time. */
+export const sourceDaysQuery = (
+  api: Api,
+  orgId: string,
+  stationId: string,
+  sourceId: string,
+  from: string,
+  days: number,
+) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "ad-sources", sourceId, "days", from, days] as const,
+    queryFn: ({ signal }) => readSourceDays(api, orgId, stationId, sourceId, from, days, { signal }),
+    refetchInterval: 60 * SECOND,
   });
 
 /** How the station's boxes play: its loudness, its ceiling and where its emergency list comes from. */
