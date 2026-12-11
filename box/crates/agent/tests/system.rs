@@ -777,7 +777,7 @@ impl Enrol {
 }
 
 const CLOUD: &str = "https://tinbox.example";
-const CODE: &str = "K7QW-M2XD-P9RT";
+const CODE: &str = "BKDFG HJXLN PRSTV";
 
 #[test]
 fn enrolling_hands_the_code_to_the_agent_on_its_input_and_starts_the_agent() {

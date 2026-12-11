@@ -352,9 +352,19 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
     says as not there; it makes nothing up.
   - It takes three things, each typed and ended with Enter. On a machine that is nobody's box,
     anything starts `tinbox-enrol`, with the address from `/usr/lib/tinbox/cloud` when the
-    disk was built for one Tinbox and asked for when not. On a box, `replace` starts
-    `tinbox-enrol --replace`. `restart` asks systemd to start the machine again. Anything
-    else is nothing.
+    disk was built for one Tinbox and asked for when not (`https://` may be left out). On a
+    box, `enrol` starts `tinbox-enrol --replace`. `reboot` asks systemd to start the machine
+    again. Anything else is nothing.
+  - The box reads every keyboard as a US one and cannot know which is plugged in (Radio
+    Beach's is Belgian). So everything a person is asked to type is spelled with the twenty
+    letters a QWERTY, an AZERTY and a QWERTZ keyboard have in the same place (b c d e f g h i
+    j k l n o p r s t u v x): the screen's words, the installer's (`tinbox`, `off`), and the
+    enrolment code, which the cloud makes of sixteen of them (`apps/api/src/box-auth.ts`:
+    no vowels, no digits, fifteen letters shown in three groups; whatever is typed between
+    the letters is passed over). Words count in small letters and in capitals. A new word
+    for a person at a box is spelled with those letters; `screen.rs` holds the screen's
+    words to that. Only an address is not: its signs are on other keys elsewhere, and the
+    screen says so where it asks for one.
   - What it asks and what goes wrong is on the screen whichever way a program says it
     (`StandardError=tty`): `tinbox-enrol` asks for the code on standard error, and the agent
     says there why a code was not taken.
@@ -543,8 +553,8 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   they get, whatever the manual page of 1.4 says; PipeWire 1.0 and older took them as they were
   and do not know `--raw`. The start-up test finds a wrong command out: the sound server
   refuses the engine, and nothing arrives at the sink.
-- Not there yet: a keyboard other than a US one at the box's own screen (the web app's code
-  and an address come out wrong on a Belgian one; the installer's three words do not),
+- Not there yet: keyboards as they are laid out (an address typed at a box whose disk was
+  not built for one Tinbox has its dots on another key on a keyboard that is not a US one),
   WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), the sound card by name with HDMI off and real-time priority tried on

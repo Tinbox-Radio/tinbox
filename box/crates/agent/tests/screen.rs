@@ -36,7 +36,10 @@ const CONSOLE: &str = "/usr/lib/tinbox/console";
 const UNIT: &str = "/usr/lib/systemd/system/tinbox-console.service";
 const AGENT_UNIT: &str = "/usr/lib/systemd/system/tinbox-agent.service";
 const CLOUD: &str = "https://tinbox.example";
-const CODE: &str = "K7QW-M2XD-P9RT";
+const CODE: &str = "BKDFG HJXLN PRSTV";
+/// The letters that are in the same place on a QWERTY, an AZERTY and a QWERTZ keyboard.
+/// The box does not know which of them is plugged into it.
+const SAME_ON_EVERY_KEYBOARD: &str = "bcdefghijklnoprstuvx";
 const WHO: &str = "Rack (box_01), a box of station stn_01, at https://tinbox.example";
 
 /// A file that can be run and does `script` (for `sh`).
@@ -221,6 +224,27 @@ fn an_enrolment_that_did_not_work_says_so_and_the_machine_stays_what_it_was() {
     let screen = Screen::new("screen-no-address");
     let output = screen.run("\nftp://somewhere\n\n", "2");
     assert!(said(&output).contains("it must start with https://"));
+    assert_eq!(screen.words("enrol.words").unwrap(), ["ftp://somewhere"]);
+}
+
+#[test]
+fn an_address_may_be_typed_without_its_beginning() {
+    // A colon and a slash are on other keys on every keyboard: the less of an address
+    // has to be typed, the better. And the screen says how it reads the keyboard.
+    let screen = Screen::new("screen-short-address");
+    let output = screen.run(&format!("\n  tinbox.example \n{CODE}\n\n"), "0");
+    assert!(output.status.success(), "{}", said(&output));
+    let shown = said(&output);
+    assert!(shown.contains("https:// may be left out"), "{shown}");
+    assert!(shown.contains("reads the keyboard as a US one"), "{shown}");
+    assert_eq!(screen.words("enrol.words").unwrap(), [CLOUD]);
+    assert_eq!(screen.words("enrol.input").unwrap(), [CODE]);
+
+    // Nothing typed is no address, and nothing is tried with it.
+    let screen = Screen::new("screen-empty-address");
+    let output = screen.run("\n\n", "0");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(screen.words("enrol.words"), None);
 }
 
 #[test]
@@ -268,44 +292,96 @@ fn a_box_says_who_it_is_and_how_it_stands() {
 }
 
 #[test]
-fn a_box_becomes_another_only_when_replace_is_typed() {
-    let screen = Screen::new("screen-replace");
+fn a_box_becomes_another_only_when_the_word_enrol_is_typed() {
+    let screen = Screen::new("screen-enrol-again");
     screen.is_a_box();
     screen.lay("root/usr/lib/tinbox/cloud", &format!("{CLOUD}\n"));
-    // Enter alone, or anything else, changes nothing.
-    let output = screen.run("\nyes\nREPLACE\n", "0");
+    // Enter alone, or anything else, changes nothing. Nor do the words of before.
+    let output = screen.run("\nyes\nreplace\nenrol now\n", "0");
     assert!(output.status.success(), "{}", said(&output));
+    assert!(said(&output).contains("type enrol and press Enter"));
     assert_eq!(screen.words("enrol.words"), None);
 
-    let output = screen.run(&format!("replace\n{CODE}\n\n"), "0");
-    assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(screen.words("enrol.words").unwrap(), [CLOUD, "--replace"]);
-    assert_eq!(screen.words("enrol.input").unwrap(), [CODE]);
+    // The word in small letters, in capitals (a key that locks them is not seen in a
+    // rack), with spaces around it, and as it is also spelled.
+    for typed in ["enrol", "ENROL", "  Enrol ", "enroll"] {
+        let screen = Screen::new("screen-enrol-word");
+        screen.is_a_box();
+        screen.lay("root/usr/lib/tinbox/cloud", &format!("{CLOUD}\n"));
+        let output = screen.run(&format!("{typed}\n{CODE}\n\n"), "0");
+        assert!(output.status.success(), "{}", said(&output));
+        assert_eq!(
+            screen.words("enrol.words").unwrap(),
+            [CLOUD, "--replace"],
+            "{typed}"
+        );
+        assert_eq!(screen.words("enrol.input").unwrap(), [CODE]);
+    }
 }
 
 #[test]
-fn restart_starts_the_machine_again_in_order_and_nothing_else_typed_does() {
+fn reboot_starts_the_machine_again_in_order_and_nothing_else_typed_does() {
     for is_a_box in [false, true] {
         let screen = Screen::new(if is_a_box {
-            "screen-restart-box"
+            "screen-reboot-box"
         } else {
-            "screen-restart"
+            "screen-reboot"
         });
         screen.lay("root/usr/lib/tinbox/cloud", &format!("{CLOUD}\n"));
         if is_a_box {
             screen.is_a_box();
-            // Words that are near it, and the keys a PC is started again with, do nothing.
-            let output = screen.run("Restart\nrestart now\nreboot\n\n", "0");
+            // Words that are near it, and the word of before, do nothing.
+            let output = screen.run("restart\nreboot now\nboot\n\n", "0");
             assert!(output.status.success(), "{}", said(&output));
             assert_eq!(screen.words("systemctl.words"), None);
         }
-        let output = screen.run("restart\n", "0");
-        assert!(output.status.success(), "{}", said(&output));
-        assert!(said(&output).contains("The machine starts again now."));
-        // In order: systemd is asked, and every service is told to stop.
-        assert_eq!(screen.words("systemctl.words").unwrap(), ["reboot"]);
-        assert_eq!(screen.words("enrol.words"), None);
+        for typed in ["reboot", "REBOOT"] {
+            let _ = fs::remove_file(screen.scratch.join("systemctl.words"));
+            let output = screen.run(&format!("{typed}\n"), "0");
+            assert!(output.status.success(), "{}", said(&output));
+            assert!(said(&output).contains("The machine starts again now."));
+            // In order: systemd is asked, and every service is told to stop.
+            assert_eq!(screen.words("systemctl.words").unwrap(), ["reboot"]);
+            assert_eq!(screen.words("enrol.words"), None);
+        }
     }
+}
+
+#[test]
+fn every_word_the_screen_asks_for_is_typed_alike_on_every_keyboard() {
+    // An AZERTY keyboard has A, Q, Z, W and M elsewhere, a QWERTZ one Y and Z, and the box
+    // reads every keyboard as a US one. A word with one of those letters comes out as
+    // another word.
+    for is_a_box in [false, true] {
+        let screen = Screen::new(if is_a_box {
+            "screen-asked-box"
+        } else {
+            "screen-asked"
+        });
+        if is_a_box {
+            screen.is_a_box();
+        }
+        let shown = said(&screen.run("", "0"));
+        let asked: Vec<&str> = shown
+            .split("type ")
+            .skip(1)
+            .filter_map(|rest| rest.split_whitespace().next())
+            .collect();
+        assert!(asked.contains(&"reboot"), "{shown}");
+        assert_eq!(asked.contains(&"enrol"), is_a_box, "{shown}");
+        for word in asked {
+            assert!(
+                word.chars()
+                    .all(|letter| SAME_ON_EVERY_KEYBOARD.contains(letter)),
+                "{word} is not the same on every keyboard"
+            );
+        }
+    }
+    // The code's letters are the cloud's to choose (apps/api/src/box-auth.ts), from the same
+    // letters: the one these tests type is spelled as a code is.
+    assert!(CODE.chars().all(
+        |letter| letter == ' ' || SAME_ON_EVERY_KEYBOARD.contains(letter.to_ascii_lowercase())
+    ));
 }
 
 #[test]

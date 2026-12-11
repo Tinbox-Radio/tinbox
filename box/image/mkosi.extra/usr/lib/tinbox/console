@@ -6,12 +6,19 @@
 # runs. It looks again every few seconds. And it takes the two things a person does at a
 # box. On a machine that is nobody's box yet, Enter starts tinbox-enrol, which asks for
 # the code the web app shows; a machine that is a box already becomes another one (or
-# itself again, with a new code) when "replace" is typed. And "restart" starts the
-# machine again in order, which is kinder to it than pulling its plug. Nothing else that
-# is typed does anything.
+# itself again, with a new code) when "enrol" is typed. And "reboot" starts the machine
+# again in order, which is kinder to it than pulling its plug. Nothing else that is typed
+# does anything.
+#
+# The box reads whatever keyboard is plugged into it as a US one, and does not know which
+# it is. So what a person is asked to type is the same on every keyboard: Enter, and words
+# and codes spelled with letters that a QWERTY, an AZERTY and a QWERTZ keyboard have in
+# the same place (b c d e f g h i j k l n o p r s t u v x). A new word here is spelled
+# with those.
 #
 # Where the station's Tinbox is, is in /usr/lib/tinbox/cloud when the disk was built for
-# one (box/image/build.sh --cloud). Without that file the address is asked for.
+# one (box/image/build.sh --cloud). Without that file the address is asked for, and an
+# address has signs that are not on the same keys everywhere: the screen says so there.
 #
 # TINBOX_CONSOLE_ROOT stands in front of the files it reads and TINBOX_CONSOLE_EVERY is
 # the seconds between two looks: both are for its tests (box/crates/agent/tests/screen.rs).
@@ -111,8 +118,20 @@ show() {
 address() {
   url=$(built_for)
   if [ -z "$url" ]; then
-    printf 'Where is your Tinbox? Its address starts with https:// : ' >&2
-    IFS= read -r url || return 1
+    {
+      say "Where is your Tinbox? The web app says its address where it shows the code."
+      say "https:// may be left out. This screen reads the keyboard as a US one: on another"
+      say "keyboard a sign such as a dot may be on another key than the one that shows it."
+      printf 'Its address: '
+    } >&2
+    # Without the spaces around it.
+    read -r url || return 1
+    # The fewer signs a person has to find, the better: an address that names no other
+    # way to reach it is reached by https.
+    case $url in
+    "" | *://*) ;;
+    *) url="https://$url" ;;
+    esac
   fi
   printf '%s\n' "$url"
 }
@@ -134,7 +153,7 @@ enrol() {
 }
 
 # The machine is started again in order: what is on air ends as cut and is written down.
-restart() {
+start_again() {
   say "The machine starts again now."
   systemctl reboot
   # Stopping the system ends this screen too. Until then nothing more is asked.
@@ -145,26 +164,29 @@ while :; do
   show
   if is_a_box; then
     say "To make this machine another station's box, or this box again with a new code,"
-    say "type replace and press Enter. To start the machine again, type restart and press Enter."
+    say "type enrol and press Enter. To start the machine again, type reboot and press Enter."
   else
     say "To make it one: in Tinbox, open Settings, then Boxes, and add a box."
     say "The web app shows a code. Press Enter here when you have it."
-    say "To start the machine again, type restart and press Enter."
+    say "To start the machine again, type reboot and press Enter."
   fi
   printf '> '
   typed=""
   status=0
-  IFS= read -r -t "$every" typed || status=$?
+  # Without the spaces around it.
+  read -r -t "$every" typed || status=$?
   # Nobody typed in time: the box looks again.
   [ "$status" -le 128 ] || continue
   # Nobody can type at all (no keyboard to read from): there is nothing to show it to.
   [ "$status" -eq 0 ] || exit 0
   say
-  if [ "$typed" = restart ]; then
-    restart
+  # In small letters or in capitals: a key that locks capitals is not seen in a rack.
+  word=${typed,,}
+  if [ "$word" = reboot ]; then
+    start_again
   elif ! is_a_box; then
     enrol
-  elif [ "$typed" = replace ]; then
+  elif [ "$word" = enrol ] || [ "$word" = enroll ]; then
     enrol --replace
   fi
 done

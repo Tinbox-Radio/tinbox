@@ -154,25 +154,36 @@ export async function isPublicKey(publicKey: string): Promise<boolean> {
   }
 }
 
-/** Letters and digits a person can read out over the phone: no I, L, O or U. */
-const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const CODE_SYMBOLS = 12;
+/**
+ * The letters of an enrolment code. A code is typed at the box itself, on whatever keyboard is
+ * plugged in there, and the box does not know which keyboard that is: these sixteen are in the
+ * same place on a QWERTY, an AZERTY and a QWERTZ keyboard. There is no vowel among them, so a
+ * code spells no word, and no digit, which an AZERTY keyboard has behind Shift.
+ */
+const CODE_LETTERS = "BCDFGHJKLNPRSTVX";
+const CODE_SYMBOLS = 15;
+const CODE_GROUP = 5;
 
-/** A new enrolment code, 60 bits, as a person reads it: `K7QD-M2XP-9RTA`. */
+/**
+ * A new enrolment code, 60 bits, as a person reads it: `BKDFG HJXLN PRSTV`. The groups are
+ * told apart by a space, the one key between letters that is the same on every keyboard.
+ */
 export function newEnrolCode(random: RandomBytes = (bytes) => crypto.getRandomValues(bytes)): string {
-  const symbols = [...random(new Uint8Array(CODE_SYMBOLS))].map((byte) => CODE_ALPHABET.charAt(byte % 32));
-  return [symbols.slice(0, 4), symbols.slice(4, 8), symbols.slice(8, 12)].map((group) => group.join("")).join("-");
+  const symbols = [...random(new Uint8Array(CODE_SYMBOLS))].map((byte) => CODE_LETTERS.charAt(byte % 16)).join("");
+  const groups: string[] = [];
+  for (let from = 0; from < symbols.length; from += CODE_GROUP) groups.push(symbols.slice(from, from + CODE_GROUP));
+  return groups.join(" ");
 }
 
 /**
- * A code as it was typed, in the one spelling that is hashed: upper case, without spaces and
- * dashes, and with the letters people mistake for digits read as those digits. Null when it
- * cannot be a code.
+ * A code as it was typed, in the one spelling that is hashed: its letters in upper case.
+ * Whatever else was typed among them (spaces, and what a keyboard the box does not know gave
+ * for a dash) is passed over. Null when it cannot be a code.
  */
 export function normaliseEnrolCode(typed: string): string | null {
-  const text = typed.toUpperCase().replaceAll(/[\s-]/g, "").replaceAll("O", "0").replaceAll(/[IL]/g, "1");
+  const text = typed.toUpperCase().replaceAll(/[^A-Z]/g, "");
   if (text.length !== CODE_SYMBOLS) return null;
-  for (const symbol of text) if (!CODE_ALPHABET.includes(symbol)) return null;
+  for (const symbol of text) if (!CODE_LETTERS.includes(symbol)) return null;
   return text;
 }
 

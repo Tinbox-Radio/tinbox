@@ -123,7 +123,7 @@ mod tests {
         testing::{BOX, FakeCloud, Fault, STATION, manifest, t0},
     };
 
-    const CODE: &str = "7K2M-9QXT-4HVB";
+    const CODE: &str = "BKDFG HJXLN PRSTV";
     const ADDRESS: &str = "https://cloud.tinbox.test";
 
     fn cloud_with_code() -> FakeCloud {
@@ -167,7 +167,7 @@ mod tests {
     async fn a_code_the_cloud_does_not_take_leaves_nothing_behind() {
         let scratch = Scratch::new("agent-enrol-refused").unwrap();
         let cloud = cloud_with_code();
-        let refused = enrol(&cloud, ADDRESS, "AAAA-BBBB-CCCC", scratch.path(), false).await;
+        let refused = enrol(&cloud, ADDRESS, "BBBBB CCCCC DDDDD", scratch.path(), false).await;
         assert!(
             matches!(refused, Err(EnrolError::CodeRefused)),
             "{refused:?}"
@@ -205,8 +205,8 @@ mod tests {
         cloud
             .inner()
             .codes
-            .insert("NEW1-NEW2-NEW3".into(), BOX.into());
-        let refused = enrol(&cloud, ADDRESS, "NEW1-NEW2-NEW3", scratch.path(), false).await;
+            .insert("NNNNN PPPPP RRRRR".into(), BOX.into());
+        let refused = enrol(&cloud, ADDRESS, "NNNNN PPPPP RRRRR", scratch.path(), false).await;
         let Err(EnrolError::Enrolled { name, box_id }) = refused else {
             panic!("{refused:?}");
         };
@@ -222,7 +222,7 @@ mod tests {
             first_key
         );
 
-        let second = enrol(&cloud, ADDRESS, "NEW1-NEW2-NEW3", scratch.path(), true)
+        let second = enrol(&cloud, ADDRESS, "NNNNN PPPPP RRRRR", scratch.path(), true)
             .await
             .unwrap();
         // A new key: whoever holds the old one is no longer this box.

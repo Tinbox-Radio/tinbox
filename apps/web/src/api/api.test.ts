@@ -4322,7 +4322,7 @@ describe("the web app and the API", () => {
     /** A machine that enrols with a code: what the API answers it. */
     const enrol = (code: string) =>
       app.box("POST", "/enrol", { body: { code, publicKey: newBoxKey().publicKey, agentVersion: "2027.1.0" } });
-    const CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+    const CODE = /^[BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5}$/;
 
     expect(boxesWords(await boxes())).toBe("No box yet");
 
@@ -4349,8 +4349,8 @@ describe("the web app and the API", () => {
     const stale = await enrol(made.code);
     expect(stale.status).toBe(400);
     expect(await stale.json()).toMatchObject({ error: { code: "code_not_valid" } });
-    // As a person types it: small letters, spaces where the dashes were.
-    expect((await enrol(again.code.toLowerCase().replaceAll("-", " "))).status).toBe(200);
+    // As a person types it: small letters, and no spaces.
+    expect((await enrol(again.code.toLowerCase().replaceAll(" ", ""))).status).toBe(200);
     expect((await enrol(again.code)).status).toBe(400);
     const mast = await named("Mast");
     expect(mast).toMatchObject({ state: "enrolled", codeExpiresAt: null, agentVersion: "2027.1.0" });

@@ -13,7 +13,7 @@ import {
   askWords,
   boxesWords,
   codeStanding,
-  enrolCommand,
+  enrolSteps,
   listedBoxes,
   nameProblem,
   setupWords,
@@ -329,13 +329,14 @@ function CodeGiven({
             A code that got lost is replaced by a new one.
           </p>
           <div className="flex flex-col gap-2">
-            <p className="m-0">On the machine that is to be {name}:</p>
+            <ol className="m-0 flex list-decimal flex-col gap-1 pl-5" aria-label="What to do with the code">
+              {enrolSteps(name).map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            <p className="m-0 text-text-secondary">A machine that asks where its Tinbox is wants this address:</p>
             <p className="m-0 rounded-control bg-subtle p-3">
-              <Mono className="wrap-anywhere">{enrolCommand(window.location.origin)}</Mono>
-            </p>
-            <p className="m-0 text-text-secondary">
-              It asks for the code. Capitals, dashes and spaces do not matter. The folder is where the box keeps its
-              audio and its key.
+              <Mono className="wrap-anywhere">{window.location.origin}</Mono>
             </p>
           </div>
         </div>

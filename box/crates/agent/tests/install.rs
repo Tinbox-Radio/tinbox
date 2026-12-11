@@ -372,6 +372,24 @@ fn nothing_is_written_before_the_word_tinbox() {
             .count(),
         4
     );
+    // Every word it asks for is spelled with letters that a QWERTY, an AZERTY and a QWERTZ
+    // keyboard have in the same place: the installer does not know which keyboard this is.
+    let asked: Vec<&str> = shown
+        .split("type ")
+        .skip(1)
+        .filter_map(|rest| rest.split_whitespace().next())
+        .collect();
+    assert!(
+        asked.contains(&"tinbox") && asked.contains(&"off"),
+        "{asked:?}"
+    );
+    for word in asked {
+        assert!(
+            word.chars()
+                .all(|letter| "bcdefghijklnoprstuvx".contains(letter)),
+            "{word} is not the same on every keyboard"
+        );
+    }
     // A disk that holds no partitions is said as that, and Enter alone looked again.
     assert!(shown.contains("It has no partitions now."));
     assert!(shown.contains("To look at the machine's disks again: press Enter alone."));

@@ -41,7 +41,7 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const SONGS = 26;
 const NO_RULES = { artistSeparationMin: 0, titleSeparationMin: 0, rotationSpreadPct: 0, enforceDayParts: false };
-const CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+const CODE = /^[BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5}$/;
 const AGENT = "2027.1.0";
 /** The outbox a box numbers its entries in, and the one it draws after a new disk. */
 const OUTBOX = "5f1c0a9e37b24d68";
@@ -247,7 +247,7 @@ describe("a station's boxes", () => {
       expect(JSON.stringify(reply.body)).not.toContain(rack.code);
       const stored = await api.t.admin("select row_to_json(b)::text as row from box b where id = $1", [rack.id]);
       expect(String(stored[0]?.["row"])).not.toContain(rack.code);
-      expect(String(stored[0]?.["row"])).not.toContain(rack.code.replaceAll("-", ""));
+      expect(String(stored[0]?.["row"])).not.toContain(rack.code.replaceAll(" ", ""));
     });
 
     test("a second box stands by", async () => {
@@ -317,7 +317,8 @@ describe("a station's boxes", () => {
   describe("a box enrols", () => {
     test("with a code that is not one, or a key that is not one, it is refused", async () => {
       rackKey = newBoxKey();
-      const wrong = await enrol("AAAA-BBBB-CCCC", rackKey);
+      // What cannot be a code, and what could be one but is no box's, get one answer.
+      const wrong = await enrol("BBBBB CCCCC DDDDD", rackKey);
       expect(wrong.status).toBe(400);
       expect(await codeOf(wrong)).toBe("code_not_valid");
       expect(await codeOf(await enrol("not a code at all", rackKey))).toBe("code_not_valid");
@@ -330,7 +331,7 @@ describe("a station's boxes", () => {
 
     test("with its code, however it is typed, it becomes the box", async () => {
       api.advance(2 * HOUR);
-      const reply = await enrol(` ${rack.code.toLowerCase().replaceAll("-", " ")} `, rackKey);
+      const reply = await enrol(` ${rack.code.toLowerCase().replaceAll(" ", "-")} `, rackKey);
       expect(reply.status).toBe(200);
       expect(EnrolReply.parse(await reply.json())).toEqual({ boxId: rack.id, stationId: main, name: "Rack" });
       expect(await boxNamed(rack.id)).toMatchObject({

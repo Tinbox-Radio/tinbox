@@ -169,5 +169,12 @@ export function nameProblem(typed: string): string | null {
   return name.length > BOX_NAME_MAX ? `A name is ${BOX_NAME_MAX} characters at most.` : null;
 }
 
-/** What is typed on the machine that is to become a box. The address is this web app's own. */
-export const enrolCommand = (origin: string): string => `tinbox-agent enrol --url ${origin} --data <folder>`;
+/**
+ * What a person does with a code, at the screen and keyboard of the machine that is to be the
+ * box. The box does not know which keyboard is plugged into it, so everything it asks for (Enter,
+ * the word enrol, the code's letters) is in the same place on every keyboard.
+ */
+export const enrolSteps = (name: string): string[] => [
+  `At the screen of the machine that is to be ${name}, press Enter. A machine that is a box already wants the word enrol first.`,
+  "Type the code and press Enter. Capitals and spaces do not matter.",
+];
