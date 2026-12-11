@@ -1,0 +1,75 @@
+#!/bin/sh
+# The box is back on the system it had. Run by a system that was started while the other
+# one is on trial (tinbox-system-back.service; grub.cfg tells the kernel
+# tinbox.trial=other through start.cfg).
+#
+# That is so after a new system had its one start and never said that it works
+# (system-trial): after its three minutes, after a kernel that gave up, after the
+# machine's own watchdog. GRUB wrote the start down and passed the system over. Here it
+# is given up, so that GRUB does not start it again, and taken off trial.
+#
+# It is also so when a new system was never written whole (the power went while RAUC
+# wrote it): GRUB starts no system that is not marked as one it may start, and the word
+# that it is on trial is taken away.
+#
+# The running system is not judged here, and nothing here starts the machine again or
+# ends with anything but 0: it is the system that works.
+#
+# TINBOX_SYSTEM_ROOT and TINBOX_KERNEL_LOG are for the test
+# (box/crates/agent/tests/new_system.rs).
+set -u
+
+root=${TINBOX_SYSTEM_ROOT:-}
+kept=$root/efi/EFI/BOOT/grubenv
+log=${TINBOX_KERNEL_LOG:-/dev/kmsg}
+
+# On the box's screen and its serial port, like what a start that cannot go on says
+# (start-again).
+say() {
+    printf '<2>tinbox: %s\n' "$1" 2>/dev/null >>"$log" || printf 'tinbox: %s\n' "$1"
+}
+# What the kernel was told under this name.
+told() {
+    read -r words <"$root/proc/cmdline" || words=""
+    for word in $words; do
+        case $word in
+        "$1="*)
+            printf '%s' "${word#*=}"
+            return
+            ;;
+        esac
+    done
+}
+# What grubenv holds under this name. Asked for only once it is known that it can be read.
+remembered() { grub-editenv "$kept" list 2>/dev/null | sed -n "s/^$1=//p"; }
+
+[ "$(told tinbox.trial)" = other ] || exit 0
+this=$(told rauc.slot)
+case $this in
+A) trial=B ;;
+B) trial=A ;;
+*) exit 0 ;;
+esac
+
+if ! grub-editenv "$kept" list >/dev/null 2>&1; then
+    say "what GRUB remembers ($kept) cannot be read: system $trial is left as it is. This is system $this."
+    exit 0
+fi
+# Put right already, or another system is on trial than GRUB said.
+[ "$(remembered TRIAL)" = "$trial" ] || exit 0
+
+if [ "$(remembered "${trial}_TRY")" != 0 ]; then
+    if grub-editenv "$kept" set "${trial}_OK=0" "${trial}_TRY=0" 2>/dev/null &&
+        grub-editenv "$kept" unset TRIAL 2>/dev/null; then
+        say "system $trial was given one start and did not show that it works: it is given up. This is system $this, the one the box had."
+    else
+        # GRUB passes it over all the same: its one start is written down.
+        say "system $trial was given one start and did not show that it works. That it is given up could not be written ($kept). This is system $this, the one the box had."
+    fi
+elif [ "$(remembered "${trial}_OK")" != 1 ]; then
+    grub-editenv "$kept" unset TRIAL 2>/dev/null
+    say "a new system was not written whole into the place of system $trial: it is not started. This is system $this."
+else
+    say "system $trial is on trial and has not had its start. This is system $this."
+fi
+exit 0

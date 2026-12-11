@@ -1,0 +1,47 @@
+# The box is back on the system it had: the other one was on trial and never said that it
+# works, or was never written whole (/usr/lib/tinbox/system-back, which says what is done
+# about it).
+#
+# Run only by a system that GRUB started while the other one is on trial (grub.cfg hands
+# the kernel tinbox.trial=other through start.cfg). At every other start nothing here
+# runs and nothing looks at the firmware's partition.
+#
+# Whatever happens to this service, the machine is not started again for it: the system
+# it runs in is the one that works.
+
+[Unit]
+Description=Tinbox: a new system that did not work is given up
+ConditionKernelCommandLine=tinbox.trial=other
+# The firmware's partition, where GRUB keeps which system is on trial (/etc/fstab).
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tinbox/system-back
+TimeoutStartSec=2min
+
+# It writes into grubenv on the firmware's partition: nothing else of the system is its
+# to change, and nothing of the network.
+ProtectSystem=strict
+ReadWritePaths=/efi
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

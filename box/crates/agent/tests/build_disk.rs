@@ -6,8 +6,10 @@
 //! the start-up test, which only the trial's disk may hold: a system with it switches
 //! itself off when the test has run. With `--stick` it also leaves the stick that puts
 //! the disk on a machine, made here by stand-ins for zstd and systemd-repart that write
-//! down what they were handed. The real mkosi, a real stick, and a machine started from
-//! what they built, is the trial itself.
+//! down what they were handed. With `--bundle` it also leaves the system as RAUC puts it
+//! on a box that runs: cut out of the disk by the real `dd`, where a stand-in for sfdisk
+//! says it lies, and packed by a stand-in for rauc. The real mkosi, a real stick, a real
+//! bundle, and a machine started from what they built, is the trial itself.
 
 #![allow(
     clippy::panic,
@@ -71,7 +73,9 @@ impl Builder {
              done\n\
              (cd \"$extra\" && find . ! -type d -printf '%M %P %l\\n' | sort -k 2) > \"$TEST_NOTES/given\"\n\
              cat \"$extra/usr/lib/tinbox/cloud\" > \"$TEST_NOTES/cloud\" 2>/dev/null\n\
-             mkdir -p \"$out\" && printf 'a disk' > \"$out/tinbox-box.raw\"\n\
+             mkdir -p \"$out\"\n\
+             if [ -n \"${TEST_DISK:-}\" ]; then cp \"$TEST_DISK\" \"$out/tinbox-box.raw\"\n\
+             else printf 'a disk' > \"$out/tinbox-box.raw\"; fi\n\
              mkdir -p \"$out/stick\"\n\
              for part in ${TEST_MKOSI_LEAVES-BOOTX64.EFI vmlinuz initrd.img}; do\n\
              printf '%s' \"the system's $part, \" > \"$out/stick/$part\"\n\
@@ -105,11 +109,48 @@ impl Builder {
              printf 'a stick' > \"$last\"\n\
              exit \"${TEST_REPART_ENDS:-0}\"",
         );
+        // Says where the partitions lie, as sfdisk does: in sectors of 512 bytes.
+        program(
+            &bin.join("sfdisk"),
+            "printf '%s\\n' \"$@\" > \"$TEST_NOTES/sfdisk.words\"\n\
+             printf 'label: gpt\\nunit: sectors\\n\\n'\n\
+             printf '%s1 : start=           1, size=           1, type=C12A7328, name=\"tinbox-esp\"\\n' \"$2\"\n\
+             printf '%s2 : start=           %s, size=           3, type=4F68BCE3, name=\"system-a\"\\n' \"$2\" \"${TEST_SYSTEM_AT-2}\"\n\
+             printf '%s3 : start=           5, size=           3, type=4F68BCE3, name=\"system-b\"\\n' \"$2\"",
+        );
+        // Writes down its words and what it was handed to pack, and leaves a bundle
+        // where rauc does. Asked whether a bundle is signed for a certificate, it says
+        // what the test says.
+        program(
+            &bin.join("rauc"),
+            "printf '%s\\n' \"$@\" >> \"$TEST_NOTES/rauc.words\"\n\
+             case $1 in\n\
+             bundle)\n\
+             cp \"$4/manifest.raucm\" \"$TEST_NOTES/bundle.manifest\"\n\
+             (cd \"$4\" && find . ! -type d -printf '%P\\n' | sort) > \"$TEST_NOTES/bundle.holds\"\n\
+             cp \"$4/system.ext4\" \"$TEST_NOTES/bundle.system\"\n\
+             printf 'a bundle' > \"$5\"\n\
+             exit \"${TEST_RAUC_PACKS:-0}\" ;;\n\
+             info) exit \"${TEST_RAUC_KNOWS:-0}\" ;;\n\
+             esac\n\
+             exit 2",
+        );
         Self { scratch }
     }
 
     fn disk(&self) -> PathBuf {
         self.scratch.join("made/disk.raw")
+    }
+
+    fn bundle(&self) -> PathBuf {
+        self.scratch.join("made/system.raucb")
+    }
+
+    /// A file of the builder's own, for the build to be handed.
+    fn file(&self, name: &str, text: &str) -> String {
+        let path = self.scratch.join(name);
+        fs::write(&path, text).unwrap();
+        path.to_str().unwrap().to_owned()
     }
 
     fn stick(&self) -> PathBuf {
@@ -204,9 +245,255 @@ fn a_boxs_disk_is_given_the_two_programs_and_nothing_of_the_trial() {
     let sum = sum.split_whitespace().next().unwrap();
     assert!(shown.contains(&format!("sha256 {sum}\n")), "{shown}");
     assert!(shown.contains("asks where its Tinbox is"));
-    // No stick was asked for, and none was made.
+    // It was given no certificate, and says what that means for its boxes.
+    assert!(shown.contains("takes no new system: it was given no certificate"));
+    // No stick and no bundle was asked for, and none was made.
     assert_eq!(builder.note("repart.words"), None);
     assert_eq!(builder.note("zstd.words"), None);
+    assert_eq!(builder.note("rauc.words"), None);
+    assert_eq!(builder.note("sfdisk.words"), None);
+}
+
+/// A certificate as a PEM file holds one, and a key as one does. Neither is real.
+const CERTIFICATE: &str =
+    "-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n";
+const KEY: &str = "-----BEGIN PRIVATE KEY-----\nbm90IGEga2V5LCBhbmQgbmV2ZXIgc2hvd24=\n-----END PRIVATE KEY-----\n";
+
+#[test]
+fn a_disk_is_given_the_certificate_its_boxes_know_a_new_system_by() {
+    let builder = Builder::new("build-disk-keyring");
+    let keyring = builder.file("box.pem", CERTIFICATE);
+    let output = builder.build(&["--keyring", &keyring]);
+    assert!(output.status.success(), "{}", said(&output));
+    // Where RAUC's settings in the system look for it, for everybody to read.
+    assert_eq!(
+        builder.given(),
+        [
+            "-rw-r--r-- usr/lib/tinbox/keyring.pem",
+            PROGRAMS[0],
+            PROGRAMS[1]
+        ]
+    );
+    assert!(said(&output).contains(&format!("takes a new system signed for {keyring}")));
+    // No certificate comes with the repository yet: which key signs a box's systems is
+    // not decided. Once there is one beside the script, a disk is given it unasked.
+    assert!(!image("keyring.pem").exists());
+    assert!(read(&image("build.sh")).contains("keyring=$here/keyring.pem\n"));
+
+    // What is no certificate is refused before anything is built, and so is a file
+    // with a key in it: what is laid into a system is on every box.
+    let nothing = builder.file("empty.pem", "nothing\n");
+    let with_key = builder.file("both.pem", &format!("{CERTIFICATE}{KEY}"));
+    let gone = builder.scratch.join("gone.pem");
+    for refused in [nothing.as_str(), with_key.as_str(), gone.to_str().unwrap()] {
+        let builder = Builder::new("build-disk-no-keyring");
+        let output = builder.build(&["--keyring", refused]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{refused}: {}",
+            said(&output)
+        );
+        assert!(!builder.was_built(), "{refused}");
+    }
+}
+
+/// A disk of eight sectors, each filled with its own number.
+fn sectors() -> Vec<u8> {
+    (b'0'..b'8').flat_map(|sector| [sector; 512]).collect()
+}
+
+#[test]
+fn a_bundle_is_the_disks_first_system_partition_signed_for_its_boxes() {
+    let builder = Builder::new("build-disk-bundle");
+    let keyring = builder.file("box.pem", CERTIFICATE);
+    let cert = builder.file("signer.pem", CERTIFICATE);
+    let key = builder.file("signer.key", KEY);
+    fs::write(builder.scratch.join("sectors"), sectors()).unwrap();
+    let bundle = builder.bundle();
+    let output = builder
+        .command(&[
+            "--output",
+            builder.disk().to_str().unwrap(),
+            "--version",
+            VERSION,
+            "--keyring",
+            &keyring,
+            "--bundle",
+            bundle.to_str().unwrap(),
+            "--cert",
+            &cert,
+            "--key",
+            &key,
+        ])
+        .env("TEST_DISK", builder.scratch.join("sectors"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+
+    // The partition called system-a, whole and nothing else of the disk: sfdisk said it
+    // begins at the third sector and is three long.
+    assert_eq!(
+        builder.note("sfdisk.words").unwrap(),
+        ["--dump", builder.disk().to_str().unwrap()]
+    );
+    let system = fs::read(builder.scratch.join("bundle.system")).unwrap();
+    assert_eq!(system, sectors()[2 * 512..5 * 512]);
+    assert_eq!(
+        builder.note("bundle.holds").unwrap(),
+        ["manifest.raucm", "system.ext4"]
+    );
+    // What it says it is: for this kind of box, this version, in the format a box takes.
+    assert_eq!(
+        builder.note("bundle.manifest").unwrap(),
+        [
+            "[update]",
+            "compatible=tinbox-box-amd64",
+            &format!("version={VERSION}"),
+            "",
+            "[bundle]",
+            "format=verity",
+            "",
+            "[image.rootfs]",
+            "filename=system.ext4",
+        ]
+    );
+    // Signed with the key, by its file's name, and then held to the certificate the
+    // disk's own boxes go by.
+    let words = builder.note("rauc.words").unwrap();
+    let work = Path::new(&words[3]).parent().unwrap().to_owned();
+    assert_eq!(
+        words,
+        [
+            "bundle",
+            &format!("--cert={cert}"),
+            &format!("--key={key}"),
+            work.join("bundle").to_str().unwrap(),
+            work.join("system.raucb").to_str().unwrap(),
+            "info",
+            &format!("--keyring={keyring}"),
+            work.join("system.raucb").to_str().unwrap(),
+        ]
+    );
+    assert_eq!(read(&bundle), "a bundle");
+    assert!(!work.exists(), "{} is left", work.display());
+    let shown = said(&output);
+    assert!(shown.contains(&format!("takes this one: system {VERSION}")));
+    // Nothing of the key is shown.
+    assert!(!shown.contains("bm90IGEga2V5"), "{shown}");
+
+    // A bundle that the disk's own boxes would refuse is not handed out.
+    let builder = Builder::new("build-disk-bundle-stranger");
+    fs::write(builder.scratch.join("sectors"), sectors()).unwrap();
+    let bundle = builder.bundle();
+    let all = [
+        "--keyring",
+        &keyring,
+        "--bundle",
+        bundle.to_str().unwrap(),
+        "--cert",
+        &cert,
+        "--key",
+        &key,
+    ];
+    for (stand_in, why) in [
+        ("TEST_RAUC_KNOWS", "is not signed for"),
+        ("TEST_RAUC_PACKS", ""),
+    ] {
+        let output = builder
+            .command(&all)
+            .env("TEST_DISK", builder.scratch.join("sectors"))
+            .env(stand_in, "1")
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{stand_in}: {}",
+            said(&output)
+        );
+        assert!(said(&output).contains(why), "{stand_in}: {}", said(&output));
+        assert!(!bundle.exists(), "{stand_in}");
+    }
+    // A disk without the partition, or one that ends before the partition does.
+    for (at, why) in [
+        ("", "no partition called system-a"),
+        ("7", "could not be read whole"),
+    ] {
+        let output = builder
+            .command(&all)
+            .env("TEST_DISK", builder.scratch.join("sectors"))
+            .env("TEST_SYSTEM_AT", at)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{at}: {}", said(&output));
+        assert!(said(&output).contains(why), "{at}: {}", said(&output));
+        assert!(!bundle.exists(), "{at}");
+    }
+}
+
+#[test]
+fn a_bundle_is_never_unsigned_and_never_of_a_system_that_would_be_a_boxs_last() {
+    let builder = Builder::new("build-disk-bundle-refused");
+    let keyring = builder.file("box.pem", CERTIFICATE);
+    let cert = builder.file("signer.pem", CERTIFICATE);
+    let key = builder.file("signer.key", KEY);
+    let bundle = builder.bundle();
+    let bundle = bundle.to_str().unwrap();
+    let gone = builder.scratch.join("gone");
+    let gone = gone.to_str().unwrap();
+    for refused in [
+        // Not signed.
+        &["--keyring", &keyring, "--bundle", bundle][..],
+        &["--keyring", &keyring, "--bundle", bundle, "--cert", &cert],
+        &["--keyring", &keyring, "--bundle", bundle, "--key", &key],
+        &[
+            "--keyring",
+            &keyring,
+            "--bundle",
+            bundle,
+            "--cert",
+            gone,
+            "--key",
+            &key,
+        ],
+        &[
+            "--keyring",
+            &keyring,
+            "--bundle",
+            bundle,
+            "--cert",
+            &cert,
+            "--key",
+            gone,
+        ],
+        // The key where the certificate goes.
+        &[
+            "--keyring",
+            &keyring,
+            "--bundle",
+            bundle,
+            "--cert",
+            &key,
+            "--key",
+            &key,
+        ],
+        // A system without a certificate: the box that took it would take no other.
+        &["--bundle", bundle, "--cert", &cert, "--key", &key],
+        // A signer and nothing to sign.
+        &["--cert", &cert, "--key", &key],
+        &["--key", &key],
+    ] {
+        let builder = Builder::new("build-disk-bundle-refused-one");
+        let output = builder.build(refused);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{refused:?}: {}",
+            said(&output)
+        );
+        assert!(!builder.was_built(), "{refused:?}");
+    }
 }
 
 #[test]
@@ -264,11 +551,14 @@ fn only_the_trials_disk_holds_the_test_and_the_trial_builds_as_a_box_is_built() 
     // The trial has no way of its own to make a disk: it asks this script, and hands
     // on what it was given for mkosi.
     let trial = read(&image("try.sh"));
-    assert!(
-        trial.contains(
-            "\"$here/build.sh\" --trial --output \"$built\" --stick \"$stick\" -- \"$@\""
-        )
-    );
+    // It asks for the box's certificate and for a bundle too: the new system a box of
+    // the trial is given is the one this build made, signed as a box's is.
+    assert!(trial.contains(concat!(
+        "\"$here/build.sh\" --trial --output \"$built\" --stick \"$stick\" ",
+        "--keyring \"$keys/trial.pem\" \\\n",
+        "  --bundle \"$new/works.raucb\" --cert \"$keys/trial.pem\" ",
+        "--key \"$keys/trial.key\" -- \"$@\"\n",
+    )));
     assert!(!trial.contains("mkosi\" --directory"));
     assert!(!trial.contains("--extra-tree"));
 }

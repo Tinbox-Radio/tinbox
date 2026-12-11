@@ -5,12 +5,24 @@
 #
 #   cargo build --release --locked -p tinbox-agent -p tinbox-engine
 #   box/image/build.sh [--output <file>] [--stick <file>] [--cloud <https://...>]
-#                      [--version <text>] [--trial] [-- <words for mkosi>]
+#                      [--version <text>] [--keyring <pem>]
+#                      [--bundle <file> --cert <pem> --key <pem>]
+#                      [--trial] [-- <words for mkosi>]
 #
 #   --output   where the disk is left. Default: box/image/out/tinbox-box-<version>.raw
 #   --stick    also leaves a stick there: a file that is written to a USB stick as it is.
 #              A machine started from that stick offers to put this disk on a disk of its
 #              own (mkosi.extra/usr/lib/tinbox/installer), which is how a box is made.
+#   --keyring  the certificate by which a box from this disk knows a new system as one
+#              meant for it: it takes a bundle signed with a key that certificate vouches
+#              for, and no other (mkosi.extra/etc/rauc/system.conf). A certificate, never
+#              a key. Default: keyring.pem beside this script, when there is one. A box
+#              from a disk without one takes no new system at all.
+#   --bundle   also leaves the system there as a bundle: what RAUC puts on a box that
+#              runs, into the system partition that box is not using (README.md, "A new
+#              system"). It is this disk's system partition, bit for bit, signed with
+#              --key, whose certificate is --cert. The key is handed to RAUC by its
+#              file's name and is neither read nor shown here.
 #   --cloud    where the station's Tinbox is. A box from such a disk asks at its screen for
 #              the code the web app shows and for nothing else. Without it the screen asks
 #              for the address too.
@@ -36,10 +48,14 @@
 # start the machine from it and type the word the installer asks for. At its first start
 # the box takes the rest of its disk into use.
 #
+# A bundle is the system partition as the disk holds it (cut out by where sfdisk says it
+# lies), with a line of what it is (the kind of box, the version), packed and signed by
+# RAUC in the format whose every block a box checks as it reads.
+#
 # Needs mkosi (26 or newer, with systemd-repart, mtools and the mkfs tools it uses) and
-# root for mkosi: it asks sudo when it is not root. A stick also needs zstd. What it
-# builds is in a folder of its own that is removed when it ends; only the disk and the
-# stick are left.
+# root for mkosi: it asks sudo when it is not root. A stick also needs zstd; a bundle
+# rauc (with squashfs-tools) and sfdisk. What it builds is in a folder of its own that is
+# removed when it ends; only the disk, the stick and the bundle are left.
 #
 # TINBOX_PROGRAMS names the folder with tinbox-engine and tinbox-agent (default: target/release).
 set -euo pipefail
@@ -57,7 +73,7 @@ fail() {
 }
 usage() {
   printf 'build.sh: %s\n' "$1" >&2
-  printf 'usage: box/image/build.sh [--output <file>] [--stick <file>] [--cloud <https://...>] [--version <text>] [--trial] [-- <words for mkosi>]\n' >&2
+  printf 'usage: box/image/build.sh [--output <file>] [--stick <file>] [--cloud <https://...>] [--version <text>] [--keyring <pem>] [--bundle <file> --cert <pem> --key <pem>] [--trial] [-- <words for mkosi>]\n' >&2
   exit 2
 }
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
@@ -66,16 +82,24 @@ output=""
 stick=""
 cloud=""
 version=""
+keyring=""
+bundle=""
+cert=""
+key=""
 trial=no
 while [ "$#" -gt 0 ]; do
   case $1 in
-  --output | --stick | --cloud | --version)
+  --output | --stick | --cloud | --version | --keyring | --bundle | --cert | --key)
     [ "$#" -ge 2 ] || usage "$1 needs a value"
     case $1 in
     --output) output=$2 ;;
     --stick) stick=$2 ;;
     --cloud) cloud=$2 ;;
     --version) version=$2 ;;
+    --keyring) keyring=$2 ;;
+    --bundle) bundle=$2 ;;
+    --cert) cert=$2 ;;
+    --key) key=$2 ;;
     esac
     shift 2
     ;;
@@ -114,10 +138,36 @@ case $version in
 *[!a-z0-9._-]*) usage "--version takes digits, small letters, dots, dashes and underscores" ;;
 esac
 
+# Whose bundles a box from this disk takes.
+[ -n "$keyring" ] || [ ! -e "$here/keyring.pem" ] || keyring=$here/keyring.pem
+if [ -n "$keyring" ]; then
+  [ -r "$keyring" ] || usage "--keyring: $keyring cannot be read"
+  grep -q -e '-----BEGIN CERTIFICATE-----' "$keyring" ||
+    usage "--keyring: $keyring holds no certificate (a PEM file)"
+  # What is laid into a system is on every box and in every bundle.
+  ! grep -q -e 'PRIVATE KEY-----' "$keyring" ||
+    usage "--keyring: $keyring holds a key, and a key is never laid into a system"
+fi
+if [ -n "$bundle" ]; then
+  [ -n "$cert" ] && [ -n "$key" ] || usage "--bundle needs --cert and --key: a bundle is signed"
+  # The system in a bundle brings its own certificate along. Without one, the box that
+  # took the bundle would never take another.
+  [ -n "$keyring" ] || usage "--bundle needs --keyring: a system without a certificate would be the last a box takes"
+  [ -r "$cert" ] || usage "--cert: $cert cannot be read"
+  [ -r "$key" ] || usage "--key: $key cannot be read"
+  grep -q -e '-----BEGIN CERTIFICATE-----' "$cert" || usage "--cert: $cert holds no certificate (a PEM file)"
+elif [ -n "$cert$key" ]; then
+  usage "--cert and --key go with --bundle"
+fi
+
 mkosi=$(command -v mkosi) || fail "mkosi is not on this machine (https://github.com/systemd/mkosi)"
 if [ -n "$stick" ]; then
   zstd=$(command -v zstd) || fail "zstd is not on this machine, and a stick holds the disk packed by it"
   repart=$(command -v systemd-repart) || fail "systemd-repart is not on this machine, and it makes the stick"
+fi
+if [ -n "$bundle" ]; then
+  rauc=$(command -v rauc) || fail "rauc is not on this machine, and it packs and signs a bundle"
+  sfdisk=$(command -v sfdisk) || fail "sfdisk is not on this machine (the package fdisk), and it says where the system lies on the disk"
 fi
 for program in tinbox-engine tinbox-agent; do
   [ -x "$programs/$program" ] ||
@@ -127,6 +177,7 @@ done
 [ -n "$output" ] || output="$here/out/tinbox-box-$version.raw"
 mkdir -p "$(dirname "$output")"
 [ -z "$stick" ] || mkdir -p "$(dirname "$stick")"
+[ -z "$bundle" ] || mkdir -p "$(dirname "$bundle")"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tinbox-disk.XXXXXXXX")
 cleanup() {
@@ -149,6 +200,10 @@ if [ -n "$cloud" ]; then
   # Read by the box's screen (usr/lib/tinbox/console).
   printf '%s\n' "$cloud" >"$extra/usr/lib/tinbox/cloud"
   chmod 0644 "$extra/usr/lib/tinbox/cloud"
+fi
+if [ -n "$keyring" ]; then
+  # Read by RAUC (mkosi.extra/etc/rauc/system.conf).
+  install -D -m 0644 "$keyring" "$extra/usr/lib/tinbox/keyring.pem"
 fi
 if [ "$trial" = yes ]; then
   # Only a system that is tried: the test, and the test as what it starts for.
@@ -183,6 +238,11 @@ if [ "$trial" = no ]; then
     printf 'A box from this disk asks for the code of %s\n' "$cloud"
   else
     printf "A box from this disk asks where its Tinbox is, and for the web app's code\n"
+  fi
+  if [ -n "$keyring" ]; then
+    printf 'A box from this disk takes a new system signed for %s\n' "$keyring"
+  else
+    printf 'A box from this disk takes no new system: it was given no certificate to know one by (--keyring)\n'
   fi
 fi
 
@@ -237,4 +297,42 @@ DEFINITION
   printf 'a stick of %s: %s\n' "$(du --apparent-size --human-readable "$stick" | cut -f1)" "$stick"
   printf 'sha256 %s\n' "$(sha256sum "$stick" | cut -d' ' -f1)"
   printf 'Written to a USB stick as it is, it puts system %s on the machine started from it\n' "$version"
+fi
+
+if [ -n "$bundle" ]; then
+  say "The bundle that puts this system on a box that runs"
+  # The first system partition, as the disk holds it: what a stick writes to a machine
+  # and what a bundle writes to a box are the same bytes.
+  table=$("$sfdisk" --dump "$output") || fail "sfdisk could not read the disk's partitions"
+  at=$(printf '%s\n' "$table" | sed -n 's/.*start= *\([0-9]*\),.*name="system-a".*/\1/p')
+  size=$(printf '%s\n' "$table" | sed -n 's/.*size= *\([0-9]*\),.*name="system-a".*/\1/p')
+  [ -n "$at" ] && [ -n "$size" ] || fail "the disk has no partition called system-a"
+  holds="$work/bundle"
+  mkdir "$holds"
+  dd if="$output" of="$holds/system.ext4" bs=1M iflag=skip_bytes,count_bytes \
+    skip="$((at * 512))" count="$((size * 512))" conv=sparse status=none
+  [ "$(stat --format %s "$holds/system.ext4")" = "$((size * 512))" ] ||
+    fail "the system partition could not be read whole from the disk"
+  # What a box holds a bundle to before it writes anything (mkosi.extra/etc/rauc/system.conf):
+  # that it is for this kind of box, and in the format whose every block is checked.
+  cat >"$holds/manifest.raucm" <<MANIFEST
+[update]
+compatible=tinbox-box-amd64
+version=$version
+
+[bundle]
+format=verity
+
+[image.rootfs]
+filename=system.ext4
+MANIFEST
+  "$rauc" bundle --cert="$cert" --key="$key" "$holds" "$work/system.raucb"
+  [ -s "$work/system.raucb" ] || fail "rauc left no bundle at $work/system.raucb"
+  # A bundle that a box from this very disk would refuse is not handed out.
+  "$rauc" info --keyring="$keyring" "$work/system.raucb" >/dev/null ||
+    fail "the bundle is not signed for $keyring: a box from this disk would refuse it"
+  mv "$work/system.raucb" "$bundle"
+  printf 'a bundle of %s: %s\n' "$(du --apparent-size --human-readable "$bundle" | cut -f1)" "$bundle"
+  printf 'sha256 %s\n' "$(sha256sum "$bundle" | cut -d' ' -f1)"
+  printf 'A box that takes a new system signed for %s takes this one: system %s\n' "$keyring" "$version"
 fi
