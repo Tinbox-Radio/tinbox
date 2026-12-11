@@ -1,0 +1,10 @@
+# Secret scanning (gitleaks). The fixtures below hold values that look like secrets on purpose:
+# a made-up box token in the contract's golden fixture and a made-up password in the test
+# environment's tests. Nothing real is ever committed; see SECURITY.md.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up values in tests and fixtures"
+paths = ['''packages/contract/fixtures/TokenReply\.json''', '''infra/modules/environment/environment\.test\.ts''']

@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Background work: audio ingest (store, analyse, link), reading feed sources for bulletins and listening to public streams now; generated days, imports and reports as jobs later.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "ingest": "bun scripts/ingest-folder.ts",
