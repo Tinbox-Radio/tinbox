@@ -7,7 +7,7 @@ import {
   askWords,
   codeStanding,
   boxesWords,
-  enrolCommand,
+  enrolSteps,
   listedBoxes,
   nameProblem,
   onAirBox,
@@ -178,9 +178,13 @@ describe("what a person may do, and what is asked first", () => {
     expect(nameProblem("x".repeat(81))).toBe("A name is 80 characters at most.");
   });
 
-  test("what is typed on the machine", () => {
-    expect(enrolCommand("https://app.tinbox.test")).toBe(
-      "tinbox-agent enrol --url https://app.tinbox.test --data <folder>",
-    );
+  test("what a person does with a code is done at the box's own screen", () => {
+    const steps = enrolSteps("Spare rack");
+    expect(steps).toEqual([
+      "At the screen of the machine that is to be Spare rack, press Enter. A machine that is a box already wants the word enrol first.",
+      "Type the code and press Enter. Capitals and spaces do not matter.",
+    ]);
+    // Nothing a person is asked to type there is a sign that keyboards have in different places.
+    expect(steps.join(" ")).not.toMatch(/https:|dash/i);
   });
 });

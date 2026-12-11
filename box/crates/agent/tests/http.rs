@@ -79,7 +79,7 @@ async fn enrolling_and_signing_in_are_posts_of_json_that_need_no_token() {
     let enrolled = cloud
         .enrol(
             &serde_json::from_value(
-                json!({ "code": "7K2M-9QXT-4HVB", "publicKey": KEY, "agentVersion": "0.0.0" }),
+                json!({ "code": "BKDFG HJXLN PRSTV", "publicKey": KEY, "agentVersion": "0.0.0" }),
             )
             .unwrap(),
         )
@@ -128,7 +128,7 @@ async fn enrolling_and_signing_in_are_posts_of_json_that_need_no_token() {
     }
     assert_eq!(
         asked[0].json(),
-        json!({ "code": "7K2M-9QXT-4HVB", "publicKey": KEY, "agentVersion": "0.0.0" })
+        json!({ "code": "BKDFG HJXLN PRSTV", "publicKey": KEY, "agentVersion": "0.0.0" })
     );
     assert_eq!(asked[1].json(), json!({ "boxId": BOX }));
     assert_eq!(asked[2].json()["signature"], signature);

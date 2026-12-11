@@ -83,9 +83,17 @@ machine's own. A person at the box can do three things there, each a word and En
   web app shows when a box is added (Settings, Boxes). A disk built for one Tinbox
   (`build.sh --cloud`) knows the address; any other asks for it first. An enrolment that did
   not work says why, and nothing has changed.
-- `replace` makes a machine that is a box already another station's box, or itself again with a
+- `enrol` makes a machine that is a box already another station's box, or itself again with a
   new code. What it was is gone once the new code is taken.
-- `restart` starts the machine again in order: what is on air ends as cut and is written down.
+- `reboot` starts the machine again in order: what is on air ends as cut and is written down.
+
+The box reads whatever keyboard is plugged into it as a US one and does not know which it is.
+So what a person types there comes out the same on every keyboard: Enter, those two words (in
+small letters or capitals) and the code, which is fifteen letters that a QWERTY, an AZERTY and
+a QWERTZ keyboard have in the same place (`BKDFG HJXLN PRSTV`; the spaces may be left out).
+Only an address has signs that are on other keys elsewhere, which is one more reason to build
+a station's disk with `--cloud`; where it is asked for, `https://` may be left out and the
+screen says how it reads the keyboard.
 
 Nothing else that is typed does anything. No other screen (Alt and F2 to F6) asks who logs in,
 and the three keys that start a PC again (Ctrl, Alt, Delete) start nothing, once or seven times
@@ -226,7 +234,8 @@ machine with an empty disk is started from the stick: the installer shows that d
 `tinbox` is typed on the machine's keyboard, the system is written and read back, the stick is
 taken out and the machine starts again. The machine is then switched on four more times. The
 first two of those starts run `test/startup-test` on the started system: the disk is as told above, the network gave an address and the clock asks its
-time servers, the services come up, the box's own screen says what is true of this machine and
+time servers, the services come up, the box's own screen says what is true of this machine,
+its keyboard is read as a US one and
 no screen asks who logs in, the engine plays a tone into the sound server and the tone arrives,
 an engine that is killed and a sound server that hangs are back by themselves, a stop leaves
 nothing on air. After the
@@ -256,9 +265,9 @@ box/image/try.sh --distribution=ubuntu --release=resolute --repositories=main,un
 
 ## Not there yet
 
-A keyboard other than a US one at the box's own screen (the installer's three words are the
-same on every keyboard; the web app's code and an address typed at the box's screen are not), a
-way in from outside (SSH, WireGuard), an address that is set by hand for a station without DHCP, system updates
+Keyboards as they are laid out (a disk that was not built for one Tinbox asks for an address,
+and its dots are on another key on a keyboard that is not a US one), a way in from outside
+(SSH, WireGuard), an address that is set by hand for a station without DHCP, system updates
 (RAUC, which writes the next system to `system-b` and has GRUB count its tries), Secure Boot,
 and a seal on the system partition (dm-verity): a system partition is not checked for damage
 when it is started. A box whose data partition is lost for good starts again once a minute and

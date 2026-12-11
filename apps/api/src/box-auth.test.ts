@@ -130,35 +130,59 @@ describe("a box's signature", () => {
 });
 
 describe("an enrolment code", () => {
-  test("is twelve symbols in three groups, without letters that read as digits", () => {
-    const bytes = Uint8Array.from({ length: 12 }, (_, index) => index * 21);
+  test("is fifteen letters in three groups, spelled with sixteen letters only", () => {
+    // Seventeen is one more than sixteen: byte after byte takes letter after letter.
+    const bytes = Uint8Array.from({ length: 15 }, (_, index) => index * 17);
     const code = newEnrolCode((into) => {
       into.set(bytes);
       return into;
     });
-    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+    expect(code).toBe("BCDFG HJKLN PRSTV");
+    expect(newEnrolCode()).toMatch(/^[BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5}$/);
     expect(newEnrolCode()).not.toBe(newEnrolCode());
   });
 
+  test("has no letter that keyboards have in different places, no vowel and no digit", () => {
+    // A code is typed at the box, on whatever keyboard is plugged in there, and the box does not
+    // know which. A and Q, Z and W, and M are elsewhere on an AZERTY keyboard, Y and Z on a
+    // QWERTZ one; digits are behind Shift on an AZERTY one. Without vowels a code spells no word.
+    const every = Uint8Array.from({ length: 15 * 256 }, (_, index) => index % 256);
+    const used = new Set<string>();
+    for (let from = 0; from < every.length; from += 15) {
+      const code = newEnrolCode((into) => {
+        into.set(every.subarray(from, from + 15));
+        return into;
+      });
+      for (const letter of code.replaceAll(" ", "")) used.add(letter);
+    }
+    expect([...used].toSorted().join("")).toBe("BCDFGHJKLNPRSTVX");
+  });
+
   test("is read the same however it is typed", () => {
-    expect(normaliseEnrolCode("K7QD-M2XP-9RTA")).toBe("K7QDM2XP9RTA");
-    expect(normaliseEnrolCode(" k7qd m2xp 9rta ")).toBe("K7QDM2XP9RTA");
-    expect(normaliseEnrolCode("k7qdm2xp9rta")).toBe("K7QDM2XP9RTA");
-    // O is zero, I and L are one: the code has none of those letters.
-    expect(normaliseEnrolCode("OIL0-1100-OOOO")).toBe("011011000000");
+    expect(normaliseEnrolCode("BCDFG HJKLN PRSTV")).toBe("BCDFGHJKLNPRSTV");
+    expect(normaliseEnrolCode("  bcdfg  hjkln prstv ")).toBe("BCDFGHJKLNPRSTV");
+    expect(normaliseEnrolCode("bcdfghjklnprstv")).toBe("BCDFGHJKLNPRSTV");
+    // Whatever is typed between the letters is passed over: the key for a dash gives another
+    // sign on every keyboard the box does not know.
+    expect(normaliseEnrolCode("BCDFG-HJKLN-PRSTV")).toBe("BCDFGHJKLNPRSTV");
+    expect(normaliseEnrolCode("bcdfg=hjkln6prstv")).toBe("BCDFGHJKLNPRSTV");
   });
 
   test("is refused when it cannot be one", () => {
-    expect(normaliseEnrolCode("K7QD-M2XP")).toBeNull();
-    expect(normaliseEnrolCode("K7QD-M2XP-9RTA-0000")).toBeNull();
-    expect(normaliseEnrolCode("K7QD-M2XP-9RT!")).toBeNull();
-    expect(normaliseEnrolCode("K7QD-M2XP-9RTU")).toBeNull();
+    expect(normaliseEnrolCode("")).toBeNull();
+    expect(normaliseEnrolCode("BCDFG HJKLN")).toBeNull();
+    expect(normaliseEnrolCode("BCDFG HJKLN PRSTV XXXXX")).toBeNull();
+    // A letter no code has.
+    expect(normaliseEnrolCode("BCDFG HJKLN PRSTA")).toBeNull();
+    expect(normaliseEnrolCode("BCDFG HJKLN PRSTM")).toBeNull();
+    // A code as they were before: digits, and twelve signs.
+    expect(normaliseEnrolCode("K7QD-M2XP-9RTA")).toBeNull();
   });
 
   test("is kept as a hash only", async () => {
-    const hash = await hashEnrolCode("K7QDM2XP9RTA");
+    const hash = await hashEnrolCode("BCDFGHJKLNPRSTV");
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(await hashEnrolCode("K7QDM2XP9RTA")).toBe(hash);
-    expect(await hashEnrolCode("K7QDM2XP9RTB")).not.toBe(hash);
+    expect(await hashEnrolCode("BCDFGHJKLNPRSTV")).toBe(hash);
+    expect(await hashEnrolCode("BCDFGHJKLNPRSTX")).not.toBe(hash);
   });
 });

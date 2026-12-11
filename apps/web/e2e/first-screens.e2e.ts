@@ -5117,11 +5117,11 @@ const boxSetUp = (page: Page, name: string) =>
   page.getByRole("list", { name: "The station's boxes" }).getByRole("listitem", { name, exact: true });
 /** The code that was just made, while the screen shows it. */
 const theCode = (page: Page) => page.getByRole("region", { name: "The code" });
-const A_CODE = /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
+const A_CODE = /^[BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5} [BCDFGHJKLNPRSTVX]{5}$/;
 
 const Enrolled = z.object({ enrolled: z.boolean() });
 
-/** A machine at the station is given a code (`serve.ts`), as a person types it into `tinbox-agent enrol`. */
+/** A machine at the station is given a code (`serve.ts`), as a person types it at the box's own screen. */
 async function machineEnrols(page: Page, code: string): Promise<boolean> {
   const reply = await page.request.post(`/__test/enrol?code=${encodeURIComponent(code)}`);
   expect(reply.ok()).toBe(true);
@@ -5168,7 +5168,13 @@ test("settings: a box is added, its code shows once, and a machine enrols with i
   const shown = theCode(page).getByLabel("Enrolment code");
   await expect(shown).toHaveText(A_CODE);
   const code = await shown.innerText();
-  await expect(theCode(page)).toContainText(`tinbox-agent enrol --url ${new URL(page.url()).origin} --data <folder>`);
+  const steps = theCode(page).getByRole("list", { name: "What to do with the code" }).getByRole("listitem");
+  await expect(steps).toHaveText([
+    /^At the screen of the machine that is to be Spare rack, press Enter\./,
+    "Type the code and press Enter. Capitals and spaces do not matter.",
+  ]);
+  await expect(theCode(page)).toContainText("A machine that asks where its Tinbox is wants this address:");
+  await expect(theCode(page).getByText(new URL(page.url()).origin, { exact: true })).toBeVisible();
   await expect(theCode(page)).toContainText(/It works once, until \d+ \w+ \d\d:\d\d, and it shows only now/);
   await expect(adding.getByLabel("Name")).toHaveValue("");
   await expect(list).toContainText("2 boxes · Studio rack is on air");
@@ -5192,7 +5198,7 @@ test("settings: a box is added, its code shows once, and a machine enrols with i
 
   // A machine is given the code, as a person types it. The screen says so by itself, which is
   // how whoever stands at the machine knows it worked; the code is used up.
-  expect(await machineEnrols(page, code.toLowerCase().replaceAll("-", " "))).toBe(true);
+  expect(await machineEnrols(page, code.toLowerCase().replaceAll(" ", ""))).toBe(true);
   await expect(theCode(page).getByText("A machine has enrolled as Spare rack")).toBeVisible({ timeout: 15_000 });
   await expect(shown).toHaveCount(0);
   await expect(spare.getByText("Enrolled", { exact: true })).toBeVisible();

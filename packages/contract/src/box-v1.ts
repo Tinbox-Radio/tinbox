@@ -21,7 +21,7 @@ export const EnrolRequest = z
   .meta({
     id: "EnrolRequest",
     description:
-      "POST /box/v1/enrol. The code as a person reads it in the web app; letter case, spaces and dashes do not matter. A code works once.",
+      "POST /box/v1/enrol. The code as a person typed it at the box: only its letters count, in either case, and whatever else was typed among them is passed over. A code works once.",
   });
 
 export const EnrolReply = z

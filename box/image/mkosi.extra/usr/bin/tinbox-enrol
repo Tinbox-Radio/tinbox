@@ -4,8 +4,10 @@
 #   tinbox-enrol https://<where the station's Tinbox is>
 #
 # It asks for the code the web app shows when a box is added to a station (Settings,
-# Boxes). A code is good for one use. The box makes its own key, which never leaves it;
-# from then on it signs in with that key, and the agent is started.
+# Boxes). A code is good for one use, and is fifteen letters that every keyboard has in
+# the same place: capitals, spaces and whatever else is typed among them do not matter
+# (the cloud reads it so). The box makes its own key, which never leaves it; from then on
+# it signs in with that key, and the agent is started.
 #
 # A machine that is a box already stays what it is, unless --replace is given: then what
 # it was is gone, and what it had to report with it.
@@ -39,7 +41,7 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-printf 'The code the web app shows for this box: ' >&2
+printf 'The code the web app shows for this box (fifteen letters): ' >&2
 IFS= read -r code
 
 set -- enrol --url "$url" --data "$data"

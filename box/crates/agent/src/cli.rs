@@ -850,7 +850,7 @@ mod tests {
                 "--data",
                 data,
                 "--code",
-                "7K2M-9QXT-4HVB",
+                "BKDFG HJXLN PRSTV",
             ],
             "",
         );

@@ -380,15 +380,15 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
   });
 
   test("a code that is not the box's leaves the machine as it was", async () => {
-    const refused = await agent("enrol", "--url", url, "--data", folder("data"), "--code", "AAAA-BBBB-CCCC");
+    const refused = await agent("enrol", "--url", url, "--data", folder("data"), "--code", "BBBBB CCCCC DDDDD");
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("the cloud does not take this code");
     expect(existsSync(join(folder("data"), "identity.json"))).toBe(false);
   });
 
   test("with the code from the web app the machine becomes the box", async () => {
-    // Typed the way people type: lower case, spaces for dashes.
-    const typed = box.code.toLowerCase().replaceAll("-", " ");
+    // Typed the way people type: lower case, and not always a space where the web app shows one.
+    const typed = box.code.toLowerCase().replace(" ", "");
     const enrolled = await agent("enrol", "--url", `${url}/`, "--data", folder("data"), "--code", typed);
     expect(enrolled.err).toBe("");
     expect(enrolled.code).toBe(0);
