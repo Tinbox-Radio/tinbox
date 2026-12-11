@@ -134,6 +134,13 @@
       "when": 1796913942542,
       "tag": "0018_audit_trail",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796951221675,
+      "tag": "0019_box_sound_card_seen",
+      "breakpoints": true
     }
   ]
 }

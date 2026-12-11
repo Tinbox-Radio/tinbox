@@ -137,6 +137,7 @@ async function findingsOf(
       lastSeenAt: box.lastSeenAt,
       clockOffsetMs: box.clockOffsetMs,
       clockCheckedAt: box.clockCheckedAt,
+      soundCardSeenAt: box.soundCardSeenAt,
     })
     .from(box)
     .where(and(eq(box.orgId, orgId), eq(box.stationId, station.id)));
@@ -180,6 +181,7 @@ async function findingsOf(
             row.clockOffsetMs === null || row.clockCheckedAt === null
               ? null
               : { offsetMs: row.clockOffsetMs, checkedAt: row.clockCheckedAt.getTime() },
+          soundCardSeenAt: ms(row.soundCardSeenAt),
         },
         now.getTime(),
         limits.health,

@@ -18,6 +18,7 @@ import {
   loadWords,
   loudnessWords,
   roleWords,
+  soundCardWords,
   standingOf,
   streamWords,
   temperatureWords,
@@ -316,6 +317,11 @@ function BoxEntry({ box, told }: { box: Box; told: Told }) {
         <Facts>
           <Fact label="Last heard">
             <Value words={when(box.lastSeenAt, told)} missing="Never" />
+          </Fact>
+          <Fact label="Sound card">
+            <Value
+              words={health === null || health.usbSoundCards === null ? null : soundCardWords(health.usbSoundCards)}
+            />
           </Fact>
           <Fact label="Disk">
             <Value words={freeWords(health?.diskFreeBytes ?? null, health?.diskTotalBytes ?? null)} />

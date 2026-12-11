@@ -17,7 +17,7 @@ const GIB = 1024 ** 3;
 const NOW = Date.UTC(2026, 11, 9, 2, 12, 0);
 const SUBJECT = { kind: "box" as const, id: "box_1", name: "Mast" };
 
-/** A box that is well: a quarter of a terabyte half full, memory to spare, cool, up for a week, on time. */
+/** A box that is well: a quarter of a terabyte half full, memory to spare, cool, up for a week, on time, its sound card in. */
 const WELL: Record<string, number> = {
   disk_free_bytes: 120 * GIB,
   disk_total_bytes: 238 * GIB,
@@ -26,6 +26,7 @@ const WELL: Record<string, number> = {
   temperature_c: 52,
   load_1m: 0.4,
   uptime_s: 7 * 86_400,
+  usb_sound_cards: 1,
 };
 
 const readings = (change: Record<string, number | null> = {}, at = NOW - MINUTE): BoxReading[] =>
@@ -39,6 +40,7 @@ const box = (change: Partial<BoxHealth> = {}): BoxHealth => ({
   revokedAt: null,
   readings: readings(),
   clock: { offsetMs: -180, checkedAt: NOW - 20_000 },
+  soundCardSeenAt: NOW - MINUTE,
   ...change,
 });
 
@@ -53,12 +55,15 @@ const withMemory = (share: number): BoxHealth =>
   box({ readings: readings({ memory_available_bytes: 8 * GIB * share }) });
 const heated = (celsius: number): BoxHealth => box({ readings: readings({ temperature_c: celsius }) });
 const clockOff = (offsetMs: number, checkedAt = NOW - 20_000): BoxHealth => box({ clock: { offsetMs, checkedAt } });
+/** A box that tells of this many sound cards on USB now, and last told of one or more at `seenAt`. */
+const withCards = (count: number | null, seenAt: number | null = NOW - 4 * MINUTE, change: Partial<BoxHealth> = {}) =>
+  box({ readings: readings({ usb_sound_cards: count }), soundCardSeenAt: seenAt, ...change });
 
 describe("a box that is well", () => {
   test("has one finding per kind of trouble, and every one says so", () => {
     const findings = healthFindings(box(), NOW);
     expect(findings.map((finding) => finding.code)).toEqual([...HEALTH_CODES]);
-    expect(findings.map((finding) => finding.level)).toEqual(["ok", "ok", "ok", "ok", "ok"]);
+    expect(findings.map((finding) => finding.level)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
     expect(findings.every((finding) => finding.subject.id === SUBJECT.id && finding.subject.kind === "box")).toBe(true);
   });
 
@@ -71,7 +76,14 @@ describe("a box that is well", () => {
 describe("readings that say nothing about now", () => {
   test("no readings at all: nothing is known, and nothing is said either way", () => {
     const findings = healthFindings(box({ readings: [], clock: null }), NOW);
-    expect(findings.map((finding) => finding.level)).toEqual(["unknown", "unknown", "unknown", "unknown", "unknown"]);
+    expect(findings.map((finding) => finding.level)).toEqual([
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+    ]);
   });
 
   test("a reading counts for a quarter of an hour, to the millisecond", () => {
@@ -235,7 +247,7 @@ describe("a standby box", () => {
   test("is never worse than a warning: nobody hears it", () => {
     const standby = box({
       role: "standby",
-      readings: readings({ disk_free_bytes: GIB, memory_available_bytes: 1, temperature_c: 101 }),
+      readings: readings({ disk_free_bytes: GIB, memory_available_bytes: 1, temperature_c: 101, usb_sound_cards: 0 }),
       clock: { offsetMs: 120_000, checkedAt: NOW },
     });
     expect(healthFindings(standby, NOW).map((finding) => finding.level)).toEqual([
@@ -244,6 +256,82 @@ describe("a standby box", () => {
       "warning",
       "ok",
       "warning",
+      "warning",
+    ]);
+  });
+});
+
+describe("the sound card", () => {
+  test("a card that was there and is gone is an error on air, with when the box last told of one", () => {
+    expect(found(withCards(0), "box_sound_card_gone")).toEqual({
+      subject: SUBJECT,
+      code: "box_sound_card_gone",
+      level: "error",
+      since: NOW - 4 * MINUTE,
+      detail: { code: "box_sound_card_gone", role: "on_air", lastHadAt: NOW - 4 * MINUTE },
+    });
+  });
+
+  test("a standby box without its card wants a look, no more", () => {
+    expect(found(withCards(0, NOW - 4 * MINUTE, { role: "standby" }), "box_sound_card_gone")).toMatchObject({
+      level: "warning",
+      detail: { role: "standby" },
+    });
+  });
+
+  test("a box that never told of a card has lost none: a machine set up without one is no alert", () => {
+    expect(levelOf(withCards(0, null), "box_sound_card_gone")).toBe("ok");
+  });
+
+  test("one card or several is a card", () => {
+    expect(levelOf(withCards(1), "box_sound_card_gone")).toBe("ok");
+    expect(levelOf(withCards(2), "box_sound_card_gone")).toBe("ok");
+  });
+
+  test("a box that does not say, as one with older software, is not called anything", () => {
+    expect(levelOf(withCards(null), "box_sound_card_gone")).toBe("unknown");
+    expect(levelOf(withCards(-1), "box_sound_card_gone")).toBe("unknown");
+    expect(levelOf(withCards(Number.NaN), "box_sound_card_gone")).toBe("unknown");
+  });
+
+  test("a count from a quarter of an hour ago says nothing about now", () => {
+    const stale = DEFAULT_HEALTH_LIMITS.staleAfterMs;
+    const gone = (at: number) =>
+      box({ readings: readings({ usb_sound_cards: 0 }, at), soundCardSeenAt: NOW - 60 * MINUTE });
+    expect(levelOf(gone(NOW - stale), "box_sound_card_gone")).toBe("error");
+    expect(levelOf(gone(NOW - stale - 1), "box_sound_card_gone")).toBe("unknown");
+  });
+
+  test("a card that is back ends the alert after the wait, and one pulled again meanwhile is the same alert", () => {
+    const open = {
+      id: "alr_1",
+      code: "box_sound_card_gone",
+      subjectId: SUBJECT.id,
+      subjectName: SUBJECT.name,
+      severity: "error" as const,
+      since: NOW - 4 * MINUTE,
+      detail: { code: "box_sound_card_gone", role: "on_air", lastHadAt: NOW - 4 * MINUTE },
+      aspect: "",
+      recoveringSince: null,
+    };
+    const changes = (health: BoxHealth, recoveringSince: number | null, now = NOW) =>
+      reconcile({
+        open: [{ ...open, recoveringSince }],
+        findings: healthFindings(health, now),
+        codes: new Set(HEALTH_CODES),
+        now,
+        settleMs: settleFor(DEFAULT_WATCH_LIMITS),
+      });
+    expect(changes(withCards(0), null)).toEqual([]);
+    expect(changes(withCards(1, NOW - MINUTE), null)).toEqual([{ kind: "recovering", alertId: "alr_1", since: NOW }]);
+    const later = NOW + 10 * MINUTE;
+    const back = box({ readings: readings({}, later - MINUTE), soundCardSeenAt: later - MINUTE });
+    expect(changes(back, NOW, later - 1)).toEqual([]);
+    expect(changes(back, NOW, later)).toEqual([{ kind: "resolve", alertId: "alr_1", resolution: "recovered" }]);
+    // Pulled again two minutes after it came back: the alert that was settling, with the newer moment.
+    const again = withCards(0, NOW - MINUTE);
+    expect(changes(again, NOW - 2 * MINUTE)).toMatchObject([
+      { kind: "refresh", alertId: "alr_1", finding: { since: NOW - MINUTE, detail: { lastHadAt: NOW - MINUTE } } },
     ]);
   });
 });
@@ -251,7 +339,13 @@ describe("a standby box", () => {
 describe("what is kept with an alert", () => {
   test("every problem's facts are facts the alert's words can be made from", () => {
     const worst = box({
-      readings: readings({ disk_free_bytes: GIB, memory_available_bytes: 1, temperature_c: 101, uptime_s: 3 }),
+      readings: readings({
+        disk_free_bytes: GIB,
+        memory_available_bytes: 1,
+        temperature_c: 101,
+        uptime_s: 3,
+        usb_sound_cards: 0,
+      }),
       clock: { offsetMs: 120_000, checkedAt: NOW },
     });
     for (const finding of healthFindings(worst, NOW)) {
@@ -268,6 +362,7 @@ describe("what is kept with an alert", () => {
       ["box_hot", 600_000],
       ["box_restarted", 0],
       ["box_clock_off", 600_000],
+      ["box_sound_card_gone", 600_000],
     ]);
   });
 });

@@ -61,6 +61,12 @@ export const box = pgTable(
      */
     clockOffsetMs: bigint("clock_offset_ms", { mode: "number" }),
     clockCheckedAt: timestamptz("clock_checked_at"),
+    /**
+     * The last time the box told of a sound card on USB (a `usb_sound_cards` reading of one or
+     * more), by the box's clock and never later than the moment it arrived. Empty for a box
+     * that never has since it enrolled: only a box that had a card can have lost one.
+     */
+    soundCardSeenAt: timestamptz("sound_card_seen_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

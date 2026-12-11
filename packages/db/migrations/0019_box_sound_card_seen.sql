@@ -1,0 +1,1 @@
+ALTER TABLE "box" ADD COLUMN "sound_card_seen_at" timestamp with time zone;

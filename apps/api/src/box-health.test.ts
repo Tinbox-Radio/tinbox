@@ -20,6 +20,7 @@ const Health = z.object({
   temperatureC: z.number().nullable(),
   load1m: z.number().nullable(),
   upSince: z.string().nullable(),
+  usbSoundCards: z.number().nullable(),
 });
 const Box = z.object({
   id: z.string(),
@@ -50,7 +51,7 @@ const Overview = z.object({
 /** Numbers by the name of what they measure; the names a box uses are those of `BoxMetric`. */
 type Values = Readonly<Record<string, number>>;
 
-/** A box that is well: a quarter of a terabyte half full, memory to spare, cool, up for a week. */
+/** A box that is well: a quarter of a terabyte half full, memory to spare, cool, up for a week, its sound card in. */
 const WELL: Record<BoxMetric, number> = {
   disk_free_bytes: 120 * GIB,
   disk_total_bytes: 238 * GIB,
@@ -59,7 +60,17 @@ const WELL: Record<BoxMetric, number> = {
   temperature_c: 52.5,
   load_1m: 0.4,
   uptime_s: 7 * 86_400,
+  usb_sound_cards: 1,
 };
+
+/** The time of day at the station, as an alert words it. */
+const clock = (moment: number): string =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Brussels",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(moment);
 
 /** The mail both people of the station get. */
 const toBoth = (subject: string): string[] => [`admin@pier.test: ${subject}`, `owner@pier.test: ${subject}`];
@@ -169,6 +180,10 @@ describe("how a box itself is doing", () => {
       (row) => `${String(row["source"])}:${String(row["metric"])}`,
     );
 
+  /** When the box last told of a sound card, as its row keeps it. */
+  const seenAt = async (box: BoxHandle): Promise<unknown> =>
+    (await api.t.admin("select sound_card_seen_at from box where id = $1", [box.id]))[0]?.["sound_card_seen_at"];
+
   beforeAll(async () => {
     api = await createTestApp();
     org = await api.newOrg("pier");
@@ -212,6 +227,7 @@ describe("how a box itself is doing", () => {
           load1m: 0.4,
           // To the minute.
           upSince: new Date(Math.floor((now - 2 * SECOND - (3 * 3600 + 20) * SECOND) / MINUTE) * MINUTE).toISOString(),
+          usbSoundCards: 1,
         },
         clock: { offsetMs: 0, checkedAt: api.now().toISOString() },
       });
@@ -518,6 +534,135 @@ describe("how a box itself is doing", () => {
           ...toBoth('[Radio Pier] Over: The clock of box "Mast" is right again'),
         ].toSorted(),
       );
+    });
+
+    test("a sound card pulled from the box on air is an error, with when the box last told of one", async () => {
+      const before = api.mails.length;
+      api.advance(MINUTE);
+      await allWell();
+      const had = api.now().getTime();
+      expect(await seenAt(mast)).toEqual(new Date(had));
+      api.advance(MINUTE);
+      await tells(bench, { ...WELL, uptime_s: WELL.uptime_s + api.now().getTime() / 1000 });
+      // Only what changed is told ahead of its turn.
+      await tells(mast, { usb_sound_cards: 0 }, { agoMs: 5 * SECOND });
+      expect((await seen(mast)).health).toMatchObject({ usbSoundCards: 0, temperatureC: 52.5 });
+      expect(await seenAt(mast)).toEqual(new Date(had));
+      expect(await watch()).toMatchObject({ opened: 1, notices: 2 });
+      const state = await overview();
+      expect(state).toMatchObject({
+        level: "error",
+        alerts: [
+          {
+            code: "box_sound_card_gone",
+            severity: "error",
+            state: "open",
+            subject: { kind: "box", id: mast.id, name: "Mast" },
+            title: 'The box on air "Mast" has no sound card any more',
+            since: new Date(had).toISOString(),
+          },
+        ],
+      });
+      expect(state.alerts[0]?.text).toStartWith(
+        `It last told of one at ${clock(had)}. A box plays out of a sound card`,
+      );
+      await sendDueNotices(api.watch);
+      expect(mailed(before)).toEqual(toBoth('[Radio Pier] Error: The box on air "Mast" has no sound card any more'));
+    });
+
+    test("it stays one alert while the card is away, and one put back is believed after ten minutes of it", async () => {
+      const before = api.mails.length;
+      for (let minute = 0; minute < 6; minute++) {
+        api.advance(MINUTE);
+        // oxlint-disable-next-line no-await-in-loop
+        await tells(bench, { ...WELL, uptime_s: WELL.uptime_s + api.now().getTime() / 1000 });
+        // oxlint-disable-next-line no-await-in-loop
+        await tells(mast, { ...WELL, uptime_s: WELL.uptime_s + api.now().getTime() / 1000, usb_sound_cards: 0 });
+        // oxlint-disable-next-line no-await-in-loop
+        expect(await watch()).toMatchObject({ opened: 0, worse: 0, resolved: 0, notices: 0 });
+      }
+      api.advance(MINUTE);
+      await allWell();
+      expect(await watch()).toMatchObject({ resolved: 0 });
+      expect((await overview()).alerts[0]).toMatchObject({ code: "box_sound_card_gone", state: "recovering" });
+      expect(await seenAt(mast)).toEqual(api.now());
+      api.advance(10 * MINUTE);
+      await allWell();
+      expect(await watch()).toMatchObject({ resolved: 1, notices: 2 });
+      expect(await overview()).toMatchObject({ level: "ok", alerts: [] });
+      await sendDueNotices(api.watch);
+      expect(mailed(before)).toEqual(toBoth('[Radio Pier] Over: The box on air "Mast" has a sound card again'));
+    });
+
+    test("a box that never told of a card has lost none, until it has had one", async () => {
+      const before = api.mails.length;
+      api.advance(MINUTE);
+      await allWell();
+      // A machine set up beside the system it will replace, with nothing to play out of yet.
+      const shadow = await enrolled("Shadow", "standby", "0123456789abcdef");
+      const numbers = () => ({ ...WELL, uptime_s: WELL.uptime_s + api.now().getTime() / 1000 });
+      await tells(shadow, { ...numbers(), usb_sound_cards: 0 });
+      expect((await seen(shadow)).health).toMatchObject({ usbSoundCards: 0 });
+      expect(await seenAt(shadow)).toBeNull();
+      expect(await watch()).toMatchObject({ opened: 0 });
+      expect(await overview()).toMatchObject({ level: "ok", alerts: [] });
+
+      // Its card arrives, and a backlog from before tells of none: that is of then.
+      api.advance(MINUTE);
+      await allWell();
+      await tells(shadow, numbers());
+      const had = api.now().getTime();
+      await tells(shadow, { usb_sound_cards: 0 }, { agoMs: 30 * SECOND });
+      expect(await watch()).toMatchObject({ opened: 0 });
+
+      // Someone takes the card for another machine: now there is one to miss. A standby box, so a warning.
+      api.advance(MINUTE);
+      await allWell();
+      await tells(shadow, { ...numbers(), usb_sound_cards: 0 });
+      expect(await watch()).toMatchObject({ opened: 1 });
+      expect((await overview()).alerts).toMatchObject([
+        {
+          code: "box_sound_card_gone",
+          severity: "warning",
+          subject: { name: "Shadow" },
+          title: 'The standby box "Shadow" has no sound card any more',
+          since: new Date(had).toISOString(),
+        },
+      ]);
+
+      // Another machine enrols as this box: what the old one had is nothing it can have lost.
+      const again = ok(Made, await at(admin).send("POST", `/boxes/${shadow.id}/code`));
+      shadow.key = newBoxKey();
+      const reply = await api.box("POST", "/enrol", {
+        body: { code: again.code, publicKey: shadow.key.publicKey, agentVersion: AGENT },
+      });
+      expect(reply.status).toBe(200);
+      expect(await seenAt(shadow)).toBeNull();
+      api.advance(MINUTE);
+      await allWell();
+      await tells(shadow, { ...numbers(), usb_sound_cards: 0 });
+      expect(await watch()).toMatchObject({ opened: 0, resolved: 0 });
+      expect((await overview()).alerts[0]).toMatchObject({ code: "box_sound_card_gone", state: "recovering" });
+      expect((await at(admin).send("DELETE", `/boxes/${shadow.id}`)).status).toBe(200);
+      expect(await watch()).toMatchObject({ resolved: 1, notices: 0 });
+      await sendDueNotices(api.watch);
+      expect(mailed(before)).toEqual(
+        toBoth('[Radio Pier] Warning: The standby box "Shadow" has no sound card any more'),
+      );
+    });
+
+    test("a count stamped by a clock that runs ahead is never kept as later than it arrived", async () => {
+      api.advance(MINUTE);
+      await allWell();
+      const before = await seenAt(mast);
+      api.advance(MINUTE);
+      await tells(mast, { usb_sound_cards: 1 }, { agoMs: -3 * MINUTE });
+      expect(before).toEqual(new Date(api.now().getTime() - MINUTE));
+      expect(await seenAt(mast)).toEqual(api.now());
+      // And one that tells of before what is held turns nothing back.
+      await tells(mast, { usb_sound_cards: 2 }, { agoMs: 20 * MINUTE });
+      expect(await seenAt(mast)).toEqual(api.now());
+      expect(await watch()).toMatchObject({ opened: 0 });
     });
 
     test("a box whose access is taken away takes its alerts with it, and nobody is told", async () => {

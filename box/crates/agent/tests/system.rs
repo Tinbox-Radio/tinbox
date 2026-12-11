@@ -605,6 +605,83 @@ fn the_box_plays_out_of_a_card_on_usb_and_out_of_nothing_else() {
 }
 
 #[test]
+fn the_agent_counts_the_sound_card_from_inside_its_own_service() {
+    // What the cloud knows of a box's sound card is what the agent counts, and the agent
+    // counts from inside a service that closes much of the machine off. So the start-up
+    // test takes its look through the agent's own unit with another command: the program
+    // that makes that unit is the test's own, run here on the unit as it stands.
+    let test = read_image("test/startup-test");
+    let from = test
+        .find("    awk '\n")
+        .expect("the test makes the look's unit with awk")
+        + 9;
+    let to = from
+        + test[from..]
+            .find("    ' /usr/lib/systemd/system/tinbox-agent.service >")
+            .expect("the look's unit is made of the agent's own unit");
+    let made = Command::new("awk")
+        .arg(&test[from..to])
+        .arg(in_tree(&format!("usr/lib/systemd/system/{AGENT}")))
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let look = String::from_utf8(made.stdout).unwrap();
+
+    // One command, and it is the look: nothing of the agent's run is left of it.
+    let commands: Vec<&str> = look
+        .lines()
+        .filter(|line| line.starts_with("ExecStart="))
+        .collect();
+    assert_eq!(
+        commands,
+        ["ExecStart=/usr/lib/tinbox/tinbox-agent look --media /var/lib/tinbox/media"]
+    );
+    assert!(
+        look.lines()
+            .filter(|line| !line.starts_with('#'))
+            .all(|line| !line.contains("--data") && !line.contains("tinbox-agent run")),
+        "{look}"
+    );
+    assert!(look.contains("\nType=oneshot\n") && !look.contains("[Install]"));
+
+    // Everything else of the agent's service is there as it stands: the user, and every
+    // line that closes something off. Only what makes it a service that stays goes.
+    let goes = [
+        "ExecStart",
+        "ConditionPathExists",
+        "Type",
+        "NotifyAccess",
+        "Restart",
+        "RestartSec",
+        "WatchdogSec",
+    ];
+    let agent = Unit::read(AGENT);
+    let mut kept = 0;
+    for (section, key, value) in &agent.lines {
+        if section == "Install" || goes.contains(&key.as_str()) {
+            continue;
+        }
+        assert!(
+            look.contains(&format!("\n{key}={value}\n")),
+            "the look runs without {key}={value}"
+        );
+        kept += 1;
+    }
+    assert!(kept >= 30, "only {kept} lines of the agent's unit are kept");
+    assert_eq!(agent.one("Service", "User"), USER);
+
+    // And the counts the test holds: with the card, without it, and back.
+    for held in [
+        "held \"the agent counts one sound card on USB, looking from inside its own service\" agent_counts 1",
+        "held \"the agent counts no sound card on USB, looking from inside its own service\" agent_counts 0",
+        "held \"the agent counts no sound card now: that is what the cloud is told\" agent_counts 0",
+        "held \"and the agent counts one again\" agent_counts 1",
+    ] {
+        assert!(test.contains(held), "the test does not hold: {held}");
+    }
+}
+
+#[test]
 fn an_engine_that_went_quiet_takes_the_sound_server_with_it() {
     // Starting the engine again does not mend a sound server that hangs: what the
     // watchdog ended is followed by a new start of the server. Only then: a stop that

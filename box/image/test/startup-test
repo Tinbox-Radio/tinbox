@@ -85,6 +85,35 @@ cards() {
 }
 has_the_card() { cards | grep -q '^alsa_card\.usb-'; }
 has_no_card_but_on_usb() { found=$(cards) && ! printf '%s\n' "$found" | grep -q -v -e '^alsa_card\.usb-' -e '^$'; }
+# The agent's own look at this machine, taken from inside the agent's service: the unit as
+# it is with another command, so whatever the unit closes off is closed off for the look
+# too. A list of sound cards the service could not read would be a card nobody ever misses.
+# Every start of it is one look, a number a line in the log.
+look=tinbox-agent-look.service
+make_the_look() {
+    awk '
+        /^ExecStart=/ { command = 1 }
+        command { if ($0 !~ /\\$/) command = 0; next }
+        /^(ConditionPathExists|Type|NotifyAccess|Restart|RestartSec|WatchdogSec)=/ { next }
+        /^\[Install\]/ { exit }
+        { print }
+        /^\[Service\]/ {
+            print "Type=oneshot"
+            print "ExecStart=/usr/lib/tinbox/tinbox-agent look --media /var/lib/tinbox/media"
+        }
+    ' /usr/lib/systemd/system/tinbox-agent.service >"/run/systemd/system/$look" &&
+        systemctl daemon-reload
+}
+looks() { journalctl --unit "$look" --output cat --no-pager --boot | grep '^usb_sound_cards '; }
+another_look() { [ "$(looks | wc -l)" -gt "$1" ]; }
+# How many sound cards on USB the agent counts now: what it tells the cloud, which is how
+# anyone comes to know that a card is gone.
+agent_counts() {
+    [ -e "/run/systemd/system/$look" ] || make_the_look || return 1
+    had=$(looks | wc -l)
+    systemctl start "$look" && within 10 another_look "$had" &&
+        [ "$(looks | tail -n 1)" = "usb_sound_cards $1" ]
+}
 # Where the engine's sound is to go on this machine: the card on USB when it has one, and
 # the sink that plays to nobody when it has none. As the start of the name of what the
 # engine's two channels are connected to. Said once the kernel has found its cards
@@ -351,8 +380,10 @@ if card_on_usb; then
     sink='alsa_output\.usb-'
     into="the sound card on USB"
     held "the sound card on USB is a card to the sound server" within 20 has_the_card
+    held "the agent counts one sound card on USB, looking from inside its own service" agent_counts 1
 else
     printf 'this machine has no sound card on USB\n'
+    held "the agent counts no sound card on USB, looking from inside its own service" agent_counts 0
 fi
 if own_sound; then
     held "the machine's own sound (the HDMI of a screen, a headphone jack) is no card to it" \
@@ -418,12 +449,14 @@ if card_on_usb; then
     sink='tinbox-nowhere'
     held "without its card the engine plays on, into the sink that plays to nobody" within 20 linked
     arrives "the tone arrives there"
+    held "the agent counts no sound card now: that is what the cloud is told" agent_counts 0
     last_word '== the sound card is put back now'
     held "the card was put back (by whoever tries this machine, at the line above)" \
         within 60 card_on_usb
     sink='alsa_output\.usb-'
     held "with its card back the engine plays out of it again" within 30 linked
     arrives "the tone arrives at the card again"
+    held "and the agent counts one again" agent_counts 1
     held "the sound server never refused the engine's sound" [ "$(times_said 'the output refuses audio')" = 0 ]
     held "nothing was started again for any of it" runs_after 0
 fi

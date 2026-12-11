@@ -52,7 +52,9 @@ plays without one, keeps its clock right, and never waits for a person.
 - It plays out of a sound card on USB, and out of nothing else. The machine's own sound (the
   HDMI of a screen, a headphone jack) is not used, with or without a card. A card that is
   pulled out leaves the engine playing to nobody, in time; put back, it is played out of
-  again, and nothing is started again for it.
+  again, and nothing is started again for it. The agent tells the cloud how many sound cards
+  on USB the box has, within a minute or so of a change: a box that had one and has none is
+  an alert in Tinbox.
 - The machine's own watchdog (a timer in its hardware) starts the machine again when the whole
   system gave no sign of life for half a minute. A program that hangs is its own service's
   business and is back long before that.
@@ -266,7 +268,8 @@ an engine that is killed and a sound server that hangs are back by themselves, a
 nothing on air. The machine of the first start has a sound card on USB and sound of its own, and
 each writes what it is given to play to a file: the tone must arrive at the card on USB, the
 card is pulled out and put back with the engine on air, and nothing at all may have been played
-out of the machine's own sound. After the
+out of the machine's own sound. The agent, asked from inside its own service, must count one
+card, none and one again. After the
 first start the power is cut with everything running; the second start, without the card, must
 find the box's name, its log and what went on air as they were, and plays to nobody. The stick is back in for that start and first in
 line, as somebody may leave it: the box must start from its own disk all the same. Then the

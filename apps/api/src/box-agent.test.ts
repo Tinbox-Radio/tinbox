@@ -77,6 +77,7 @@ const Vitals = z.object({
           temperatureC: z.number().nullable(),
           load1m: z.number().nullable(),
           upSince: z.string().nullable(),
+          usbSoundCards: z.number().nullable(),
         })
         .nullable(),
       clock: z.object({ offsetMs: z.number(), checkedAt: z.string() }).nullable(),
@@ -668,6 +669,9 @@ describe.skipIf(binary === null)("the box agent with the API", () => {
       expect(health.temperatureC).toBeGreaterThan(0);
       expect(health.temperatureC).toBeLessThan(150);
     }
+    // How many sound cards on USB this machine has is its own business: the agent says a count.
+    expect(health.usbSoundCards).toBeGreaterThanOrEqual(0);
+    expect(Number.isInteger(health.usbSoundCards)).toBe(true);
     // The box and the cloud are this one machine, so their clocks agree (the test's clock stands
     // still from when it started).
     expect(Math.abs(told?.clock?.offsetMs ?? Number.NaN)).toBeLessThan(120_000);

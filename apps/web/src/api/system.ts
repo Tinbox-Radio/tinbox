@@ -20,6 +20,8 @@ export const BoxHealth = z.object({
   load1m: z.number().nullable(),
   /** Since when the machine runs, to the minute. */
   upSince: When.nullable(),
+  /** How many sound cards on USB it has; null when the box does not tell. */
+  usbSoundCards: z.number().nullable(),
 });
 export type BoxHealth = z.infer<typeof BoxHealth>;
 

@@ -775,7 +775,7 @@ describe("the web app and the API", () => {
     const now = app.now().toISOString();
     const [box] = await readBoxes(viewer, scene.orgId, dune.id);
     expect(box).toMatchObject({ lastSeenAt: now, clock: { offsetMs: 300, checkedAt: now } });
-    expect(box?.health).toMatchObject({ at: now, temperatureC: 47.5, load1m: 0.42 });
+    expect(box?.health).toMatchObject({ at: now, temperatureC: 47.5, load1m: 0.42, usbSoundCards: 1 });
     expect(freeWords(box?.health?.diskFreeBytes ?? null, box?.health?.diskTotalBytes ?? null)).toBe(
       "182 GB free of 256 GB",
     );

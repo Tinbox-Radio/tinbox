@@ -46,7 +46,14 @@ export const settleFor =
     if (code === "box_silent") return limits.boxSettleMs;
     if (code === "stream_off") return limits.stream.settleMs;
     // A restart is over when the machine has been up long enough; that is its own wait.
-    if (code === "box_disk_low" || code === "box_memory_low" || code === "box_hot" || code === "box_clock_off") {
+    if (
+      code === "box_disk_low" ||
+      code === "box_memory_low" ||
+      code === "box_hot" ||
+      code === "box_clock_off" ||
+      // A cable that sits loose gives and takes the card: one alert, not one per touch.
+      code === "box_sound_card_gone"
+    ) {
       return limits.health.settleMs;
     }
     if (code === "device_silent" || code === "device_reading") return limits.devices.settleMs;

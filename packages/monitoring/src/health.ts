@@ -8,6 +8,11 @@ import type { Finding, Level, Problem, Severity, Subject } from "./model.ts";
  * (the box's clock is off), says nothing about now: then the check cannot tell, and whatever
  * was said before stands. A box sends every reading at least every five minutes, so "old" is
  * three of those missed.
+ *
+ * The sound card is the one thing judged against what was: a box plays out of a sound card on
+ * USB and out of nothing else, and a box that had one and has none is a station nobody hears.
+ * A box that never told of a card has lost none, so a machine set up without one (to run
+ * beside the system it will replace) is no alert.
  */
 
 export interface HealthLimits {
@@ -61,6 +66,7 @@ export const HEALTH_CODES = [
   "box_hot",
   "box_restarted",
   "box_clock_off",
+  "box_sound_card_gone",
 ] as const satisfies readonly Finding["code"][];
 export type HealthCode = (typeof HEALTH_CODES)[number];
 
@@ -83,6 +89,8 @@ export interface BoxHealth {
   readings: readonly BoxReading[];
   /** The box's clock against the cloud's, as last measured: ahead when positive. */
   clock: { offsetMs: number; checkedAt: number } | null;
+  /** The last time it told of a sound card on USB; null when it never has since it enrolled. */
+  soundCardSeenAt: number | null;
 }
 
 /** Listeners hear the box on air; trouble at a standby box wants a look, no more. */
@@ -170,6 +178,19 @@ export function healthFindings(box: BoxHealth, now: number, limits: HealthLimits
     // To the second: the measurement is no finer than the line is fast.
     const offsetMs = Math.round(box.clock.offsetMs / 1000) * 1000;
     findings.push(say("box_clock_off", level, { code: "box_clock_off", offsetMs }, null));
+  }
+
+  const cards = fresh("usb_sound_cards");
+  if (cards === null || cards.value < 0) {
+    findings.push(say("box_sound_card_gone", "unknown", null, null));
+  } else if (cards.value >= 1 || box.soundCardSeenAt === null) {
+    // A card, or a box that never had one: nothing went.
+    findings.push(say("box_sound_card_gone", "ok", null, null));
+  } else {
+    const lastHadAt = box.soundCardSeenAt;
+    findings.push(
+      say("box_sound_card_gone", "error", { code: "box_sound_card_gone", role: box.role, lastHadAt }, lastHadAt),
+    );
   }
   return findings;
 }

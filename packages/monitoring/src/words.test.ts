@@ -268,4 +268,18 @@ group("what a box measures about itself, in words", () => {
     expect(ahead.text).toStartWith("It runs 60 minutes ahead.");
     expect(ahead.text).toContain("is heard that much early");
   });
+
+  test("a sound card that is gone says which box, since when, and that nobody hears it", () => {
+    expect(boxSays({ code: "box_sound_card_gone", role: "on_air", lastHadAt: NOW - 4 * MINUTE })).toEqual({
+      title: 'The box on air "Mast" has no sound card any more',
+      text:
+        "It last told of one at 03:08. A box plays out of a sound card on USB and out of nothing else: it keeps " +
+        "time and plays on, and nobody hears it until a card is back. Look at the card's cable and at whether " +
+        "the card has power; the box takes a card up again by itself.",
+      resolved: 'The box on air "Mast" has a sound card again',
+    });
+    const standby = boxSays({ code: "box_sound_card_gone", role: "standby", lastHadAt: NOW - 4 * MINUTE });
+    expect(standby.title).toBe('The standby box "Mast" has no sound card any more');
+    expect(standby.resolved).toBe('The standby box "Mast" has a sound card again');
+  });
 });

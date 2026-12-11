@@ -31,7 +31,9 @@
   `state`, a reading carries the driver's level, and each thing links to the alerts about it
   (`alertsAbout` by the alert's `subject`). Its words are in `src/lib/system-words.ts`; sizes
   are said like the alerts say them (`sizeWords` follows `amount` of `@tinbox/monitoring`,
-  which the browser cannot import). A box whose access was taken away is not shown.
+  which the browser cannot import). A box's sound card is a fact like its disk ("On USB",
+  "None", "2 on USB": `soundCardWords`); whether "None" is trouble is the alert's to say, since
+  a box that never had a card has lost none. A box whose access was taken away is not shown.
 - What a station plays (`src/routes/on-air.tsx`, `.../on-air`, where a station opens): the
   clip on air with the time it has left, up to three entries that come next, and the hour with
   how each entry went, for anyone who sees the station. The box says what plays and the API sets
@@ -980,7 +982,11 @@
   or a later one has left the air, is what the station plays now (see "On air" below). A reading of the box itself (source
   `box`, a metric of `BoxMetric`) also becomes the newest of its kind in `reading_now`
   (`noteReadings`: a backlog that arrives late never replaces a newer number), and every batch
-  measures the box's clock against ours (`sentAt` minus now). A box in the list for people
+  measures the box's clock against ours (`sentAt` minus now). A count of one sound card on USB
+  or more (`usb_sound_cards`) is also kept on the box's row as the last time it had one
+  (`sound_card_seen_at`, never later than the batch arrived, never turned back by a backlog,
+  emptied when a machine enrols as the box): how things stand now cannot say what was there
+  before, and only a box that had a card can have lost it. A box in the list for people
   (`GET .../boxes`) shows both: `health` (its last numbers, with `at`) and `clock`. Looking a
   box up before its organisation is known is `db.withSystem("box-sign-in")`, in two places only:
   by code and by id.

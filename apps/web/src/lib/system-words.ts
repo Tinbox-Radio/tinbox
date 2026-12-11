@@ -35,6 +35,16 @@ export const temperatureWords = (celsius: number): string => `${signed(celsius, 
 /** The machine's load over the last minute, as the machine says it: "0.42". */
 export const loadWords = (load: number): string => load.toFixed(2);
 
+/**
+ * The sound cards a box plays out of. A box takes a card on USB and no other, so one card is
+ * said as where it is; several are counted, because which of them it plays out of is not told.
+ */
+export function soundCardWords(count: number): string {
+  const cards = Math.floor(count);
+  if (cards < 1) return "None";
+  return cards === 1 ? "On USB" : `${cards} on USB`;
+}
+
 /** How loud, in dBFS: "−12.4 dBFS". */
 export const loudnessWords = (dbfs: number): string => `${signed(dbfs, 1)} dBFS`;
 

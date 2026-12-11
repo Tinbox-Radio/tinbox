@@ -91,6 +91,8 @@ export interface BoxHealthView {
   load1m: number | null;
   /** Since when the machine runs, to the minute. */
   upSince: string | null;
+  /** How many sound cards on USB it has: the only kind a box plays out of. */
+  usbSoundCards: number | null;
 }
 
 /** A reading of the box itself, as `reading_now` keeps it. */
@@ -123,6 +125,7 @@ function healthOf(readings: readonly OwnReading[]): BoxHealthView | null {
     load1m: value("load_1m"),
     upSince:
       uptime === undefined ? null : new Date(upSince({ value: uptime.value, at: uptime.at.getTime() })).toISOString(),
+    usbSoundCards: value("usb_sound_cards"),
   };
 }
 
@@ -387,6 +390,8 @@ export async function enrolBox(db: Db, request: EnrolRequest, now: Date): Promis
         enrolCodeHash: null,
         enrolCodeExpiresAt: null,
         agentVersion: request.agentVersion,
+        // Another machine may enrol as this box: the card the last one had is none it can lose.
+        soundCardSeenAt: null,
         updatedAt: now,
       })
       .where(and(eq(box.orgId, row.orgId), eq(box.id, row.id)));
@@ -587,14 +592,31 @@ async function noteReadings(
 }
 
 /**
+ * The newest moment in these entries at which the box told of a sound card on USB: null when
+ * none of them does. A box's clock may run ahead, so the moment is never later than now.
+ */
+function soundCardToldAt(entries: readonly OutboxEntry[], now: Date): Date | null {
+  let newest: number | null = null;
+  for (const entry of entries) {
+    if (entry.kind !== "reading" || entry.source !== BOX_SOURCE) continue;
+    if (entry.metric !== ("usb_sound_cards" satisfies BoxMetric) || !(entry.value >= 1)) continue;
+    const at = Math.min(Date.parse(entry.at), now.getTime());
+    if (newest === null || at > newest) newest = at;
+  }
+  return newest === null ? null : new Date(newest);
+}
+
+/**
  * Takes a batch of what a box reports. Every entry is kept once, under the box, its outbox and
  * the entry's sequence number, however often it is sent. What aired on the box on air also
  * becomes the station's play log: one `play` for every clip that is an item of the library or
  * a bulletin of one of the station's feeds, with the part of the plan it was and how it left
  * the air. What the box measured about itself
  * becomes how it stands now (`reading_now`), and the batch's own time against this moment says
- * how far the box's clock is off. The answer is the highest sequence held of that outbox, which
- * the box may delete up to.
+ * how far the box's clock is off. A count of one sound card or more is also kept as the last
+ * time the box had one (`box.sound_card_seen_at`): how things stand now cannot say what was
+ * there before. The answer is the highest sequence held of that outbox, which the box may
+ * delete up to.
  */
 export async function takeOutbox(
   tx: Tx,
@@ -676,9 +698,18 @@ export async function takeOutbox(
   }
   await noteReadings(tx, caller, batch.entries, drivers, now);
 
+  const hadCardAt = soundCardToldAt(batch.entries, now);
   await tx
     .update(box)
-    .set({ lastSeenAt: now, clockOffsetMs: Date.parse(batch.sentAt) - now.getTime(), clockCheckedAt: now })
+    .set({
+      lastSeenAt: now,
+      clockOffsetMs: Date.parse(batch.sentAt) - now.getTime(),
+      clockCheckedAt: now,
+      // A backlog tells of then: it never turns back what a newer batch said.
+      ...(hadCardAt === null
+        ? {}
+        : { soundCardSeenAt: sql`greatest(${box.soundCardSeenAt}, ${hadCardAt.toISOString()}::timestamptz)` }),
+    })
     .where(and(eq(box.orgId, caller.orgId), eq(box.id, caller.id)));
   const [held] = await tx
     .select({ highest: max(boxEntry.seq) })

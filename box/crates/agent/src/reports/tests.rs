@@ -651,7 +651,7 @@ async fn the_boxs_own_numbers_go_up_as_readings_measured_at_the_time_of_day() {
     assert_eq!(rig.step_at(wall).await, Pace::Rest(LOOK_EVERY));
     assert_eq!(
         rig.cloud.take_calls(),
-        ["challenge", "token", "outbox 1..7"]
+        ["challenge", "token", "outbox 1..8"]
     );
     assert_eq!(
         rig.lines(FIRST),
@@ -663,6 +663,7 @@ async fn the_boxs_own_numbers_go_up_as_readings_measured_at_the_time_of_day() {
             "5 temperature_c 52.0".to_owned(),
             "6 load_1m 0.4".to_owned(),
             "7 uptime_s 3600.0".to_owned(),
+            "8 usb_sound_cards 1.0".to_owned(),
         ]
     );
     let first = rig.cloud.inner().outboxes[FIRST][&1].clone();
@@ -686,24 +687,24 @@ async fn after_the_first_look_only_what_moved_goes_up_and_every_five_minutes_all
     rig.minute(1).await;
     assert!(rig.cloud.take_calls().is_empty());
     rig.minute(2).await;
-    assert_eq!(rig.cloud.take_calls(), ["outbox 8..8"]);
-    assert_eq!(rig.lines(FIRST).last().unwrap(), "8 temperature_c 71.5");
+    assert_eq!(rig.cloud.take_calls(), ["outbox 9..9"]);
+    assert_eq!(rig.lines(FIRST).last().unwrap(), "9 temperature_c 71.5");
     assert_eq!(
-        rig.cloud.inner().outboxes[FIRST][&8]["at"],
+        rig.cloud.inner().outboxes[FIRST][&9]["at"],
         "2027-01-11T06:02:00Z"
     );
     rig.minute(3).await;
     rig.minute(4).await;
     assert!(rig.cloud.take_calls().is_empty());
-    // Five minutes after they were first told, the six that stood still; the heat has
+    // Five minutes after they were first told, the seven that stood still; the heat has
     // its own five minutes.
     rig.minute(5).await;
-    assert_eq!(rig.cloud.take_calls(), ["outbox 9..14"]);
+    assert_eq!(rig.cloud.take_calls(), ["outbox 10..16"]);
     rig.minute(6).await;
     assert!(rig.cloud.take_calls().is_empty());
     rig.minute(7).await;
-    assert_eq!(rig.cloud.take_calls(), ["outbox 15..15"]);
-    assert_eq!(rig.lines(FIRST).last().unwrap(), "15 temperature_c 71.5");
+    assert_eq!(rig.cloud.take_calls(), ["outbox 17..17"]);
+    assert_eq!(rig.lines(FIRST).last().unwrap(), "17 temperature_c 71.5");
 }
 
 #[tokio::test(start_paused = true)]
@@ -718,26 +719,26 @@ async fn readings_and_what_aired_wait_out_an_outage_together_and_go_up_in_their_
         rig.cloud.fail("outbox", Fault::Unreachable);
         rig.minute(minute).await;
     }
-    // Seven numbers, a clip, another clip, and the seven again after five minutes.
-    assert_eq!(rig.waiting(), 16);
+    // Eight numbers, a clip, another clip, and the eight again after five minutes.
+    assert_eq!(rig.waiting(), 18);
     assert!(rig.lines(FIRST).is_empty());
     // The cloud is back. After six failures the agent waits 64 seconds for its next try.
     rig.after(Duration::from_secs(70)).await;
     let held = rig.lines(FIRST);
-    assert_eq!(held.len(), 16);
+    assert_eq!(held.len(), 18);
     assert_eq!(held[0], format!("1 disk_free_bytes {:?}", 120.0 * GIB));
     assert_eq!(
-        &held[7..10],
+        &held[8..11],
         [
-            "8 itm_0",
-            "9 itm_1",
-            &format!("10 disk_free_bytes {:?}", 120.0 * GIB)
+            "9 itm_0",
+            "10 itm_1",
+            &format!("11 disk_free_bytes {:?}", 120.0 * GIB)
         ]
     );
     assert_eq!(rig.waiting(), 0);
     assert_eq!(
         rig.take_said(),
-        ["reports: the cloud has what was waiting; entries sent: 16"]
+        ["reports: the cloud has what was waiting; entries sent: 18"]
     );
 }
 
@@ -772,7 +773,7 @@ async fn a_box_without_a_journal_reports_its_own_numbers_and_nothing_else() {
         .step(t0(), MIDDLE, &mut |note| said.push(note.to_string()))
         .await;
     assert_eq!(pace, Pace::Rest(LOOK_EVERY));
-    assert_eq!(cloud.take_calls(), ["challenge", "token", "outbox 1..7"]);
+    assert_eq!(cloud.take_calls(), ["challenge", "token", "outbox 1..8"]);
     assert!(said.is_empty(), "{said:?}");
     // Nothing looked for a journal: there is no place noted in one.
     assert_eq!(reports.outbox().cursor().unwrap(), None);
@@ -796,7 +797,7 @@ async fn numbers_the_outbox_cannot_take_are_said_once_and_taken_again_when_it_ca
     // a minute later.
     mend(rig.reports.outbox());
     rig.after(LOOK_EVERY).await;
-    assert_eq!(rig.sent(), ["outbox 1..7"]);
+    assert_eq!(rig.sent(), ["outbox 1..8"]);
     assert!(rig.take_said().is_empty());
 }
 
@@ -809,7 +810,7 @@ async fn readings_that_go_for_want_of_room_are_said_when_that_begins_and_what_ai
     rig.cloud.fail("outbox", Fault::Unreachable);
     rig.settle().await;
     assert!(rig.take_said().is_empty());
-    // Every five minutes seven more readings, and the cloud stays away.
+    // Every five minutes eight more readings, and the cloud stays away.
     for minute in 1..=20 {
         rig.cloud.fail("outbox", Fault::Unreachable);
         rig.minute(minute).await;
@@ -826,7 +827,7 @@ async fn readings_that_go_for_want_of_room_are_said_when_that_begins_and_what_ai
     rig.cloud.works_again();
     rig.after(Duration::from_mins(5)).await;
     let held = rig.lines(FIRST);
-    assert_eq!(&held[..2], ["8 itm_0", "9 itm_1"]);
+    assert_eq!(&held[..2], ["9 itm_0", "10 itm_1"]);
     assert_eq!(held.len(), 12);
     assert_eq!(rig.waiting(), 0);
 }
@@ -957,10 +958,10 @@ async fn the_box_s_own_numbers_and_its_devices_go_up_together() {
         .values()
         .map(|entry| entry["source"].as_str().unwrap())
         .collect();
-    assert_eq!(sources.len(), 8);
-    assert!(sources[..7].iter().all(|source| *source == "box"));
-    assert_eq!(sources[7], TX);
-    assert_eq!(held[&8]["value"], 0.0);
+    assert_eq!(sources.len(), 9);
+    assert!(sources[..8].iter().all(|source| *source == "box"));
+    assert_eq!(sources[8], TX);
+    assert_eq!(held[&9]["value"], 0.0);
 }
 
 #[tokio::test(start_paused = true)]
