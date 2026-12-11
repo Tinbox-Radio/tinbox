@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "News and weather feeds: sources, freshness, deadlines and fallbacks as pure rules; reading a source and taking an edition in under ./ingest.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

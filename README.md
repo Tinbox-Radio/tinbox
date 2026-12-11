@@ -40,6 +40,31 @@ dark modes share one layout. Tokens are defined once in `packages/ui/src/tokens.
 into CSS variables, a Tailwind theme and JSON; tests check contrast (4.5:1 in both modes) and
 that no stylesheet uses a raw colour or a shadow.
 
+## Status
+
+Tinbox is young and has not had a first release. It is being built to replace the playout system
+of its first station, and the box goes on air there first. Expect things to change.
+
+## Importing from other systems
+
+`importers/caliope` reads a station's own Caliope OnAir database and OnAir Spots export, so a
+station can bring its library, clocks and ads with it. Tinbox is not affiliated with or endorsed
+by the makers of those products; their names are used only to say what the importer reads.
+
 ## Contributing
 
-See `CLAUDE.md` for conventions. Work on a branch and open a pull request; CI must pass.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and [CLAUDE.md](CLAUDE.md)
+for the rules every change follows. Report security problems privately: see
+[SECURITY.md](SECURITY.md).
+
+## Licence
+
+Copyright (C) 2026 Be-Solved.
+
+Tinbox is free software: you can redistribute it and/or modify it under the terms of the
+[GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, version
+3 only (AGPL-3.0-only). If you run a changed Tinbox as a service for others, the AGPL asks you to
+offer them the source of your changes. For a commercial licence, open an issue or contact
+Be-Solved.
+
+"Tinbox" and its logo are marks of Be-Solved and are not covered by the licence.
