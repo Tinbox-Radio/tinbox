@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Where audio files live (by SHA-256, per organisation) and the analyser that measures them.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

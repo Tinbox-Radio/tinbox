@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Grid, the Tinbox design system: tokens (single source of truth), generated CSS, and base React components.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

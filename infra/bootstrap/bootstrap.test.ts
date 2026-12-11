@@ -183,7 +183,7 @@ describe("in a new project", () => {
       [
         `${APP} <- serviceAccount:${DEPLOYER} roles/iam.serviceAccountUser`,
         `${RELEASE} <- serviceAccount:${DEPLOYER} roles/iam.serviceAccountUser`,
-        `${DEPLOYER} <- principalSet://iam.googleapis.com/${POOL}/attribute.repository_id/1489490259 roles/iam.workloadIdentityUser`,
+        `${DEPLOYER} <- principalSet://iam.googleapis.com/${POOL}/attribute.repository_id/1492069402 roles/iam.workloadIdentityUser`,
       ].toSorted(),
     );
   });
@@ -195,7 +195,7 @@ describe("in a new project", () => {
     expect(flag(provider, "--workload-identity-pool")).toBe("github");
     expect(flag(provider, "--issuer-uri")).toBe("https://token.actions.githubusercontent.com");
     expect(flag(provider, "--attribute-condition")).toBe(
-      "assertion.repository_id == '1489490259' && assertion.ref == 'refs/heads/main'",
+      "assertion.repository_id == '1492069402' && assertion.ref == 'refs/heads/main'",
     );
     // The member the deployer is opened to is named by what the provider maps: the repository's number.
     expect(flag(provider, "--attribute-mapping")?.split(",")).toContain(
@@ -264,7 +264,7 @@ describe("run again", () => {
     expect(second.calls.filter((call) => call.includes("create") || call.includes("create-oidc"))).toEqual([]);
     const update = given(second, "iam", "workload-identity-pools", "providers", "update-oidc")[0];
     expect(flag(update, "--attribute-condition")).toBe(
-      "assertion.repository_id == '1489490259' && assertion.ref == 'refs/heads/main'",
+      "assertion.repository_id == '1492069402' && assertion.ref == 'refs/heads/main'",
     );
     expect(printedSettings(second)).toEqual(printedSettings(first));
   });

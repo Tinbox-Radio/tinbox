@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "What is wrong at a station and who is told, as pure rules: what a check finds, the alerts that follow, and the words of a notice. Listening to a public stream is under ./probe.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

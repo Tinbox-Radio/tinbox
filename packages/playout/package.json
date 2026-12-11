@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "What a box is given to play, as pure rules: a day's schedule, breaks and bulletins into the contract's day log; the emergency list; a feed's newest bulletin. No I/O.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

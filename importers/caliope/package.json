@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Reads a Caliope OnAir database and an OnAir Spots export and brings them into Tinbox. Safe to run again.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

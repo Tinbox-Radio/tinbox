@@ -12,7 +12,7 @@
 #   - a bucket for OpenTofu's state (a few kilobytes)
 #   - three service accounts, none with a key: the one GitHub deploys as, the one the API and
 #     the loops run as, the one a release's database step runs as
-#   - a workload identity provider that takes only runs of Be-Solved/tinbox on its main branch,
+#   - a workload identity provider that takes only runs of Tinbox-Radio/tinbox on its main branch,
 #     so GitHub holds no key of this project
 # It makes no database, no service and nothing that runs: those are the deployment's
 # (infra/envs/test), and they start with the first deployment after the settings this prints
@@ -22,9 +22,9 @@ set -euo pipefail
 PROJECT_ID=${1:?"usage: bash bootstrap.sh <project-id>   (the id of an existing project with billing)"}
 REGION=${TINBOX_REGION:-europe-west1}
 
-# github.com/Be-Solved/tinbox. The number and not the name: a name can be given up and taken by
+# github.com/Tinbox-Radio/tinbox. The number and not the name: a name can be given up and taken by
 # somebody else, the number cannot.
-REPOSITORY_ID=1489490259
+REPOSITORY_ID=1492069402
 BRANCH=refs/heads/main
 
 POOL=github
@@ -145,7 +145,7 @@ else
 fi
 gcloud storage buckets update "gs://${STATE_BUCKET}" --project "$PROJECT_ID" --versioning >/dev/null
 
-say "GitHub may be the deployer: only Be-Solved/tinbox, only its main branch, and without a key"
+say "GitHub may be the deployer: only Tinbox-Radio/tinbox, only its main branch, and without a key"
 pool_state=$(gcloud iam workload-identity-pools describe "$POOL" --project "$PROJECT_ID" --location global \
   --format 'value(state)' 2>/dev/null || true)
 case "$pool_state" in

@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Library rules without I/O: file faults from an analysis, playback gain, cue points, path matching.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
