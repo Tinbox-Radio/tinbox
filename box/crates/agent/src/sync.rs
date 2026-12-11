@@ -440,6 +440,9 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
                 cloud.manifest(token, etag.as_deref()).await
             })
             .await?;
+        if let Some(systems) = &mut self.systems {
+            systems.reached()?;
+        }
         let ManifestReply::New { manifest, etag } = reply else {
             return Ok(());
         };

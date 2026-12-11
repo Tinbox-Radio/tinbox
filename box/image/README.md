@@ -298,7 +298,9 @@ person is needed for any of it:
   system on trial one start, and writes that down before the system runs.
 - A system that was started on trial must show that it works: within three minutes the sound
   server, its session and the engine must each have run for a minute without being started
-  again. Then it is kept, and it is the box's system from then on.
+  again, and on a station's box its agent must have reached the cloud from it within ten
+  minutes (a box that kept a system from which it cannot reach its cloud would never get
+  another). Then it is kept, and it is the box's system from then on.
 - One that does not show it starts the machine again: after the three minutes, or at once
   when systemd has started one of those three again ten times (an engine that ends at once
   is started again every fifth of a second, and the box is back on the air sooner). One that cannot be started at all, or
