@@ -6,7 +6,8 @@ engine and the agent) as services, as a disk a machine starts from by itself.
 `mkosi.conf` is the recipe mkosi builds the disk from (`mkosi.conf.d/` names the kernel).
 `mkosi.extra/` is what the system is given on top of Debian, as the box sees it from its root.
 `mkosi.finalize.chroot` is the build's last step inside the system: the initrd, the kernel
-under one name, GRUB as one file. `build.sh` makes the disk, for a box and for the trial;
+under one name, GRUB as one file. `build.sh` makes the disk, for a box and for the trial, and
+the USB stick that puts the disk on a machine (`stick/` is what only the stick holds);
 `try.sh` is the trial.
 
 ## The disk
@@ -129,38 +130,89 @@ is. Nobody has a password to answer it with.
 | `usr/lib/systemd/logind.conf.d/50-tinbox.conf`                              | No screen starts a prompt to log in                                     |
 | `etc/systemd/system/ctrl-alt-del.target`                                    | A link to nowhere: the three keys that start a PC again start nothing   |
 | `usr/lib/sysctl.d/90-tinbox-screen.conf`                                    | The kernel says warnings and worse on a console, and no more            |
+| `usr/lib/tinbox/installer`                                                  | Puts the system on a machine's disk, for a machine started from a stick |
+| `usr/share/initramfs-tools/hooks/tinbox-install`                            | The installer and its four tools, laid into the initrd                  |
+| `usr/share/initramfs-tools/scripts/tinbox-install`                          | The initrd's start of the installer, only when the stick's GRUB asks    |
 
 The two programs go to `/usr/lib/tinbox/`. The build writes what the system is made of to
 `/usr/lib/tinbox/packages`.
 
-## A disk for a box
+## A stick for a box
 
 ```
 cargo build --release --locked -p tinbox-agent -p tinbox-engine
-box/image/build.sh --cloud https://<where the station's Tinbox is>
+box/image/build.sh --cloud https://<where the station's Tinbox is> --stick tinbox-stick.img
 ```
 
-leaves `box/image/out/tinbox-box-<version>.raw`: the disk with the two programs in it, 9.5 GiB
-of which under a gibibyte is written, and says its SHA-256. The version is the day and the
-commit it was built from (`--version` names another); the box's screen shows it, and it is
-`IMAGE_VERSION` in the system's `os-release`. With `--cloud` a box from that disk asks at its
-screen for the web app's code and nothing else. Without it the disk is any station's, and the
-screen asks where its Tinbox is first. `--output` names another place for the file, and what
-follows `--` goes to mkosi.
+leaves two files, and says the SHA-256 of each. `box/image/out/tinbox-box-<version>.raw` is the
+disk with the two programs in it, 9.5 GiB of which under a gibibyte is written.
+`tinbox-stick.img` is the stick that puts that disk on a machine: over half a gigabyte, one
+partition every machine's firmware reads, with the box's own GRUB, kernel and initrd, the disk
+packed (`tinbox/disk.zst`) and what that disk is (`tinbox/disk.txt`: its version, its length,
+its SHA-256).
 
-Until there is an installer, the file is written to a box by hand: start the box from any Linux
-on a USB stick, and copy the file over the whole of the box's own disk (`lsblk` names it;
-everything on it is gone):
+The version is the day and the commit it was built from (`--version` names another); the box's
+screen shows it, and it is `IMAGE_VERSION` in the system's `os-release`. With `--cloud` a box
+from that disk asks at its screen for the web app's code and nothing else. Without it the disk
+is any station's, and the screen asks where its Tinbox is first. `--output` names another place
+for the disk, and what follows `--` goes to mkosi.
+
+The stick's file is written over the whole of a USB stick of a gigabyte or more, as it is.
+Everything on the stick is gone:
+
+- Linux: `lsblk` names the stick, then
+  `dd if=tinbox-stick.img of=/dev/sdX bs=4M conv=fsync status=progress`.
+- macOS: `diskutil list` names it, then `diskutil unmountDisk /dev/diskN` and
+  `sudo dd if=tinbox-stick.img of=/dev/rdiskN bs=4m`.
+- Windows: any program that writes a disk's image to a stick as it is.
+
+A machine becomes a box at its own screen and keyboard:
+
+1. Secure Boot is off in the machine's firmware. The stick goes in and the machine is switched
+   on; where it does not start from the stick by itself, the firmware's own menu chooses it.
+2. The installer shows the disks built into the machine, one after the other, each with its
+   name, its size, what its maker calls it and whether Tinbox, something else or nothing is on
+   it now. The stick itself, a disk on USB, one that can be taken out and one that is too small
+   are never offered, and those are named with the reason.
+3. The word `tinbox` and Enter put the system on the disk shown. The disk is emptied, the
+   system is written over its beginning, and what was written is read back from the disk and
+   held to the SHA-256 the stick names. Only then is the box said to be made.
+4. The installer asks for the stick. Once it is out the machine starts again by itself, from
+   its own disk: the box names itself, takes the rest of its disk into use, and its screen says
+   that it is nobody's box yet.
 
 ```
-dd if=tinbox-box-<version>.raw of=/dev/nvme0n1 bs=4M conv=fsync status=progress
+Tinbox installer, system 20261211.ebad4a5
+
+This puts Tinbox on a disk built into this machine. Everything on that disk is
+lost. Nothing is written before the word tinbox is typed.
+
+Not offered:
+  sdb, 2000 GB, Elements 2620: it is on USB
+
+Disk 1 of 1: nvme0n1, 256 GB, Samsung SSD 980
+  It has no partitions now.
+  To put Tinbox on this disk: type tinbox and press Enter.
+  To look at the machine's disks again: press Enter alone.
+  To switch the machine off: type off and press Enter.
+>
 ```
 
-Secure Boot must be off in the box's firmware. At its first start the box names itself and
-takes the rest of its disk into use, and its screen says that it is nobody's box yet.
+- A person types Enter, the word `tinbox` or the word `off`, and nothing else does anything.
+  All three come out the same on a keyboard laid out as QWERTY, AZERTY or QWERTZ: the installer
+  does not know which keyboard the machine has. A wrong disk, a wrong word or a stick that was
+  not written whole leaves every disk as it was.
+- The installer (`usr/lib/tinbox/installer`) runs in the box's own initrd, which the stick's
+  GRUB starts with `boot=tinbox-install`. So a stick has no system of its own that could differ
+  from the one it installs, and a box that starts from its own disk never runs any of it.
+- A stick is also what somebody forgets in a box, and after a power cut such a box may start
+  from it. The stick's GRUB (`stick/grub.cfg`) looks for a disk that has Tinbox on it (by
+  `grubenv` on its first partition) and starts the machine from that disk when nobody presses
+  a key for ten seconds. There the installer is what a person chooses, with the down arrow and
+  Enter. Only a machine without a Tinbox disk goes to the installer by itself.
 
-The trial's disk is made by the same script (`--trial` adds the start-up test), so what is
-tried is what a box gets.
+The trial's disk and stick are made by the same script (`--trial` adds the start-up test), so
+what is tried is what a box gets.
 
 ## Trying it
 
@@ -169,23 +221,27 @@ cargo build --release --locked -p tinbox-agent -p tinbox-engine
 box/image/try.sh
 ```
 
-builds the disk as a box's is built, with the start-up test in it, and switches a virtual
-machine with that disk on four times. The first two starts run `test/startup-test` on the
-started system: the disk is as told above, the network gave an address and the clock asks its
+builds the disk as a box's is built, with the start-up test in it, and the stick. A virtual
+machine with an empty disk is started from the stick: the installer shows that disk, the word
+`tinbox` is typed on the machine's keyboard, the system is written and read back, the stick is
+taken out and the machine starts again. The machine is then switched on four more times. The
+first two of those starts run `test/startup-test` on the started system: the disk is as told above, the network gave an address and the clock asks its
 time servers, the services come up, the box's own screen says what is true of this machine and
 no screen asks who logs in, the engine plays a tone into the sound server and the tone arrives,
 an engine that is killed and a sound server that hangs are back by themselves, a stop leaves
 nothing on air. After the
 first start the power is cut with everything running; the second start must find the box's name,
-its log and what went on air as they were. Then the test makes the whole system hang: the
-machine's watchdog starts it again, and the test finds that it did. The third start is from a
+its log and what went on air as they were. The stick is back in for that start and first in
+line, as somebody may leave it: the box must start from its own disk all the same. Then the
+test makes the whole system hang: the machine's watchdog starts it again, past the stick once
+more, and the test finds that it did. The third start is from a
 copy of the disk with nothing on its system partition: GRUB says so and starts the machine
 again. The fourth is from the disk with nothing on its data partition: the system says that its
 start cannot go on, and starts the machine again.
 
-It needs mkosi 26 or newer (with `systemd-repart`, `mtools` and the mkfs tools),
+It needs mkosi 26 or newer (with `systemd-repart`, `mtools` and the mkfs tools), `zstd`,
 `qemu-system-x86_64` with OVMF, `sfdisk`, and root for mkosi, and reaches Debian's archive. It
-is quick where `/dev/kvm` can be used and takes some eight minutes where it cannot. CI's job
+is quick where `/dev/kvm` can be used and takes some twenty minutes where it cannot. CI's job
 "Box" runs it for every change. `test/` is given to a system that is being tried and never to a
 box.
 
@@ -200,8 +256,9 @@ box/image/try.sh --distribution=ubuntu --release=resolute --repositories=main,un
 
 ## Not there yet
 
-An installer on a USB stick (today the disk is copied to a box by hand), a way in from outside
-(SSH, WireGuard), an address that is set by hand for a station without DHCP, system updates
+A keyboard other than a US one at the box's own screen (the installer's three words are the
+same on every keyboard; the web app's code and an address typed at the box's screen are not), a
+way in from outside (SSH, WireGuard), an address that is set by hand for a station without DHCP, system updates
 (RAUC, which writes the next system to `system-b` and has GRUB count its tries), Secure Boot,
 and a seal on the system partition (dm-verity): a system partition is not checked for damage
 when it is started. A box whose data partition is lost for good starts again once a minute and
@@ -210,6 +267,8 @@ switches the box off in order, and the box stays off.
 
 The rules these files follow are in `box/CLAUDE.md` under "The box as a system". The tests that
 hold them to the programs and to each other are `box/crates/agent/tests/system.rs`, `disk.rs`,
-`alone.rs`, `screen.rs` (the box's screen, run against stand-ins for what it calls) and
-`build_disk.rs` (`build.sh` against a stand-in for mkosi):
-`cargo test -p tinbox-agent --test system --test disk --test alone --test screen --test build_disk`.
+`alone.rs`, `screen.rs` (the box's screen, run against stand-ins for what it calls),
+`install.rs` (the installer, run against a made-up machine: its disks as the kernel tells
+them, files for the disks themselves) and `build_disk.rs` (`build.sh` against stand-ins for
+mkosi, zstd and systemd-repart):
+`cargo test -p tinbox-agent --test system --test disk --test alone --test screen --test install --test build_disk`.

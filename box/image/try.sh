@@ -1,27 +1,33 @@
 #!/usr/bin/env bash
 # Builds the box's disk as a box's is built (build.sh: mkosi.conf, mkosi.extra/, the two
-# programs), with the start-up test in it, and switches a virtual machine with that disk
-# on four times. The first two run the start-up test (test/startup-test) on the started
+# programs), with the start-up test in it, and the stick that puts that disk on a machine.
+# Then a virtual machine is made a box the way a real one is, and switched on four more
+# times. The first two of those run the start-up test (test/startup-test) on the started
 # system:
 #
-#   1. The first start of a disk that is a gibibyte larger than the one built: the box
-#      names itself, takes the whole disk into use, is given an address by the network,
-#      plays, and mends what ends or hangs. When all of that held, the power is cut, with
-#      everything running.
-#   2. The second start, from the disk as the power cut left it: all of it again, and what
-#      a box must still have after a cut. Then the test makes the whole system hang. The
-#      machine's own watchdog starts it again, the test finds that this happened, and the
-#      system switches itself off in order.
+#   0. A machine with an empty disk, a gibibyte larger than the one built, is started from
+#      the stick. The installer shows the disk; the word tinbox is typed on the machine's
+#      keyboard; the system is written and read back; the stick is taken out, and the
+#      machine starts again by itself.
+#   1. The first start of the disk the installer wrote: the box names itself, takes the
+#      whole disk into use, is given an address by the network, plays, and mends what
+#      ends or hangs. When all of that held, the power is cut, with everything running.
+#   2. The second start, from the disk as the power cut left it, with the stick put back
+#      in and first in line, as somebody may leave it: the stick starts the box from its
+#      own disk when nobody is there. All of the test again, and what a box must still
+#      have after a cut. Then the test makes the whole system hang. The machine's own
+#      watchdog starts it again, past the stick once more, the test finds that this
+#      happened, and the system switches itself off in order.
 #   3. A copy of the disk whose system partition was wiped: GRUB finds nothing to start,
 #      says so, and starts the machine again.
 #   4. The disk with its data partition wiped: the system cannot go on without it, says
 #      so, and starts the machine again. A box never waits for a person.
 #
-# What breaks in a box's system breaks here and not at a mast.
+# What breaks in a box's system, or on the way to one, breaks here and not at a mast.
 #
 #   cargo build --release --locked -p tinbox-agent -p tinbox-engine && box/image/try.sh
 #
-# Needs what build.sh needs (mkosi, and root for it), qemu-system-x86_64 and UEFI firmware
+# Needs what build.sh needs (mkosi and root for it, zstd), qemu-system-x86_64 and UEFI firmware
 # for it (Debian, Ubuntu: qemu-system-x86, ovmf) and sfdisk (fdisk). The machine is quick
 # where /dev/kvm can be used and correct where it cannot. What it builds and starts is in a
 # folder of its own that is removed when it ends. Whatever follows the script's name goes
@@ -65,34 +71,54 @@ cleanup() {
 }
 trap cleanup EXIT
 
-say "The disk, built as a box's is, and given what only a system that is tried is given: the test as what it starts for"
+say "The disk, built as a box's is, and given what only a system that is tried is given: the test as what it starts for. And the stick that puts it on a machine"
+built="$work/built.raw"
+stick="$work/stick.img"
+"$here/build.sh" --trial --output "$built" --stick "$stick" -- "$@"
+# The machine's own disk: nothing on it, and a gibibyte larger than the disk built here.
+# A box must take all of it.
 disk="$work/disk.raw"
-"$here/build.sh" --trial --output "$disk" -- "$@"
-# The box's own disk is larger than the one built here, and it must take all of it.
-truncate --size=+1G "$disk"
+truncate --size="$(($(stat --format %s "$built") + 1024 * 1024 * 1024))" "$disk"
+# From here on the system is only what the stick holds.
+as_root rm -f "$built"
 cp "$firmware/OVMF_VARS_4M.fd" "$work/firmware-settings.fd"
+# What the machine is told from outside: a key pressed, a stick taken out.
+mkfifo "$work/monitor.in" "$work/monitor.out"
 
-# start <name> <disk> [again]: a machine with that disk is switched on. What it says on
-# its serial port goes to $work/<name>.said and from there to this script's output.
-# A machine that starts itself again ends instead, so that nothing here goes round in
-# circles, unless "again" says that starting again is what is tried.
+# start <name> <disk> [again] [stick]: a machine with that disk is switched on. What it
+# says on its serial port goes to $work/<name>.said and from there to this script's
+# output. A machine that starts itself again ends instead, so that nothing here goes
+# round in circles, unless "again" says that starting again is what is tried. With
+# "stick" the stick is in, and the machine's firmware starts from it before the disk.
 start() {
   said="$work/$1.said"
   : >"$said"
   once=(-no-reboot)
-  [ "${3:-}" != again ] || once=()
-  # An NVMe disk, as a box has. A network as a station's router makes it: the machine is
-  # given an address, the way out and a name server. Nothing that is tried depends on what
-  # is beyond that router. The chipset's watchdog, as a PC has it, allowed to start the
-  # machine again.
+  with_stick=()
+  for word in "${@:3}"; do
+    case $word in
+    again) once=() ;;
+    stick)
+      with_stick=(-drive "if=none,id=stick,format=raw,readonly=on,file=$stick"
+        -device "usb-storage,bus=usb.0,drive=stick,id=stick-in,removable=on,bootindex=0")
+      ;;
+    esac
+  done
+  # An NVMe disk, as a box has, that gives back what is written as nothing and what is
+  # thrown away, so that a system mostly of nothing stays small here. A network as a
+  # station's router makes it: the machine is given an address, the way out and a name
+  # server. Nothing that is tried depends on what is beyond that router. The chipset's
+  # watchdog, as a PC has it, allowed to start the machine again. USB, for a stick, and
+  # the keyboard every PC has.
   "$qemu" -machine q35,accel=kvm:tcg -cpu max -smp 2 -m 2048 \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$firmware/OVMF_CODE_4M.fd" \
     -drive "if=pflash,format=raw,unit=1,file=$work/firmware-settings.fd" \
-    -drive "if=none,id=disk,format=raw,file=$2" \
-    -device nvme,drive=disk,serial=tinbox-try \
+    -drive "if=none,id=disk,format=raw,file=$2,discard=unmap,detect-zeroes=unmap" \
+    -device nvme,drive=disk,serial=tinbox-try,bootindex=1 \
+    -device qemu-xhci,id=usb "${with_stick[@]}" \
     -nic user,model=virtio-net-pci \
     -global ICH9-LPC.noreboot=off \
-    -device virtio-rng-pci -display none -monitor none "${once[@]}" \
+    -device virtio-rng-pci -display none -monitor "pipe:$work/monitor" "${once[@]}" \
     -serial "file:$said" -pidfile "$work/machine.pid" -daemonize
   machine=$(cat "$work/machine.pid")
   # Without the screen's colours and cursor moves, which a log cannot show.
@@ -101,6 +127,23 @@ start() {
   shown=$!
 }
 runs() { [ -n "$machine" ] && [ -d "/proc/$machine" ]; }
+# tell <words>: the machine is told from outside. A machine that is gone hears nothing,
+# and nothing here waits for it.
+tell() {
+  runs || return 1
+  # shellcheck disable=SC2016  # the words are the inner shell's to fill in
+  timeout 5 bash -c 'printf "%s\n" "$1" >"$2"' tell "$1" "$work/monitor.in"
+}
+# type_word <word>: its letters on the machine's keyboard, one after the other, and Enter.
+type_word() {
+  word=$1
+  while [ -n "$word" ]; do
+    tell "sendkey ${word:0:1}"
+    word=${word:1}
+    sleep 0.3
+  done
+  tell "sendkey ret"
+}
 # until_said <words>: 0 once the machine said them, 1 when it ended without, 2 when the
 # time for a start was up. A machine whose firmware finds nothing on the disk that it can
 # start says so and then waits for a person for ever: that ends the trial at once.
@@ -129,8 +172,53 @@ cut_the_power() {
   wait "$shown" 2>/dev/null || true
 }
 
-say "The first start, from a disk nobody has started before"
+say "A machine with an empty disk is started from the stick"
 "$qemu" --version | head -n 1
+start install "$disk" stick
+found=0
+until_said 'type tinbox and press Enter' || found=$?
+case $found in
+1)
+  cut_the_power
+  fail "the machine started from the stick ended before its installer asked anything"
+  ;;
+2)
+  cut_the_power
+  fail "the machine started from the stick showed no installer in $at_most seconds"
+  ;;
+esac
+grep --quiet --text 'Disk 1 of 1: nvme0n1' "$work/install.said" ||
+  fail "the installer did not offer the machine's one disk"
+grep --quiet --text 'It has no partitions now' "$work/install.said" ||
+  fail "the installer did not say that the disk is empty"
+say "The word tinbox is typed on the machine's keyboard"
+# As a person does: not in the very second the question is on the screen. The kernel may
+# still be taking the keyboard into use then, and a letter it missed is not typed again.
+sleep 3
+type_word tinbox || fail "the machine could not be typed to"
+found=0
+until_said 'Take the stick out now' || found=$?
+if [ "$found" != 0 ]; then
+  cut_the_power
+  fail "the installer did not put the system on the disk"
+fi
+grep --quiet --text 'What was read back from it is what was built' "$work/install.said" ||
+  fail "the installer did not read back what it wrote"
+say "The stick is taken out"
+tell "device_del stick-in" || fail "the stick could not be taken out"
+# It says so and starts again, which ends this machine (-no-reboot).
+ends=$(($(date +%s) + 120))
+while runs && [ "$(date +%s)" -lt "$ends" ]; do sleep 1; done
+still=0
+runs && still=1
+cut_the_power
+[ "$still" = 0 ] || fail "with the stick out, the installer did not start the machine again"
+grep --quiet --text 'The machine starts again' "$work/install.said" ||
+  fail "the installer did not say that the machine starts again"
+printf 'the disk the installer wrote: %s of %s are written\n' \
+  "$(du --human-readable "$disk" | cut -f1)" "$(du --apparent-size --human-readable "$disk" | cut -f1)"
+
+say "The first start, from the disk the installer wrote"
 start first "$disk"
 found=0
 until_said 'the power may be cut now' || found=$?
@@ -142,8 +230,8 @@ esac
 grep --quiet --text "$held" "$work/first.said" || fail "the first start-up test did not hold"
 say "The power was cut, with the engine on air"
 
-say "The second start, from the disk as the power cut left it"
-start second "$disk" again
+say "The second start, from the disk as the power cut left it, with the stick left in"
+start second "$disk" again stick
 found=0
 until_said 'the system hangs now' || found=$?
 case $found in
@@ -158,6 +246,8 @@ case $found in
 esac
 grep --quiet --text '== after a power cut' "$work/second.said" ||
   fail "the second start did not find what the first left on the data partition"
+grep --quiet --text 'Tinbox: this machine starts from its own disk' "$work/second.said" ||
+  fail "the machine did not start from the stick that was left in it"
 say "The system hangs, with the engine on air: only the machine's own watchdog can start it again"
 found=0
 until_said 'reboot: Power down' || found=$?
@@ -167,6 +257,8 @@ grep --quiet --text '== after a hang' "$work/second.said" ||
   fail "the machine was not started again after the system hung"
 [ "$(grep --count --text "$held" "$work/second.said")" = 2 ] ||
   fail "the start-up test did not hold after the hang"
+[ "$(grep --count --text 'Tinbox: this machine starts from its own disk' "$work/second.said")" = 2 ] ||
+  fail "after the hang the machine did not start past the stick again"
 [ "$found" = 0 ] || fail "the system did not switch itself off in order after the test"
 
 say "A start from a disk whose system partition holds nothing"
@@ -210,4 +302,4 @@ grep --quiet --text 'this start cannot go on' "$work/lost.said" ||
   fail "without its data partition, the system did not say that its start cannot go on"
 [ "$still" = 0 ] || fail "without its data partition, the system did not start the machine again"
 
-say "The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, and waits for nobody"
+say "The stick makes a machine a box. The box's disk starts by itself, plays, mends itself, comes back after a power cut and after a hang, also with a stick left in it, and waits for nobody"

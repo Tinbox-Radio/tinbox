@@ -39,7 +39,9 @@ chmod 0644 "$boot/vmlinuz" "$boot/initrd.img"
 
 # GRUB as one file with everything in it that grub.cfg and start.cfg use: the disk's first
 # partition holds no folder of modules to load more from. It looks for grub.cfg and grubenv
-# where it lies itself (/EFI/BOOT on the partition it was started from).
+# where it lies itself (/EFI/BOOT on the partition it was started from). A Tinbox stick
+# starts from the same file, with a grub.cfg of its own (stick/grub.cfg) that uses no
+# command these two do not.
 esp=/usr/lib/tinbox/esp/EFI/BOOT
 grub-mkimage --format x86_64-efi --output "$esp/BOOTX64.EFI" --prefix /EFI/BOOT \
     part_gpt fat ext2 normal configfile linux loadenv regexp test echo sleep efi_gop reboot halt
@@ -47,6 +49,14 @@ grub-mkimage --format x86_64-efi --output "$esp/BOOTX64.EFI" --prefix /EFI/BOOT 
 rm -f "$esp/grubenv"
 grub-editenv "$esp/grubenv" create
 grub-editenv "$esp/grubenv" set ORDER="A B"
+
+# What a Tinbox stick starts a machine with is this system's own: its GRUB, its kernel and
+# its initrd, which holds the installer (/usr/share/initramfs-tools/hooks/tinbox-install).
+# They are laid beside the disk mkosi makes, where build.sh takes them from for a stick.
+if [ -n "${OUTPUTDIR:-}" ]; then
+    mkdir -p "$OUTPUTDIR/stick"
+    cp "$esp/BOOTX64.EFI" "$boot/vmlinuz" "$boot/initrd.img" "$OUTPUTDIR/stick/"
+fi
 
 # What this system is made of, where it can be read on a running box (/var/lib/dpkg is
 # under the data partition there).

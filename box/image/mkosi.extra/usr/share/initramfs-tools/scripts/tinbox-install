@@ -1,0 +1,22 @@
+# shellcheck shell=sh
+#
+# The initrd of a machine that was started from a Tinbox stick. The stick's GRUB tells the
+# kernel boot=tinbox-install, and the initrd then reads this file where it would read how a
+# system on a disk is found (scripts/local). Without that word it is never read: a box
+# that starts from its own disk has the installer in its initrd and nothing of it runs.
+#
+# No system is mounted and none is started: the installer (/usr/lib/tinbox/installer) has
+# the screen until it has started the machine again or switched it off.
+
+# What the initrd would do before and after a system is mounted is for a system on a disk.
+mount_top() { :; }
+mount_premount() { :; }
+mount_bottom() { :; }
+
+mountroot() {
+    # An installer that ended is started again: there is nothing else to come back to.
+    while :; do
+        /usr/lib/tinbox/installer </dev/console >/dev/console 2>&1 || :
+        sleep 2
+    done
+}

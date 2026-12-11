@@ -251,12 +251,7 @@ fn grub_starts_each_system_from_its_own_partition_with_its_own_kernel() {
     assert!(build.contains("\"$boot/vmlinuz\"") && build.contains("\"$boot/initrd.img\""));
     assert!(build.contains("esp=/usr/lib/tinbox/esp/EFI/BOOT\n"));
     assert!(build.contains("--prefix /EFI/BOOT"));
-    let modules: Vec<&str> = build
-        .lines()
-        .find(|line| line.trim_start().starts_with("part_gpt "))
-        .expect("the line of GRUB's modules")
-        .split_whitespace()
-        .collect();
+    let modules = grub_modules(&build);
     for (command, module) in [
         ("load_env ", "loadenv"),
         ("regexp ", "regexp"),
@@ -280,6 +275,136 @@ fn grub_starts_each_system_from_its_own_partition_with_its_own_kernel() {
     for module in ["part_gpt", "fat", "ext2", "linux"] {
         assert!(modules.contains(&module), "{module} is not in {modules:?}");
     }
+}
+
+/// GRUB's modules, as the build makes them into the one file a disk and a stick start from.
+fn grub_modules(build: &str) -> Vec<&str> {
+    build
+        .lines()
+        .find(|line| line.trim_start().starts_with("part_gpt "))
+        .expect("the line of GRUB's modules")
+        .split_whitespace()
+        .collect()
+}
+
+/// The lines between the braces of the `menuentry` whose title begins with `title`,
+/// wherever in the file it stands.
+fn entry_lines<'a>(config: &'a str, title: &str) -> Vec<&'a str> {
+    let mut found = config.lines().skip_while(|line| {
+        !line
+            .trim_start()
+            .starts_with(&format!("menuentry \"{title}"))
+    });
+    assert!(found.next().is_some(), "no entry {title:?}");
+    found
+        .map(str::trim)
+        .take_while(|line| *line != "}")
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+#[test]
+fn a_stick_starts_the_installer_and_a_box_it_was_left_in_from_the_boxs_own_disk() {
+    let config = read(&image("stick/grub.cfg"));
+    let build = read(&image("build.sh"));
+    let last = read(&image("mkosi.finalize.chroot"));
+
+    // A machine's own Tinbox disk is known by what GRUB keeps on that disk's first
+    // partition, where the build puts it. A stick is given no such file.
+    let esp = number_of("tinbox-esp");
+    assert_eq!(esp, 1);
+    assert!(config.contains(&format!("-f \"(${{disk}},gpt{esp})/EFI/BOOT/grubenv\" ]")));
+    assert!(config.contains(&format!("set own=\"${{disk}},gpt{esp}\"\n")));
+    assert!(last.contains("grub-editenv \"$esp/grubenv\" create"));
+    assert!(!build.contains("grubenv"));
+
+    // Such a machine starts from its own disk when nobody is there, and says so where
+    // the trial hears it: the disk's own grub.cfg is read as if GRUB had been started
+    // from that disk, which is what that file goes by to find its two systems and what
+    // it remembers. A machine without a Tinbox disk has nothing to wait for.
+    assert_eq!(
+        entry_lines(&config, "Start this machine from its own disk"),
+        [
+            "echo \"Tinbox: this machine starts from its own disk.\"",
+            "set root=\"${own}\"",
+            "set prefix=\"(${own})/EFI/BOOT\"",
+            "configfile \"${prefix}/grub.cfg\"",
+        ]
+    );
+    let own_config = read(&in_tree("/usr/lib/tinbox/esp/EFI/BOOT/grub.cfg"));
+    assert!(own_config.contains("regexp --set=1:tinbox_disk '^([^,]+),' \"${root}\"\n"));
+    assert!(own_config.contains("load_env --file \"${prefix}/grubenv\" ORDER\n"));
+    assert_eq!(
+        one(&partitions()[0], "CopyFiles"),
+        "/usr/lib/tinbox/esp:/",
+        "the disk's grub.cfg lies where the stick looks for it"
+    );
+    let said: Vec<&str> = lines(&config);
+    let own = said
+        .iter()
+        .position(|line| *line == "if [ -n \"${own}\" ]; then");
+    let own = own.expect("what a machine with a Tinbox disk does");
+    assert_eq!(said[own + 1], "set timeout=10");
+    let other = said.iter().position(|line| *line == "else").unwrap();
+    assert_eq!(said[other + 1], "set timeout=0");
+    assert!(said.contains(&"set default=0"));
+    assert!(
+        config.find("Start this machine from its own disk").unwrap()
+            < config.find("Put Tinbox on this machine").unwrap(),
+        "the first entry is the one that starts by itself"
+    );
+    let trial = read(&image("try.sh"));
+    assert!(trial.contains("'Tinbox: this machine starts from its own disk'"));
+
+    // The installer is the system's own kernel and initrd, told to run it. The screen is
+    // the last console the kernel is told: the one a person answers on.
+    let [linux, initrd] = entry_lines(&config, "Put Tinbox on this machine")[..] else {
+        panic!("the installer's entry is a kernel and an initrd");
+    };
+    let words: Vec<&str> = linux.split_whitespace().collect();
+    assert_eq!(words[..2], ["linux", "/tinbox/vmlinuz"]);
+    assert!(words.contains(&"boot=tinbox-install") && words.contains(&"panic=30"));
+    assert!(!words.iter().any(|word| word.starts_with("root=")));
+    let consoles: Vec<&&str> = words.iter().filter(|w| w.starts_with("console=")).collect();
+    assert_eq!(consoles.last(), Some(&&"console=tty0"));
+    assert!(consoles.contains(&&"console=ttyS0,115200"));
+    assert_eq!(initrd, "initrd /tinbox/initrd.img");
+
+    // The build lays those three beside the disk, and build.sh lays them on the stick
+    // where the stick's GRUB looks for them, with the stick's own grub.cfg.
+    assert!(last.contains(
+        "cp \"$esp/BOOTX64.EFI\" \"$boot/vmlinuz\" \"$boot/initrd.img\" \"$OUTPUTDIR/stick/\""
+    ));
+    for laid in [
+        "\"$parts/BOOTX64.EFI\" \"$tree/EFI/BOOT/BOOTX64.EFI\"",
+        "\"$here/stick/grub.cfg\" \"$tree/EFI/BOOT/grub.cfg\"",
+        "\"$parts/vmlinuz\" \"$tree/tinbox/vmlinuz\"",
+        "\"$parts/initrd.img\" \"$tree/tinbox/initrd.img\"",
+    ] {
+        assert!(build.contains(laid), "{laid}");
+    }
+    assert!(build.contains("parts=\"$work/out/stick\"\n"));
+    // GRUB is one file here too: every command of the stick's file has its module in it.
+    let modules = grub_modules(&last);
+    for (command, module) in [
+        ("configfile ", "configfile"),
+        ("for disk in ", "normal"),
+        ("if [ ", "test"),
+        ("echo ", "echo"),
+        ("linux ", "linux"),
+        ("menuentry ", "normal"),
+    ] {
+        assert!(
+            config.contains(command),
+            "the stick no longer uses {command:?}"
+        );
+        assert!(
+            modules.contains(&module),
+            "{module} (for {command:?}) is not in {modules:?}"
+        );
+    }
+    // A stick's partition is FAT under a table like the disk's.
+    assert!(modules.contains(&"fat") && modules.contains(&"part_gpt"));
 }
 
 #[test]
