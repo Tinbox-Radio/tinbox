@@ -1,0 +1,21 @@
+# A fixed address typed at the box's own screen (usr/lib/tinbox/console, "fixed") is kept on
+# the data partition. The network service reads only /etc, /run and /usr/lib, and /etc is
+# the system's and read-only: at every start the file is laid into /run before the network
+# service starts. Without the file nothing runs, and every wired card asks the network for
+# an address (80-tinbox-wired.network).
+
+[Unit]
+Description=Tinbox: the fixed address typed at the box
+DefaultDependencies=no
+ConditionPathExists=/var/lib/tinbox/network/10-tinbox-fixed.network
+RequiresMountsFor=/var/lib/tinbox
+Wants=network-pre.target
+Before=network-pre.target systemd-networkd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/install -D -m 0644 /var/lib/tinbox/network/10-tinbox-fixed.network /run/systemd/network/10-tinbox-fixed.network
+
+[Install]
+WantedBy=systemd-networkd.service

@@ -100,6 +100,10 @@ impl Screen {
              [ \"$TEST_ENROL_ENDS\" != 0 ] || : > \"$TINBOX_CONSOLE_ROOT/var/lib/tinbox/agent/identity.json\"\n\
              exit \"$TEST_ENROL_ENDS\"",
         );
+        program(
+            &bin.join("networkctl"),
+            "printf '%s\\n' \"$*\" >> \"$TEST_NOTES/networkctl.words\"",
+        );
         fs::create_dir_all(scratch.join("root/var/lib/tinbox/agent")).unwrap();
         fs::create_dir_all(scratch.join("root/usr/lib/tinbox")).unwrap();
         Self { scratch }
@@ -543,4 +547,157 @@ fn the_screen_is_kept_for_what_the_box_says() {
             .unwrap_or_else(|| panic!("{} does not say: {says}", file.display()));
         assert!(urgency < numbers[0], "{}", file.display());
     }
+}
+
+/// Where the fixed address is kept, and where the network service reads it.
+const FIXED: &str = "root/var/lib/tinbox/network/10-tinbox-fixed.network";
+const IN_USE: &str = "root/run/systemd/network/10-tinbox-fixed.network";
+const FIXED_UNIT: &str = "/usr/lib/systemd/system/tinbox-network-fixed.service";
+
+/// What a fixed address is to the network service.
+fn network(address: &str, way_out: &str, names: &str) -> String {
+    format!(
+        "# Typed at the box's own screen (usr/lib/tinbox/console): goes before 80-tinbox-wired.network.\n\
+         [Match]\nType=ether\n\n[Network]\nAddress={address}\nGateway={way_out}\nDNS={names}\n\
+         LLMNR=no\nMulticastDNS=no\n"
+    )
+}
+
+#[test]
+fn a_fixed_address_is_typed_as_numbers_and_kept() {
+    for is_a_box in [false, true] {
+        let screen = Screen::new(if is_a_box {
+            "screen-fixed-box"
+        } else {
+            "screen-fixed"
+        });
+        if is_a_box {
+            screen.is_a_box();
+        }
+        let shown = said(&screen.run("", "0"));
+        assert!(
+            shown.contains("On a network that gives no addresses, type fixed and press Enter.")
+        );
+
+        // Typed with spaces, as the screen asks; what is not numbers is asked again.
+        let output = screen.run(
+            "FIXED\n192 168 1 20\n192 168 1 20 24\n192 168 1 300\n192 168 1 1\n10 0 0 53\n\n",
+            "0",
+        );
+        assert!(output.status.success(), "{}", said(&output));
+        let shown = said(&output);
+        assert_eq!(
+            shown
+                .matches(
+                    "That is not what was asked: numbers of 0 to 255 with spaces between them."
+                )
+                .count(),
+            2,
+            "{shown}"
+        );
+        assert!(shown.contains(
+            "The box is 192.168.1.20/24 from now on, also after a start; its way out is 192.168.1.1."
+        ));
+        let kept = network("192.168.1.20/24", "192.168.1.1", "10.0.0.53");
+        assert_eq!(
+            fs::read_to_string(screen.scratch.join(FIXED)).unwrap(),
+            kept
+        );
+        assert_eq!(
+            fs::read_to_string(screen.scratch.join(IN_USE)).unwrap(),
+            kept
+        );
+        assert_eq!(screen.words("networkctl.words").unwrap(), ["reload"]);
+        // Nothing else was started: not an enrolment on a machine that is nobody's box.
+        assert_eq!(screen.words("enrol.words"), None);
+        assert_eq!(screen.words("systemctl.words"), None);
+
+        // From then on the screen says so, and how to go back.
+        let shown = said(&screen.run("", "0"));
+        assert!(
+            shown.contains("a fixed address, typed at this screen"),
+            "{shown}"
+        );
+        assert!(shown.contains(
+            "The address is fixed: to ask the network for one, type dhcp and press Enter."
+        ));
+        assert!(!shown.contains("type fixed"));
+
+        let output = screen.run("dhcp\n\n", "0");
+        assert!(said(&output).contains("The box asks the network for an address again."));
+        assert!(!screen.scratch.join(FIXED).exists());
+        assert!(!screen.scratch.join(IN_USE).exists());
+        assert_eq!(
+            screen.words("networkctl.words").unwrap(),
+            ["reload", "reload"]
+        );
+    }
+}
+
+#[test]
+fn a_fixed_address_may_be_typed_with_any_signs_and_names_are_asked_of_the_way_out() {
+    let screen = Screen::new("screen-fixed-signs");
+    // Dots and a slash where the keyboard has them, leading noughts, and only Enter for who
+    // answers names.
+    let output = screen.run("fixed\n10.0.07.5/16\n10-0-0-1\n\n\n", "0");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        fs::read_to_string(screen.scratch.join(FIXED)).unwrap(),
+        network("10.0.7.5/16", "10.0.0.1", "10.0.0.1")
+    );
+}
+
+#[test]
+fn a_fixed_address_that_cannot_work_changes_nothing() {
+    let screen = Screen::new("screen-fixed-not");
+    // Its own way out.
+    let output = screen.run("fixed\n192 168 1 20 24\n192 168 1 20\n\n", "0");
+    assert!(said(&output).contains("The way out cannot be the box itself. Nothing has changed."));
+    // A network's length of none, or past 32, is asked again; nobody answers in the end.
+    let output = screen.run("fixed\n192 168 1 20 0\n192 168 1 20 33\n", "0");
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(!screen.scratch.join(FIXED).exists());
+    assert_eq!(screen.words("networkctl.words"), None);
+    // Going back when nothing is fixed does nothing.
+    screen.run("dhcp\n", "0");
+    assert_eq!(screen.words("networkctl.words"), None);
+}
+
+#[test]
+fn a_fixed_address_is_laid_where_the_network_service_reads_it_at_every_start() {
+    let console = read(&in_tree(CONSOLE));
+    let kept = FIXED.trim_start_matches("root");
+    let in_use = IN_USE.trim_start_matches("root");
+    assert!(console.contains(&format!("\nfixed={kept}\n")));
+    assert!(console.contains(&format!("\nin_use={in_use}\n")));
+    let unit = settings(&in_tree(FIXED_UNIT), "Unit");
+    assert_eq!(one(&unit, "ConditionPathExists"), kept);
+    assert_eq!(one(&unit, "RequiresMountsFor"), "/var/lib/tinbox");
+    assert!(
+        one(&unit, "Before")
+            .split_whitespace()
+            .any(|unit| unit == "systemd-networkd.service")
+    );
+    // Started early, so not after what every other service waits for.
+    assert_eq!(one(&unit, "DefaultDependencies"), "no");
+    let service = settings(&in_tree(FIXED_UNIT), "Service");
+    assert_eq!(
+        one(&service, "ExecStart"),
+        format!("/usr/bin/install -D -m 0644 {kept} {in_use}")
+    );
+    let preset = read(&in_tree("/usr/lib/systemd/system-preset/80-tinbox.preset"));
+    assert!(lines(&preset).contains(&"enable tinbox-network-fixed.service"));
+    // The network service takes the first file that matches a card, by name: the fixed
+    // one goes before the one that asks the network, and both match every wired card.
+    let wired = "/usr/lib/systemd/network/80-tinbox-wired.network";
+    let file = |path: &str| {
+        Path::new(path)
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(file(in_use) < file(wired));
+    assert_eq!(one(&settings(&in_tree(wired), "Match"), "Type"), "ether");
 }

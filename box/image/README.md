@@ -96,6 +96,10 @@ machine's own. A person at the box can do three things there, each a word and En
 - `enrol` makes a machine that is a box already another station's box, or itself again with a
   new code. What it was is gone once the new code is taken.
 - `reboot` starts the machine again in order: what is on air ends as cut and is written down.
+- `fixed` gives the box a fixed address, for a network that gives none: its address with the
+  length of its network, the way out and who answers names, each typed as numbers with spaces
+  between them (`192 168 1 20 24`). It is in use at once and after every start. `dhcp` goes
+  back to asking the network.
 
 The box reads whatever keyboard is plugged into it as a US one and does not know which it is.
 So what a person types there comes out the same on every keyboard: Enter, those two words (in
@@ -419,8 +423,7 @@ box/image/try.sh --distribution=ubuntu --release=resolute --repositories=main,un
 
 Keyboards as they are laid out (a disk that was not built for one Tinbox asks for an address,
 and its dots are on another key on a keyboard that is not a US one), a way in from outside
-(SSH, WireGuard), an address that is set by hand for a station without DHCP, a new system
-that reaches a box from the cloud (today it is put on a box by hand, see "A new system"), Secure Boot,
+(SSH, WireGuard), a fixed address for one of several wired cards (it is every card's), Secure Boot,
 and a seal on the system partition (dm-verity): a system partition is not checked for damage
 when it is started. A box whose data partition is lost for good starts again once a minute and
 says why; nothing makes it a new one. What the power button does is systemd's own choice: it

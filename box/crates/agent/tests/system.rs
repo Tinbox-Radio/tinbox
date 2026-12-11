@@ -51,6 +51,9 @@ const WATCHDOG_DRIVER: &str = "tinbox-watchdog.service";
 const SCREEN: &str = "tinbox-console.service";
 /// The two that judge a new system (`new_system.rs` holds them to their rules).
 const NEW_SYSTEM: [&str; 2] = ["tinbox-system-trial.service", "tinbox-system-back.service"];
+/// Lays a fixed address typed at the box where the network service reads it (held to the
+/// screen in `screen.rs`).
+const NETWORK_FIXED: &str = "tinbox-network-fixed.service";
 /// Root's watch for the agent's request for a new system, and what it starts
 /// (`system_install.rs` holds them to their rules).
 const INSTALL: [&str; 2] = [
@@ -431,14 +434,14 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         .filter_map(|line| line.strip_prefix("enable "))
         .collect();
     let (players, systems): (Vec<&str>, Vec<&str>) = enabled.iter().partition(|unit| {
-        ![WATCHDOG_DRIVER, SCREEN].contains(unit)
+        ![WATCHDOG_DRIVER, SCREEN, NETWORK_FIXED].contains(unit)
             && !NEW_SYSTEM.contains(unit)
             && !INSTALL.contains(unit)
             && unit.starts_with("tinbox-")
     });
     assert_eq!(players, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
     // And with it what a box left alone needs from the system: a network, names, the
-    // right time, the machine's own watchdog (`alone.rs` holds those to their rules), the
+    // right time (with a fixed address typed at the box, `screen.rs`), the machine's own watchdog (`alone.rs` holds those to their rules), the
     // two that judge a new system (`new_system.rs`), root's watch for a new system the
     // agent asks for (`system_install.rs`), and a screen that says how the box stands
     // (`screen.rs`).
@@ -446,6 +449,7 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         systems,
         [
             "systemd-networkd.service",
+            NETWORK_FIXED,
             "systemd-resolved.service",
             "chrony.service",
             WATCHDOG_DRIVER,
@@ -876,6 +880,8 @@ fn root_of_a_box(name: &str) -> Scratch {
     // What the engine's unit runs after a stop, and what asks for the watchdog's driver.
     program(&scratch.join("bin/sh"), "exit 0");
     program(&scratch.join("usr/sbin/modprobe"), "exit 0");
+    // What lays a fixed address where the network service reads it.
+    program(&scratch.join("usr/bin/install"), "exit 0");
     scratch
 }
 
@@ -933,6 +939,7 @@ fn systemd_reads_the_units_without_a_word() {
         SCREEN,
         INSTALL[0],
         INSTALL[1],
+        NETWORK_FIXED,
     ];
     let output = systemd_analyze(root.path(), &verify);
     assert!(output.status.success(), "{}", said(&output));
