@@ -7,7 +7,10 @@ import { isId } from "@tinbox/db";
  * the check: a file that does not hash to its name is not in the store.
  */
 export interface MediaStore {
-  /** The size of the organisation's file with this hash, or `null` when it is not stored. */
+  /**
+   * The size of the organisation's file with this hash, or `null` when it is not stored. Where an
+   * organisation is named, `SYSTEMS` names the systems released for boxes.
+   */
   size(orgId: string, sha256: string): Promise<number | null>;
   /**
    * Copies a local file in. The store hashes the bytes it writes and refuses a file that does not
@@ -33,6 +36,12 @@ export class MediaStoreError extends Error {
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
+/**
+ * Who the systems released for boxes belong to in the store: no organisation, so a folder of
+ * their own beside the organisations' (`system_release` in @tinbox/db names them).
+ */
+export const SYSTEMS = "systems";
+
 /** The SHA-256 of a file, lower-case hex, read as a stream. */
 export async function sha256OfFile(path: string): Promise<{ sha256: string; bytes: number }> {
   const hasher = new Bun.CryptoHasher("sha256");
@@ -51,7 +60,9 @@ export async function sha256OfFile(path: string): Promise<{ sha256: string; byte
 export function diskStore(root: string): MediaStore {
   const pathOf = (orgId: string, sha256: string): string => {
     // Both become folder names: nothing but an id and a hash may pass.
-    if (!isId("org", orgId)) throw new MediaStoreError("bad_name", "Not an organisation id.");
+    if (orgId !== SYSTEMS && !isId("org", orgId)) {
+      throw new MediaStoreError("bad_name", "Not an organisation id.");
+    }
     if (!SHA256.test(sha256)) throw new MediaStoreError("bad_name", "Not a SHA-256 in lower-case hex.");
     return join(root, orgId, sha256.slice(0, 2), sha256);
   };

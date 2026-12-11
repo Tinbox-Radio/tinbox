@@ -44,6 +44,7 @@ import {
 import type { StationContext } from "../principal.ts";
 import { deviceMetrics, devicePlans, type DeviceDeps } from "./devices.ts";
 import { stationStock } from "./playout.ts";
+import { offerFor, type Release } from "./systems.ts";
 
 /**
  * Boxes: the playout machines of a station.
@@ -71,6 +72,11 @@ export interface BoxView {
   agentVersion: string | null;
   /** The system the box started, as it last said; null when it named none. */
   systemVersion: string | null;
+  /**
+   * The system the box is offered and when it takes it (about a minute off air); null when there
+   * is none for it. `asked` says whether a person chose that moment.
+   */
+  newSystem: { version: string; installAt: string; asked: boolean } | null;
   /** What the box last measured about itself; null when it has told nothing yet. */
   health: BoxHealthView | null;
   /** How far the box's clock is ahead of Tinbox's (behind when negative), and when that was measured. */
@@ -131,12 +137,26 @@ function healthOf(readings: readonly OwnReading[]): BoxHealthView | null {
   };
 }
 
+/** What the boxes of a station are offered of the systems released for boxes. */
+export interface Systems {
+  newest: Release | null;
+  timeZone: string;
+}
+
+function newSystemOf(row: BoxRow, systems: Systems): BoxView["newSystem"] {
+  if (row.revokedAt !== null) return null;
+  const offer = offerFor(systems.newest, row, systems.timeZone);
+  if (offer === null || offer.installAt === null || systems.newest === null) return null;
+  const asked = row.updateAskedAt !== null && row.updateAskedAt >= systems.newest.releasedAt;
+  return { version: offer.version, installAt: offer.installAt, asked };
+}
+
 const stateOf = (row: BoxRow): BoxState => {
   if (row.revokedAt !== null) return "revoked";
   return row.publicKey === null ? "pending" : "enrolled";
 };
 
-const viewOf = (row: BoxRow, now: Date, readings: readonly OwnReading[]): BoxView => ({
+const viewOf = (row: BoxRow, systems: Systems, now: Date, readings: readonly OwnReading[]): BoxView => ({
   id: row.id,
   name: row.name,
   role: row.role,
@@ -148,6 +168,7 @@ const viewOf = (row: BoxRow, now: Date, readings: readonly OwnReading[]): BoxVie
   lastSeenAt: iso(row.lastSeenAt),
   agentVersion: row.agentVersion,
   systemVersion: row.systemVersion,
+  newSystem: newSystemOf(row, systems),
   health: healthOf(readings.filter((reading) => reading.boxId === row.id)),
   clock:
     row.clockOffsetMs === null || row.clockCheckedAt === null
@@ -168,17 +189,23 @@ async function ownReadings(tx: Tx, orgId: string, boxIds: readonly string[]): Pr
 }
 
 /** One box as people see it, with what it last measured. */
-const seeBox = async (tx: Tx, row: BoxRow, now: Date): Promise<BoxView> =>
-  viewOf(row, now, await ownReadings(tx, row.orgId, [row.id]));
+const seeBox = async (tx: Tx, row: BoxRow, systems: Systems, now: Date): Promise<BoxView> =>
+  viewOf(row, systems, now, await ownReadings(tx, row.orgId, [row.id]));
 
-export async function listBoxes(tx: Tx, orgId: string, stationId: string, now: Date): Promise<BoxView[]> {
+export async function listBoxes(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  systems: Systems,
+  now: Date,
+): Promise<BoxView[]> {
   const rows = await tx.select().from(box).where(ofStation(orgId, stationId)).orderBy(asc(box.createdAt), asc(box.id));
   const readings = await ownReadings(
     tx,
     orgId,
     rows.map((row) => row.id),
   );
-  return rows.map((row) => viewOf(row, now, readings));
+  return rows.map((row) => viewOf(row, systems, now, readings));
 }
 
 async function findBox(tx: Tx, orgId: string, stationId: string, boxId: string): Promise<BoxRow | null> {
@@ -267,6 +294,7 @@ export async function createBox(
   stationId: string,
   actor: Actor,
   input: NewBox,
+  systems: Systems,
   now: Date,
 ): Promise<{ box: BoxView; code: string }> {
   const role = input.role ?? ((await onAirBox(tx, orgId, stationId)) === null ? "on_air" : "standby");
@@ -289,7 +317,7 @@ export async function createBox(
     .returning();
   if (!row) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.create", id, null, auditView(row));
-  return { box: await seeBox(tx, row, now), code: fresh.code };
+  return { box: await seeBox(tx, row, systems, now), code: fresh.code };
 }
 
 export type BoxChange<T> = { outcome: "done"; value: T } | { outcome: "not_found" } | { outcome: "revoked" };
@@ -304,6 +332,7 @@ export async function newCode(
   stationId: string,
   actor: Actor,
   boxId: string,
+  systems: Systems,
   now: Date,
 ): Promise<BoxChange<{ box: BoxView; code: string }>> {
   const row = await findBox(tx, orgId, stationId, boxId);
@@ -317,7 +346,37 @@ export async function newCode(
     .returning();
   if (!after) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.code", boxId, null, { codeExpiresAt: fresh.expiresAt.toISOString() });
-  return { outcome: "done", value: { box: await seeBox(tx, after, now), code: fresh.code } };
+  return { outcome: "done", value: { box: await seeBox(tx, after, systems, now), code: fresh.code } };
+}
+
+/**
+ * A person asks the box to take the newest system now, which costs about a minute off air: the
+ * box installs it and starts again from it as soon as it has it. Asking again changes nothing
+ * more; a system released later waits for its own moment.
+ */
+export async function askUpdate(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  actor: Actor,
+  boxId: string,
+  systems: Systems,
+  now: Date,
+): Promise<BoxChange<BoxView> | { outcome: "nothing_new" }> {
+  const row = await findBox(tx, orgId, stationId, boxId);
+  if (row === null) return { outcome: "not_found" };
+  if (row.revokedAt !== null) return { outcome: "revoked" };
+  const offered = newSystemOf(row, systems);
+  if (offered === null) return { outcome: "nothing_new" };
+  if (offered.asked) return { outcome: "done", value: await seeBox(tx, row, systems, now) };
+  const [after] = await tx
+    .update(box)
+    .set({ updateAskedAt: now, updatedAt: now })
+    .where(and(eq(box.orgId, orgId), eq(box.id, boxId)))
+    .returning();
+  if (!after) throw new Error("the box was not stored");
+  await audit(tx, orgId, stationId, actor, "box.system", boxId, null, { version: offered.version });
+  return { outcome: "done", value: await seeBox(tx, after, systems, now) };
 }
 
 export async function updateBox(
@@ -327,6 +386,7 @@ export async function updateBox(
   actor: Actor,
   boxId: string,
   change: { name?: string | undefined; role?: BoxRole | undefined },
+  systems: Systems,
   now: Date,
 ): Promise<BoxChange<BoxView>> {
   const row = await findBox(tx, orgId, stationId, boxId);
@@ -334,7 +394,7 @@ export async function updateBox(
   if (row.revokedAt !== null) return { outcome: "revoked" };
   const name = change.name ?? row.name;
   const role = change.role ?? row.role;
-  if (name === row.name && role === row.role) return { outcome: "done", value: await seeBox(tx, row, now) };
+  if (name === row.name && role === row.role) return { outcome: "done", value: await seeBox(tx, row, systems, now) };
   if (role === "on_air" && row.role !== "on_air") await standDown(tx, orgId, stationId, actor, boxId, now);
   const [after] = await tx
     .update(box)
@@ -343,7 +403,7 @@ export async function updateBox(
     .returning();
   if (!after) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.update", boxId, auditView(row), auditView(after));
-  return { outcome: "done", value: await seeBox(tx, after, now) };
+  return { outcome: "done", value: await seeBox(tx, after, systems, now) };
 }
 
 /**
@@ -356,11 +416,12 @@ export async function revokeBox(
   stationId: string,
   actor: Actor,
   boxId: string,
+  systems: Systems,
   now: Date,
 ): Promise<BoxView | null> {
   const row = await findBox(tx, orgId, stationId, boxId);
   if (row === null) return null;
-  if (row.revokedAt !== null) return seeBox(tx, row, now);
+  if (row.revokedAt !== null) return seeBox(tx, row, systems, now);
   const [after] = await tx
     .update(box)
     .set({ revokedAt: now, enrolCodeHash: null, enrolCodeExpiresAt: null, updatedAt: now })
@@ -368,7 +429,7 @@ export async function revokeBox(
     .returning();
   if (!after) throw new Error("the box was not stored");
   await audit(tx, orgId, stationId, actor, "box.revoke", boxId, auditView(row), auditView(after));
-  return seeBox(tx, after, now);
+  return seeBox(tx, after, systems, now);
 }
 
 /**
@@ -491,9 +552,14 @@ export async function manifestOf(
   tx: Tx,
   caller: BoxCaller,
   deps: DeviceDeps,
+  newest: Release | null,
   now: Date,
 ): Promise<{ manifest: Manifest; etag: string }> {
   const stock = await stationStock(tx, caller.orgId, caller.station, now);
+  const [self] = await tx
+    .select({ systemVersion: box.systemVersion, updateAskedAt: box.updateAskedAt })
+    .from(box)
+    .where(and(eq(box.orgId, caller.orgId), eq(box.id, caller.id)));
   const manifest: Manifest = {
     stationId: caller.station.id,
     // Which software a box should run comes with the update unit; until then a box stays as it is.
@@ -505,6 +571,7 @@ export async function manifestOf(
     // The devices are read once, by the box on air: two boxes asking would be two answers to
     // weigh, and a standby box may not even stand at the site.
     devices: caller.role === "on_air" ? await devicePlans(tx, caller.orgId, caller.station.id, deps) : [],
+    system: self === undefined ? null : offerFor(newest, self, caller.station.timezone),
   };
   await seen(tx, caller, now);
   return { manifest, etag: createHash("sha256").update(stableJson(manifest)).digest("hex") };

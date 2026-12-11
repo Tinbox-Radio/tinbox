@@ -1024,10 +1024,17 @@
 - Boxes, for boxes: `/box/v1` (`routes/box.ts`, the same service), spoken in the contract's
   messages. Open: `POST /enrol`, `/challenge`, `/token`. With `Authorization: Bearer <token>`:
   `GET /manifest` (an `ETag`; `If-None-Match` answers 304), `GET /days/:day` (the log as the
-  manifest last listed it), `GET /files/:sha256` (any file of the box's own organisation;
+  manifest last listed it), `GET /files/:sha256` (any file of the box's own organisation, and
+  the bundle of any system in `system_release`, stored under `SYSTEMS` of @tinbox/media;
   `Range: bytes=N-` answers 206, past the end 416; sent chunked, never with a length, so Cloud
   Run's 32 MiB limit on a reply does not apply: `streamed()` hides from Bun that the stream is a
-  file, or Bun puts the length back) and `POST /outbox`. `src/box-auth.ts` holds
+  file, or Bun puts the length back) and `POST /outbox`. The manifest's `system`
+  (`services/systems.ts`) is the newest system released for boxes that is not withdrawn, for a
+  box that named the system it started and runs another; `installAt` is when a person asked
+  (`POST .../boxes/:boxId/system`, `boxes.manage`, `box.update_asked_at`) if they asked after
+  the release, else 04:00 of the station's night once 7 days have gone by (`BY_ITSELF`).
+  Releases belong to no organisation: read through `withSystem("systems")`, written only by
+  `scripts/release-system.ts` (`--bundle --version`, `--withdraw`). `src/box-auth.ts` holds
   the rules of signing in: a challenge (120 s) and a token (50 minutes) are not stored but
   sealed with a key derived from `TINBOX_SECRET_KEY`; the box proves itself with an Ed25519
   signature over the challenge. Every request looks the box up, so a revoked box, or one that

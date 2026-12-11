@@ -302,7 +302,14 @@ person is needed for any of it:
 `/efi/EFI/BOOT/grubenv` (`grub-editenv /efi/EFI/BOOT/grubenv list`); `/efi` is mounted when it
 is asked for and put away half a minute later.
 
-How a new system reaches a box from the cloud, and when a box takes it, is not built yet.
+How a new system reaches a box from the cloud: the bundle the Box release workflow signed is
+released with `bun apps/api/scripts/release-system.ts --bundle <file> --version <version>`
+(`DATABASE_URL` and `TINBOX_MEDIA_ROOT` of the environment). From then on every box that runs
+from a Tinbox disk finds it in its manifest (`system`: the version, the bundle as a file, and
+`installAt`) and may fetch it at once. It takes it at `installAt`: when a person pressed
+"Update now" at the box in the web app's settings, or by itself at 04:00 of its station's night
+once a week has gone by since the release (`apps/api/src/services/systems.ts`). The box's side
+of that (fetching, checking and installing at its moment) is not built yet.
 
 ## Who signs a new system
 

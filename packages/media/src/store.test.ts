@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { newId } from "@tinbox/db";
-import { diskStore, MediaStoreError, sha256OfFile, type MediaStore } from "./store.ts";
+import { diskStore, MediaStoreError, sha256OfFile, SYSTEMS, type MediaStore } from "./store.ts";
 import { audioFixture, scratchFolder } from "./testing.ts";
 
 const MP3_SHA256 = "ef87fd5879e53f30b8679d8e019940dba1c88991349084068ba91bdb7117b173";
@@ -108,6 +108,14 @@ describe("the disk media store", () => {
       expect(error).toHaveProperty("code", "bad_name");
     }
     expect(await filesOnDisk()).toEqual([MP3_SHA256, MP3_SHA256]);
+  });
+
+  test("the systems released for boxes have a folder of their own, beside the organisations'", async () => {
+    const other = diskStore(join(scratch.path, "with-systems"));
+    expect(await other.put(SYSTEMS, MP3_SHA256, audioFixture("tone.mp3"))).toEqual({ bytes: MP3_BYTES, added: true });
+    expect(await other.size(SYSTEMS, MP3_SHA256)).toBe(MP3_BYTES);
+    expect(await other.size(org, MP3_SHA256)).toBeNull();
+    expect(await readdir(join(scratch.path, "with-systems"))).toEqual([SYSTEMS]);
   });
 
   test("a source file that is not there is an error, and nothing is stored", async () => {

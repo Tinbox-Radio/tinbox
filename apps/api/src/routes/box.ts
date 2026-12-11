@@ -14,11 +14,13 @@ import { isDay } from "@tinbox/scheduler";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
+import { SYSTEMS } from "@tinbox/media";
 import { isPublicKey } from "../box-auth.ts";
 import type { AppDeps } from "../deps.ts";
 import { invalid, jsonBody, notFound, refused, unauthenticated } from "../http.ts";
 import { boxOfToken, enrolBox, fileOf, manifestOf, signInBox, takeOutbox, type BoxCaller } from "../services/boxes.ts";
 import { storedDay } from "../services/playout.ts";
+import { isSystemFile, newestRelease } from "../services/systems.ts";
 
 interface BoxEnv {
   Variables: { box: BoxCaller };
@@ -89,8 +91,10 @@ export const boxRoutes = (deps: AppDeps) => {
 
     .get("/manifest", requireBox, async (c) => {
       const caller = c.get("box");
+      // The systems released for boxes belong to no organisation.
+      const newest = await deps.db.withSystem("systems", (tx) => newestRelease(tx));
       const { manifest, etag } = await deps.db.withOrg(caller.orgId, (tx) =>
-        manifestOf(tx, caller, { secrets: deps.bulletins.secrets, drivers: deps.drivers }, deps.now()),
+        manifestOf(tx, caller, { secrets: deps.bulletins.secrets, drivers: deps.drivers }, newest, deps.now()),
       );
       const tag = `"${etag}"`;
       if (c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
@@ -111,11 +115,18 @@ export const boxRoutes = (deps: AppDeps) => {
       const caller = c.get("box");
       const sha256 = c.req.param("sha256");
       if (!SHA256.test(sha256)) throw notFound();
-      // A box may have any file of its own organisation's library, and no other.
+      // A box may have any file of its own organisation's library and the bundle of any system
+      // released for boxes, and no other.
       const known = await deps.db.withOrg(caller.orgId, (tx) => fileOf(tx, caller.orgId, sha256));
-      if (known === null) throw notFound();
+      const owner =
+        known !== null
+          ? caller.orgId
+          : (await deps.db.withSystem("systems", (tx) => isSystemFile(tx, sha256)))
+            ? SYSTEMS
+            : null;
+      if (owner === null) throw notFound();
       const store = deps.bulletins.store;
-      const size = await store.size(caller.orgId, sha256);
+      const size = await store.size(owner, sha256);
       if (size === null) {
         deps.onError(new Error(`media file ${sha256} is in the database and not in the store`));
         throw notFound();
@@ -134,12 +145,12 @@ export const boxRoutes = (deps: AppDeps) => {
       const from = range === undefined ? null : Number(RANGE_FROM.exec(range)?.[1] ?? Number.NaN);
       if (from === null || Number.isNaN(from) || from === 0) {
         // No range, or one in a form a box does not use: the whole file is a right answer too.
-        return new Response(streamed(await store.read(caller.orgId, sha256)), { status: 200, headers });
+        return new Response(streamed(await store.read(owner, sha256)), { status: 200, headers });
       }
       if (from >= size) {
         return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
       }
-      return new Response(streamed(await store.read(caller.orgId, sha256, from)), {
+      return new Response(streamed(await store.read(owner, sha256, from)), {
         status: 206,
         headers: {
           ...headers,

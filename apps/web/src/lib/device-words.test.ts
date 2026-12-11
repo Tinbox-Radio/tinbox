@@ -63,6 +63,7 @@ const box = (over: Partial<Box> = {}): Box => ({
   lastSeenAt: "2026-12-14T09:00:00.000Z",
   agentVersion: "2027.1.0",
   systemVersion: null,
+  newSystem: null,
   health: null,
   clock: null,
   ...over,

@@ -173,6 +173,18 @@ export const FileRef = z
   })
   .meta({ id: "FileRef", description: "A file at GET /box/v1/files/{sha256}; a Range request resumes a download." });
 
+export const SystemOffer = z
+  .strictObject({
+    version: SystemVersion,
+    file: FileRef,
+    installAt: Timestamp.nullable(),
+  })
+  .meta({
+    id: "SystemOffer",
+    description:
+      "A new system for the box: a signed RAUC bundle at GET /box/v1/files/{sha256}. The box may fetch it at once. It installs it and starts again from it at installAt or as soon after as it can; null means not yet, and a later manifest says when.",
+  });
+
 export const Manifest = z
   .strictObject({
     stationId: z.string().min(1),
@@ -182,11 +194,12 @@ export const Manifest = z
     filler: z.array(Clip).max(1000),
     files: z.array(FileRef).max(200_000),
     devices: z.array(DevicePlan).max(50),
+    system: SystemOffer.nullable(),
   })
   .meta({
     id: "Manifest",
     description:
-      "GET /box/v1/manifest: everything one box should hold and do. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. devices are the devices at the station this box reads; empty for a box that reads none. playerVersion is the software the box should run, null to stay as it is. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304.",
+      "GET /box/v1/manifest: everything one box should hold and do. days are the coming days with the version of each log; editions is the newest bulletin of every feed; filler is the emergency list; files is every file all of that needs, each once. devices are the devices at the station this box reads; empty for a box that reads none. playerVersion is the software the box should run, null to stay as it is. system is a new system for a box that runs from a Tinbox disk, null when there is none for it. The reply's ETag changes when the manifest does; sent back as If-None-Match it gets a 304.",
   });
 
 /** Up: outbox entries, sent in batches and acknowledged by highest sequence. */
@@ -323,6 +336,7 @@ export type TokenReply = z.infer<typeof TokenReply>;
 export type DayLogRef = z.infer<typeof DayLogRef>;
 export type FileRef = z.infer<typeof FileRef>;
 export type Manifest = z.infer<typeof Manifest>;
+export type SystemOffer = z.infer<typeof SystemOffer>;
 export type DeviceReading = z.infer<typeof DeviceReading>;
 export type DevicePlan = z.infer<typeof DevicePlan>;
 export type AirPart = z.infer<typeof AirPart>;

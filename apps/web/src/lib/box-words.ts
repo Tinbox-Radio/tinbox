@@ -73,11 +73,22 @@ export function addWords(boxes: readonly Box[]): string {
     : `${onAir.name} is on air, so a new box stands by until it is put on air: it holds everything the box on air holds, and what it reports counts for nothing.`;
 }
 
-/** What a person may do to a box. Nothing is left to do to one that is shut out. */
-export type BoxAct = "rename" | "on_air" | "standby" | "code" | "revoke";
+/**
+ * What a person may do to a box. Nothing is left to do to one that is shut out; a box with a new
+ * system it takes by itself later can be updated now.
+ */
+export type BoxAct = "rename" | "on_air" | "standby" | "code" | "system" | "revoke";
 
-export const actsOf = (box: Pick<Box, "state" | "role">): BoxAct[] =>
-  box.state === "revoked" ? [] : ["rename", box.role === "on_air" ? "standby" : "on_air", "code", "revoke"];
+export const actsOf = (box: Pick<Box, "state" | "role" | "newSystem">): BoxAct[] =>
+  box.state === "revoked"
+    ? []
+    : [
+        "rename",
+        box.role === "on_air" ? "standby" : "on_air",
+        "code",
+        ...(box.newSystem !== null && !box.newSystem.asked ? (["system"] as const) : []),
+        "revoke",
+      ];
 
 /** What the button of an act says. */
 export const ACT_WORDS: Readonly<Record<BoxAct, string>> = {
@@ -85,6 +96,7 @@ export const ACT_WORDS: Readonly<Record<BoxAct, string>> = {
   on_air: "Put on air",
   standby: "Have it stand by",
   code: "New code",
+  system: "Update now",
   revoke: "Take access away",
 };
 
@@ -128,6 +140,14 @@ export function askWords(act: Exclude<BoxAct, "rename">, box: Box, boxes: readon
             : "The code that is out stops working. The new one works once, for 24 hours, and is shown only when it is made.",
       yes: "Give a new code",
       doing: "Making a code…",
+    };
+  }
+  if (act === "system" && box.newSystem !== null) {
+    return {
+      question: `Update ${box.name} now?`,
+      said: `${box.name} fetches system ${box.newSystem.version}, installs it and starts again from it as soon as it has it: about a minute in which it plays nothing. If the new system does not work, it goes back to the one it has.`,
+      yes: "Update now",
+      doing: "Asking it…",
     };
   }
   const gone =
@@ -178,3 +198,15 @@ export const enrolSteps = (name: string): string[] => [
   `At the screen of the machine that is to be ${name}, press Enter. A machine that is a box already wants the word enrol first.`,
   "Type the code and press Enter. Capitals and spaces do not matter.",
 ];
+
+/**
+ * When a box takes its new system, in a line: by itself at its moment, or as soon as it can once
+ * a person asked. Null when there is none for it.
+ */
+export function newSystemWords(box: Pick<Box, "newSystem" | "state">, timeZone: string, now: Date): string | null {
+  if (box.newSystem === null || box.state === "revoked") return null;
+  const { version, installAt, asked } = box.newSystem;
+  const at = new Date(installAt);
+  if (asked || at <= now) return `${version}, as soon as it has it (about a minute off air)`;
+  return `${version}, by itself ${whenWords(at, timeZone, now)} (about a minute off air)`;
+}

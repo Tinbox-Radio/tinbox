@@ -10,7 +10,12 @@ import { createTestDatabase, type TestDatabase } from "./testing.ts";
  */
 
 /** Only tinbox_system may touch these: a request can never read a session or a password hash. */
-const SYSTEM_ONLY: ReadonlySet<string> = new Set(["auth_session", "auth_account", "auth_verification"]);
+const SYSTEM_ONLY: ReadonlySet<string> = new Set([
+  "auth_session",
+  "auth_account",
+  "auth_verification",
+  "system_release",
+]);
 
 /** Tenant tables matched on their own id instead of an org_id column. */
 const SELF_KEYED: Readonly<Record<string, string>> = { org: "id" };

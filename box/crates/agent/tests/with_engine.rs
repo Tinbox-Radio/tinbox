@@ -92,6 +92,7 @@ fn cloud(song: &(Vec<u8>, String), news: &(Vec<u8>, String)) -> Server {
             { "sha256": news.1, "sizeBytes": news.0.len() },
         ],
         "devices": [],
+        "system": null,
     });
     Server::with(vec![
         Answer::json(

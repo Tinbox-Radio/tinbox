@@ -278,6 +278,9 @@ describe("what was done", () => {
       }),
     ).toBe("Renamed the box “Rack” to “Rack at the mast”");
     expect(what("box.code", box)).toBe("Gave the box “Rack at the mast” a new code");
+    expect(what("box.system", { ...box, after: { version: "20261218.ab12cd3" } })).toBe(
+      "Had the box “Rack at the mast” take the system 20261218.ab12cd3 now",
+    );
     expect(what("box.revoke", box)).toBe("Took away the access of the box “Rack at the mast”");
     expect(what("box.enrol", box)).toBe("Was enrolled by a machine with its code");
   });

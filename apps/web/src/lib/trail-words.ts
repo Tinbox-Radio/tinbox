@@ -432,6 +432,15 @@ const SAID: ReadonlyMap<string, Said> = new Map<string, Said>([
   ["box.create", did("Added", "box")],
   ["box.update", boxChanged],
   ["box.code", (entry) => `Gave ${the("box", entry)} a new code`],
+  [
+    "box.system",
+    (entry) => {
+      const version = textOf(entry.after, "version");
+      return version === null
+        ? `Had ${the("box", entry)} take its new system now`
+        : `Had ${the("box", entry)} take the system ${version} now`;
+    },
+  ],
   ["box.revoke", (entry) => `Took away the access of ${the("box", entry)}`],
   ["box.enrol", () => "Was enrolled by a machine with its code"],
   ["stream.create", did("Added", "stream")],
