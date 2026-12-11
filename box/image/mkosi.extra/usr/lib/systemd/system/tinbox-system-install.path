@@ -1,0 +1,16 @@
+# The agent asked for a new system: root's unit installs it (tinbox-system-install.service,
+# /usr/lib/tinbox/system-install).
+#
+# The agent writes the request into its own folder, which is on the data partition: the
+# watch begins once that is mounted.
+
+[Unit]
+Description=Tinbox: the agent asks for a new system
+RequiresMountsFor=/var/lib/tinbox
+
+[Path]
+PathExists=/var/lib/tinbox/systems/install
+Unit=tinbox-system-install.service
+
+[Install]
+WantedBy=multi-user.target

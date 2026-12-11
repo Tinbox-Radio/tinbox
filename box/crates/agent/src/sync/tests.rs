@@ -44,6 +44,9 @@ impl Disk for Budget {
 
 const ROOMY: u64 = 1_000_000_000;
 
+/// The start of the machine the tests' box is in.
+const BOOT: &str = "6c1d7c1e-0000-4000-8000-000000000002";
+
 struct Rig {
     scratch: Scratch,
     cloud: FakeCloud,
@@ -141,6 +144,16 @@ impl Rig {
         };
         tokio::time::advance(wait).await;
         notes
+    }
+
+    /// From now on the box takes new systems: it runs `running`, in its first start.
+    fn take_systems(&mut self, running: &str) {
+        self.sync.take_systems(crate::systems::NewSystems::new(
+            self.scratch.join("systems"),
+            self.scratch.join("tried"),
+            Some(running.parse().unwrap()),
+            BOOT,
+        ));
     }
 
     fn media(&self, sha256: &Sha256) -> Option<Vec<u8>> {
@@ -1167,4 +1180,204 @@ fn every_note_reads_as_a_line_for_a_person() {
     }
     assert_eq!(lines[3], "new manifest: 7 days, 3300 files, 12 to fetch");
     assert_eq!(lines[8], "emergency list is live: 58 of 60 clips");
+}
+
+/// The station's manifest with a new system offered, to install at `install_at`.
+fn with_system(
+    mut manifest: Manifest,
+    bundle: &(Sha256, usize),
+    version: &str,
+    install_at: Option<DateTime<Utc>>,
+) -> Manifest {
+    manifest.system = Some(
+        serde_json::from_value(serde_json::json!({
+            "version": version,
+            "file": { "sha256": bundle.0.as_str(), "sizeBytes": bundle.1 },
+            "installAt": install_at.map(|at| at.to_rfc3339()),
+        }))
+        .unwrap(),
+    );
+    manifest
+}
+
+const ASKED: &str = "system 20261218.bbbbbbb is here: asked to install it and start again from it";
+
+#[tokio::test(start_paused = true)]
+async fn a_new_system_is_fetched_after_what_plays_and_asked_for_at_its_moment() {
+    let mut rig = Rig::new("system");
+    rig.take_systems("20261201.aaaaaaa");
+    let station = Station::on(&rig.cloud);
+    let bundle = song(&rig.cloud, 7, 20_000);
+    let at = t0() + TimeDelta::hours(2);
+    rig.cloud.publish(with_system(
+        station.manifest(1, "fe_1"),
+        &bundle,
+        "20261218.bbbbbbb",
+        Some(at),
+    ));
+    let (notes, step) = rig.run().await;
+    assert_eq!(step, Step::Idle(Duration::from_secs(20)));
+    let calls = rig.cloud.take_calls();
+    // The bundle comes last, after every file that plays.
+    assert_eq!(
+        calls.iter().filter(|call| call.starts_with("file")).count(),
+        6
+    );
+    assert_eq!(
+        calls.last().unwrap(),
+        &format!("file {} from 0", short(&bundle.0))
+    );
+    assert!(!notes.iter().any(|note| note.starts_with("system")));
+    let systems = rig.scratch.join("systems");
+    assert_eq!(
+        fs::read(
+            systems
+                .join("bundles")
+                .join(&bundle.0[..2])
+                .join(bundle.0.as_str())
+        )
+        .unwrap(),
+        bytes_of(7, 20_000)
+    );
+    // Not in the media folder: a bundle never plays.
+    assert_eq!(rig.media(&bundle.0), None);
+    assert!(!systems.join("install").exists());
+
+    // Until its moment the box only asks whether anything changed.
+    tokio::time::advance(Duration::from_hours(1)).await;
+    let (notes, _) = rig.run().await;
+    assert_eq!(notes, Vec::<String>::new());
+    assert!(!systems.join("install").exists());
+
+    tokio::time::advance(Duration::from_hours(1)).await;
+    let (notes, _) = rig.run().await;
+    assert_eq!(notes, [ASKED]);
+    assert_eq!(
+        fs::read_to_string(systems.join("install")).unwrap(),
+        format!("{} 20261218.bbbbbbb\n", bundle.0.as_str())
+    );
+    // Asked once, while root has not taken the request yet...
+    let notes = rig.run_and_wait().await;
+    assert_eq!(notes, Vec::<String>::new());
+    // ... and while root installs it, in this start of the machine.
+    fs::write(
+        rig.scratch.join("tried"),
+        format!("{} 20261218.bbbbbbb {BOOT} installing\n", bundle.0.as_str()),
+    )
+    .unwrap();
+    fs::remove_file(systems.join("install")).unwrap();
+    tokio::time::advance(Duration::from_mins(1)).await;
+    let (notes, _) = rig.run().await;
+    assert_eq!(notes, Vec::<String>::new());
+    assert!(!systems.join("install").exists());
+    assert!(!systems.join("refused").exists());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_system_without_a_moment_is_fetched_and_waits() {
+    let mut rig = Rig::new("system-unasked");
+    rig.take_systems("20261201.aaaaaaa");
+    let station = Station::on(&rig.cloud);
+    let bundle = song(&rig.cloud, 7, 20_000);
+    rig.cloud.publish(with_system(
+        station.manifest(1, "fe_1"),
+        &bundle,
+        "20261218.bbbbbbb",
+        None,
+    ));
+    rig.run_and_wait().await;
+    tokio::time::advance(Duration::from_hours(30 * 24)).await;
+    let (notes, _) = rig.run().await;
+    assert_eq!(notes, Vec::<String>::new());
+    assert!(!rig.scratch.join("systems/install").exists());
+
+    // Pressed in the web app: the moment is now.
+    let now = rig.wall();
+    rig.cloud.publish(with_system(
+        station.manifest(1, "fe_1"),
+        &bundle,
+        "20261218.bbbbbbb",
+        Some(now),
+    ));
+    tokio::time::advance(Duration::from_secs(20)).await;
+    let (notes, _) = rig.run().await;
+    assert_eq!(notes, ["new manifest: 2 days, 5 files, 0 to fetch", ASKED]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_box_that_takes_no_systems_or_runs_that_one_fetches_no_bundle() {
+    for (name, running) in [
+        ("system-none", None),
+        ("system-same", Some("20261218.bbbbbbb")),
+    ] {
+        let mut rig = Rig::new(name);
+        if let Some(running) = running {
+            rig.take_systems(running);
+        }
+        let station = Station::on(&rig.cloud);
+        let bundle = song(&rig.cloud, 7, 20_000);
+        rig.cloud.publish(with_system(
+            station.manifest(1, "fe_1"),
+            &bundle,
+            "20261218.bbbbbbb",
+            Some(t0()),
+        ));
+        let (notes, _) = rig.run().await;
+        let fetched = rig.cloud.take_calls();
+        assert!(
+            !fetched.iter().any(|call| call.contains(short(&bundle.0))),
+            "{name}: {fetched:?}"
+        );
+        assert!(
+            !notes.iter().any(|note| note.starts_with("system")),
+            "{name}"
+        );
+        assert!(!rig.scratch.join("systems/install").exists(), "{name}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_box_that_went_back_says_so_once_and_never_takes_that_bundle_again() {
+    let mut rig = Rig::new("system-back");
+    let station = Station::on(&rig.cloud);
+    let bundle = song(&rig.cloud, 7, 20_000);
+    // Tried in an earlier start of the machine, and the box runs the old system again.
+    let systems = rig.scratch.join("systems");
+    fs::write(
+        rig.scratch.join("tried"),
+        format!(
+            "{} 20261218.bbbbbbb 6c1d7c1e-0000-4000-8000-000000000001 installing\n",
+            bundle.0.as_str()
+        ),
+    )
+    .unwrap();
+    rig.take_systems("20261201.aaaaaaa");
+    rig.cloud.publish(with_system(
+        station.manifest(1, "fe_1"),
+        &bundle,
+        "20261218.bbbbbbb",
+        Some(t0()),
+    ));
+    let (notes, _) = rig.run().await;
+    let said: Vec<&str> = notes
+        .iter()
+        .map(String::as_str)
+        .filter(|note| note.starts_with("system"))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "system 20261218.bbbbbbb did not work here: the box stays on the system it has and will not take that one again"
+        ]
+    );
+    assert!(
+        !rig.cloud
+            .take_calls()
+            .iter()
+            .any(|call| call.contains(short(&bundle.0)))
+    );
+    tokio::time::advance(Duration::from_secs(20)).await;
+    let (notes, _) = rig.run().await;
+    assert_eq!(notes, Vec::<String>::new());
+    assert!(!systems.join("install").exists());
 }

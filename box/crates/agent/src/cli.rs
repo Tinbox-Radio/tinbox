@@ -35,6 +35,7 @@ use crate::{
     snmp::Snmp,
     store::{Disk, Media, RealDisk, StateFolder},
     sync::{Settings, Step, Sync},
+    systems::{self, NewSystems},
     vitals::{Health, LinuxMachine, Machine},
 };
 
@@ -44,9 +45,9 @@ tinbox-agent enrol --url <https://...> --data <folder> [--code <code>] [--replac
 tinbox-agent who   --data <folder>
 tinbox-agent look  --media <folder>
 tinbox-agent run  --data <folder> --state <folder> --media <folder>
-                  [--journal <folder>] [--reserve-mb <n>]
+                  [--journal <folder>] [--reserve-mb <n>] [--systems <folder>]
 tinbox-agent sync --data <folder> --state <folder> --media <folder>
-                  [--journal <folder>] [--reserve-mb <n>]
+                  [--journal <folder>] [--reserve-mb <n>] [--systems <folder>]
 
 enrol makes this machine a station's box, with the code the web app shows for it.
   --url      where the cloud is; only https
@@ -74,6 +75,10 @@ transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they sa
                 nothing that aired is reported
   --reserve-mb  this much of the disk stays free; old audio that nothing plays makes way
                 for new. Without it 2048
+  --systems     a new system the cloud offers is fetched into this folder once all the
+                audio is here, and at its moment root is asked there to install it and
+                start the box again (tinbox-system-install.path). Only a box started from
+                a Tinbox disk takes one. Without it no new system is taken
 
 Told to stop (SIGTERM, or SIGINT from a keyboard), it ends; a file is picked up where it
 stopped the next time. Started by systemd as a service of the kind notify, it says when it
@@ -221,6 +226,8 @@ pub struct Folders {
     pub journal: Option<PathBuf>,
     /// Bytes of the disk that stay free. `None`: what the agent keeps free by itself.
     pub reserve_bytes: Option<u64>,
+    /// Where a new system is fetched to and asked for. Without it none is taken.
+    pub systems: Option<PathBuf>,
 }
 
 /// What the words after `run` (or `sync`) ask for. Also how the box's own unit is held to
@@ -229,7 +236,7 @@ pub struct Folders {
 pub fn parse_keep(args: impl IntoIterator<Item = String>) -> Result<Folders, CliError> {
     let flags = Flags::parse(
         args.into_iter(),
-        &["data", "state", "media", "journal", "reserve-mb"],
+        &["data", "state", "media", "journal", "reserve-mb", "systems"],
         &[],
     )?;
     Ok(Folders {
@@ -240,6 +247,7 @@ pub fn parse_keep(args: impl IntoIterator<Item = String>) -> Result<Folders, Cli
         reserve_bytes: flags
             .number("reserve-mb", "megabytes")?
             .map(|megabytes| megabytes.saturating_mul(1024 * 1024)),
+        systems: flags.get("systems").map(PathBuf::from),
     })
 }
 
@@ -257,6 +265,7 @@ fn keep(
         media,
         journal,
         reserve_bytes,
+        systems,
     } = parse_keep(args)?;
     let mut settings = Settings::default();
     if let Some(bytes) = reserve_bytes {
@@ -284,14 +293,18 @@ fn keep(
         address = identity.cloud,
     )
     .map_err(CliError::Report)?;
+    let running = os_release::system_version(Path::new("/"));
     let mut sync = Sync::new(
-        Session::new(cloud, identity).with_system(os_release::system_version(Path::new("/"))),
+        Session::new(cloud, identity).with_system(running.clone()),
         Media::new(media),
         StateFolder::new(state),
         RealDisk,
         settings,
         Box::new(random),
     );
+    if let Some(folder) = systems {
+        sync.take_systems(NewSystems::new(folder, systems::TRIED, running, boot_id()));
+    }
     let runtime = runtime()?;
     if once {
         let in_step = runtime
@@ -334,6 +347,13 @@ fn keep(
         }
         .map_err(CliError::Report)
     })
+}
+
+/// This start of the machine, as the kernel names it: empty where it does not.
+fn boot_id() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .map(|id| id.trim().to_owned())
+        .unwrap_or_default()
 }
 
 /// What `run` goes on until: being `told` to stop. On the way it tells the supervisor that

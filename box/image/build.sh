@@ -212,6 +212,9 @@ if [ "$trial" = yes ]; then
   for unit in tinbox-startup-test.service tinbox-startup-test.target; do
     install -D -m 0644 "$here/test/$unit" "$extra/usr/lib/systemd/system/$unit"
   done
+  # The test starts the machine again itself after it asked for a new system.
+  install -D -m 0644 "$here/test/tinbox-system-install-test.conf" \
+    "$extra/usr/lib/systemd/system/tinbox-system-install.service.d/tinbox-test.conf"
   mkdir -p "$extra/etc/systemd/system"
   ln -s /usr/lib/systemd/system/tinbox-startup-test.target "$extra/etc/systemd/system/default.target"
 fi

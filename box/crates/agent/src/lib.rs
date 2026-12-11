@@ -35,6 +35,7 @@ pub mod session;
 pub mod snmp;
 pub mod store;
 pub mod sync;
+pub mod systems;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod vitals;

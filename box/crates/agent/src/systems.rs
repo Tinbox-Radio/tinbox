@@ -1,0 +1,362 @@
+//! A new system for the box: the bundle the cloud offers, fetched ahead of time, and the
+//! moment the box is asked to take it.
+//!
+//! The agent runs as the player's user and may not talk to RAUC. It fetches the bundle into a
+//! folder of its own (`bundles/`, laid out as the media folder is) and, at the offer's
+//! `installAt`, writes a request: the file `install`, one line `<sha256> <version>`. A unit of
+//! root's watches for that file (`tinbox-system-install.path`). It checks the request and the
+//! bundle, writes down in a folder of root's what it is about to install (`tried`: the line,
+//! this start of the machine's boot id and `installing`), takes the request away and has RAUC
+//! install the bundle; the machine then starts again into the new system, which is on trial
+//! (see `box/image/README.md`, "A new system"). When RAUC will not take the bundle, `tried`
+//! says `refused` instead.
+//!
+//! While root's unit installs, `tried` names this start of the machine, and nothing is asked
+//! again. A system that did not work leaves the box on the system it had, after another start,
+//! with `tried` still naming the other one. The agent then writes that bundle down under its
+//! own `refused/` and never asks for it again, as it does for a bundle RAUC refused: a box that
+//! went back is not sent round in circles.
+
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use tinbox_contract::box_v1::{Sha256, SystemOffer, SystemVersion};
+
+use crate::store::Media;
+
+/// The request root's unit acts on.
+pub const REQUEST: &str = "install";
+/// What root's unit installed last, in root's own folder.
+pub const TRIED: &str = "/var/lib/tinbox/system/tried";
+/// Bundles that will not be asked for again, by name; each holds the version it was.
+pub const REFUSED: &str = "refused";
+/// The bundles, as the media folder holds audio.
+pub const BUNDLES: &str = "bundles";
+
+/// The box's folder of new systems, and the system it runs.
+#[derive(Debug, Clone)]
+pub struct NewSystems {
+    folder: PathBuf,
+    /// What root's unit installed last (`TRIED` on a box).
+    tried: PathBuf,
+    bundles: Media,
+    running: Option<SystemVersion>,
+    /// This start of the machine (`/proc/sys/kernel/random/boot_id`).
+    boot: String,
+}
+
+/// What a line of `install` or `trying` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub sha256: Sha256,
+    pub version: SystemVersion,
+}
+
+impl NewSystems {
+    /// `running` is the system this box started: none on a machine that is not a Tinbox disk,
+    /// which is offered nothing and takes nothing.
+    /// `tried` is where root's unit writes down what it installed last, and `boot` names this
+    /// start of the machine as root's unit writes it there.
+    pub fn new(
+        folder: impl Into<PathBuf>,
+        tried: impl Into<PathBuf>,
+        running: Option<SystemVersion>,
+        boot: impl Into<String>,
+    ) -> Self {
+        let folder = folder.into();
+        Self {
+            bundles: Media::new(folder.join(BUNDLES)),
+            folder,
+            tried: tried.into(),
+            running,
+            boot: boot.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn bundles(&self) -> &Media {
+        &self.bundles
+    }
+
+    #[must_use]
+    pub fn running(&self) -> Option<&SystemVersion> {
+        self.running.as_ref()
+    }
+
+    /// Whether this offer is one for this box to take: it runs from a Tinbox disk, runs
+    /// another system, and has not refused that bundle before.
+    #[must_use]
+    pub fn wants(&self, offer: &SystemOffer) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| *running != offer.version)
+            && !self.is_refused(&offer.file.sha256)
+    }
+
+    #[must_use]
+    pub fn is_refused(&self, sha256: &Sha256) -> bool {
+        self.folder.join(REFUSED).join(sha256.as_str()).exists()
+    }
+
+    /// Whether a request waits for root's unit, or root's unit is at it since this start of
+    /// the machine.
+    #[must_use]
+    pub fn asked(&self) -> bool {
+        self.folder.join(REQUEST).exists()
+            || read_tried(&self.tried).is_some_and(|tried| {
+                tried.outcome == Outcome::Installing && tried.boot == self.boot
+            })
+    }
+
+    /// Asks root's unit to install the bundle and start the machine again from it.
+    pub fn ask(&self, offer: &SystemOffer) -> io::Result<()> {
+        write_line(
+            &self.folder.join(REQUEST),
+            &format!("{} {}", offer.file.sha256.as_str(), offer.version.as_str()),
+        )
+    }
+
+    /// Looks at what root's unit tried last. When RAUC refused it, or the box runs another
+    /// system than that one in a later start (the new system did not work and the box went
+    /// back), the bundle is written down as refused and its name is given, once.
+    pub fn look_back(&self) -> io::Result<Option<Named>> {
+        let Some(tried) = read_tried(&self.tried) else {
+            return Ok(None);
+        };
+        let given_up = match tried.outcome {
+            Outcome::Refused => true,
+            // Being installed, or the new system runs (on trial, or kept): nothing to say.
+            Outcome::Installing => {
+                tried.boot != self.boot && self.running.as_ref() != Some(&tried.named.version)
+            }
+        };
+        if !given_up || self.is_refused(&tried.named.sha256) {
+            return Ok(None);
+        }
+        write_line(
+            &self.folder.join(REFUSED).join(tried.named.sha256.as_str()),
+            tried.named.version.as_str(),
+        )?;
+        Ok(Some(tried.named))
+    }
+
+    /// Keeps the bundle of this offer and nothing else: a box holds one new system at most.
+    pub fn keep_only(&self, offer: Option<&Sha256>) -> io::Result<()> {
+        for held in self.bundles.held()? {
+            if Some(&held.sha256) != offer {
+                self.bundles.remove(&held.sha256)?;
+            }
+        }
+        let keep = offer.into_iter().collect();
+        self.bundles.sweep_parts(&keep)?;
+        Ok(())
+    }
+}
+
+/// How root's unit came on with a bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// Handed to RAUC; the machine starts again into it once RAUC has written it.
+    Installing,
+    /// RAUC would not take it.
+    Refused,
+}
+
+/// What root's unit wrote down: the bundle, the start of the machine it was tried in, and how
+/// that went.
+struct Tried {
+    named: Named,
+    boot: String,
+    outcome: Outcome,
+}
+
+/// `<sha256> <version> <boot id> <installing|refused>`, as root's unit writes `tried`; none
+/// when it is not that.
+fn read_tried(path: &Path) -> Option<Tried> {
+    let text = fs::read_to_string(path).ok()?;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let [sha256, version, boot, outcome] = words[..] else {
+        return None;
+    };
+    Some(Tried {
+        named: Named {
+            sha256: sha256.parse().ok()?,
+            version: version.parse().ok()?,
+        },
+        boot: boot.to_owned(),
+        outcome: match outcome {
+            "installing" => Outcome::Installing,
+            "refused" => Outcome::Refused,
+            _ => return None,
+        },
+    })
+}
+
+/// A line under another name, moved into place: root's unit never reads half of one.
+fn write_line(path: &Path, line: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut scratch = path.as_os_str().to_owned();
+    scratch.push(".new");
+    let scratch = PathBuf::from(scratch);
+    let mut file = File::create(&scratch)?;
+    file.write_all(line.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.sync_all()?;
+    fs::rename(&scratch, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tinbox_testkit::Scratch;
+
+    const BOOT: &str = "6c1d7c1e-0000-4000-8000-000000000002";
+    const EARLIER: &str = "6c1d7c1e-0000-4000-8000-000000000001";
+
+    fn offer(sha: char, version: &str) -> SystemOffer {
+        serde_json::from_value(serde_json::json!({
+            "version": version,
+            "file": { "sha256": sha.to_string().repeat(64), "sizeBytes": 10 },
+            "installAt": "2026-12-23T03:00:00Z",
+        }))
+        .unwrap()
+    }
+
+    fn version(text: &str) -> SystemVersion {
+        text.parse().unwrap()
+    }
+
+    fn systems(scratch: &Scratch, running: Option<&str>) -> NewSystems {
+        NewSystems::new(
+            scratch.join("systems"),
+            scratch.join("tried"),
+            running.map(version),
+            BOOT,
+        )
+    }
+
+    /// What root's unit writes down.
+    fn root_tried(scratch: &Scratch, sha: char, boot: &str, outcome: &str) {
+        fs::write(
+            scratch.join("tried"),
+            format!(
+                "{} 20261218.bbbbbbb {boot} {outcome}\n",
+                sha.to_string().repeat(64)
+            ),
+        )
+        .unwrap();
+    }
+
+    fn sha(c: char) -> Sha256 {
+        c.to_string().repeat(64).parse().unwrap()
+    }
+
+    #[test]
+    fn only_a_tinbox_disk_running_another_system_takes_one() {
+        let scratch = Scratch::new("agent-systems-1").unwrap();
+        assert!(!systems(&scratch, None).wants(&offer('a', "20261218.bbbbbbb")));
+        let boxed = systems(&scratch, Some("20261201.aaaaaaa"));
+        assert!(boxed.wants(&offer('a', "20261218.bbbbbbb")));
+        assert!(!boxed.wants(&offer('a', "20261201.aaaaaaa")));
+    }
+
+    #[test]
+    fn a_request_is_one_line_root_can_read() {
+        let scratch = Scratch::new("agent-systems-2").unwrap();
+        let systems = systems(&scratch, Some("20261201.aaaaaaa"));
+        assert!(!systems.asked());
+        systems.ask(&offer('b', "20261218.bbbbbbb")).unwrap();
+        assert!(systems.asked());
+        assert_eq!(
+            fs::read_to_string(scratch.join("systems").join(REQUEST)).unwrap(),
+            format!("{} 20261218.bbbbbbb\n", "b".repeat(64))
+        );
+        assert!(!scratch.join("systems/install.new").exists());
+    }
+
+    #[test]
+    fn a_system_that_did_not_work_is_never_asked_for_again() {
+        let scratch = Scratch::new("agent-systems-3").unwrap();
+        root_tried(&scratch, 'b', EARLIER, "installing");
+
+        // In the new system, on trial or kept: nothing is said and nothing changes.
+        let new = systems(&scratch, Some("20261218.bbbbbbb"));
+        assert_eq!(new.look_back().unwrap(), None);
+        assert!(!new.is_refused(&sha('b')));
+
+        // Back on the system it had: the bundle is refused, said once.
+        let back = systems(&scratch, Some("20261201.aaaaaaa"));
+        assert_eq!(
+            back.look_back().unwrap(),
+            Some(Named {
+                sha256: sha('b'),
+                version: version("20261218.bbbbbbb"),
+            })
+        );
+        assert_eq!(back.look_back().unwrap(), None);
+        assert!(back.is_refused(&sha('b')));
+        assert!(!back.wants(&offer('b', "20261218.bbbbbbb")));
+        // Another bundle, even under the same version, may still be taken.
+        assert!(back.wants(&offer('c', "20261218.bbbbbbb")));
+    }
+
+    #[test]
+    fn a_bundle_rauc_refused_is_never_asked_for_again() {
+        let scratch = Scratch::new("agent-systems-7").unwrap();
+        root_tried(&scratch, 'b', BOOT, "refused");
+        let systems = systems(&scratch, Some("20261201.aaaaaaa"));
+        assert!(!systems.asked());
+        assert_eq!(
+            systems.look_back().unwrap().map(|named| named.sha256),
+            Some(sha('b'))
+        );
+        assert_eq!(systems.look_back().unwrap(), None);
+        assert!(!systems.wants(&offer('b', "20261218.bbbbbbb")));
+    }
+
+    #[test]
+    fn while_root_installs_nothing_is_asked_again_or_given_up() {
+        let scratch = Scratch::new("agent-systems-6").unwrap();
+        root_tried(&scratch, 'b', BOOT, "installing");
+        let systems = systems(&scratch, Some("20261201.aaaaaaa"));
+        assert!(systems.asked());
+        assert_eq!(systems.look_back().unwrap(), None);
+        assert!(!systems.is_refused(&sha('b')));
+    }
+
+    #[test]
+    fn a_line_that_is_not_one_is_nothing() {
+        let scratch = Scratch::new("agent-systems-4").unwrap();
+        for line in [
+            "not a line\n",
+            &format!("{} 1 {BOOT} maybe\n", "b".repeat(64)),
+        ] {
+            fs::write(scratch.join("tried"), line).unwrap();
+            let systems = systems(&scratch, Some("20261201.aaaaaaa"));
+            assert_eq!(systems.look_back().unwrap(), None);
+            assert!(!systems.asked());
+        }
+    }
+
+    #[test]
+    fn the_box_holds_the_bundle_it_is_offered_and_no_other() {
+        let scratch = Scratch::new("agent-systems-5").unwrap();
+        let systems = systems(&scratch, Some("20261201.aaaaaaa"));
+        let (old, new) = (sha('a'), sha('b'));
+        for sha in [&old, &new] {
+            let path = systems.bundles().path_of(sha);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"bundle").unwrap();
+        }
+        systems.keep_only(Some(&new)).unwrap();
+        assert_eq!(systems.bundles().size_of(&old), None);
+        assert_eq!(systems.bundles().size_of(&new), Some(6));
+        systems.keep_only(None).unwrap();
+        assert_eq!(systems.bundles().size_of(&new), None);
+    }
+}

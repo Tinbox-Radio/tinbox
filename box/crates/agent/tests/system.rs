@@ -51,6 +51,12 @@ const WATCHDOG_DRIVER: &str = "tinbox-watchdog.service";
 const SCREEN: &str = "tinbox-console.service";
 /// The two that judge a new system (`new_system.rs` holds them to their rules).
 const NEW_SYSTEM: [&str; 2] = ["tinbox-system-trial.service", "tinbox-system-back.service"];
+/// Root's watch for the agent's request for a new system, and what it starts
+/// (`system_install.rs` holds them to their rules).
+const INSTALL: [&str; 2] = [
+    "tinbox-system-install.path",
+    "tinbox-system-install.service",
+];
 
 /// Everything the player keeps is under this folder, on the box's data partition.
 const HOME: &str = "/var/lib/tinbox";
@@ -216,16 +222,18 @@ fn the_units_ask_the_two_programs_for_what_they_take_on_the_same_folders() {
     assert!(live.journal.is_some());
     assert_eq!(live.journal, folders.journal);
 
-    // Four folders, each the player's own, none inside another.
-    let four = [
+    // Five folders, each the player's own, none inside another: the fifth is where a new
+    // system is fetched to.
+    let own = [
         &folders.data,
         &folders.state,
         &folders.media,
         live.journal.as_ref().unwrap(),
+        folders.systems.as_ref().unwrap(),
     ];
-    for (n, folder) in four.iter().enumerate() {
+    for (n, folder) in own.iter().enumerate() {
         assert_eq!(folder.parent(), Some(Path::new(HOME)), "{folder:?}");
-        assert!(!four[..n].contains(folder), "{folder:?} is named twice");
+        assert!(!own[..n].contains(folder), "{folder:?} is named twice");
     }
 
     // The engine runs until it is stopped, and plays into the sound server: `pw-cat`
@@ -291,7 +299,12 @@ fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
         made(Path::new(HOME))[..5],
         ["d", HOME, "0755", "root", "root"]
     );
-    for folder in [&folders.state, &folders.media, &folders.journal.unwrap()] {
+    for folder in [
+        &folders.state,
+        &folders.media,
+        &folders.journal.unwrap(),
+        &folders.systems.unwrap(),
+    ] {
         let fields = made(folder);
         assert_eq!(fields[0], "d");
         assert_eq!(fields[2..5], ["0750", USER, USER], "{folder:?}");
@@ -304,11 +317,11 @@ fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
         made(Path::new("/var/lib/rauc"))[..5],
         ["d", "/var/lib/rauc", "0700", "root", "root"]
     );
-    // Nothing is made that no program uses: these five, where the sound server's socket
+    // Nothing is made that no program uses: these six, where the sound server's socket
     // is (`the_engine_finds_the_sound_server_where_it_listens`), where the box's name
     // for itself is kept (`tests/disk.rs`), which is root's and not the player's, and
     // RAUC's.
-    assert_eq!(folders_made.len(), 8);
+    assert_eq!(folders_made.len(), 9);
 }
 
 #[test]
@@ -334,14 +347,15 @@ fn each_service_writes_where_it_must_and_nowhere_else() {
     assert_eq!(engine.one("Service", "PrivateNetwork"), "yes");
     assert_eq!(engine.one("Service", "RestrictAddressFamilies"), "AF_UNIX");
 
-    // The agent writes what the engine plays from and its own folder; the engine's
-    // journal it only reads. It keeps the network: that is its work.
+    // The agent writes what the engine plays from, its own folder and the one for a new
+    // system; the engine's journal it only reads. It keeps the network: that is its work.
     assert_eq!(
         paths(&agent, "ReadWritePaths"),
         BTreeSet::from([
             folders.data.as_path(),
             folders.state.as_path(),
-            folders.media.as_path()
+            folders.media.as_path(),
+            folders.systems.as_deref().unwrap(),
         ])
     );
     assert!(!agent.has("Service", "PrivateNetwork"));
@@ -419,13 +433,15 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
     let (players, systems): (Vec<&str>, Vec<&str>) = enabled.iter().partition(|unit| {
         ![WATCHDOG_DRIVER, SCREEN].contains(unit)
             && !NEW_SYSTEM.contains(unit)
+            && !INSTALL.contains(unit)
             && unit.starts_with("tinbox-")
     });
     assert_eq!(players, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
     // And with it what a box left alone needs from the system: a network, names, the
     // right time, the machine's own watchdog (`alone.rs` holds those to their rules), the
-    // two that judge a new system (`new_system.rs`), and a screen that says how the box
-    // stands (`screen.rs`).
+    // two that judge a new system (`new_system.rs`), root's watch for a new system the
+    // agent asks for (`system_install.rs`), and a screen that says how the box stands
+    // (`screen.rs`).
     assert_eq!(
         systems,
         [
@@ -435,6 +451,7 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
             WATCHDOG_DRIVER,
             NEW_SYSTEM[0],
             NEW_SYSTEM[1],
+            INSTALL[0],
             SCREEN
         ]
     );
@@ -817,6 +834,7 @@ fn the_image_brings_what_the_services_run_and_nothing_of_its_own_trial() {
     assert!(!in_tree("usr/lib/tinbox-test").exists());
     assert!(!in_tree("usr/lib/systemd/system/tinbox-startup-test.service").exists());
     assert!(!in_tree("usr/lib/systemd/system/tinbox-startup-test.target").exists());
+    assert!(!in_tree("usr/lib/systemd/system/tinbox-system-install.service.d").exists());
     assert!(!in_tree("etc/systemd/system/default.target").exists());
 }
 
@@ -913,6 +931,8 @@ fn systemd_reads_the_units_without_a_word() {
         AGENT,
         WATCHDOG_DRIVER,
         SCREEN,
+        INSTALL[0],
+        INSTALL[1],
     ];
     let output = systemd_analyze(root.path(), &verify);
     assert!(output.status.success(), "{}", said(&output));

@@ -1,0 +1,39 @@
+# A new system the agent asked for is installed, and the machine starts again into it
+# (/usr/lib/tinbox/system-install, which says what is checked first and what is written
+# down). Started by tinbox-system-install.path, never at a start of the machine by itself.
+
+[Unit]
+Description=Tinbox: a new system the agent asked for is installed
+RequiresMountsFor=/var/lib/tinbox
+# Not while a system on trial is judged, nor while a system that was not kept is given up.
+After=tinbox-system-trial.service tinbox-system-back.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tinbox/system-install
+# RAUC writes four gibibytes; a disk that hangs ends here, and the trial was written down
+# before RAUC wrote a byte.
+TimeoutStartSec=30min
+UMask=0022
+# RAUC does the writing, as a service of its own over the system bus: this only reads the
+# agent's folder and writes down what it tried, and has no network.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tinbox/system /var/lib/tinbox/systems
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

@@ -1,0 +1,110 @@
+#!/bin/sh
+# A new system the cloud offered, put on the box when the agent asks. Run as root by
+# tinbox-system-install.service, which tinbox-system-install.path starts once the request
+# is there.
+#
+# The agent runs as the player's user and may not ask RAUC for anything
+# (etc/dbus-1/system.d/tinbox-rauc.conf). It fetches the bundle into a folder of its own,
+# named by its SHA-256 as the audio is, and at the moment the cloud gave it writes the
+# request: the file `install` there, one line `<sha256> <version>`
+# (box/crates/agent/src/systems.rs).
+#
+# Here the request is taken: the line is read and must be what the agent writes, the
+# bundle must be the bytes its name says. What is about to be installed is written down in
+# root's own folder (`tried`: the line, this start of the machine and `installing`), the
+# request is taken away, and RAUC installs the bundle. RAUC itself takes only a bundle that
+# is signed for a box (etc/rauc/system.conf), and puts the new system on trial before it
+# writes a byte (system-trial-begins). Then the machine starts again, into the new system.
+#
+# When RAUC will not take it, `tried` says `refused` instead, and the agent never asks for
+# that bundle again. A request that is not what the agent writes, or a bundle that is not
+# there or not its bytes, is taken away and nothing is written down: the agent fetches
+# the bundle again and asks again.
+#
+# TINBOX_SYSTEM_ROOT, TINBOX_KERNEL_LOG and TINBOX_SYSTEM_RESTART (no: RAUC installs, the
+# machine is not started again) are for the tests (box/crates/agent/tests/system_install.rs
+# and the start-up test of a tried system, which starts the machine again itself).
+set -u
+
+root=${TINBOX_SYSTEM_ROOT:-}
+folder=$root/var/lib/tinbox/systems
+request=$folder/install
+tried=$root/var/lib/tinbox/system/tried
+log=${TINBOX_KERNEL_LOG:-/dev/kmsg}
+
+# On the box's screen and its serial port, like what the trial of a new system says.
+say() {
+    printf '<2>tinbox: %s\n' "$1" 2>/dev/null >>"$log" || printf 'tinbox: %s\n' "$1"
+}
+# What root writes down, whole or not at all.
+write_down() {
+    mkdir -p "${tried%/*}" &&
+        printf '%s %s %s %s\n' "$sha" "$version" "$boot" "$1" >"$tried.new" &&
+        chmod 0644 "$tried.new" && mv "$tried.new" "$tried"
+}
+
+# A request that is not a file of its own (a link, a pipe) is not one: nothing is read
+# through it. Whatever it is, it is taken away, or the watch would start this for ever.
+[ -e "$request" ] || [ -L "$request" ] || exit 0
+line=""
+if [ -f "$request" ] && [ ! -L "$request" ]; then
+    line=$(timeout 10 head -c 200 "$request") || line=""
+fi
+rm -f "$request"
+set -f
+# shellcheck disable=SC2086 # split into its words on purpose; no word is a pattern (set -f)
+set -- $line
+set +f
+sha=${1:-}
+version=${2:-}
+case $# in
+2) ;;
+*) sha="" ;;
+esac
+# The name: 64 of 0-9 a-f. The version: as the cloud's contract has it (SystemVersion).
+case $sha in
+*[!0-9a-f]* | '') sha="" ;;
+esac
+[ "${#sha}" = 64 ] || sha=""
+case $version in
+[0-9a-z]*) ;;
+*) version="" ;;
+esac
+case $version in
+*[!0-9a-z.~_-]*) version="" ;;
+esac
+[ "${#version}" -le 64 ] || version=""
+if [ -z "$sha" ] || [ -z "$version" ]; then
+    say "a request for a new system was not one: it is taken away, and nothing is installed."
+    exit 0
+fi
+
+bundle=$folder/bundles/$(printf '%.2s' "$sha")/$sha
+if [ -L "$bundle" ] || [ ! -f "$bundle" ]; then
+    say "system $version was asked for, and its bundle is not there: nothing is installed."
+    exit 0
+fi
+got=$(sha256sum <"$bundle") || got=""
+if [ "${got%% *}" != "$sha" ]; then
+    say "system $version was asked for, and its bundle is not the bytes its name says: it is taken away, and nothing is installed."
+    rm -f "$bundle"
+    exit 0
+fi
+
+read -r boot <"$root/proc/sys/kernel/random/boot_id" || boot=""
+[ -n "$boot" ] || boot=unknown
+if ! write_down installing; then
+    say "system $version was asked for, and what is installed could not be written down: nothing is installed."
+    exit 0
+fi
+
+say "system $version is being put on the box; then the box starts again, into it."
+if ! rauc install "$bundle"; then
+    write_down refused ||
+        say "that system $version was refused could not be written down."
+    say "system $version was refused: the box stays on the system it has, and will not take that one again."
+    exit 0
+fi
+[ "${TINBOX_SYSTEM_RESTART:-yes}" = no ] && exit 0
+say "system $version is on the box: it starts again, into it."
+systemctl reboot

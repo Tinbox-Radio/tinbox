@@ -19,12 +19,14 @@ Type=notify
 NotifyAccess=main
 User=tinbox
 Group=tinbox
-# The same three folders as the engine's unit, and the agent's own.
+# The same three folders as the engine's unit, the agent's own, and where it fetches a new
+# system to and asks root to install it (tinbox-system-install.path).
 ExecStart=/usr/lib/tinbox/tinbox-agent run \
     --data /var/lib/tinbox/agent \
     --state /var/lib/tinbox/state \
     --media /var/lib/tinbox/media \
-    --journal /var/lib/tinbox/journal
+    --journal /var/lib/tinbox/journal \
+    --systems /var/lib/tinbox/systems
 
 Restart=always
 RestartSec=5s
@@ -41,11 +43,11 @@ MemoryHigh=768M
 MemoryMax=1G
 LimitCORE=0
 
-# The agent writes the folders the engine plays from and its own; the engine's journal
-# it only reads. It needs the network (the cloud, the station's devices) and how the
+# The agent writes the folders the engine plays from, its own and the one for new systems;
+# the engine's journal and what root tried last it only reads. It needs the network (the cloud, the station's devices) and how the
 # machine is doing (/proc, /sys), and nothing else of the system.
 ProtectSystem=strict
-ReadWritePaths=-/var/lib/tinbox/agent -/var/lib/tinbox/state -/var/lib/tinbox/media
+ReadWritePaths=-/var/lib/tinbox/agent -/var/lib/tinbox/state -/var/lib/tinbox/media -/var/lib/tinbox/systems
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 ProtectHome=yes
 PrivateTmp=yes

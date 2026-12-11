@@ -6,7 +6,8 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
   "The engine" below.
 - `crates/agent`: the box's only line to the cloud. Today: enrol, sign in, keep the engine's
   folders in step with the cloud, report what aired and how the machine itself is doing, and
-  read the station's studio devices over SNMP. To come: alarms, handover, updates. See "The
+  read the station's studio devices over SNMP, and fetch a new system and ask root to put it on
+  the box. To come: alarms, handover. See "The
   agent" below.
 - `crates/control`: what the engine and the agent say to each other, and nothing either of them
   does: the local socket's messages (newline-delimited JSON) and the journal's lines (a clip
@@ -43,7 +44,7 @@ It prints every start, end, skip and failure with its instant. An hour takes abo
 Make a machine a box, and keep it in step: `tinbox-agent enrol --url https://<cloud> --data <folder>
 [--code <code>] [--replace]` (without `--code` the code is read from standard input), then
 `tinbox-agent run --data <folder> --state <folder> --media <folder> [--journal <folder>]
-[--reserve-mb n]`, with the same `--state`, `--media` and `--journal` as the engine. `sync` instead of
+[--reserve-mb n] [--systems <folder>]`, with the same `--state`, `--media` and `--journal` as the engine. `sync` instead of
 `run` does one pass and ends: 0 when the box holds everything and the cloud has everything the box
 had to report, 1 when something is in the way. `tinbox-agent who --data <folder>` says which box
 the machine is (its name, its id, its station, where its cloud is) and never its key; on a
@@ -275,6 +276,20 @@ real folder and tokio's paused clock.
     dropped, it is said once, and all of it is tried again later.
   - An answer below what was sent removes nothing. An answer above any number the outbox ever
     gave means its name was in use (a copied disk): it goes on under a new name.
+- `systems.rs`: a new system (`Manifest.system`, the cloud's `SystemOffer`), with `--systems`
+  only. `Sync` fetches the bundle once nothing that plays is left to fetch, into
+  `<systems>/bundles` (laid out as the media folder, one bundle kept at most), and at the
+  offer's `installAt` writes the request `<systems>/install`: one line `<sha256> <version>`.
+  The agent may not ask RAUC; root's `tinbox-system-install.path` watches for that file (see
+  "A new system"). Root writes down what it tried in its own folder
+  (`/var/lib/tinbox/system/tried`: the line, the boot id of that start of the machine,
+  `installing` or `refused`). The agent reads that: nothing is asked again while root
+  installs in this start; a bundle RAUC refused, or one the box came back from in a later
+  start (it runs another version than the one tried), goes under `<systems>/refused` and is
+  never fetched or asked for again (`Note::SystemGivenUp`, said once). Only a box that knows
+  the system it started (`os-release`) and runs another version takes an offer. Tests: the
+  unit tests, `sync/tests.rs` (fetched last, asked at its moment, pressed in the web app,
+  went back) and `tests/system_install.rs` (the agent's side against root's script).
 - `cli.rs`: the commands (`who` among them: what the box's screen shows of who the box is;
   `look`: one look at the machine printed, which the start-up test takes through the agent's
   own unit to see what the service can see),
@@ -300,7 +315,7 @@ real folder and tokio's paused clock.
   after `bun run gen`. Before a box is in the field this needs a rule for adding fields without
   updating every box first.
 - Not there yet: SNMP version 3 and traps, devices read over HTTP, alarms in the outbox, the
-  control socket, updates,
+  control socket, updates of the agent or the engine alone,
   and a second try for an enrolment whose answer got lost on the way (the code is used up: make a
   new one in the web app).
 
@@ -586,6 +601,17 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     given up (`X_OK=0`), one that was never written whole is taken off trial, and so is one
     whose trial was written down and that RAUC then never wrote. It never fails and never
     starts the machine again: it runs in the system that works.
+  - A new system the agent asked for (`usr/lib/tinbox/system-install`, run as root by
+    `tinbox-system-install.service`, which `tinbox-system-install.path` starts when
+    `/var/lib/tinbox/systems/install` is there; the preset enables the watch only): the
+    request must be the agent's line (64 of 0-9 a-f, a version as the contract has it), the
+    bundle a file of its own that is the bytes its name says; anything else is taken away
+    and nothing is written down. It writes `tried` (`installing`), takes the request away,
+    has RAUC install the bundle (RAUC takes ownership of it and checks the signature), and
+    starts the machine again; `tried` says `refused` when RAUC would not. A tried system
+    does not start again there (`TINBOX_SYSTEM_RESTART=no`, `test/tinbox-system-install-test.conf`):
+    the start-up test asks for the system that works as the agent does and starts the
+    machine again itself.
   - `/efi` is the firmware's partition, mounted when something asks for it and put away
     half a minute later (`etc/fstab`). Nothing asks at a start without a trial.
   - `build.sh --keyring <certificate>` lays the certificate in (`image/keyring.pem` when
@@ -674,9 +700,10 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), a real card's level and real-time
-  priority tried on it, the cloud's side of a new system (releases, the agent fetching one
-  and asking RAUC at a moment that costs no programme, the system's build told to the
-  cloud, a new system that must also have reached the cloud before it is kept), the root's
+  priority tried on it, a new system that must also have reached the cloud before it is kept,
+  the moment of a new system put off by a programme on air (today it is the cloud's
+  `installAt` alone: by default 04:00 a week after the release, or at once when someone
+  presses "Update now"), the root's
   certificate in the repository (until Stijn commits `image/keyring.pem`, a box from
   today's stick takes no new system),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is
