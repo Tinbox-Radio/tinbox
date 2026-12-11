@@ -1,0 +1,137 @@
+name: Box release
+
+# Makes a new system for boxes, signed, for the person who asks for it here: Actions, "Box
+# release", "Run workflow". Nothing else starts it, it is made of what is on main alone, and
+# it waits for that person's approval before it may sign: the job runs in the environment
+# "box-release", whose required reviewer approves each run (Settings, Environments), and
+# only that environment holds the signing key (box/image/README.md, "Who signs a new system").
+#
+# The run builds the disk and its bundle as a box's are built, with the signing key the root
+# vouches for, then tries the same code as CI's job "Box" does. Only when all of that held is
+# the bundle left with this run, as one file, for the days asked for. Boxes are not told of it
+# yet: the cloud's side of a new system is to come.
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_days:
+        description: "Days the bundle can be fetched here, before GitHub removes it"
+        type: choice
+        options: ["1", "2", "3", "7"]
+        default: "7"
+
+# One at a time, and each one finishes.
+concurrency:
+  group: box-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release (a new system for boxes, signed once approved, handed out once the same code was tried here)
+    # Only what was merged becomes a box's system.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: box-release
+    steps:
+      # These steps, up to the two programs, are the ones of CI's job "Box", word for word
+      # (infra/envs/box-release.test.ts holds them to it): a system is built with what the trial
+      # is built with.
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+      - uses: Swatinem/rust-cache@v2
+      - name: mkosi, which builds the disk
+        uses: systemd/mkosi@v27.1
+      - name: What mkosi makes a disk and a stick with, what makes and signs a bundle of a new system, a virtual machine and its firmware, and the keys of Debian's archive
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            systemd-repart mtools dosfstools e2fsprogs fdisk zstd rauc squashfs-tools openssl \
+            qemu-system-x86 ovmf debian-archive-keyring
+      # Without this the virtual machine still runs, several times slower.
+      - name: The virtual machine may use this machine's processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm-for-all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "this machine has no /dev/kvm"
+      - name: Build the box agent and the engine
+        run: cargo build --release --locked -p tinbox-agent -p tinbox-engine
+      # The key is a file only for as long as build.sh signs with it, readable by this
+      # step's user alone, and taken away in the same step whatever happened. It reaches the
+      # script as a variable of its environment, never as part of its text.
+      - name: The disk for a box and the new system in it as a bundle, signed with the key the root vouches for
+        id: bundle
+        env:
+          SIGNING_KEY: ${{ secrets.BOX_SIGNING_KEY }}
+          SIGNING_CERT: ${{ secrets.BOX_SIGNING_CERT }}
+        run: |
+          if [ ! -f box/image/keyring.pem ]; then
+            echo "::error::There is no box/image/keyring.pem: a box would take no system this signs (box/image/README.md, \"Who signs a new system\")."
+            exit 1
+          fi
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_CERT" ]; then
+            echo "::error::The environment box-release holds no BOX_SIGNING_KEY and BOX_SIGNING_CERT."
+            exit 1
+          fi
+          signing=$(mktemp -d)
+          trap 'rm -rf "$signing"' EXIT
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" >"$signing/signing.key")
+          printf '%s\n' "$SIGNING_CERT" >"$signing/signing.pem"
+          box/image/build.sh --bundle "$RUNNER_TEMP/system.raucb" --cert "$signing/signing.pem" --key "$signing/signing.key"
+          rm -rf "$signing"
+          # The disk's own name says which system this is: the day and the commit.
+          disks=(box/image/out/tinbox-box-*.raw)
+          if [ "${#disks[@]}" != 1 ] || [ ! -f "${disks[0]}" ]; then
+            echo "::error::build.sh left no disk, or more than one, in box/image/out"
+            exit 1
+          fi
+          version=${disks[0]##*/tinbox-box-}
+          version=${version%.raw}
+          case $version in
+          *-changed)
+            echo "::error::The files here are not the commit's own ($version): a system is made of a commit as it is."
+            exit 1
+            ;;
+          esac
+          file="$RUNNER_TEMP/tinbox-system-$version.raucb"
+          mv "$RUNNER_TEMP/system.raucb" "$file"
+          {
+            echo "file=$file"
+            echo "version=$version"
+            echo "sha256=$(sha256sum "$file" | cut -d' ' -f1)"
+            echo "megabytes=$(du --apparent-size --block-size=1M "$file" | cut -f1)"
+          } >>"$GITHUB_OUTPUT"
+      - name: The same code tried; a machine is made a box from a stick, starts from its disk, plays, mends what ends or hangs, comes back after a power cut and after a hang, and keeps a new system only when it works
+        run: box/image/try.sh
+      - name: What the bundle is, for the person who fetches it
+        env:
+          FILE: ${{ steps.bundle.outputs.file }}
+          VERSION: ${{ steps.bundle.outputs.version }}
+          SHA256: ${{ steps.bundle.outputs.sha256 }}
+          MEGABYTES: ${{ steps.bundle.outputs.megabytes }}
+          KEEP_DAYS: ${{ inputs.keep_days }}
+        run: |
+          name=$(basename "$FILE")
+          {
+            echo "## A new system for boxes: $VERSION"
+            echo
+            echo "- The file is \`$name\` ($MEGABYTES MB), under **Artifacts** on this page once the run has ended."
+            echo "- GitHub removes it after $KEEP_DAYS day(s)."
+            echo "- SHA-256: \`$SHA256\`."
+            echo "- Signed with the key the root vouches for: a box from a disk with box/image/keyring.pem takes it, and tries it before it keeps it."
+            echo "- The same code was tried in this run: a virtual machine was made a box from a stick and ran the box's own test."
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: The bundle, left here for the days asked for
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.bundle.outputs.file }}
+          archive: false
+          if-no-files-found: error
+          retention-days: ${{ inputs.keep_days }}

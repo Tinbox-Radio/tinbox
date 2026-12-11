@@ -585,8 +585,18 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     there is one and nothing is said; there is none yet, so a box takes no new system).
     `--bundle <file> --cert <pem> --key <pem>` cuts `system-a` out of the disk just built,
     signs it, and hands the bundle out only when it verifies against the keyring. The key
-    is named by its file and never read or shown. Who holds the key of real boxes is
-    Stijn's to decide: never make one, and never put one in the repository or in CI.
+    is named by its file and never read or shown.
+  - Who signs (Stijn's choice, 11 Dec 2026; `image/README.md`, "Who signs a new system"):
+    a root that Stijn keeps, locked and off every server, vouches for a signing key; a box
+    knows only the root (`image/keyring.pem` is the root's certificate). `image/keys.sh root`
+    and `keys.sh signing` make both, on a person's own machine. The signing key lives only in
+    the GitHub environment `box-release` (secrets `BOX_SIGNING_KEY`, `BOX_SIGNING_CERT`),
+    whose reviewer approves each run of `.github/workflows/box-release.yml`; the step that
+    signs has it as a file for as long as `build.sh` runs. Never make a real root or signing
+    key, never put a key in the repository, and never hand the secrets to another step or
+    workflow. The trial makes a root and a signing key of its own with the same script, so
+    CI's job "Box" tries the chain a real box has. `infra/envs/box-release.test.ts` holds
+    the workflow; `crates/agent/tests/keys.rs` the script (with RAUC where it is installed).
   - `crates/agent/tests/new_system.rs` runs the three scripts on a made-up box (stand-ins
     for `grub-editenv`, `systemctl`, `rauc`) and holds the settings, the units, the build
     and the trial to each other; `disk.rs` runs GRUB's rule as a shell reads it;
@@ -659,9 +669,9 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   stays off), a choice between two sound cards on USB, a real card's level and real-time
   priority tried on it, the cloud's side of a new system (releases, the agent fetching one
   and asking RAUC at a moment that costs no programme, the system's build told to the
-  cloud, a new system that must also have reached the cloud before it is kept), the key
-  real boxes know a new system by (there is no `image/keyring.pem`: a box from today's
-  stick takes none),
+  cloud, a new system that must also have reached the cloud before it is kept), the root's
+  certificate in the repository (until Stijn commits `image/keyring.pem`, a box from
+  today's stick takes no new system),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is
   started), a data partition that is lost for good made new (today the box starts again once
   a minute and says why), the audio on a second disk, and the player in versioned folders

@@ -270,8 +270,9 @@ builds the disk and, of the same system, the bundle. `--keyring` is the certific
 this disk knows a new system by; a disk built without one makes a box that takes none.
 `--cert` and `--key` sign the bundle, and the script hands it out only when it verifies
 against the keyring. The key is named by its file and is never read or shown by the script.
-There is no certificate for real boxes in this folder yet (`keyring.pem`, which `build.sh`
-takes when nothing else is said): who holds that key is not decided.
+`keyring.pem` in this folder is what `build.sh` takes when nothing else is said: the
+certificate of the root real boxes know a new system by (see below). Until it is committed, a
+box from a disk built here takes no new system.
 
 On a box, as root, `rauc install <file>` writes it. The engine plays on meanwhile, and what is
 on air is cut only by the start that follows. What happens then is the box's own rule, and no
@@ -295,6 +296,42 @@ person is needed for any of it:
 is asked for and put away half a minute later.
 
 How a new system reaches a box from the cloud, and when a box takes it, is not built yet.
+
+## Who signs a new system
+
+Two keys, so that the one that is used can be replaced without visiting a single box:
+
+- **The root** vouches for signing keys and for nothing else. Its key is locked with a
+  passphrase and kept off every server by the person who keeps it (with a copy somewhere
+  else). Its certificate is what every box knows a new system by: it is `keyring.pem` here, and
+  every disk built from then on has it.
+- **The signing key** is what a new system is signed with. The root vouches for it for two
+  years. It lives only in GitHub, as two secrets of the environment `box-release`, and is used
+  only by the workflow "Box release" when the environment's reviewer approves a run.
+
+Once, on the keeper's own machine (with openssl):
+
+```
+box/image/keys.sh root ~/tinbox-root              # asks for a passphrase twice
+box/image/keys.sh signing ~/tinbox-root ~/tinbox-signing
+```
+
+Then:
+
+1. Commit `~/tinbox-root/root.pem` as `box/image/keyring.pem` (a certificate: it holds no secret).
+2. In GitHub, Settings, Environments, make `box-release`: required reviewer the keeper,
+   deployment branches `main` only, and the secrets `BOX_SIGNING_KEY` (the whole of
+   `~/tinbox-signing/signing.key`) and `BOX_SIGNING_CERT` (`signing.pem`).
+3. Remove `~/tinbox-signing/signing.key` from the machine. Keep `~/tinbox-root/root.key` and
+   its passphrase apart, both backed up.
+
+A new system: Actions, "Box release", Run workflow, then approve the run. It builds the disk
+and the bundle of `main` with the signing key, tries the same code as CI's job "Box", and leaves
+the bundle with the run for the days asked for.
+
+When the signing key leaks or runs out: make a new one with `keys.sh signing` from the root and
+put it in place of the two secrets. Boxes need nothing new. When the root's key leaks, every box
+needs a disk with a new root's certificate: that is what the passphrase and the copy guard.
 
 ## Trying it
 
@@ -324,7 +361,8 @@ test makes the whole system hang: the machine's watchdog starts it again, past t
 more, and the test finds that it did. The third start is from a
 copy of the disk with nothing on its system partition: GRUB says so and starts the machine
 again. For the fourth the machine is also given a small disk of bundles, which the trial makes
-and signs with a key of its own that is gone when it ends. The test puts new systems on the box
+and signs with keys of its own that are gone when it ends, made as a real box's are: a root
+(the disk's keyring) and a signing key it vouches for (`keys.sh`). The test puts new systems on the box
 from it and starts the machine again after each: a bundle signed by a stranger and one for
 another kind of machine are refused and leave nothing behind; a system with nothing in it, and
 then the built system without its engine, are each given their one start, and each time the box
@@ -353,8 +391,7 @@ box/image/try.sh --distribution=ubuntu --release=resolute --repositories=main,un
 Keyboards as they are laid out (a disk that was not built for one Tinbox asks for an address,
 and its dots are on another key on a keyboard that is not a US one), a way in from outside
 (SSH, WireGuard), an address that is set by hand for a station without DHCP, a new system
-that reaches a box from the cloud (today it is put on a box by hand, see "A new system") and
-the key real boxes know one by, Secure Boot,
+that reaches a box from the cloud (today it is put on a box by hand, see "A new system"), Secure Boot,
 and a seal on the system partition (dm-verity): a system partition is not checked for damage
 when it is started. A box whose data partition is lost for good starts again once a minute and
 says why; nothing makes it a new one. What the power button does is systemd's own choice: it

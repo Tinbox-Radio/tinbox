@@ -24,7 +24,9 @@ Read `README.md` here first: what the test environment is, how it is set up and 
 - **Every workflow is pinned here.** `envs/workflows.ts` reads them, and `deploy.test.ts` names
   each one that exists: a new workflow is added to that list with tests of what it may do. The
   one that makes a stick for a box (`box-stick.yml`) deploys nothing; its tests are here too
-  (`envs/box-stick.test.ts`), and its rules are in `box/CLAUDE.md`.
+  (`envs/box-stick.test.ts`), and its rules are in `box/CLAUDE.md`. So does the one that makes
+  a signed new system for boxes (`box-release.yml`, `envs/box-release.test.ts`): it alone may
+  name a secret (the signing key, in the environment `box-release`), and only in its step that signs.
 - `tofu` cannot be installed in the cloud build environment (its hosts are blocked on purpose):
   CI's Infra job is where `tofu fmt -check` and `tofu validate` run. Keep to the formatter's
   alignment (the `=` of consecutive one-line arguments in one column).

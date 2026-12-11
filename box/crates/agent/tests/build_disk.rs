@@ -557,10 +557,13 @@ fn only_the_trials_disk_holds_the_test_and_the_trial_builds_as_a_box_is_built() 
     // on what it was given for mkosi.
     let trial = read(&image("try.sh"));
     // It asks for the box's certificate and for a bundle too: the new system a box of
-    // the trial is given is the one this build made, signed as a box's is.
+    // the trial is given is the one this build made, signed as a box's is: by a key a
+    // root vouches for, whose certificate is the box's keyring, both made by keys.sh.
+    assert!(trial.contains("\"$here/keys.sh\" root \"$keys/root\""));
+    assert!(trial.contains("\"$here/keys.sh\" signing \"$keys/root\" \"$keys/signing\""));
     assert!(trial.contains(concat!(
         "\"$here/build.sh\" --trial --output \"$built\" --stick \"$stick\" ",
-        "--keyring \"$keys/trial.pem\" \\\n",
+        "--keyring \"$keys/root/root.pem\" \\\n",
         "  --bundle \"$new/works.raucb\" --cert \"$keys/trial.pem\" ",
         "--key \"$keys/trial.key\" -- \"$@\"\n",
     )));
