@@ -473,8 +473,9 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   files are root's and root has no password; the network gave an address, a way out and a
   name server, the clock asks its time servers, systemd tells the machine's watchdog; the
   box's own screen says which build this is, that the machine is nobody's box, the address
-  it has and that the player runs (read from `/dev/vcs1`), no screen asks who logs in, and
-  what the three keys send systemd (`kill -INT 1`) starts nothing.
+  it has and that the player runs (read from `/dev/vcs1`), the keys where a Belgian and a
+  German keyboard differ from a US one are read the US way (asked of the kernel), no screen
+  asks who logs in, and what the three keys send systemd (`kill -INT 1`) starts nothing.
   `image/build.sh` is the one way a disk is made: it lays the two programs in, tells mkosi
   what the system calls itself (`--image-version`: the day and the commit), and leaves the
   disk as one file. `--cloud https://...` writes `/usr/lib/tinbox/cloud` for the screen;

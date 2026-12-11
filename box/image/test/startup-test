@@ -154,6 +154,21 @@ said_before_the_hang() {
 }
 # The box's own screen: the characters on the machine's first screen, row after row.
 on_screen() { tr -d '\000' </dev/vcs1 2>/dev/null | grep -q -F -- "$1"; }
+# The box reads every keyboard as the kernel does by itself, a US one: nothing on it gives
+# the keys another layout, and what its screen asks a person to type is spelled for that.
+# Asked of the kernel itself: what the key at a place gives when it is pressed alone
+# (KDGKBENT), for the places where a US, a Belgian and a German keyboard differ in a letter.
+key_gives() {
+    perl -e 'open(my $screen, "<", "/dev/tty1") or exit 2;
+        my $entry = pack("CCS", 0, $ARGV[0], 0);
+        ioctl($screen, 0x4B46, $entry) or exit 2;
+        exit(((unpack("CCS", $entry))[2] & 0xff) == ord($ARGV[1]) ? 0 : 1);' "$1" "$2"
+}
+read_as_a_us_keyboard() {
+    for key in 16:q 17:w 21:y 30:a 44:z 50:m; do
+        key_gives "${key%%:*}" "${key##*:}" || return 1
+    done
+}
 # Which build the system says it is (os-release, written when the disk was made).
 this_build() { sed -n 's/^IMAGE_VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /usr/lib/os-release | head -n 1; }
 first_address() { ip -4 -o address show scope global 2>/dev/null | sed -n '1s|.* inet \([0-9.]*\)/.*|\1|p'; }
@@ -293,6 +308,8 @@ held "and that this machine is nobody's box yet" within 20 on_screen "This machi
 held "and the address the network gave" within 20 on_screen "Network   $(first_address) ("
 held "and that the player runs" within 20 on_screen "Player    runs"
 held "asked who the box is, the agent says the same" agent_knows_no_box
+held "whatever keyboard is plugged in is read as a US one, which is what the screen's words are spelled for" \
+    read_as_a_us_keyboard
 held "no screen asks who logs in" no_prompt_to_log_in
 held "once the system runs, the kernel keeps what is less than a warning off the screen" \
     [ "$(cut -f1 /proc/sys/kernel/printk)" = 5 ]

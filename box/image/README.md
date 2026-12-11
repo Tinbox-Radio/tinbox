@@ -234,7 +234,8 @@ machine with an empty disk is started from the stick: the installer shows that d
 `tinbox` is typed on the machine's keyboard, the system is written and read back, the stick is
 taken out and the machine starts again. The machine is then switched on four more times. The
 first two of those starts run `test/startup-test` on the started system: the disk is as told above, the network gave an address and the clock asks its
-time servers, the services come up, the box's own screen says what is true of this machine and
+time servers, the services come up, the box's own screen says what is true of this machine,
+its keyboard is read as a US one and
 no screen asks who logs in, the engine plays a tone into the sound server and the tone arrives,
 an engine that is killed and a sound server that hangs are back by themselves, a stop leaves
 nothing on air. After the
