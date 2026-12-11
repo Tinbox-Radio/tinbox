@@ -346,6 +346,9 @@ function BoxEntry({ box, told }: { box: Box; told: Told }) {
           <Fact label="Software">
             <Value words={box.agentVersion} />
           </Fact>
+          <Fact label="System">
+            <Value words={box.systemVersion} />
+          </Fact>
         </Facts>
       )}
     </Entry>

@@ -19,6 +19,7 @@ const Box = z.object({
   revokedAt: z.string().nullable(),
   lastSeenAt: z.string().nullable(),
   agentVersion: z.string().nullable(),
+  systemVersion: z.string().nullable(),
   createdAt: z.string(),
 });
 const Made = z.object({ box: Box, code: z.string() });
@@ -397,6 +398,23 @@ describe("a station's boxes", () => {
       );
       expect(await boxNamed(rack.id)).toMatchObject({ agentVersion: "2027.1.1", lastSeenAt: api.now().toISOString() });
       expect((await api.box("GET", "/manifest", { token: token.token })).status).toBe(200);
+    });
+
+    test("and says which system it started, if it runs from a Tinbox disk", async () => {
+      const signInSaying = async (systemVersion?: string) => {
+        const { nonce } = await challenge(rack.id);
+        const signature = rackKey.sign(rack.id, nonce);
+        const body = { boxId: rack.id, nonce, signature, agentVersion: AGENT };
+        return api.box("POST", "/token", { body: systemVersion === undefined ? body : { ...body, systemVersion } });
+      };
+      expect((await signInSaying("20261211.d430157")).status).toBe(200);
+      expect(await boxNamed(rack.id)).toMatchObject({ systemVersion: "20261211.d430157" });
+      // A name a disk cannot have is refused, and changes nothing.
+      expect((await signInSaying("Not a version")).status).toBe(400);
+      expect(await boxNamed(rack.id)).toMatchObject({ systemVersion: "20261211.d430157" });
+      // A machine that is not a Tinbox disk names none.
+      expect((await signInSaying()).status).toBe(200);
+      expect(await boxNamed(rack.id)).toMatchObject({ systemVersion: null });
     });
 
     test("another key, another box's challenge or a late answer get nothing", async () => {

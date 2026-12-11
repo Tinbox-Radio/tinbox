@@ -27,6 +27,7 @@ pub mod enrol;
 pub mod http;
 pub mod identity;
 pub mod journal;
+pub mod os_release;
 pub mod outbox;
 pub mod plan;
 pub mod reports;
