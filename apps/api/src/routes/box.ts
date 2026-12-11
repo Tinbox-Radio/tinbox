@@ -120,6 +120,9 @@ export const boxRoutes = (deps: AppDeps) => {
         deps.onError(new Error(`media file ${sha256} is in the database and not in the store`));
         throw notFound();
       }
+      // Sent as it is read, without a length: Cloud Run refuses a reply of more than 32 MiB that
+      // says its length, and a recording of an hour is longer than that. The box checks the bytes
+      // by their hash, and `content-range` still says where a part lies in the whole.
       const headers = {
         "content-type": "application/octet-stream",
         "accept-ranges": "bytes",
@@ -131,19 +134,15 @@ export const boxRoutes = (deps: AppDeps) => {
       const from = range === undefined ? null : Number(RANGE_FROM.exec(range)?.[1] ?? Number.NaN);
       if (from === null || Number.isNaN(from) || from === 0) {
         // No range, or one in a form a box does not use: the whole file is a right answer too.
-        return new Response(await store.read(caller.orgId, sha256), {
-          status: 200,
-          headers: { ...headers, "content-length": String(size) },
-        });
+        return new Response(streamed(await store.read(caller.orgId, sha256)), { status: 200, headers });
       }
       if (from >= size) {
         return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
       }
-      return new Response(await store.read(caller.orgId, sha256, from), {
+      return new Response(streamed(await store.read(caller.orgId, sha256, from)), {
         status: 206,
         headers: {
           ...headers,
-          "content-length": String(size - from),
           "content-range": `bytes ${from}-${size - 1}/${size}`,
         },
       });
@@ -165,3 +164,11 @@ export const boxRoutes = (deps: AppDeps) => {
       },
     );
 };
+
+/**
+ * The bytes as they come, through a stream Bun cannot see into. Bun sends a stream it knows is
+ * read from a file as that file, with its length, which is what a reply must not say here.
+ */
+function streamed(bytes: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  return bytes.pipeThrough(new TransformStream<Uint8Array, Uint8Array>());
+}

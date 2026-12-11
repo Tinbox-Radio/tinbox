@@ -1004,7 +1004,9 @@
   messages. Open: `POST /enrol`, `/challenge`, `/token`. With `Authorization: Bearer <token>`:
   `GET /manifest` (an `ETag`; `If-None-Match` answers 304), `GET /days/:day` (the log as the
   manifest last listed it), `GET /files/:sha256` (any file of the box's own organisation;
-  `Range: bytes=N-` answers 206, past the end 416) and `POST /outbox`. `src/box-auth.ts` holds
+  `Range: bytes=N-` answers 206, past the end 416; sent chunked, never with a length, so Cloud
+  Run's 32 MiB limit on a reply does not apply: `streamed()` hides from Bun that the stream is a
+  file, or Bun puts the length back) and `POST /outbox`. `src/box-auth.ts` holds
   the rules of signing in: a challenge (120 s) and a token (50 minutes) are not stored but
   sealed with a key derived from `TINBOX_SECRET_KEY`; the box proves itself with an Ed25519
   signature over the challenge. Every request looks the box up, so a revoked box, or one that
