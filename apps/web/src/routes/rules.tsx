@@ -22,6 +22,7 @@ import {
 import { errorWords, issueWords } from "../lib/words.ts";
 import { EDIT_CLOCKS, useProgrammeChanged } from "./clock-form.tsx";
 import { useOrgHome } from "./org.tsx";
+import { PlayoutPanel } from "./playout-panel.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
 
@@ -31,6 +32,9 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  *
  * Who holds `programming.edit` there changes them: the form opens above the table, which then
  * shows the rules as the form has them, each with what it does to what plays.
+ *
+ * Below them stands how the station's box plays: its loudness, its peak ceiling and where its
+ * emergency list comes from (`playout-panel.tsx`), changed by the same people.
  */
 export const rulesRoute = createRoute({
   getParentRoute: () => stationRoute,
@@ -92,6 +96,7 @@ function RulesScreen() {
               ))}
             </ul>
           </Panel>
+          <PlayoutPanel station={station} />
         </>
       )}
     </StationScreen>
