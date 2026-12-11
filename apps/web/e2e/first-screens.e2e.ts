@@ -508,7 +508,7 @@ test("what a station runs on: its box with what it measures, the stream as it wa
   await expect(box).toHaveCount(1);
   await expect(box.getByRole("heading", { name: "Studio rack" })).toContainText("On air");
   await expect(box.getByText("OK", { exact: true })).toBeVisible();
-  const told = ["182 GB free of 256 GB", "5.2 GB free of 8.0 GB", "48 °C", "0.42", "0.3 s ahead", "2027.1.0"];
+  const told = ["On USB", "182 GB free of 256 GB", "5.2 GB free of 8.0 GB", "48 °C", "0.42", "0.3 s ahead", "2027.1.0"];
   await Promise.all(told.map((words) => expect(box.getByText(words, { exact: true })).toBeVisible()));
   await expect(box.getByText(/^Its own numbers as of \d\d:\d\d$/)).toBeVisible();
 

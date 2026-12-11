@@ -188,6 +188,17 @@ export function describe(alert: AlertFacts, now: number, timeZone: string): Aler
       resolved: `Box "${name}" has kept running since it restarted`,
     };
   }
+  if (detail.code === "box_sound_card_gone") {
+    const which = detail.role === "on_air" ? "The box on air" : "The standby box";
+    return {
+      title: `${which} "${name}" has no sound card any more`,
+      text:
+        `It last told of one at ${clockTime(detail.lastHadAt, now, timeZone)}. A box plays out of a sound card ` +
+        `on USB and out of nothing else: it keeps time and plays on, and nobody hears it until a card is back. ` +
+        `Look at the card's cable and at whether the card has power; the box takes a card up again by itself.`,
+      resolved: `${which} "${name}" has a sound card again`,
+    };
+  }
   if (detail.code === "device_silent") {
     const device = `${KIND_WORDS[detail.kind]} "${name}"`;
     return {

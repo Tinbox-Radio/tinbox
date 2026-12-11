@@ -210,6 +210,7 @@ const BOX_NUMBERS: Readonly<Record<string, number>> = {
   temperature_c: 47.5,
   load_1m: 0.42,
   uptime_s: 20 * DAY_S + 0.5,
+  usb_sound_cards: 1,
 };
 
 /** What a UPS says on mains power, and when the power is out (the standard UPS-MIB's numbers). */

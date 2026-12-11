@@ -68,8 +68,9 @@ export type StreamDownReason = (typeof STREAM_DOWN_REASONS)[number];
  *   has passed.
  * - `source_failing`: Tinbox cannot read where a feed's bulletin comes from.
  * - `stream_off`: a public stream cannot be listened to (`down`), or plays without sound (`silent`).
- * - `box_disk_low`, `box_memory_low`, `box_hot`, `box_restarted`, `box_clock_off`: what a box
- *   measures about itself says it needs a look (`healthFindings`).
+ * - `box_disk_low`, `box_memory_low`, `box_hot`, `box_restarted`, `box_clock_off`,
+ *   `box_sound_card_gone`: what a box measures about itself says it needs a look
+ *   (`healthFindings`).
  * - `device_silent`: a device at the station does not answer the box.
  * - `device_reading`: a number or a state a device reports is past what its driver calls right
  *   (`deviceFindings`). One alert per device and reading: the alert's `aspect` is the reading.
@@ -131,6 +132,12 @@ export const AlertDetail = z.discriminatedUnion("code", [
     offsetMs: z.number(),
   }),
   z.strictObject({
+    code: z.literal("box_sound_card_gone"),
+    role: z.enum(["on_air", "standby"]),
+    /** The last time the box told of a sound card on USB. */
+    lastHadAt: Instant,
+  }),
+  z.strictObject({
     code: z.literal("device_silent"),
     kind: z.enum(DEVICE_KINDS),
   }),
@@ -160,6 +167,7 @@ export const ALERT_CODES = [
   "box_hot",
   "box_restarted",
   "box_clock_off",
+  "box_sound_card_gone",
   "device_silent",
   "device_reading",
 ] as const satisfies readonly AlertCode[];

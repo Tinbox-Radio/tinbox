@@ -370,9 +370,10 @@
         "memory_total_bytes",
         "temperature_c",
         "load_1m",
-        "uptime_s"
+        "uptime_s",
+        "usb_sound_cards"
       ],
-      "description": "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started."
+      "description": "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started; usb_sound_cards is how many sound cards on USB its kernel has, and a box plays out of no other kind."
     },
     "BulletinEntry": {
       "title": "BulletinEntry",

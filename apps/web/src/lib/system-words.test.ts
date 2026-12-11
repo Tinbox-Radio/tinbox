@@ -13,6 +13,7 @@ import {
   loudnessWords,
   roleWords,
   sizeWords,
+  soundCardWords,
   standingOf,
   streamWords,
   temperatureWords,
@@ -112,6 +113,14 @@ describe("numbers a box or a stream tells", () => {
   test("a load has two decimals", () => {
     expect(loadWords(0.4)).toBe("0.40");
     expect(loadWords(12)).toBe("12.00");
+  });
+
+  test("a sound card is said as where it is, and counted only when there are several", () => {
+    expect(soundCardWords(1)).toBe("On USB");
+    expect(soundCardWords(0)).toBe("None");
+    expect(soundCardWords(2)).toBe("2 on USB");
+    // Half a card is not a card.
+    expect(soundCardWords(0.4)).toBe("None");
   });
 
   test("loudness carries a real minus sign", () => {

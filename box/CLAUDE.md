@@ -47,7 +47,9 @@ Make a machine a box, and keep it in step: `tinbox-agent enrol --url https://<cl
 `run` does one pass and ends: 0 when the box holds everything and the cloud has everything the box
 had to report, 1 when something is in the way. `tinbox-agent who --data <folder>` says which box
 the machine is (its name, its id, its station, where its cloud is) and never its key; on a
-machine that is nobody's box it ends with 1 and says that.
+machine that is nobody's box it ends with 1 and says that. `tinbox-agent look --media <folder>`
+prints what the machine says about itself now, a number a line under the names `run` reports
+them by (`usb_sound_cards 1`); it needs no box and no cloud and tells nobody.
 
 Run the engine as the box does: `tinbox-engine run --state <folder> --media <folder> --output <null |
 command> [--journal <folder>] [--latency-ms n] [--buffer-ms n] [--seconds n]`. It prints a line for
@@ -212,10 +214,15 @@ real folder and tokio's paused clock.
   first, counted and said. The file's format is 2; a format 1 file (before readings) is brought
   up in place.
 - `vitals.rs`: how the machine is doing. `LinuxMachine` reads `/proc/meminfo`, `/proc/loadavg`,
-  `/proc/uptime`, the hottest of `/sys/class/thermal/thermal_zone*/temp` and the room on the
-  disk the audio is on (`statvfs` of `--media`); what a machine does not say is left out, never
-  made up. `Health` looks once a minute and gives the numbers worth sending: never sent, moved
-  by their step (64 MiB of disk or memory, 3 degrees, a load of 1), or not sent for five minutes.
+  `/proc/uptime`, the hottest of `/sys/class/thermal/thermal_zone*/temp`, the room on the
+  disk the audio is on (`statvfs` of `--media`) and how many of the kernel's sound cards are
+  on USB (`/proc/asound/cards`, counted by the driver `USB-Audio` on a card's first line; a
+  kernel that found no sound card at all keeps no such file, and that is a count of none);
+  what a machine does not say is left out, never made up. `Health` looks once a minute and
+  gives the numbers worth sending: never sent, moved by their step (64 MiB of disk or memory,
+  3 degrees, a load of 1, any change in the sound cards), or not sent for five minutes. So a
+  card that is pulled out is told within a minute or so, and the cloud makes the alert
+  (`box_sound_card_gone`): the box says a count and nothing about what it means.
   The box measures and never judges: every limit is the cloud's (`@tinbox/monitoring`
   `health.ts`), so one can change without a box update. Names are the contract's `BoxMetric`.
 - `devices.rs`: the station's studio devices (an encoder, a transmitter, a UPS). The manifest
@@ -268,7 +275,9 @@ real folder and tokio's paused clock.
     dropped, it is said once, and all of it is tried again later.
   - An answer below what was sent removes nothing. An answer above any number the outbox ever
     gave means its name was in use (a copied disk): it goes on under a new name.
-- `cli.rs`: the commands (`who` among them: what the box's screen shows of who the box is),
+- `cli.rs`: the commands (`who` among them: what the box's screen shows of who the box is;
+  `look`: one look at the machine printed, which the start-up test takes through the agent's
+  own unit to see what the service can see),
   the only reading of the time of day (`time_of_day`), and the stop on
   SIGTERM or SIGINT, which may cut a step short: a file is picked up where it stopped. As a
   service `run` tells the `Supervisor` that it has started and stops, and in between that it is
@@ -486,7 +495,12 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   asks who logs in, and what the three keys send systemd (`kill -INT 1`) starts nothing;
   a sound card on USB is the session's card and the machine's own sound is not, the engine
   plays into the card when there is one and into `tinbox-nowhere` when there is none, and
-  a card pulled out and put back with the engine on air is left and found again.
+  a card pulled out and put back with the engine on air is left and found again; the agent
+  counts that card, none once it is out and one again (`agent_counts`: `tinbox-agent look`
+  started as `tinbox-agent-look.service`, which the test makes of the agent's own unit with
+  that one command in place of `run`, so the look is taken under everything the unit closes
+  off: a list of sound cards the service could not read would read as "no card", and a box
+  that never had one is no alert).
   `image/build.sh` is the one way a disk is made: it lays the two programs in, tells mkosi
   what the system calls itself (`--image-version`: the day and the commit), and leaves the
   disk as one file. `--cloud https://...` writes `/usr/lib/tinbox/cloud` for the screen;
@@ -584,7 +598,7 @@ systemd, and what makes the disk (see "The disk" below). System updates (RAUC) a
   WireGuard and SSH, an address set by hand for a station without DHCP,
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), a choice between two sound cards on USB, a real card's level and real-time
-  priority tried on it, word to the cloud that the card is gone, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
+  priority tried on it, RAUC (which writes the next system to `system-b`; GRUB counting the tries of a new
   system comes with it, and so does starting system B at all, which nothing tries yet),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is
   started), a data partition that is lost for good made new (today the box starts again once

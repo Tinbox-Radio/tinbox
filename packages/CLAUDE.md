@@ -156,7 +156,8 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   sequence number, the contract's `OutboxEntry` in `body`). One box per station is on air and
   not revoked (a partial unique index), and no two boxes anywhere share a code. Neither a code
   nor a private key is ever stored. `box` also holds how far the box's clock was off at its last
-  report (`clock_offset_ms`, ahead is positive, with `clock_checked_at`). `reading_now` is the
+  report (`clock_offset_ms`, ahead is positive, with `clock_checked_at`) and when it last told
+  of a sound card on USB (`sound_card_seen_at`, empty until it has). `reading_now` is the
   newest reading per box, source and metric (the box itself, or a device's id): what the watch,
   the box's page and the device list read, so none searches `box_entry`. `box_entry` is trimmed by the API's watch (readings and `on_air` entries after 35 days, the
   rest after 400); `reading_now` and `play` are not.
@@ -451,7 +452,12 @@ Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
   itself. Numbers older than a quarter of an hour, or from the future, are `unknown`: a box
   that stopped telling is `box_silent`'s to say, and its last numbers are not believed. A
   standby box is never more than a warning. The limits are the cloud's on purpose: changing one
-  needs no box update.
+  needs no box update. `box_sound_card_gone` is the one judged against what was: a box that
+  counts no sound card on USB (`usb_sound_cards` of 0) after it told of one or more
+  (`BoxHealth.soundCardSeenAt`, the `box` row's `sound_card_seen_at`) is an error, because a
+  box plays out of nothing else and nobody hears it. A box that never told of a card has lost
+  none, so a machine set up without one beside the system it will replace is no alert, and a
+  box that does not say (older software) is `unknown`.
 - `devices.ts`: studio devices. `Driver` is the schema of a file in `drivers/` (`parseDriver`
   answers with the driver or with what is wrong, a line a problem; an object id with a number
   past 32 bits is refused, because no box could ask for it); `planOf()` makes what the

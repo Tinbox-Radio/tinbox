@@ -34,13 +34,14 @@ use crate::{
     snmp::Snmp,
     store::{Disk, Media, RealDisk, StateFolder},
     sync::{Settings, Step, Sync},
-    vitals::{Health, LinuxMachine},
+    vitals::{Health, LinuxMachine, Machine},
 };
 
 pub const USAGE: &str = "\
 tinbox-agent version
 tinbox-agent enrol --url <https://...> --data <folder> [--code <code>] [--replace]
 tinbox-agent who   --data <folder>
+tinbox-agent look  --media <folder>
 tinbox-agent run  --data <folder> --state <folder> --media <folder>
                   [--journal <folder>] [--reserve-mb <n>]
 tinbox-agent sync --data <folder> --state <folder> --media <folder>
@@ -54,10 +55,14 @@ enrol makes this machine a station's box, with the code the web app shows for it
 
 who says which box this machine is: its name, its station, and where its cloud is.
 
+look prints what this machine says about itself now, a number a line, under the names run
+reports them by. It needs no box and no cloud, and tells nobody.
+  --media    the folder the audio is in: its disk is the disk that is measured
+
 run keeps the box in step with the cloud until it is stopped, and prints what happens.
 Once a minute it looks at how the machine is doing (room on the disk the audio is on,
-memory, heat, load, time since it started) and reports the numbers; the cloud says when
-one of them is bad. The box on air also reads the station's devices (an encoder, a
+memory, heat, load, time since it started, how many sound cards on USB it has) and reports
+the numbers; the cloud says when one of them is bad. The box on air also reads the station's devices (an encoder, a
 transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they say.
   --state       the folder the engine plays from: the days, the newest bulletins and the
                 emergency list, each given to the engine when all its audio is here
@@ -188,6 +193,14 @@ pub fn run_watched(
                 cloud = identity.cloud,
             )
             .map_err(CliError::Report)
+        }
+        Some("look") => {
+            let flags = Flags::parse(args, &["media"], &[])?;
+            let seen = LinuxMachine::new(flags.need("media")?).look();
+            for (metric, value) in seen.readings() {
+                writeln!(out, "{metric} {value}").map_err(CliError::Report)?;
+            }
+            Ok(())
         }
         Some(command @ ("run" | "sync")) => keep(command == "sync", args, out, supervisor),
         Some(other) => Err(CliError::Usage(format!("unknown command: {other}"))),
@@ -767,6 +780,7 @@ mod tests {
     use tinbox_system::Listener;
     use tinbox_testkit::Scratch;
 
+    use tinbox_contract::box_v1::BoxMetric;
     use tinbox_control::{encode, journal::file_name};
 
     use super::*;
@@ -918,6 +932,41 @@ mod tests {
         assert_eq!(
             usage_of(&["who", "--data", data, "--replace"]),
             "unknown option: --replace"
+        );
+    }
+
+    #[test]
+    fn look_prints_what_the_machine_says_of_itself_and_needs_no_box_for_it() {
+        let scratch = Scratch::new("agent-cli-look").unwrap();
+        let media = scratch.path().to_str().unwrap();
+        // Nobody's box, no cloud: a look is a look.
+        let (result, out) = run_words(&["look", "--media", media], "");
+        result.unwrap();
+        let told: Vec<(BoxMetric, f64)> = out
+            .lines()
+            .map(|line| {
+                let (name, value) = line.split_once(' ').unwrap();
+                (name.parse().unwrap(), value.parse().unwrap())
+            })
+            .collect();
+        assert!(told.iter().all(|(_, value)| value.is_finite()), "{out}");
+        // The disk under the scratch folder is real on any machine; the rest is this
+        // machine's own, and is told once at most.
+        let of = |metric: BoxMetric| told.iter().filter(|(told, _)| *told == metric).count();
+        assert_eq!(of(BoxMetric::DiskTotalBytes), 1, "{out}");
+        assert!(of(BoxMetric::UsbSoundCards) <= 1, "{out}");
+        // A count is printed as one: "usb_sound_cards 1", which a script can compare.
+        assert!(
+            out.lines()
+                .filter(|line| line.starts_with("usb_sound_cards "))
+                .all(|line| !line.contains('.')),
+            "{out}"
+        );
+
+        assert_eq!(usage_of(&["look"]), "--media is missing");
+        assert_eq!(
+            usage_of(&["look", "--media", media, "--data", media]),
+            "unknown option: --data"
         );
     }
 
@@ -1201,8 +1250,8 @@ mod tests {
     async fn run_reports_how_the_box_is_doing_also_without_a_journal() {
         let (scratch, cloud, mut sync, reporting) = rig_that_reports("run-health");
         std::fs::create_dir_all(&reporting.data).unwrap();
-        // A made-up machine that says how long it has been up and has no sensors; its
-        // disk is the real one under the scratch folder.
+        // A made-up machine that says how long it has been up and has no sensors and no
+        // sound card; its disk is the real one under the scratch folder.
         std::fs::create_dir_all(scratch.join("proc")).unwrap();
         std::fs::write(scratch.join("proc/uptime"), "86461.07 340112.51\n").unwrap();
         let reporting = Reporting {
@@ -1229,7 +1278,12 @@ mod tests {
         // Told once: nothing moved enough in these minutes to be told again.
         assert_eq!(
             metrics,
-            ["disk_free_bytes", "disk_total_bytes", "uptime_s"],
+            [
+                "disk_free_bytes",
+                "disk_total_bytes",
+                "uptime_s",
+                "usb_sound_cards"
+            ],
             "{entries:?}"
         );
         for entry in &entries {

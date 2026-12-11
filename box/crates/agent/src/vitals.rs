@@ -1,5 +1,5 @@
-//! How the box itself is doing: room on the disk its audio is on, memory, heat, load, and
-//! how long the machine has been up.
+//! How the box itself is doing: room on the disk its audio is on, memory, heat, load, how
+//! long the machine has been up, and whether the sound card it plays out of is there.
 //!
 //! The box measures and never judges: what is too full or too hot is the cloud's to say,
 //! so a limit can change without touching a box. A [`Machine`] takes one look
@@ -49,6 +49,8 @@ pub struct Vitals {
     pub load_1m: Option<f64>,
     /// Seconds since the machine started.
     pub uptime_s: Option<f64>,
+    /// How many sound cards on USB the kernel has: the only kind a box plays out of.
+    pub usb_sound_cards: Option<u32>,
 }
 
 /// A count of bytes as a reading's value. A disk would have to hold eight million
@@ -79,6 +81,10 @@ impl Vitals {
             (BoxMetric::TemperatureC, self.temperature_c),
             (BoxMetric::Load1m, self.load_1m),
             (BoxMetric::UptimeS, self.uptime_s),
+            (
+                BoxMetric::UsbSoundCards,
+                self.usb_sound_cards.map(f64::from),
+            ),
         ]
         .into_iter()
         .filter_map(|(metric, value)| Some((metric, value.filter(|value| value.is_finite())?)))
@@ -96,8 +102,12 @@ fn step_of(metric: BoxMetric) -> f64 {
     match metric {
         BoxMetric::DiskFreeBytes | BoxMetric::MemoryAvailableBytes => 64.0 * MIB,
         // The size of a disk or of memory does not move, so any change is news; a load
-        // that moved by one is one more program waiting for its turn.
-        BoxMetric::DiskTotalBytes | BoxMetric::MemoryTotalBytes | BoxMetric::Load1m => 1.0,
+        // that moved by one is one more program waiting for its turn; a sound card that
+        // went or came back is the difference between being heard and not.
+        BoxMetric::DiskTotalBytes
+        | BoxMetric::MemoryTotalBytes
+        | BoxMetric::Load1m
+        | BoxMetric::UsbSoundCards => 1.0,
         BoxMetric::TemperatureC => 3.0,
         // Always moves, and says nothing new by it.
         BoxMetric::UptimeS => f64::INFINITY,
@@ -253,6 +263,38 @@ fn hottest(zones: &Path) -> Option<f64> {
         .reduce(f64::max)
 }
 
+/// The kernel's driver for a sound card on USB, as its list of cards names it.
+const USB_SOUND_DRIVER: &str = "USB-Audio";
+
+/// How many of the cards in the kernel's list (`/proc/asound/cards`) are on USB. A card is
+/// two lines, and the first names its driver after its number and its id:
+/// ` 1 [USB            ]: USB-Audio - Scarlett 2i2 USB`. The second is the card's long
+/// name, which may say anything.
+fn usb_cards(list: &str) -> u32 {
+    let on_usb = list
+        .lines()
+        .filter(|line| {
+            line.split_once("]: ")
+                .filter(|(number, _)| !number.starts_with("   "))
+                .and_then(|(_, named)| named.split_once(" - "))
+                .is_some_and(|(driver, _)| driver == USB_SOUND_DRIVER)
+        })
+        .count();
+    u32::try_from(on_usb).unwrap_or(u32::MAX)
+}
+
+/// The sound cards on USB of the machine whose `/proc` this is. A kernel that has found no
+/// sound card of any kind keeps no list at all, which says as much as an empty one; a
+/// list that is there and cannot be read says nothing, and neither does a machine without
+/// a `/proc`.
+fn usb_sound_cards(proc: &Path) -> Option<u32> {
+    let list = proc.join("asound/cards");
+    if let Some(text) = read_small(&list) {
+        return Some(usb_cards(&text));
+    }
+    (proc.is_dir() && matches!(list.try_exists(), Ok(false))).then_some(0)
+}
+
 /// Room on the file system a folder is on: what is free to a program that is not root, and
 /// its size.
 #[cfg(unix)]
@@ -283,6 +325,7 @@ impl Machine for LinuxMachine {
             temperature_c: hottest(&self.root.join("sys/class/thermal")),
             load_1m: read_small(&proc.join("loadavg")).and_then(|text| first_number(&text)),
             uptime_s: read_small(&proc.join("uptime")).and_then(|text| first_number(&text)),
+            usb_sound_cards: usb_sound_cards(&proc),
         }
     }
 }
@@ -340,6 +383,7 @@ pub(crate) mod tests {
             temperature_c: Some(52.0),
             load_1m: Some(0.4),
             uptime_s: Some(3600.0),
+            usb_sound_cards: Some(1),
         }
     }
 
@@ -392,6 +436,40 @@ pub(crate) mod tests {
         }
     }
 
+    /// What a kernel says of a PC's own sound and a card on USB, as a virtual machine's did.
+    const CARDS: &str = " 0 [Intel          ]: HDA-Intel - HDA Intel\n\
+                         \x20                     HDA Intel at 0x81080000 irq 33\n\
+                         \x201 [Audio          ]: USB-Audio - QEMU USB Audio\n\
+                         \x20                     QEMU QEMU USB Audio at usb-0000:00:04.0-2, full speed\n";
+
+    #[test]
+    fn the_sound_cards_on_usb_are_counted_by_the_driver_the_kernel_names() {
+        assert_eq!(usb_cards(CARDS), 1);
+        // The PC's own sound alone, and a kernel that has found no card at all.
+        assert_eq!(
+            usb_cards(
+                CARDS
+                    .split_inclusive('\n')
+                    .take(2)
+                    .collect::<String>()
+                    .as_str()
+            ),
+            0
+        );
+        assert_eq!(usb_cards("--- no soundcards ---\n"), 0);
+        assert_eq!(usb_cards(""), 0);
+        let two = format!(
+            "{CARDS}\x202 [USB            ]: USB-Audio - Scarlett 2i2 USB\n\
+             \x20                     Focusrite Scarlett 2i2 USB at usb-0000:00:14.0-1, high speed\n"
+        );
+        assert_eq!(usb_cards(&two), 2);
+        // A card is counted by its driver, never by a name that happens to say the word.
+        let named = " 0 [Intel          ]: HDA-Intel - USB-Audio\n\
+                     \x20                     USB-Audio - like, at 0x81080000 irq 33\n\
+                     \x20                     7 [x]: USB-Audio - not a card's own line\n";
+        assert_eq!(usb_cards(named), 0);
+    }
+
     /// A made-up `/proc` and `/sys` under a scratch folder.
     fn machine(scratch: &Scratch, zones: &[(&str, &str)]) -> LinuxMachine {
         let proc = scratch.join("proc");
@@ -424,6 +502,15 @@ pub(crate) mod tests {
         assert_eq!(seen.temperature_c, Some(58.0));
         assert_eq!(seen.load_1m, Some(1.25));
         assert_eq!(seen.uptime_s, Some(86_461.07));
+        // A kernel that found no sound card at all has no list of them: none is the answer.
+        assert_eq!(seen.usb_sound_cards, Some(0));
+        let sound = scratch.join("proc/asound");
+        fs::create_dir_all(&sound).unwrap();
+        fs::write(sound.join("cards"), CARDS).unwrap();
+        assert_eq!(machine(&scratch, &zones).look().usb_sound_cards, Some(1));
+        // A list that cannot be read is not "no card".
+        fs::write(sound.join("cards"), [0xff, 0xfe, 0x00]).unwrap();
+        assert_eq!(machine(&scratch, &zones).look().usb_sound_cards, None);
         // The disk is the real one under the scratch folder: it has a size and room on it.
         let (free, total) = (
             seen.disk_free_bytes.unwrap(),
@@ -449,7 +536,8 @@ pub(crate) mod tests {
                 "memory_available_bytes",
                 "memory_total_bytes",
                 "load_1m",
-                "uptime_s"
+                "uptime_s",
+                "usb_sound_cards"
             ]
         );
     }
@@ -476,7 +564,8 @@ pub(crate) mod tests {
                 "memory_total_bytes",
                 "temperature_c",
                 "load_1m",
-                "uptime_s"
+                "uptime_s",
+                "usb_sound_cards"
             ]
         );
         let odd = Vitals {
@@ -484,7 +573,7 @@ pub(crate) mod tests {
             load_1m: Some(f64::INFINITY),
             ..well()
         };
-        assert_eq!(odd.readings().len(), 5);
+        assert_eq!(odd.readings().len(), 6);
     }
 
     fn health(looks: impl IntoIterator<Item = Vitals>) -> Health {
@@ -502,7 +591,7 @@ pub(crate) mod tests {
     async fn the_first_look_tells_everything_and_the_next_is_a_minute_on() {
         let mut health = health([well()]);
         let start = Instant::now();
-        assert_eq!(told(&mut health, start).len(), 7);
+        assert_eq!(told(&mut health, start).len(), 8);
         assert!(told(&mut health, start + Duration::from_secs(59)).is_empty());
         // A minute on nothing has moved: nothing to tell.
         assert!(told(&mut health, start + LOOK_EVERY).is_empty());
@@ -565,7 +654,7 @@ pub(crate) mod tests {
                 "minute {minute}"
             );
         }
-        assert_eq!(told(&mut health, start + 5 * LOOK_EVERY).len(), 7);
+        assert_eq!(told(&mut health, start + 5 * LOOK_EVERY).len(), 8);
         assert!(told(&mut health, start + 6 * LOOK_EVERY).is_empty());
     }
 
@@ -574,10 +663,10 @@ pub(crate) mod tests {
         let mut health = health([well()]);
         let start = Instant::now();
         // Looked at, and then the outbox would not take it.
-        assert_eq!(health.due(start).len(), 7);
+        assert_eq!(health.due(start).len(), 8);
         assert!(health.due(start + Duration::from_secs(5)).is_empty());
         health.look_again();
-        assert_eq!(told(&mut health, start + Duration::from_secs(5)).len(), 7);
+        assert_eq!(told(&mut health, start + Duration::from_secs(5)).len(), 8);
         assert!(told(&mut health, start + Duration::from_secs(10)).is_empty());
     }
 
@@ -589,12 +678,33 @@ pub(crate) mod tests {
         };
         let mut health = health([blind, well()]);
         let start = Instant::now();
-        assert_eq!(told(&mut health, start).len(), 6);
+        assert_eq!(told(&mut health, start).len(), 7);
         assert_eq!(told(&mut health, start + LOOK_EVERY), ["temperature_c"]);
         // One entry a metric, however long it runs.
         for minute in 2..200 {
             told(&mut health, start + minute * LOOK_EVERY);
         }
-        assert_eq!(health.told.len(), 7);
+        assert_eq!(health.told.len(), 8);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sound_card_that_goes_or_comes_back_is_told_at_the_next_look() {
+        let cards = |count: u32| Vitals {
+            usb_sound_cards: Some(count),
+            ..well()
+        };
+        let mut health = health([cards(1), cards(1), cards(0), cards(0), cards(1)]);
+        let start = Instant::now();
+        told(&mut health, start);
+        assert!(told(&mut health, start + LOOK_EVERY).is_empty());
+        assert_eq!(
+            told(&mut health, start + 2 * LOOK_EVERY),
+            ["usb_sound_cards"]
+        );
+        assert!(told(&mut health, start + 3 * LOOK_EVERY).is_empty());
+        assert_eq!(
+            told(&mut health, start + 4 * LOOK_EVERY),
+            ["usb_sound_cards"]
+        );
     }
 }
