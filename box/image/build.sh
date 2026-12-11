@@ -149,7 +149,7 @@ if [ -n "$keyring" ]; then
     usage "--keyring: $keyring holds a key, and a key is never laid into a system"
 fi
 if [ -n "$bundle" ]; then
-  [ -n "$cert" ] && [ -n "$key" ] || usage "--bundle needs --cert and --key: a bundle is signed"
+  if [ -z "$cert" ] || [ -z "$key" ]; then usage "--bundle needs --cert and --key: a bundle is signed"; fi
   # The system in a bundle brings its own certificate along. Without one, the box that
   # took the bundle would never take another.
   [ -n "$keyring" ] || usage "--bundle needs --keyring: a system without a certificate would be the last a box takes"
@@ -306,7 +306,7 @@ if [ -n "$bundle" ]; then
   table=$("$sfdisk" --dump "$output") || fail "sfdisk could not read the disk's partitions"
   at=$(printf '%s\n' "$table" | sed -n 's/.*start= *\([0-9]*\),.*name="system-a".*/\1/p')
   size=$(printf '%s\n' "$table" | sed -n 's/.*size= *\([0-9]*\),.*name="system-a".*/\1/p')
-  [ -n "$at" ] && [ -n "$size" ] || fail "the disk has no partition called system-a"
+  if [ -z "$at" ] || [ -z "$size" ]; then fail "the disk has no partition called system-a"; fi
   holds="$work/bundle"
   mkdir "$holds"
   dd if="$output" of="$holds/system.ext4" bs=1M iflag=skip_bytes,count_bytes \
