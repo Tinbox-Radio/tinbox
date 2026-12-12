@@ -113,6 +113,7 @@ export const contrastPairs: ReadonlyArray<readonly [fg: ColorName, bg: ColorName
   ["warning", "ground"],
   ["error", "ground"],
   ["textMuted", "hover"],
+  ["link", "hover"],
 ];
 
 export const font = {

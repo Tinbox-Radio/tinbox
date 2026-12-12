@@ -377,11 +377,19 @@ function Components() {
       <Panel title="Navigation and alert">
         <div className="pv-stack">
           <Nav aria-label="Example">
-            <NavItem href="#" current>
-              On air
-            </NavItem>
-            <NavItem href="#">Schedule</NavItem>
-            <NavItem href="#">Library</NavItem>
+            <NavGroup label="Live">
+              <NavItem href="#" icon="onAir" current>
+                On air
+              </NavItem>
+              <NavItem href="#" icon="schedule">
+                Schedule
+              </NavItem>
+            </NavGroup>
+            <NavGroup label="Programming">
+              <NavItem href="#" icon="library">
+                Library
+              </NavItem>
+            </NavGroup>
           </Nav>
           <Alert tone="warning" title="Weather bulletin is stale">
             The fallback plays at <Mono>14:28:50</Mono>.

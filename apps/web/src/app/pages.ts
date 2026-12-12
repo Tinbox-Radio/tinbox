@@ -3,6 +3,8 @@
  * is listed here when it exists; the sidebar never offers one that is still to be built.
  */
 
+import type { IconName } from "@tinbox/ui";
+
 export const PAGE_GROUPS = ["Live", "Programming", "Commercial", "System"] as const;
 export type PageGroup = (typeof PAGE_GROUPS)[number];
 
@@ -10,6 +12,8 @@ export interface StationPage {
   id: string;
   label: string;
   group: PageGroup;
+  /** The drawing before the label in the sidebar. */
+  icon: IconName;
   /** The route of the screen. */
   to:
     | "/o/$org/s/$station/on-air"
@@ -31,20 +35,21 @@ export interface StationPage {
 }
 
 export const STATION_PAGES: readonly StationPage[] = [
-  { id: "on-air", label: "On air", group: "Live", to: "/o/$org/s/$station/on-air" },
-  { id: "schedule", label: "Schedule", group: "Live", to: "/o/$org/s/$station/schedule" },
-  { id: "log", label: "Log", group: "Live", to: "/o/$org/s/$station/log" },
-  { id: "clocks", label: "Clocks", group: "Programming", to: "/o/$org/s/$station/clocks" },
-  { id: "library", label: "Library", group: "Programming", to: "/o/$org/s/$station/library" },
-  { id: "rules", label: "Rules", group: "Programming", to: "/o/$org/s/$station/rules" },
-  { id: "ads", label: "Ads", group: "Commercial", to: "/o/$org/s/$station/ads" },
-  { id: "bulletins", label: "Bulletins", group: "Commercial", to: "/o/$org/s/$station/bulletins" },
-  { id: "alerts", label: "Alerts", group: "System", to: "/o/$org/s/$station/alerts" },
-  { id: "devices", label: "Devices", group: "System", to: "/o/$org/s/$station/devices" },
+  { id: "on-air", label: "On air", group: "Live", icon: "onAir", to: "/o/$org/s/$station/on-air" },
+  { id: "schedule", label: "Schedule", group: "Live", icon: "schedule", to: "/o/$org/s/$station/schedule" },
+  { id: "log", label: "Log", group: "Live", icon: "log", to: "/o/$org/s/$station/log" },
+  { id: "clocks", label: "Clocks", group: "Programming", icon: "clock", to: "/o/$org/s/$station/clocks" },
+  { id: "library", label: "Library", group: "Programming", icon: "library", to: "/o/$org/s/$station/library" },
+  { id: "rules", label: "Rules", group: "Programming", icon: "rules", to: "/o/$org/s/$station/rules" },
+  { id: "ads", label: "Ads", group: "Commercial", icon: "ads", to: "/o/$org/s/$station/ads" },
+  { id: "bulletins", label: "Bulletins", group: "Commercial", icon: "bulletins", to: "/o/$org/s/$station/bulletins" },
+  { id: "alerts", label: "Alerts", group: "System", icon: "alerts", to: "/o/$org/s/$station/alerts" },
+  { id: "devices", label: "Devices", group: "System", icon: "devices", to: "/o/$org/s/$station/devices" },
   {
     id: "settings",
     label: "Settings",
     group: "System",
+    icon: "settings",
     to: "/o/$org/s/$station/settings",
     needs: ["boxes.manage", "monitoring.manage", "audit.view"],
   },

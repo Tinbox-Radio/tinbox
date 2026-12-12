@@ -11,7 +11,8 @@
   anyone), `/` (leads to the organisation looked at last), `/o/$org` (its stations) and
   `/o/$org/s/$station/<screen>`. `$org` and `$station` are slugs. A station's screens are listed
   in `src/app/pages.ts`; the sidebar offers a screen only once it is there, and only to who holds
-  one of the permissions it `needs`. Add a screen: a route under `stationRoute`, a line in `pages.ts`.
+  one of the permissions it `needs`, under its group's word and with its own `icon` (an `Icon` of
+  Grid). Add a screen: a route under `stationRoute`, a line in `pages.ts`.
   The one screen outside the frame is the wall (`WALL_PAGE` of `pages.ts`, not in the list):
   `OrgFrame` leaves the sidebar and the top bar out for that address.
   On a phone the sidebar is folded to the brand and a "Menu" button (`Frame` of Grid, which
