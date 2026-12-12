@@ -368,8 +368,15 @@ describe("OnAir Spots' campaigns in a station's breaks", () => {
     // This export has the sale again: it is no longer cancelled.
     expect(report.campaigns).toEqual({ created: 0, updated: 1, unchanged: 5, cancelled: 0 });
     // The break is its opening tune, its spot and its closing tune; one without spots still does not play.
+    // Whether the sale, back on, lands in a mid-hour break at ten depends on the day the test runs:
+    // each break of the stored hour is held to what the breaks say of it.
     const at10 = await hourOf(day(2), 10);
-    expect(at10.breaks).toEqual([40 * SECOND, 0, 0]);
+    const planned = (await breaksOf(day(2))).breaks
+      .filter((entry) => entry.hour === 10)
+      .toSorted((a, b) => a.ordinal - b.ordinal);
+    expect(planned).toHaveLength(3);
+    expect(at10.breaks).toEqual(planned.map((entry) => (entry.spots.length > 0 ? entry.lengthMs : 0)));
+    expect(at10.breaks[0]).toBe(40 * SECOND);
     expect(at10.revision).toBeGreaterThan(1);
     const held = (await breaksOf(day(3))).breaks.find((entry) => entry.hour === 10 && entry.breakTypeId === top);
     expect(held?.lengthMs).toBe(40 * SECOND);
