@@ -10,13 +10,16 @@
 # of its metadata (tinbox-enrolment-code, by the same workflow); the box reads it and enrols
 # (box/image/mkosi.extra/usr/lib/tinbox/enrol-google).
 #
-# It has a network of its own that lets nothing in, and an address on the internet to reach its
-# Tinbox, its time servers and its updates. It runs as no service account: it asks Google for
-# nothing.
+# It has a network of its own that lets in one thing only: a person listening to what the box
+# plays (port 8000, which answers with sound only at a secret word, box/image/mkosi.extra/usr/lib/tinbox/listen).
+# It has an address on the internet to reach its Tinbox, its time servers and its updates. It
+# runs as no service account: it asks Google for nothing.
 
 locals {
   box_family = "${var.name}-box"
   box_zone   = "${var.region}-b"
+  # The machines the listening port is open to.
+  box_listen_tag = "${var.name}-box-listen"
   # Made only when asked for and once its disk is there.
   box_disks_ready = var.test_box && length(try(data.google_compute_images.box[0].images, [])) > 0
 }
@@ -49,7 +52,7 @@ data "google_compute_images" "box" {
   filter  = "family = ${local.box_family}"
 }
 
-# No rule lets anything in: a network's own rule turns away whatever was not asked for.
+# A network's own rule turns away whatever was not asked for; the rule below asks for one port.
 resource "google_compute_network" "boxes" {
   count                   = var.test_box ? 1 : 0
   project                 = var.project_id
@@ -66,12 +69,29 @@ resource "google_compute_subnetwork" "boxes" {
   ip_cidr_range = "10.20.0.0/24"
 }
 
+# Listening in: the box's port 8000, from anywhere, to the box alone.
+resource "google_compute_firewall" "listen" {
+  count         = var.test_box ? 1 : 0
+  project       = var.project_id
+  name          = "${var.name}-box-listen"
+  network       = google_compute_network.boxes[0].id
+  direction     = "INGRESS"
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = [local.box_listen_tag]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["8000"]
+  }
+}
+
 resource "google_compute_instance" "box" {
   count        = local.box_disks_ready ? 1 : 0
   project      = var.project_id
   name         = "${var.name}-box"
   zone         = local.box_zone
   machine_type = var.test_box_machine
+  tags         = [local.box_listen_tag]
 
   boot_disk {
     auto_delete = true
@@ -114,6 +134,7 @@ resource "google_compute_instance" "box" {
     ignore_changes = [
       boot_disk[0].initialize_params[0].image,
       metadata["tinbox-enrolment-code"],
+      metadata["tinbox-listen-word"],
     ]
   }
 }

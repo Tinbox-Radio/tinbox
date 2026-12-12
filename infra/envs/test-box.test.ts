@@ -20,7 +20,7 @@ describe("the test box's workflow", () => {
     const { parsed } = await workflow(BOX);
     expect(Object.keys(startedBy(parsed))).toEqual(["workflow_dispatch"]);
     expect(parsed["concurrency"]).toEqual({ group: "test-box", "cancel-in-progress": false });
-    for (const name of ["disk", "code"]) {
+    for (const name of ["disk", "code", "word"]) {
       const condition = text(job(parsed, name)["if"]);
       expect(condition).toContain("github.ref == 'refs/heads/main'");
       expect(condition).toContain("needs.settings.outputs.ready == 'true'");
@@ -33,13 +33,14 @@ describe("the test box's workflow", () => {
     expect(job(parsed, "settings")["permissions"]).toBeUndefined();
     expect(job(parsed, "disk")["permissions"]).toEqual({ contents: "read", "id-token": "write", actions: "write" });
     expect(job(parsed, "code")["permissions"]).toEqual({ contents: "read", "id-token": "write" });
+    expect(job(parsed, "word")["permissions"]).toEqual({ contents: "read", "id-token": "write" });
     expect(source).not.toContain("secrets.");
     expect(source).not.toContain("credentials_json");
   });
 
   test("never makes a command of the code, and keeps it out of the log", async () => {
     const { parsed } = await workflow(BOX);
-    for (const name of ["settings", "disk", "code"]) {
+    for (const name of ["settings", "disk", "code", "word"]) {
       for (const step of steps(job(parsed, name))) expect(text(step["run"])).not.toContain("${{");
     }
     const withCode = steps(job(parsed, "code")).filter((step) => text(step["run"]).includes("$CODE"));
@@ -50,6 +51,14 @@ describe("the test box's workflow", () => {
     }
     // Checked before anything is given to the cloud: no comma (gcloud's list of values) and no sign.
     expect(text(withCode[0]?.["run"])).toContain("^[A-Za-z\\ -]{15,40}$");
+    const withWord = steps(job(parsed, "word")).filter((step) => text(step["run"]).includes("$WORD"));
+    expect(withWord.length).toBe(2);
+    for (const step of withWord) {
+      expect(record(step["env"], "env")).toEqual({ WORD: "${{ inputs.word }}" });
+      expect(text(step["run"]).trimStart().startsWith('echo "::add-mask::$WORD"')).toBe(true);
+    }
+    // The same rule as the box's own (usr/lib/tinbox/listen).
+    expect(text(withWord[0]?.["run"])).toContain("^[A-Za-z0-9_-]{16,64}$");
   });
 
   test("builds the disk with what CI builds and tries it with", async () => {
@@ -85,6 +94,16 @@ describe("the test box's workflow", () => {
     expect(text(steps(job(parsed, "code")).at(-1)?.["run"])).toContain("tinbox-enrolment-code=${CODE}");
     expect(box).toContain("tinbox-cloud = local.public_url");
     expect(box).toContain('metadata["tinbox-enrolment-code"]');
+    expect(box).toContain('metadata["tinbox-listen-word"]');
+    const listen = await readFile(
+      join(import.meta.dir, "..", "..", "box", "image", "mkosi.extra", "usr", "lib", "tinbox", "listen"),
+      "utf8",
+    );
+    expect(listen).toContain("value tinbox-listen-word");
+    expect(listen).toContain("^[A-Za-z0-9_-]{16,64}$");
+    expect(listen).toContain("port=8000");
+    expect(box).toContain('ports    = ["8000"]');
+    expect(text(steps(job(parsed, "word")).at(-1)?.["run"])).toContain("tinbox-listen-word=${WORD}");
   });
 
   test("deletes the box only when asked, and only the box", async () => {
@@ -104,10 +123,13 @@ describe("the test box's workflow", () => {
 });
 
 describe("the environment's own box", () => {
-  test("is made only once its disk is there, lets nothing in, and runs as nobody", async () => {
+  test("is made only once its disk is there, lets in only listeners, and runs as nobody", async () => {
     const box = await readFile(join(MODULE, "box.tf"), "utf8");
     expect(box).toContain("count        = local.box_disks_ready ? 1 : 0");
-    expect(box).not.toContain("google_compute_firewall");
+    // One rule, for one port, to the box's tag alone.
+    expect(box.match(/resource "google_compute_firewall"/g)).toHaveLength(1);
+    expect(box).toContain("target_tags   = [local.box_listen_tag]");
+    expect(box).toContain("tags         = [local.box_listen_tag]");
     expect(box).not.toContain("service_account");
     expect(box).toContain("enable_secure_boot = false");
     expect(box).toContain("boot_disk[0].initialize_params[0].image");

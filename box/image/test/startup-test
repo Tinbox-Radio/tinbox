@@ -569,6 +569,7 @@ held "and the way out" has_a_way_out
 held "and a name server to ask" within 10 was_given_a_name_server
 held "no address was fixed at the screen, and nothing was laid for one" did_not_run tinbox-network-fixed.service
 held "a machine that is not on Google Cloud waits for no code from its metadata" did_not_run tinbox-enrol-google.service
+held "and serves nothing to listen to" did_not_run tinbox-listen.service
 held "what runs on the box asks the box's own resolver, which asks that name server" asks_its_own_resolver
 held "nothing waits for the network, whoever asks" never_started systemd-networkd-wait-online.service
 held "the clock's keeper runs" within 10 is chrony.service ActiveState active

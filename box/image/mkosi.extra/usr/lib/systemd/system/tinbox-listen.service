@@ -1,0 +1,57 @@
+# Listening in to a box from afar (usr/lib/tinbox/listen): what it plays as an MP3 stream at
+# a secret word, for the test environment's own box on Google Cloud, which has no sound card
+# to listen at (infra/modules/environment/box.tf opens its port).
+#
+# On any other machine, a box at a station above all, it does not start.
+
+[Unit]
+Description=Tinbox: what the box plays, to listen in to from afar
+ConditionVirtualization=google
+After=tinbox-sound.service network.target
+Wants=tinbox-sound.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=tinbox
+Group=tinbox
+# Where the sound server is found, as for the engine.
+Environment=PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound
+Environment=XDG_RUNTIME_DIR=/run/tinbox-sound
+RuntimeDirectory=tinbox-listen
+RuntimeDirectoryMode=0700
+ExecStart=/usr/lib/tinbox/listen
+Restart=always
+RestartSec=10s
+# Also on the serial port its owner can read.
+StandardOutput=journal+console
+StandardError=journal+console
+
+# The player goes first in everything.
+Nice=10
+OOMScoreAdjust=300
+MemoryHigh=192M
+MemoryMax=256M
+LimitCORE=0
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

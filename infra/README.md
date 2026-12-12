@@ -24,7 +24,7 @@ Everything lives in one Google Cloud project of its own, apart from every other 
 | Audio                             | A bucket, seen by the containers as the folder `/media`         | 0.02 per GB                                |
 | The image                         | Artifact Registry, the newest ten kept                          | cents                                      |
 | Four secrets                      | Secret Manager                                                  | nothing (six are free)                     |
-| A box of its own                  | Compute Engine `tinbox-box`, `e2-small`, 20 GB, an address      | about 17                                   |
+| A box of its own                  | Compute Engine `tinbox-box`, `e2-small`, 20 GB, an address      | about 17, and 0.12 per GB listened to      |
 
 About 57 dollars a month as it stands, about 10 with the loops switched off
 (`loops_running = false` in `envs/test/main.tf`: then nothing is watched, read or listened to).
@@ -107,6 +107,11 @@ card and plays into the sink that plays to nobody; nothing on the internet can r
 2. In the web app, Settings, Boxes, Add a box to the station; the code it shows goes into
    "Test box", Run workflow, "code". The box reads it from its metadata and enrols within half
    a minute (`box/image/mkosi.extra/usr/lib/tinbox/enrol-google`).
+
+3. To listen to it: "Test box", Run workflow, "word": a secret word of your own (16 to 64
+   letters, digits, - and _). Within half a minute the box plays at
+   `http://<its external address>:8000/<word>.mp3` (VLC, a browser), and to nobody at any other
+   address. The external address is on the machine's page in the console.
 
 What the machine says while it starts: `gcloud compute instances get-serial-port-output
 tinbox-box --zone europe-west1-b --project <project-id>`. Making it new (a new disk, nobody's
