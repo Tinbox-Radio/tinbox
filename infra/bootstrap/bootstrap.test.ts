@@ -169,6 +169,9 @@ describe("in a new project", () => {
       [
         `serviceAccount:${DEPLOYER} roles/artifactregistry.admin`,
         `serviceAccount:${DEPLOYER} roles/cloudsql.admin`,
+        `serviceAccount:${DEPLOYER} roles/compute.instanceAdmin.v1`,
+        `serviceAccount:${DEPLOYER} roles/compute.networkAdmin`,
+        `serviceAccount:${DEPLOYER} roles/compute.storageAdmin`,
         `serviceAccount:${DEPLOYER} roles/run.admin`,
         `serviceAccount:${DEPLOYER} roles/secretmanager.admin`,
         `serviceAccount:${DEPLOYER} roles/storage.admin`,
@@ -220,7 +223,7 @@ describe("in a new project", () => {
       expect(all).not.toContain(never);
     }
     // And it starts nothing that runs or costs: that is the deployment's.
-    for (const service of ["run", "sql", "secrets", "artifacts"]) {
+    for (const service of ["run", "sql", "secrets", "artifacts", "compute"]) {
       expect(run.calls.filter((call) => call[0] === service)).toEqual([]);
     }
   });
@@ -230,7 +233,7 @@ describe("in a new project", () => {
     const run = await bootstrap(PROJECT);
     expect(run.exitCode).toBe(0);
     expect(run.err).toContain("Service account does not exist");
-    expect(given(run, "projects", "add-iam-policy-binding")).toHaveLength(7 + 3);
+    expect(given(run, "projects", "add-iam-policy-binding")).toHaveLength(10 + 3);
   });
 
   test("an account that never becomes known stops it, with nothing printed to send back", async () => {

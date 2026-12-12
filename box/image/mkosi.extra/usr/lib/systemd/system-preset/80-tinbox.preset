@@ -35,6 +35,9 @@ enable tinbox-system-install.path
 # such a mask away again. No other screen starts one either, logind.conf.d/50-tinbox.conf.)
 enable tinbox-console.service
 disable getty@.service
+# A machine on Google Cloud, which has no screen anybody types at, takes the web app's code
+# from its metadata. It does not start anywhere else.
+enable tinbox-enrol-google.service
 # The three keys that start a PC again (Ctrl, Alt and Delete) start nothing: a keyboard at
 # a box takes nothing off the air. Without this line a system puts ctrl-alt-del.target
 # back as another name for starting again, over the link that masks it

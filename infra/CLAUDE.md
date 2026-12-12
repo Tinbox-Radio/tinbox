@@ -27,6 +27,8 @@ Read `README.md` here first: what the test environment is, how it is set up and 
   (`envs/box-stick.test.ts`), and its rules are in `box/CLAUDE.md`. So does the one that makes
   a signed new system for boxes (`box-release.yml`, `envs/box-release.test.ts`): it alone may
   name a secret (the signing key, in the environment `box-release`), and only in its step that signs.
+  The test box's (`test-box.yml`, `envs/test-box.test.ts`) acts as the deployer but applies
+  nothing: it lays an image in and gives the box a code, then starts the deployment.
 - `tofu` cannot be installed in the cloud build environment (its hosts are blocked on purpose):
   CI's Infra job is where `tofu fmt -check` and `tofu validate` run. Keep to the formatter's
   alignment (the `=` of consecutive one-line arguments in one column).

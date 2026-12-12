@@ -1,0 +1,190 @@
+name: Test box
+
+# The TEST environment's own box (infra/modules/environment/box.tf): a virtual machine on Compute
+# Engine that runs the box's real system around the clock. Started by a person, here: Actions,
+# "Test box", "Run workflow", for one of two things.
+#
+# - "disk": the box's disk is built of main as any box's is, and handed to Compute Engine as an
+#   image of the family the environment makes its box from; then the deployment to test runs,
+#   which makes the box when there is none. A box that is there already keeps its disk: a new
+#   system reaches it the way it reaches any box.
+# - "code": the code the web app showed for a new box (Settings, Boxes, Add) is given to the
+#   machine as a value of its metadata. The box reads it and enrols, since nobody can type at
+#   its screen (box/image/mkosi.extra/usr/lib/tinbox/enrol-google). A code is good for one use
+#   and the box takes it within seconds.
+
+on:
+  workflow_dispatch:
+    inputs:
+      disk:
+        description: "Build the box's disk of main and give it to Compute Engine (then the deployment makes the box, when there is none)"
+        type: boolean
+        default: false
+      code:
+        description: "Or: the code the web app shows for the box (fifteen letters)"
+        type: string
+        required: false
+        default: ""
+
+# One at a time, and each one finishes.
+concurrency:
+  group: test-box
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  settings:
+    name: Settings (is the test environment set up?)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.read.outputs.ready }}
+      project_id: ${{ steps.read.outputs.project_id }}
+      region: ${{ steps.read.outputs.region }}
+      deployer: ${{ steps.read.outputs.deployer }}
+      identity_provider: ${{ steps.read.outputs.identity_provider }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read infra/envs/test/settings.auto.tfvars.json
+        id: read
+        run: infra/envs/settings.sh infra/envs/test/settings.auto.tfvars.json | tee -a "$GITHUB_OUTPUT"
+
+  disk:
+    name: Disk (the box's disk of main, as an image on Compute Engine)
+    needs: settings
+    if: github.ref == 'refs/heads/main' && needs.settings.outputs.ready == 'true' && inputs.disk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Lets this job ask GitHub for the token Google takes instead of a key.
+      id-token: write
+      # Lets it start the deployment to test once the image is there.
+      actions: write
+    env:
+      PROJECT_ID: ${{ needs.settings.outputs.project_id }}
+      # The module's box_disks bucket and box_family: infra/envs/test-box.test.ts holds them to it.
+      BUCKET: ${{ needs.settings.outputs.project_id }}-tinbox-box-disks
+      FAMILY: tinbox-box
+    steps:
+      # These steps, up to the two programs, are the ones of CI's job "Box", word for word
+      # (infra/envs/test-box.test.ts holds them to it): the disk is built with what CI tries.
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+      - uses: Swatinem/rust-cache@v2
+      - name: mkosi, which builds the disk
+        uses: systemd/mkosi@v27.1
+      - name: What mkosi makes a disk and a stick with, what makes and signs a bundle of a new system, a virtual machine and its firmware, and the keys of Debian's archive
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            systemd-repart mtools dosfstools e2fsprogs fdisk zstd rauc squashfs-tools openssl \
+            qemu-system-x86 ovmf debian-archive-keyring
+      # Without this the virtual machine still runs, several times slower.
+      - name: The virtual machine may use this machine's processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm-for-all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "this machine has no /dev/kvm"
+      - name: Build the box agent and the engine
+        run: cargo build --release --locked -p tinbox-agent -p tinbox-engine
+      # Built for no one Tinbox: the machine is told where its Tinbox is by its metadata.
+      - name: The disk for a box, packed the way Compute Engine takes one
+        id: disk
+        run: |
+          box/image/build.sh
+          disks=(box/image/out/tinbox-box-*.raw)
+          if [ "${#disks[@]}" != 1 ] || [ ! -f "${disks[0]}" ]; then
+            echo "::error::build.sh left no disk, or more than one, in box/image/out"
+            exit 1
+          fi
+          version=${disks[0]##*/tinbox-box-}
+          version=${version%.raw}
+          case $version in
+          *-changed)
+            echo "::error::The files here are not the commit's own ($version)."
+            exit 1
+            ;;
+          esac
+          # Compute Engine takes a disk named disk.raw, a whole number of gibibytes long, in a
+          # tar of GNU's old kind. The box takes what lies beyond its partitions into use itself.
+          work="$RUNNER_TEMP/image"
+          mkdir -p "$work"
+          sudo mv "${disks[0]}" "$work/disk.raw"
+          sudo chown "$(id -u)" "$work/disk.raw"
+          truncate --size=%1G "$work/disk.raw"
+          tar --format=oldgnu --sparse -C "$work" -czf "$RUNNER_TEMP/disk.tar.gz" disk.raw
+          {
+            echo "version=$version"
+            # Names of images are small letters, digits and dashes; one run's own.
+            echo "image=${FAMILY}-${version//./-}-r${GITHUB_RUN_NUMBER}"
+          } >>"$GITHUB_OUTPUT"
+      - name: Be the deployer on Google Cloud (no key, GitHub's word for this run)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ needs.settings.outputs.identity_provider }}
+          service_account: ${{ needs.settings.outputs.deployer }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: The image the box is made from
+        env:
+          VERSION: ${{ steps.disk.outputs.version }}
+          IMAGE: ${{ steps.disk.outputs.image }}
+        run: |
+          object="gs://${BUCKET}/${IMAGE}.tar.gz"
+          gcloud storage cp "$RUNNER_TEMP/disk.tar.gz" "$object" --project "$PROJECT_ID"
+          gcloud compute images create "$IMAGE" --project "$PROJECT_ID" \
+            --source-uri "$object" --family "$FAMILY" \
+            --guest-os-features UEFI_COMPATIBLE \
+            --description "Tinbox box, system ${VERSION}"
+          echo "### Test box: image ${IMAGE} (system ${VERSION})" >>"$GITHUB_STEP_SUMMARY"
+      - name: The deployment to test, which makes the box when there is none
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-test.yml/dispatches" -f ref=main
+
+  code:
+    name: Code (the web app's code, given to the box)
+    needs: settings
+    if: github.ref == 'refs/heads/main' && needs.settings.outputs.ready == 'true' && inputs.code != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT_ID: ${{ needs.settings.outputs.project_id }}
+      # The module's box and its zone.
+      MACHINE: tinbox-box
+      ZONE: ${{ needs.settings.outputs.region }}-b
+    steps:
+      # What was typed reaches the script as a variable, never as a part of its text, and is
+      # kept out of the log.
+      - name: The code, as the web app shows it
+        env:
+          CODE: ${{ inputs.code }}
+        run: |
+          echo "::add-mask::$CODE"
+          if ! [[ "$CODE" =~ ^[A-Za-z\ -]{15,40}$ ]]; then
+            echo "::error::A code is fifteen letters, in groups or not."
+            exit 1
+          fi
+      - name: Be the deployer on Google Cloud (no key, GitHub's word for this run)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ needs.settings.outputs.identity_provider }}
+          service_account: ${{ needs.settings.outputs.deployer }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Given to the box
+        env:
+          CODE: ${{ inputs.code }}
+        run: |
+          echo "::add-mask::$CODE"
+          gcloud compute instances add-metadata "$MACHINE" --project "$PROJECT_ID" --zone "$ZONE" \
+            --metadata "tinbox-enrolment-code=${CODE}"
+          echo "The box has the code. It enrols within half a minute: the web app's Settings, Boxes says so." >>"$GITHUB_STEP_SUMMARY"

@@ -39,4 +39,6 @@ module "environment" {
   database_tier = "db-f1-micro"
   # The largest part of what this environment costs. false: nothing is watched, read or listened to.
   loops_running = true
+  # A box of the environment's own, a virtual machine around the clock (about 17 dollars a month).
+  test_box = true
 }

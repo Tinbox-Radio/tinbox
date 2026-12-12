@@ -27,3 +27,11 @@ output "database" {
   description = "The database's name for Cloud SQL's connector."
   value       = google_sql_database_instance.main.connection_name
 }
+
+output "box" {
+  description = "The environment's own box, once it is made: its machine and zone; null until then."
+  value = try({
+    machine = google_compute_instance.box[0].name
+    zone    = google_compute_instance.box[0].zone
+  }, null)
+}

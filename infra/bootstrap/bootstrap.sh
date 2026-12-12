@@ -37,6 +37,7 @@ STATE_BUCKET="${PROJECT_ID}-tofu-state"
 APIS=(
   artifactregistry.googleapis.com
   cloudresourcemanager.googleapis.com
+  compute.googleapis.com
   iam.googleapis.com
   iamcredentials.googleapis.com
   run.googleapis.com
@@ -51,6 +52,12 @@ APIS=(
 DEPLOYER_ROLES=(
   roles/artifactregistry.admin
   roles/cloudsql.admin
+  # The environment's own box (modules/environment/box.tf): its machine and the metadata it
+  # is given, its network, and the image its disk is made from. Not the network's rules
+  # (securityAdmin): nothing is let in.
+  roles/compute.instanceAdmin.v1
+  roles/compute.networkAdmin
+  roles/compute.storageAdmin
   roles/run.admin
   roles/secretmanager.admin
   roles/storage.admin

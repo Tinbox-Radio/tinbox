@@ -1,0 +1,25 @@
+# A box that is a virtual machine on Google Cloud takes the code the web app shows from its
+# metadata, since nobody can type at its screen (usr/lib/tinbox/enrol-google). The test
+# environment's own box is such a machine (infra/modules/environment/box.tf).
+#
+# On any other machine, a box at a station above all, it does not start.
+
+[Unit]
+Description=Tinbox: a machine on Google Cloud becomes a station's box with the code it is given
+ConditionVirtualization=google
+# A box already has nothing to take.
+ConditionPathExists=!/var/lib/tinbox/agent/identity.json
+RequiresMountsFor=/var/lib/tinbox
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# As root, like a person at the box's screen: tinbox-enrol hands the code to the agent and
+# starts the agent.
+ExecStart=/usr/lib/tinbox/enrol-google
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=multi-user.target

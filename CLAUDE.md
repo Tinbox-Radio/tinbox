@@ -66,6 +66,7 @@ Dockerfile        The cloud's one image: the API with the web app, the loops, a 
 | What a release does to the db | `DATABASE_OWNER_URL=... DATABASE_URL=... bun packages/db/scripts/release.ts`                               |
 | The cloud's image             | `docker build -t tinbox .`, then `scripts/try-image.sh tinbox` (needs `bun run db:up`)                     |
 | The cloud environment's tests | `bun test infra` (the bootstrap against a stand-in for gcloud, every workflow's rules)                     |
+| The test environment's box    | On GitHub: Actions, "Test box", Run workflow ("disk", then the web app's "code") (see `infra/`)            |
 | Deploy to test                | Nobody does by hand: `.github/workflows/deploy-test.yml`, after each merge (see `infra/`)                  |
 
 Re-run only the failing tests while fixing; run the whole suite before pushing.

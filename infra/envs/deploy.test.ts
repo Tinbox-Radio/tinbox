@@ -11,7 +11,7 @@ import { record, startedBy, steps, text, workflow, WORKFLOWS } from "./workflows
 describe("every workflow", () => {
   test("parses, and has jobs with steps", async () => {
     const names = (await readdir(WORKFLOWS)).filter((name) => name.endsWith(".yml")).toSorted();
-    expect(names).toEqual(["box-release.yml", "box-stick.yml", "ci.yml", "cla.yml", "deploy-test.yml"]);
+    expect(names).toEqual(["box-release.yml", "box-stick.yml", "ci.yml", "cla.yml", "deploy-test.yml", "test-box.yml"]);
     const all = await Promise.all(names.map((name) => workflow(name)));
     for (const { parsed } of all) {
       const jobs = Object.values(record(parsed["jobs"], "jobs"));
