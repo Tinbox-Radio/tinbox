@@ -57,6 +57,8 @@ const NETWORK_FIXED: &str = "tinbox-network-fixed.service";
 /// A machine on Google Cloud takes the web app's code from its metadata (held to its rules
 /// in `enrol_google.rs`).
 const ENROL_GOOGLE: &str = "tinbox-enrol-google.service";
+/// And it is listened to from afar (held to its rules in `listen.rs`).
+const LISTEN: &str = "tinbox-listen.service";
 /// Root's watch for the agent's request for a new system, and what it starts
 /// (`system_install.rs` holds them to their rules).
 const INSTALL: [&str; 2] = [
@@ -437,7 +439,7 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         .filter_map(|line| line.strip_prefix("enable "))
         .collect();
     let (players, systems): (Vec<&str>, Vec<&str>) = enabled.iter().partition(|unit| {
-        ![WATCHDOG_DRIVER, SCREEN, NETWORK_FIXED, ENROL_GOOGLE].contains(unit)
+        ![WATCHDOG_DRIVER, SCREEN, NETWORK_FIXED, ENROL_GOOGLE, LISTEN].contains(unit)
             && !NEW_SYSTEM.contains(unit)
             && !INSTALL.contains(unit)
             && unit.starts_with("tinbox-")
@@ -461,7 +463,8 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
             NEW_SYSTEM[1],
             INSTALL[0],
             SCREEN,
-            ENROL_GOOGLE
+            ENROL_GOOGLE,
+            LISTEN
         ]
     );
 }
@@ -945,6 +948,8 @@ fn systemd_reads_the_units_without_a_word() {
         INSTALL[0],
         INSTALL[1],
         NETWORK_FIXED,
+        ENROL_GOOGLE,
+        LISTEN,
     ];
     let output = systemd_analyze(root.path(), &verify);
     assert!(output.status.success(), "{}", said(&output));

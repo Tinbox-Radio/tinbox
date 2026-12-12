@@ -1,0 +1,56 @@
+#!/bin/bash
+# Listening in to a box from afar: what the box plays, as an MP3 stream over HTTP, for the
+# person who looks after it. Not a station's stream to the public: it answers only at a
+# secret word (http://<the box's address>:8000/<word>.mp3), and to a few listeners at once.
+#
+# Today only a box that is a virtual machine on Google Cloud does this (tinbox-listen.service):
+# the test environment's own box, which has no sound card to put a headphone on. Its word is
+# a value of the machine's metadata (tinbox-listen-word), set by its owner, and nothing is
+# served until there is one. Each listener is handed to listen-one, which records what the
+# sound server's sink plays and encodes it.
+#
+# TINBOX_METADATA stands for Google's metadata server, TINBOX_LISTEN_EVERY the seconds between
+# two looks for a word and TINBOX_LISTEN_LOOKS how many looks before it gives up (none: it
+# never does): for its tests (box/crates/agent/tests/listen.rs).
+set -u
+
+metadata=${TINBOX_METADATA:-http://169.254.169.254/computeMetadata/v1/instance/attributes}
+every=${TINBOX_LISTEN_EVERY:-30}
+looks=${TINBOX_LISTEN_LOOKS:-0}
+run=${RUNTIME_DIRECTORY:-/run/tinbox-listen}
+port=8000
+
+say() { printf 'tinbox-listen: %s\n' "$*"; }
+
+value() {
+  curl --fail --silent --max-time 10 --header 'Metadata-Flavor: Google' "$metadata/$1" 2>/dev/null
+}
+
+looked=0
+said_waiting=no
+while :; do
+  word=$(value tinbox-listen-word || true)
+  # A word long enough not to be guessed, and that stands in a web address as it is.
+  if [[ "$word" =~ ^[A-Za-z0-9_-]{16,64}$ ]]; then
+    break
+  fi
+  if [ -n "$word" ]; then
+    say "the word given is not one (16 to 64 letters, digits, - and _): nothing is served"
+  elif [ "$said_waiting" = no ]; then
+    say "nothing is served until the machine is given a word (the metadata value tinbox-listen-word)"
+    said_waiting=yes
+  fi
+  looked=$((looked + 1))
+  if [ "$looks" -gt 0 ] && [ "$looked" -ge "$looks" ]; then
+    exit 1
+  fi
+  sleep "$every"
+done
+
+# Kept where only this service reads it, never on a command line.
+umask 077
+printf '%s\n' "$word" >"$run/word"
+say "what the box plays is served on port $port, at its word"
+# Each connection gets its own listen-one; four at most, and one that sends nothing for a
+# minute is closed.
+exec socat -T 60 "TCP-LISTEN:${port},fork,reuseaddr,max-children=4" EXEC:/usr/lib/tinbox/listen-one

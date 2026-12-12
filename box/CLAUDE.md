@@ -434,6 +434,11 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     `tinbox-enrol-google.service` with `ConditionVirtualization=google`, so never on a
     station's box), value `tinbox-enrolment-code`, and its Tinbox from `tinbox-cloud` when
     the disk names none. Each code is tried once. `crates/agent/tests/enrol_google.rs`.
+    It can also be listened to from afar (`usr/lib/tinbox/listen`, `tinbox-listen.service`,
+    Google only): once the metadata value `tinbox-listen-word` is given, socat serves port
+    8000 and `listen-one` answers `GET /<word>.mp3` with what the sink plays (`pw-cat
+    --record` of the sink, as the start-up test records it, through lame at 128 kbit/s), and
+    anything else with 404; four listeners at most. `crates/agent/tests/listen.rs`.
   - `crates/agent/tests/screen.rs` runs the script against stand-ins on `PATH` for
     everything it calls, with `TINBOX_CONSOLE_ROOT` in front of the files it reads, and
     holds the unit and those settings to it.

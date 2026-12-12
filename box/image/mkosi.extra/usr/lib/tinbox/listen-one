@@ -1,0 +1,27 @@
+#!/bin/bash
+# One listener of usr/lib/tinbox/listen: its request on standard input, the answer on standard
+# output (socat hands over the connection). Only GET /<word>.mp3 is answered with sound;
+# anything else is told there is nothing, the same way whatever it asked.
+#
+# The sound is what the sound server's sink plays (the card, or tinbox-nowhere on a box
+# without one), recorded as the start-up test records it, and made MP3 by lame at 128 kbit/s.
+set -u
+
+run=${RUNTIME_DIRECTORY:-/run/tinbox-listen}
+word=$(head -n 1 "$run/word" 2>/dev/null) || word=
+nothing() { printf 'HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'; exit 0; }
+
+IFS=' ' read -r -t 10 method path _ || nothing
+# The rest of the request: read and passed over.
+while IFS= read -r -t 10 line; do
+  line=${line%$'\r'}
+  [ -n "$line" ] || break
+done
+if [ -z "$word" ] || [ "$method" != GET ] || [ "$path" != "/${word}.mp3" ]; then
+  nothing
+fi
+
+printf 'HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n'
+pw-cat --record --raw --properties '{ stream.capture.sink = true }' \
+  --format=s16 --rate=48000 --channels=2 - 2>/dev/null |
+  lame --quiet -r -s 48 --bitwidth 16 --signed --little-endian -m j -b 128 - -

@@ -53,10 +53,11 @@ DEPLOYER_ROLES=(
   roles/artifactregistry.admin
   roles/cloudsql.admin
   # The environment's own box (modules/environment/box.tf): its machine and the metadata it
-  # is given, its network, and the image its disk is made from. Not the network's rules
-  # (securityAdmin): nothing is let in.
+  # is given, its network and the one rule that lets a listener in, and the image its disk is
+  # made from.
   roles/compute.instanceAdmin.v1
   roles/compute.networkAdmin
+  roles/compute.securityAdmin
   roles/compute.storageAdmin
   roles/run.admin
   roles/secretmanager.admin

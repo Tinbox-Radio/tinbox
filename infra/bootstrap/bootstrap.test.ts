@@ -171,6 +171,7 @@ describe("in a new project", () => {
         `serviceAccount:${DEPLOYER} roles/cloudsql.admin`,
         `serviceAccount:${DEPLOYER} roles/compute.instanceAdmin.v1`,
         `serviceAccount:${DEPLOYER} roles/compute.networkAdmin`,
+        `serviceAccount:${DEPLOYER} roles/compute.securityAdmin`,
         `serviceAccount:${DEPLOYER} roles/compute.storageAdmin`,
         `serviceAccount:${DEPLOYER} roles/run.admin`,
         `serviceAccount:${DEPLOYER} roles/secretmanager.admin`,
@@ -233,7 +234,7 @@ describe("in a new project", () => {
     const run = await bootstrap(PROJECT);
     expect(run.exitCode).toBe(0);
     expect(run.err).toContain("Service account does not exist");
-    expect(given(run, "projects", "add-iam-policy-binding")).toHaveLength(10 + 3);
+    expect(given(run, "projects", "add-iam-policy-binding")).toHaveLength(11 + 3);
   });
 
   test("an account that never becomes known stops it, with nothing printed to send back", async () => {

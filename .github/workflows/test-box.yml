@@ -12,6 +12,9 @@ name: Test box
 #   machine as a value of its metadata. The box reads it and enrols, since nobody can type at
 #   its screen (box/image/mkosi.extra/usr/lib/tinbox/enrol-google). A code is good for one use
 #   and the box takes it within seconds.
+# - "word": the secret word at which the box can be listened to (port 8000, as MP3), given to
+#   the machine the same way (box/image/mkosi.extra/usr/lib/tinbox/listen). The box takes a first word
+#   within half a minute; another one at its next start.
 
 on:
   workflow_dispatch:
@@ -26,6 +29,11 @@ on:
         default: false
       code:
         description: "Or: the code the web app shows for the box (fifteen letters)"
+        type: string
+        required: false
+        default: ""
+      word:
+        description: "Or: the secret word to listen at (16 to 64 letters, digits, - and _): http://<the box's address>:8000/<word>.mp3"
         type: string
         required: false
         default: ""
@@ -200,3 +208,41 @@ jobs:
           gcloud compute instances add-metadata "$MACHINE" --project "$PROJECT_ID" --zone "$ZONE" \
             --metadata "tinbox-enrolment-code=${CODE}"
           echo "The box has the code. It enrols within half a minute: the web app's Settings, Boxes says so." >>"$GITHUB_STEP_SUMMARY"
+
+  word:
+    name: Word (where the box can be listened to)
+    needs: settings
+    if: github.ref == 'refs/heads/main' && needs.settings.outputs.ready == 'true' && inputs.word != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT_ID: ${{ needs.settings.outputs.project_id }}
+      MACHINE: tinbox-box
+      ZONE: ${{ needs.settings.outputs.region }}-b
+    steps:
+      - name: The word, as the box takes it
+        env:
+          WORD: ${{ inputs.word }}
+        run: |
+          echo "::add-mask::$WORD"
+          if ! [[ "$WORD" =~ ^[A-Za-z0-9_-]{16,64}$ ]]; then
+            echo "::error::A word is 16 to 64 letters, digits, - and _."
+            exit 1
+          fi
+      - name: Be the deployer on Google Cloud (no key, GitHub's word for this run)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ needs.settings.outputs.identity_provider }}
+          service_account: ${{ needs.settings.outputs.deployer }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Given to the box
+        env:
+          WORD: ${{ inputs.word }}
+        run: |
+          echo "::add-mask::$WORD"
+          gcloud compute instances add-metadata "$MACHINE" --project "$PROJECT_ID" --zone "$ZONE" \
+            --metadata "tinbox-listen-word=${WORD}"
+          echo "The box has its word: within half a minute (a first word) or from its next start (another one), it can be listened to at http://<its address>:8000/<the word>.mp3." >>"$GITHUB_STEP_SUMMARY"
