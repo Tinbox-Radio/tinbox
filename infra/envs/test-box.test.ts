@@ -87,6 +87,14 @@ describe("the test box's workflow", () => {
     expect(box).toContain('metadata["tinbox-enrolment-code"]');
   });
 
+  test("deletes the box only when asked, and only the box", async () => {
+    const { parsed } = await workflow(BOX);
+    const deleting = steps(job(parsed, "disk")).filter((step) => text(step["run"]).includes("instances delete"));
+    expect(deleting).toHaveLength(1);
+    expect(deleting[0]?.["if"]).toBe("inputs.remake");
+    expect(text(deleting[0]?.["run"])).toContain("gcloud compute instances delete tinbox-box ");
+  });
+
   test("starts the deployment once the image is there, and applies nothing itself", async () => {
     const { text: source, parsed } = await workflow(BOX);
     expect(source).not.toMatch(/tofu (apply|destroy)/);

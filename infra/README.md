@@ -110,7 +110,7 @@ card and plays into the sink that plays to nobody; nothing on the internet can r
 
 What the machine says while it starts: `gcloud compute instances get-serial-port-output
 tinbox-box --zone europe-west1-b --project <project-id>`. Making it new (a new disk, nobody's
-box again): delete the machine in the console and run the deployment.
+box again): run "Test box" with "disk" and "remake" ticked.
 
 ## Taking it away
 

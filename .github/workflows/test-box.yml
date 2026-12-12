@@ -20,6 +20,10 @@ on:
         description: "Build the box's disk of main and give it to Compute Engine (then the deployment makes the box, when there is none)"
         type: boolean
         default: false
+      remake:
+        description: "With disk: delete the box first, so it is made new of this disk (it is nobody's box again)"
+        type: boolean
+        default: false
       code:
         description: "Or: the code the web app shows for the box (fifteen letters)"
         type: string
@@ -143,6 +147,14 @@ jobs:
             --guest-os-features UEFI_COMPATIBLE \
             --description "Tinbox box, system ${VERSION}"
           echo "### Test box: image ${IMAGE} (system ${VERSION})" >>"$GITHUB_STEP_SUMMARY"
+      # Only when asked: the machine and its disk go, and with them who the box was.
+      - name: The box deleted, to be made new of this disk
+        if: inputs.remake
+        run: |
+          zone="$(gcloud compute instances list --project "$PROJECT_ID" --filter "name=tinbox-box" --format 'value(zone.basename())')"
+          if [ -n "$zone" ]; then
+            gcloud compute instances delete tinbox-box --project "$PROJECT_ID" --zone "$zone" --quiet
+          fi
       - name: The deployment to test, which makes the box when there is none
         env:
           GH_TOKEN: ${{ github.token }}
