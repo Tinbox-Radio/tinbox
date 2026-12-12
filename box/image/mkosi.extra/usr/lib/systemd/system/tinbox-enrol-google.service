@@ -18,6 +18,10 @@ Type=simple
 # As root, like a person at the box's screen: tinbox-enrol hands the code to the agent and
 # starts the agent.
 ExecStart=/usr/lib/tinbox/enrol-google
+# Also on the console, which on Google Cloud is the serial port its owner can read
+# (gcloud compute instances get-serial-port-output): nobody logs in to read the journal.
+StandardOutput=journal+console
+StandardError=journal+console
 Restart=on-failure
 RestartSec=30s
 

@@ -20,7 +20,7 @@
 set -u
 
 root=${TINBOX_ENROL_ROOT:-}
-metadata=${TINBOX_METADATA:-http://169.254.169.254/computer/metadata/v1/instance/attributes}
+metadata=${TINBOX_METADATA:-http://169.254.169.254/computeMetadata/v1/instance/attributes}
 every=${TINBOX_ENROL_EVERY:-15}
 looks=${TINBOX_ENROL_LOOKS:-0}
 data=/var/lib/tinbox/agent

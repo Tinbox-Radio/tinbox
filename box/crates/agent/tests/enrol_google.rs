@@ -256,6 +256,8 @@ fn its_unit_starts_on_google_cloud_alone_and_only_on_a_machine_that_is_not_a_box
     // Root, like a person at the screen: tinbox-enrol is root's.
     assert!(!service.contains_key("User"));
     assert_eq!(one(&service, "Restart"), "on-failure");
+    // What it says is read on the serial port: nobody logs in to a box.
+    assert_eq!(one(&service, "StandardOutput"), "journal+console");
 
     let preset = read(&in_tree(PRESET));
     assert!(lines(&preset).contains(&"enable tinbox-enrol-google.service"));
@@ -264,7 +266,8 @@ fn its_unit_starts_on_google_cloud_alone_and_only_on_a_machine_that_is_not_a_box
 #[test]
 fn it_asks_googles_metadata_server_by_its_address_and_not_by_a_name() {
     // A name would need the network's name server first; the address is the same on
-    // every machine of Google's.
+    // every machine of Google's. The path is Google's (computeMetadata), as its documents
+    // spell it: a box built with another found no code at all.
     let script = read(&in_tree(SCRIPT));
-    assert!(script.contains("http://169.254.169.254/computer/metadata/v1/instance/attributes"));
+    assert!(script.contains("http://169.254.169.254/computeMetadata/v1/instance/attributes"));
 }
