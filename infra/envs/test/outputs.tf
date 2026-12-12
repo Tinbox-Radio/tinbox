@@ -17,3 +17,8 @@ output "operator_job" {
   description = "The job an operator's script is run with."
   value       = module.environment.operator_job
 }
+
+output "box" {
+  description = "The test environment's own box (machine and zone), once its disk is there."
+  value       = module.environment.box
+}

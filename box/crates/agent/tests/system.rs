@@ -54,6 +54,9 @@ const NEW_SYSTEM: [&str; 2] = ["tinbox-system-trial.service", "tinbox-system-bac
 /// Lays a fixed address typed at the box where the network service reads it (held to the
 /// screen in `screen.rs`).
 const NETWORK_FIXED: &str = "tinbox-network-fixed.service";
+/// A machine on Google Cloud takes the web app's code from its metadata (held to its rules
+/// in `enrol_google.rs`).
+const ENROL_GOOGLE: &str = "tinbox-enrol-google.service";
 /// Root's watch for the agent's request for a new system, and what it starts
 /// (`system_install.rs` holds them to their rules).
 const INSTALL: [&str; 2] = [
@@ -434,7 +437,7 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         .filter_map(|line| line.strip_prefix("enable "))
         .collect();
     let (players, systems): (Vec<&str>, Vec<&str>) = enabled.iter().partition(|unit| {
-        ![WATCHDOG_DRIVER, SCREEN, NETWORK_FIXED].contains(unit)
+        ![WATCHDOG_DRIVER, SCREEN, NETWORK_FIXED, ENROL_GOOGLE].contains(unit)
             && !NEW_SYSTEM.contains(unit)
             && !INSTALL.contains(unit)
             && unit.starts_with("tinbox-")
@@ -443,8 +446,9 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
     // And with it what a box left alone needs from the system: a network, names, the
     // right time (with a fixed address typed at the box, `screen.rs`), the machine's own watchdog (`alone.rs` holds those to their rules), the
     // two that judge a new system (`new_system.rs`), root's watch for a new system the
-    // agent asks for (`system_install.rs`), and a screen that says how the box stands
-    // (`screen.rs`).
+    // agent asks for (`system_install.rs`), a screen that says how the box stands
+    // (`screen.rs`), and, on Google Cloud alone, the code taken from the machine's metadata
+    // (`enrol_google.rs`).
     assert_eq!(
         systems,
         [
@@ -456,7 +460,8 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
             NEW_SYSTEM[0],
             NEW_SYSTEM[1],
             INSTALL[0],
-            SCREEN
+            SCREEN,
+            ENROL_GOOGLE
         ]
     );
 }

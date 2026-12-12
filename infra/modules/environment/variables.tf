@@ -96,3 +96,15 @@ variable "keys_version" {
     error_message = "A whole number, 1 or more."
   }
 }
+
+variable "test_box" {
+  description = "Whether the environment has a box of its own: a virtual machine that runs the box's system around the clock (box.tf). It is made once its disk is there."
+  type        = bool
+  default     = false
+}
+
+variable "test_box_machine" {
+  description = "The machine of that box."
+  type        = string
+  default     = "e2-small"
+}

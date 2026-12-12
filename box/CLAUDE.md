@@ -428,6 +428,12 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
     the box's. What must be read
     there all the same is said through the kernel's log as urgent (`<2>` to `/dev/kmsg`):
     why a start cannot go on (`start-again`), and everything the trial waits for.
+  - A box that is a virtual machine on Google Cloud (the test environment's own,
+    `infra/modules/environment/box.tf`) has no screen anybody types at: it takes the code
+    from the machine's metadata (`usr/lib/tinbox/enrol-google`, run by
+    `tinbox-enrol-google.service` with `ConditionVirtualization=google`, so never on a
+    station's box), value `tinbox-enrolment-code`, and its Tinbox from `tinbox-cloud` when
+    the disk names none. Each code is tried once. `crates/agent/tests/enrol_google.rs`.
   - `crates/agent/tests/screen.rs` runs the script against stand-ins on `PATH` for
     everything it calls, with `TINBOX_CONSOLE_ROOT` in front of the files it reads, and
     holds the unit and those settings to it.

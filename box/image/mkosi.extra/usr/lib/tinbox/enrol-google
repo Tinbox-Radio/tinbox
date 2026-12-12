@@ -1,0 +1,68 @@
+#!/bin/bash
+# A box that is a virtual machine on Google Cloud (Compute Engine) has no screen anybody can
+# type at, so the code the web app shows is given to it the way Google gives a machine
+# anything: as a value of the machine's metadata, set by its owner
+# (`gcloud compute instances add-metadata <machine> --metadata tinbox-enrolment-code=<code>`,
+# or the workflow infra/ names for the test environment's box).
+#
+# Until the machine is a station's box, this looks for that value every few seconds and hands
+# a code it has not tried yet to tinbox-enrol, the same way a person at a screen would. Where
+# the station's Tinbox is comes from the disk (box/image/build.sh --cloud), else from the
+# metadata value tinbox-cloud. A code that is not taken is not tried again: a new one is.
+#
+# Only Google's own machines start it (tinbox-enrol-google.service): a box at a station
+# never asks for an address that is not on its network.
+#
+# TINBOX_ENROL_ROOT stands in front of the files it reads, TINBOX_METADATA for Google's
+# metadata server, TINBOX_ENROL_EVERY is the seconds between two looks and TINBOX_ENROL_LOOKS
+# how many looks before it gives up (none: it never does): all four are for its tests
+# (box/crates/agent/tests/enrol_google.rs).
+set -u
+
+root=${TINBOX_ENROL_ROOT:-}
+metadata=${TINBOX_METADATA:-http://169.254.169.254/computer/metadata/v1/instance/attributes}
+every=${TINBOX_ENROL_EVERY:-15}
+looks=${TINBOX_ENROL_LOOKS:-0}
+data=/var/lib/tinbox/agent
+
+say() { printf 'tinbox-enrol-google: %s\n' "$*"; }
+
+# A value of this machine's metadata, or nothing when the machine has none of that name.
+value() {
+  curl --fail --silent --max-time 10 --header 'Metadata-Flavor: Google' "$metadata/$1" 2>/dev/null
+}
+
+built_for() { head -n 1 "$root/usr/lib/tinbox/cloud" 2>/dev/null || true; }
+
+is_a_box() { [ -e "$root$data/identity.json" ]; }
+
+tried=
+looked=0
+said_waiting=no
+while ! is_a_box; do
+  code=$(value tinbox-enrolment-code || true)
+  if [ -n "$code" ] && [ "$code" != "$tried" ]; then
+    url=$(built_for)
+    [ -n "$url" ] || url=$(value tinbox-cloud || true)
+    if [ -z "$url" ]; then
+      say "a code is given, but not where the station's Tinbox is (the metadata value tinbox-cloud)"
+    else
+      tried=$code
+      say "a code is given: enrolling at $url"
+      # The code goes on standard input, as tinbox-enrol takes it from a person.
+      if printf '%s\n' "$code" | tinbox-enrol "$url"; then
+        say "this machine is a station's box now"
+        exit 0
+      fi
+      say "the code was not taken. Give the machine a new one."
+    fi
+  elif [ "$said_waiting" = no ]; then
+    said_waiting=yes
+    say "this machine is not a station's box yet: waiting for the metadata value tinbox-enrolment-code"
+  fi
+  looked=$((looked + 1))
+  if [ "$looks" -gt 0 ] && [ "$looked" -ge "$looks" ]; then
+    exit 1
+  fi
+  sleep "$every"
+done

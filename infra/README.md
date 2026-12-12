@@ -24,8 +24,9 @@ Everything lives in one Google Cloud project of its own, apart from every other 
 | Audio                             | A bucket, seen by the containers as the folder `/media`         | 0.02 per GB                                |
 | The image                         | Artifact Registry, the newest ten kept                          | cents                                      |
 | Four secrets                      | Secret Manager                                                  | nothing (six are free)                     |
+| A box of its own                  | Compute Engine `tinbox-box`, `e2-small`, 20 GB, an address      | about 17                                   |
 
-About 40 dollars a month as it stands, about 10 with the loops switched off
+About 57 dollars a month as it stands, about 10 with the loops switched off
 (`loops_running = false` in `envs/test/main.tf`: then nothing is watched, read or listened to).
 
 It answers at `https://tinbox-<project number>.europe-west1.run.app`. Anybody on the internet
@@ -91,6 +92,25 @@ argument: none is in the state, in a plan, in the repository or in GitHub. See
   Only when a key has leaked.
 - If a deployment broke while the database was first made and the release then cannot log in:
   raise `database_passwords_version` by one and deploy again.
+
+## The test box
+
+A box that plays around the clock, so the player, its updates and the cloud's watch on it are
+tried on something that never sleeps (`modules/environment/box.tf`, `test_box = true` in
+`envs/test/main.tf`). It is a virtual machine that runs the box's real system (`box/image`): the
+same disk, GRUB, watchdog of systemd, sound server and agent as a station's box. It has no sound
+card and plays into the sink that plays to nobody; nothing on the internet can reach it.
+
+1. Actions, "Test box", Run workflow with "disk" ticked: the box's disk is built of main and
+   given to Compute Engine as an image, then the deployment makes the machine. Once there, the
+   machine keeps its disk; a newer image changes nothing on it.
+2. In the web app, Settings, Boxes, Add a box to the station; the code it shows goes into
+   "Test box", Run workflow, "code". The box reads it from its metadata and enrols within half
+   a minute (`box/image/mkosi.extra/usr/lib/tinbox/enrol-google`).
+
+What the machine says while it starts: `gcloud compute instances get-serial-port-output
+tinbox-box --zone europe-west1-b --project <project-id>`. Making it new (a new disk, nobody's
+box again): delete the machine in the console and run the deployment.
 
 ## Taking it away
 
