@@ -29,7 +29,9 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - What every screen is made of: `Frame` (sidebar + `TopBar` + `Page`; under 760 px the sidebar
   lies on top, folded to its `head`: a "Menu" button opens the rest, and a link that is followed
   or another address in `at` folds it again), `Trail` (where the screen is; its last step is the page's one `h1`), `Brand`,
-  `Nav` with `NavGroup`s, `Switcher` as the trigger of a `Menu` (`MenuItem`, `MenuChoice` for
+  `Nav` with `NavGroup`s (the group's word is a heading in small capitals, not an item, and
+  names a `role="group"` for screen readers; a `NavItem` takes an `icon` drawn before its words,
+  muted, and in the link colour on the screen that is open), `Switcher` as the trigger of a `Menu` (`MenuItem`, `MenuChoice` for
   one of several, `MenuLabel`, `MenuSeparator`), `Initials` (square for a station, round for a
   person), `FormField` (label, hint or error, tied together for screen readers), `SelectField`
   (the same around the browser's own select, for one of a list too long or too open for a

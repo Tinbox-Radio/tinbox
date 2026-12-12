@@ -505,14 +505,22 @@
   color: var(--tb-text-secondary);
   text-decoration: none;
 }
+.tb-nav-item > .tb-icon {
+  color: var(--tb-text-muted);
+}
 .tb-nav-item:hover {
   background: var(--tb-hover);
+  color: var(--tb-text);
   text-decoration: none;
 }
+/* The screen that is open: on the hover ground, in full text, its drawing in the colour of what is chosen. */
 .tb-nav-item[aria-current="page"] {
   background: var(--tb-hover);
   color: var(--tb-text);
   font-weight: 600;
+}
+.tb-nav-item[aria-current="page"] > .tb-icon {
+  color: var(--tb-link);
 }
 
 /* ---------- Alert ---------- */
@@ -550,14 +558,17 @@
   gap: 2px;
 }
 .tb-nav-group + .tb-nav-group {
-  margin-top: var(--tb-space-3);
+  margin-top: var(--tb-space-4);
 }
+/* The word over a group is a heading, not an item: capitals that stand back. */
 .tb-nav-label {
   padding: 0 10px var(--tb-space-1);
   color: var(--tb-text-muted);
   font-size: var(--tb-type-label-size);
   line-height: var(--tb-type-label-line);
-  font-weight: var(--tb-type-label-weight);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 /* ---------- Icon ---------- */

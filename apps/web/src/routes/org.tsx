@@ -126,7 +126,7 @@ function OrgFrame() {
           <StationSwitcher home={home} station={station} />
           <Nav aria-label="Main">
             {station === null ? (
-              <NavItem asChild>
+              <NavItem asChild icon="stations">
                 <Link
                   to="/o/$org"
                   params={{ org: org.slug }}
@@ -140,7 +140,7 @@ function OrgFrame() {
               pagesFor(station.permissions).map(({ group, pages }) => (
                 <NavGroup key={group} label={group}>
                   {pages.map((page) => (
-                    <NavItem key={page.id} asChild>
+                    <NavItem key={page.id} asChild icon={page.icon}>
                       <Link
                         to={page.to}
                         params={{ org: org.slug, station: station.slug }}

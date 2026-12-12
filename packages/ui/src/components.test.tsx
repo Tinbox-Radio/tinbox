@@ -261,6 +261,26 @@ describe("components", () => {
     expect(plain.match(/ disabled=""/g)).toHaveLength(24);
   });
 
+  test("NavItem draws its icon before the words, also inside the link it is given", () => {
+    const own = html(
+      <NavItem href="/alerts" icon="alerts">
+        Alerts
+      </NavItem>,
+    );
+    expect(own).toMatch(
+      /^<a class="tb-nav-item" href="\/alerts"><svg class="tb-icon" width="16"[^>]*><path d="[^"]+"><\/path><\/svg>Alerts<\/a>$/,
+    );
+    const child = html(
+      <NavItem asChild icon="devices" current>
+        <a href="/devices">Devices</a>
+      </NavItem>,
+    );
+    expect(child).toMatch(
+      /^<a href="\/devices" class="tb-nav-item" aria-current="page"><svg class="tb-icon"[^>]*>.*<\/svg>Devices<\/a>$/,
+    );
+    expect(html(<NavItem href="/log">Log</NavItem>)).toBe('<a class="tb-nav-item" href="/log">Log</a>');
+  });
+
   test("Frame puts the sidebar beside the top bar and the page, folded behind a button for a narrow screen", () => {
     const out = html(
       <Frame
@@ -292,7 +312,12 @@ describe("components", () => {
       );
     expect(opens).not.toBeNull();
     expect(out).toContain(`</button></div><div id="${opens?.[1]}" class="tb-sidebar-body"><nav class="tb-nav"`);
-    expect(out).toContain('<div class="tb-nav-group"><div class="tb-nav-label">Live</div>');
+    // A group is named by its word, which is a heading of the sidebar and no item of it.
+    const group =
+      /<div role="group" aria-labelledby="([^"]+)" class="tb-nav-group"><div id="([^"]+)" class="tb-nav-label">Live<\/div>/.exec(
+        out,
+      );
+    expect(group?.[1]).toBe(group?.[2] ?? "missing");
     expect(out).toContain('<div class="tb-sidebar-foot">Station admin</div></div></aside><div class="tb-frame-main">');
     expect(out).toContain('<header class="tb-topbar"><nav aria-label="You are here">');
     expect(out).toContain('<main class="tb-page">Now playing</main>');
