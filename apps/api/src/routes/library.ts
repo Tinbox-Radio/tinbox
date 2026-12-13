@@ -28,6 +28,7 @@ import {
 } from "../schemas-library.ts";
 import { audioRecord, giveItemAudio, MAX_ITEM_AUDIO_BYTES } from "../services/item-audio.ts";
 import { followItem } from "../services/item-follow.ts";
+import { firstBytes, rangeOf, soundOf, waveformOf } from "../services/media.ts";
 import {
   asInvalidReference,
   audioCheck,
@@ -46,6 +47,9 @@ import {
 import { saveBody, sentName } from "../upload.ts";
 
 const TOO_LARGE = "The file is larger than an item's audio can be (1 GB).";
+
+/** A browser that listens asks for a file in parts; it gets at most this much at a time. */
+const SOUND_PART_BYTES = 4 * 1024 * 1024;
 
 /** Where uploads that go to the bucket directly lie until they are taken in. */
 const UPLOADS = "uploads";
@@ -174,6 +178,51 @@ export const libraryRoutes = (deps: AppDeps) =>
       const found = await deps.db.withOrg(principal.orgId, (tx) => getItem(tx, principal.orgId, itemId));
       if (!found) throw notFound();
       return c.json(found);
+    })
+
+    .get("/files/:fileId/waveform", async (c) => {
+      const principal = c.get("principal");
+      requireInOrg(principal, "library.view");
+      const fileId = c.req.param("fileId");
+      const found = await deps.db.withOrg(principal.orgId, (tx) => waveformOf(tx, principal.orgId, fileId));
+      if (found === null) throw notFound();
+      // A file is measured again only when the analyser learns something new: rarely.
+      return c.json(found, 200, { "cache-control": "private, max-age=3600" });
+    })
+
+    // A file of the library to listen to in the browser, in parts as an <audio> element asks.
+    .get("/files/:fileId/sound", async (c) => {
+      const principal = c.get("principal");
+      requireInOrg(principal, "library.view");
+      const fileId = c.req.param("fileId");
+      const found = await deps.db.withOrg(principal.orgId, (tx) => soundOf(tx, principal.orgId, fileId));
+      if (found === null) throw notFound();
+      const store = deps.bulletins.store;
+      const size = await store.size(principal.orgId, found.sha256);
+      if (size === null) throw notFound();
+      const headers = {
+        "content-type": found.contentType,
+        "accept-ranges": "bytes",
+        // The file behind an id never changes.
+        "cache-control": "private, max-age=31536000, immutable",
+        etag: `"${found.sha256}"`,
+      };
+      const range = rangeOf(c.req.header("range"), size, SOUND_PART_BYTES);
+      if (range === "unsatisfiable") {
+        return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
+      }
+      const { from, to } = range ?? { from: 0, to: Math.min(size, SOUND_PART_BYTES) - 1 };
+      const length = to - from + 1;
+      const body = firstBytes(await store.read(principal.orgId, found.sha256, from), length);
+      // Without a range the first part is given as a part too: a player then asks for the rest.
+      return new Response(body, {
+        status: range === null && length === size ? 200 : 206,
+        headers: {
+          ...headers,
+          "content-length": String(length),
+          ...(range === null && length === size ? {} : { "content-range": `bytes ${from}-${to}/${size}` }),
+        },
+      });
     })
 
     .patch("/items/:itemId", jsonBody(ItemPatch), async (c) => {

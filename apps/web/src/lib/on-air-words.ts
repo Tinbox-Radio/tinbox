@@ -191,3 +191,28 @@ export function unheardWords(box: OnAir["box"], timeZone: string, now: Date): { 
     ? { title: `${box.name} has not spoken to Tinbox yet`, text: "What it plays shows here once it does." }
     : { title: `${box.name} was last heard ${whenWords(new Date(box.lastSeenAt), timeZone, now)}`, text };
 }
+
+/**
+ * The stretch of its file the clip on air plays, as the waveform shows it: from where it went
+ * on air to where it hands over (the file's end when nothing says), with how far it has got in
+ * the file and where the intro ends. Null when there is no file to show.
+ */
+export function clipStretch(
+  current: Pick<OnAirNow, "audio" | "introMs">,
+  progress: Pick<Progress, "elapsedMs" | "totalMs">,
+  fileMs: number,
+): { fromMs: number; toMs: number; playedMs: number; introMs: number | null } | null {
+  const audio = current.audio;
+  if (audio === null || fileMs <= 0) return null;
+  const fromMs = Math.min(Math.max(0, audio.fromMs), fileMs);
+  const planned = progress.totalMs === null ? null : fromMs + progress.totalMs;
+  const toMs = Math.min(fileMs, audio.untilMs ?? planned ?? fileMs);
+  if (toMs <= fromMs) return null;
+  const introMs = current.introMs === null ? null : fromMs + current.introMs;
+  return {
+    fromMs,
+    toMs,
+    playedMs: Math.min(toMs, fromMs + progress.elapsedMs),
+    introMs: introMs !== null && introMs < toMs ? introMs : null,
+  };
+}

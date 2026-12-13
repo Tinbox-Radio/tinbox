@@ -2273,6 +2273,7 @@ describe("the web app and the API", () => {
       endsAt: at(24 * minute + 40 * second),
       cut: false,
       introMs: 12 * second,
+      audio: { fileId: expect.any(String), fromMs: 300, untilMs: 254_300 },
     });
     if (seen.current === null) throw new Error("nothing is on air");
     expect(kindWords(seen.current)).toBe("Music · Gold");

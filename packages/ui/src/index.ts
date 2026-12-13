@@ -30,3 +30,4 @@ export * from "./components/Tabs.tsx";
 export * from "./components/TextAreaField.tsx";
 export * from "./components/Theme.tsx";
 export * from "./components/Wall.tsx";
+export * from "./components/Waveform.tsx";

@@ -2,6 +2,9 @@ const paths = {
   chevronDown: "M6 9l6 6 6-6",
   chevronLeft: "M15 6l-6 6 6 6",
   chevronRight: "M9 6l6 6-6 6",
+  // A player's.
+  play: "M7 4.5v15l12-7.5z",
+  pause: "M8.5 5v14M15.5 5v14",
   // The screens of a station, as the sidebar shows them.
   onAir:
     "M13 12a1 1 0 1 1-2 0a1 1 0 1 1 2 0M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",

@@ -24,7 +24,8 @@ Rust for everything on the playout box. One Cargo workspace (root `Cargo.toml`),
   the workspace `Cargo.toml` until its patent licence is taken; WMA has no decoder.
 - `crates/analyze`: `tinbox-analyze <file>...` prints one line of JSON per file, the contract's
   `AudioAnalysis`: loudness (EBU R 128), cue in, segue and cue out, and the numbers behind file
-  faults. It measures and never judges; limits live in the cloud (`faultsOf`). All measuring is in
+  faults, and the waveform (`meter.rs` keeps the loudest sample and the mean square of every
+  10 ms, `waveform` in `lib.rs` joins them into the contract's points). It measures and never judges; limits live in the cloud (`faultsOf`). All measuring is in
   `meter.rs`, which takes frames and no files. Change what a number means? Bump `ANALYSIS_VERSION`
   here and in `packages/contract/src/analysis.ts`.
 - `crates/testkit`: a simulated clock and `Scratch` (a folder for one test, removed after it). The

@@ -42,7 +42,11 @@
   the API's clock, never the browser's (`screenNow`: the answer's `now` plus the time since it
   came), asks again every five seconds and every two around a hand-over (`askAgainIn`), and
   calls nothing live while the box is not heard: what it said last shows without a countdown
-  and without what would come next. A row's time is when it went on air or when it is expected,
+  and without what would come next. How far the clip is shows as the sound of its file
+  (`ClipSound` of `src/routes/clip-sound.tsx`: the stretch the box plays, `clipStretch`, what
+  has played in colour, the head in red while the box is heard, the intro flagged); a clip
+  without a file, or before the sound is read, has the plain bar. The wall shows it lower and
+  without the flag, and keeps the bar on a screen under 900 lines. A row's time is when it went on air or when it is expected,
   never where the plan had it.
 - The wall screen (`src/routes/wall.tsx`, `.../wall`, reached by "Wall screen" on the On air
   screen): the same station for a screen that hangs in a studio, for anyone who sees the
@@ -244,6 +248,18 @@
   is asked for (`cuesAsked`: `keep`). The form judges the item as it was when it opened.
   Cue points that lie past the end of the file say so in the Cue points panel
   (`cuesPastFileWords` of `library-words.ts`).
+- An item's sound (`CuePoints` of `src/routes/library-sound.tsx`, `src/lib/sound-words.ts`), in
+  the Cue points panel for anyone who sees the station: the file's `Waveform` with a flag on
+  every cue point (`cueMarks`), a player (the browser's own `<audio>`, out of sight, which asks
+  the API's `sound` in parts; its place is read every frame only while it plays) and a
+  "Listen" per cue point (`listenFrom`: a point where something ends starts `LEAD_IN_MS`
+  before it). A press on the drawing listens from there. Who holds `library.edit` drags a
+  flag, or takes it with Tab and moves it with the arrow keys; a flag stops at its neighbour
+  and inside the file (`moveCue`), the one in hand shows six seconds around it close up
+  (`detailAround`), and nothing is sent until "Save the cue points" (`cuesMoved`,
+  `movedWords`; "Put them back" forgets the moves). A file measured before waveforms has
+  none until the worker measured it again; it can be listened to already. A browser that
+  cannot play the file says so: the box plays it all the same.
 - What a station sounds like (`src/routes/clocks.tsx`, `src/routes/week.tsx`, `src/routes/rules.tsx`):
   `.../clocks?clock=` lists the station's clocks and shows one place by place,
   `.../clocks/week` which clock plays in which hour of the week, the days a week is made of
@@ -840,7 +856,11 @@
   `attributes`. An item says its time on air (`lengthMs`: by its cue points, else its file,
   and never past the end of its file, as a box plays it, `airTimeMs`) and its `audio` with how the file is coded (`format`, read from the stored
   analysis; null for a measurement that does not say). Reading needs `library.view` (a role at
-  any station), changing `library.edit`.
+  any station), changing `library.edit`. `files/:fileId/waveform` is a file's sound for a
+  screen (the analyser's `Waveform`; 404 for a file measured before there were waveforms) and
+  `files/:fileId/sound` the file itself (`services/media.ts`): `Range: bytes=N-` or `N-M`
+  answers 206, never more than `SOUND_PART_BYTES` (4 MiB) a reply, so Cloud Run's 32 MiB
+  limit holds; past the end 416; with its length, so a browser can jump in it.
 - An item's audio is sent in with `PUT items/:itemId/audio?cues=keep|measure` (the raw bytes,
   name in `x-file-name`, 1 GB at most; `services/item-audio.ts`): measured and stored like any
   file of the library (`takeFile`), then the item plays it. A file without audio or with nothing
@@ -1065,7 +1085,8 @@
   anyone who sees the station: `now`, the `box` on air (with `heard`: it spoke to the cloud in
   the last minute), `current` (the clip on air: its title, artists, category, the break or feed
   it is `of`, `startedAt`, `endsAt`, `cut` when a fixed start will end it, `introMs`, and
-  `content`: what it sounds like, the kind of its library item or of its feed), `next` (up to
+  `content`: what it sounds like, the kind of its library item or of its feed; `audio`: the file
+  it plays with `fromMs` and `untilMs`, the stretch of it on air), `next` (up to
   three entries with `expectedAt`, also of the hour after) and `hour` (the hour of the
   station's wall clock: `scheduled`, and its `rows`). A row is an entry of the schedule with how
   it went (`played`, `on_air`, `queued`, `skipped`, `failed`; a `note`: `fallback`, `stale`,
@@ -1231,9 +1252,14 @@
   and a direct way to the public internet, and writes only what it heard: the alert is the
   watch's. `streams-end-to-end.test.ts` runs the real listener and the real analyser against a
   stream server it starts itself: sound, silence, a pulled encoder.
+- `src/analyse-again.ts` (`scripts/analyse-again.ts`) measures the files of every
+  organisation again whose analysis is older than `ANALYSIS_VERSION`, ten at a time, the
+  oldest first, and rests an hour once none is left: only the file's measurement changes,
+  never an item's cue points. A file that cannot be measured is passed over until the loop
+  starts again.
 - `scripts/loops.ts` is what a deployment runs beside the API: the watch
-  (`apps/api/scripts/watch.ts`), the feed reader and the stream listener as three programs in
-  one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,
+  (`apps/api/scripts/watch.ts`), the feed reader, the stream listener and the analyses again
+  as four programs in one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,
   gives them eight seconds and ends what is left; when one ends by itself, however it ends,
   it stops the others and ends with an error, so that whatever runs the container starts all
   of it again and never a set with one loop missing.

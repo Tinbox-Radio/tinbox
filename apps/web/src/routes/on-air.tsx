@@ -11,7 +11,6 @@ import {
   LiveBadge,
   Mono,
   Panel,
-  Progress,
   Row,
   Table,
   type RowState,
@@ -39,6 +38,7 @@ import {
 } from "../lib/on-air-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { ClipSound } from "./clip-sound.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
@@ -210,7 +210,7 @@ function Playing({
       </div>
       {counts && (
         <div className="flex flex-col gap-1">
-          <Progress value={progress.fraction ?? 0} marks={progress.intro === null ? [] : [progress.intro]} />
+          <ClipSound current={current} progress={progress} heard={heard} />
           <div className="flex justify-between gap-3 text-label font-normal text-text-muted">
             <span>
               <span className="sr-only">Played </span>

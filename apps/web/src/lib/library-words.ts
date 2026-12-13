@@ -300,15 +300,29 @@ export function cueWords(ms: number): string {
 }
 
 /** An item's cue points in the order they come in the file, each with what happens there. Null points are left out. */
-export function cueRows(cues: NonNullable<LibraryItem["cues"]>): { label: string; means: string; atMs: number }[] {
-  const all: { label: string; means: string; atMs: number | null }[] = [
-    { label: "Start", means: "Where it goes on air", atMs: cues.inMs },
-    { label: "Intro ends", means: "Where the singing starts: a voice may talk up to here", atMs: cues.introMs },
-    { label: "Outro starts", means: "Where the singing ends", atMs: cues.outroMs },
-    { label: "Next starts", means: "Where the next item starts, over what is left of this one", atMs: cues.segueMs },
-    { label: "End", means: "Where it is off air", atMs: cues.outMs },
+export type CueKey = "inMs" | "introMs" | "outroMs" | "segueMs" | "outMs";
+
+export function cueRows(
+  cues: NonNullable<LibraryItem["cues"]>,
+): { key: CueKey; label: string; means: string; atMs: number }[] {
+  const all: { key: CueKey; label: string; means: string; atMs: number | null }[] = [
+    { key: "inMs", label: "Start", means: "Where it goes on air", atMs: cues.inMs },
+    {
+      key: "introMs",
+      label: "Intro ends",
+      means: "Where the singing starts: a voice may talk up to here",
+      atMs: cues.introMs,
+    },
+    { key: "outroMs", label: "Outro starts", means: "Where the singing ends", atMs: cues.outroMs },
+    {
+      key: "segueMs",
+      label: "Next starts",
+      means: "Where the next item starts, over what is left of this one",
+      atMs: cues.segueMs,
+    },
+    { key: "outMs", label: "End", means: "Where it is off air", atMs: cues.outMs },
   ];
-  return all.flatMap(({ label, means, atMs }) => (atMs === null ? [] : [{ label, means, atMs }]));
+  return all.flatMap(({ key, label, means, atMs }) => (atMs === null ? [] : [{ key, label, means, atMs }]));
 }
 
 const CUE_SOURCES: Readonly<Record<NonNullable<NonNullable<LibraryItem["cues"]>["source"]>, string>> = {

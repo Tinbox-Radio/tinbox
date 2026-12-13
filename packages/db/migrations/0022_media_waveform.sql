@@ -1,0 +1,2 @@
+ALTER TABLE "media_file" ADD COLUMN "waveform" jsonb;--> statement-breakpoint
+ALTER TABLE "media_file" ADD CONSTRAINT "media_file_waveform_is_analysed" CHECK ("media_file"."waveform" is null or "media_file"."analysis" is not null);

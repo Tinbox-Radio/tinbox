@@ -2,7 +2,7 @@
 # requests, and what a release does to the database. What a container does is its command:
 #
 #   bun apps/api/src/server.ts           the API and the web app (the default)
-#   bun apps/worker/scripts/loops.ts     the watch, the feed reader and the stream listener
+#   bun apps/worker/scripts/loops.ts     the watch, the feed reader, the stream listener, analyses again
 #   bun packages/db/scripts/release.ts   pending migrations and the services' login role
 #
 # Built from the repository's root: docker build -t tinbox .

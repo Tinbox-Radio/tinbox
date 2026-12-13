@@ -16,6 +16,7 @@ use std::{
     process::Command,
 };
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tinbox_analyze::{ANALYSIS_VERSION, AnalyzeError, analyze_file};
 use tinbox_contract::box_v1::{AudioAnalysis, AudioMeasurement, AudioUnreadableReason};
@@ -78,6 +79,14 @@ fn assert_close(actual: &Value, expected: &Value, at: &str) {
             assert_eq!(a.len(), e.len(), "length at {at}");
             for (i, (a, e)) in a.iter().zip(e).enumerate() {
                 assert_close(a, e, &format!("{at}[{i}]"));
+            }
+        }
+        // A waveform's level is a byte per half decibel: one may land a step away elsewhere.
+        (Value::String(a), Value::String(e)) if at.starts_with("$.waveform.") => {
+            let (a, e) = (STANDARD.decode(a).unwrap(), STANDARD.decode(e).unwrap());
+            assert_eq!(a.len(), e.len(), "length at {at}");
+            for (i, (a, e)) in a.iter().zip(&e).enumerate() {
+                assert!(a.abs_diff(*e) <= 1, "{at}[{i}]: {a} is not {e}");
             }
         }
         (Value::Number(a), Value::Number(e)) if a.is_f64() || e.is_f64() => {

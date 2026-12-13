@@ -94,8 +94,48 @@ fn digital_silence_has_no_levels_and_no_cues() {
             cues: None,
             longest_gap: 0,
             longest_gap_at: 0,
+            wave: Wave {
+                peak: vec![0.0; 200],
+                mean_square: vec![0.0; 200],
+            },
         }
     );
+}
+
+#[test]
+fn the_wave_has_a_step_per_10_ms_with_the_loudest_sample_and_the_mean_square() {
+    // 25 ms of a square wave at 0.5, then 25 ms of silence: steps 0 and 1 are the tone, step 2
+    // holds half of each, steps 3 and 4 are silent.
+    let mut mono = square(0.5, frame_at(0.025) as usize);
+    mono.extend(silence(frame_at(0.025) as usize));
+    let wave = measure(1, &mono).wave;
+    assert_eq!(wave.peak, vec![0.5, 0.5, 0.5, 0.0, 0.0]);
+    assert_eq!(wave.mean_square.len(), 5);
+    assert!((wave.mean_square[0] - 0.25).abs() < 1e-6);
+    assert!((wave.mean_square[2] - 0.125).abs() < 1e-6);
+    assert!(wave.mean_square[4].abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_wave_step_ends_at_the_frame_nearest_its_time_at_any_rate() {
+    // 22,050 Hz has no whole number of frames in 10 ms: steps alternate 220 and 221 frames, so
+    // that step 100 still ends at exactly one second.
+    assert_eq!(wave_step_end(22_050, 0), 221);
+    assert_eq!(wave_step_end(22_050, 1), 441);
+    assert_eq!(wave_step_end(22_050, 99), 22_050);
+    let mut meter = Meter::new(22_050, 1).unwrap();
+    meter.add(&square(0.25, 22_050));
+    let wave = meter.finish().wave;
+    assert_eq!(wave.peak.len(), 100);
+}
+
+#[test]
+fn the_wave_takes_the_loudest_channel() {
+    let left = square(0.1, 480);
+    let right = square(0.8, 480);
+    let wave = measure(2, &stereo(&left, &right)).wave;
+    assert_eq!(wave.peak, vec![0.8]);
+    assert!((wave.mean_square[0] - f32::midpoint(0.01, 0.64)).abs() < 1e-6);
 }
 
 #[test]

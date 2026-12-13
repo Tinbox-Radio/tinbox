@@ -4,12 +4,18 @@
  */
 import { createSecretBox } from "@tinbox/bulletins/ingest";
 import { scriptedFetcher, TEST_SECRET_KEY, type ScriptedAnswer } from "@tinbox/bulletins/testing";
-import { BOX_API_PREFIX, signInMessage, type AudioFormat } from "@tinbox/contract";
+import { ANALYSIS_VERSION, BOX_API_PREFIX, signInMessage, type AudioFormat } from "@tinbox/contract";
 import { newId } from "@tinbox/db";
 import { createTestDatabase, type TestDatabase } from "@tinbox/db/testing";
 import type { OrgRole, StationRole } from "@tinbox/db/schema";
 import { bucketUploads, diskStore, type MediaStore } from "@tinbox/media";
-import { contentAnalyzer, scratchFolder, standInBucket, type StandInBucket } from "@tinbox/media/testing";
+import {
+  contentAnalyzer,
+  pretendWaveform,
+  scratchFolder,
+  standInBucket,
+  type StandInBucket,
+} from "@tinbox/media/testing";
 import type { StreamDeps } from "@tinbox/monitoring/probe";
 import { scriptedListener, type ScriptedSound } from "@tinbox/monitoring/testing";
 import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
@@ -129,12 +135,14 @@ export interface MeasuredAudio {
   format?: AudioFormat;
   /** What is wrong with it (`FILE_FAULTS` of `@tinbox/library`). */
   faults?: readonly string[];
+  /** False for a file an older analyser measured, which has no waveform yet. */
+  waveform?: boolean;
 }
 
 /**
  * Audio behind a library item, the way an ingest leaves it: a measured file of this length with
- * nothing wrong with it, unless `measured` says otherwise. Only the record: no file is stored,
- * so nothing can be played or sent to a box from it.
+ * nothing wrong with it and a waveform such as a song has, unless `measured` says otherwise.
+ * Only the record: no file is stored, so nothing can be played or sent to a box from it.
  */
 export async function giveAudio(
   app: Pick<TestApp, "t">,
@@ -142,7 +150,7 @@ export async function giveAudio(
   itemId: string,
   durationMs: number,
   measured: MeasuredAudio = {},
-): Promise<void> {
+): Promise<string> {
   const id = newId("media");
   // A file is named by what is in it; what stands in for it here is the item it belongs to.
   const sha256 = createHash("sha256").update(`audio of ${itemId}`).digest("hex");
@@ -150,8 +158,8 @@ export async function giveAudio(
   const bytes = Math.round((durationMs * (measured.format?.bitrateKbps ?? 128)) / 8);
   await app.t.admin(
     `insert into media_file
-       (id, org_id, sha256, bytes, analysis, analysis_version, analysed_at, duration_ms, loudness_lufs, faults)
-     values ($1, $2, $3, $4, $5::jsonb, 1, now(), $6, $7, $8::text[])`,
+       (id, org_id, sha256, bytes, analysis, analysis_version, analysed_at, duration_ms, loudness_lufs, faults, waveform)
+     values ($1, $2, $3, $4, $5::jsonb, $9, now(), $6, $7, $8::text[], $10::jsonb)`,
     [
       id,
       orgId,
@@ -161,9 +169,12 @@ export async function giveAudio(
       durationMs,
       measured.loudnessLufs ?? null,
       [...(measured.faults ?? [])],
+      measured.waveform === false ? 1 : ANALYSIS_VERSION,
+      measured.waveform === false ? null : JSON.stringify(pretendWaveform(itemId, durationMs)),
     ],
   );
   await app.t.admin("update item set media_file_id = $1 where id = $2 and org_id = $3", [id, itemId, orgId]);
+  return id;
 }
 
 const Me = z.object({ user: z.object({ id: z.string() }) });

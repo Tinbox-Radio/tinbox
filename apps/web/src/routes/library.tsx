@@ -49,10 +49,6 @@ import {
   categoryTree,
   codingWords,
   countWords,
-  cueRows,
-  cueSourceWords,
-  cuesPastFileWords,
-  cueWords,
   faultWords,
   fileSizeWords,
   isNarrowed,
@@ -74,6 +70,7 @@ import { lengthWords } from "../lib/on-air-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { useTyped } from "../lib/use-typed.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { CuePoints } from "./library-sound.tsx";
 import { AddItem, ChangeCues, ChangeItem, EDIT_LIBRARY, SendAudio, useLibraryChanged } from "./library-item-form.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
@@ -718,6 +715,8 @@ function OneItem() {
       />
       <CuePoints
         item={item}
+        orgId={home.org.id}
+        edits={edits && open === null}
         // One thing is open at a time, so the button shows only while nothing is.
         onChange={edits && open === null ? () => start("cues") : null}
         form={open === "cues" ? <ChangeCues item={item} onDone={() => start(null)} /> : null}
@@ -887,75 +886,6 @@ function AudioFile({
           </p>
         )}
       </div>
-    </Panel>
-  );
-}
-
-/**
- * Where the item starts and ends on air, as places in its file. Who may change them gets
- * `onChange`; while they are being changed the `form` stands in the panel.
- */
-function CuePoints({ item, onChange, form }: { item: LibraryItem; onChange: (() => void) | null; form: ReactNode }) {
-  const change =
-    onChange === null ? undefined : (
-      <Button size="sm" aria-label="Change the cue points" onClick={onChange}>
-        Change
-      </Button>
-    );
-  if (form !== null) {
-    return (
-      <Panel title="Cue points" aria-label="Cue points" padded={false}>
-        {form}
-      </Panel>
-    );
-  }
-  if (item.cues === null) {
-    return (
-      <Panel title="Cue points" aria-label="Cue points" actions={change} padded={false}>
-        <EmptyState title="No cue points">
-          {item.audio === null ? "They come with the audio." : "The file plays from its first second to its last."}
-        </EmptyState>
-      </Panel>
-    );
-  }
-  const source = cueSourceWords(item.cues);
-  const past = cuesPastFileWords(item);
-  return (
-    <Panel title="Cue points" aria-label="Cue points" actions={change} padded={false}>
-      {past !== null && (
-        <div className="border-b border-line p-4">
-          <Alert tone="warning" quiet title="These do not fit the file">
-            {past}
-          </Alert>
-        </div>
-      )}
-      <div className="overflow-x-auto">
-        <Table aria-label="Cue points">
-          <thead>
-            <tr>
-              <HeadCell>At</HeadCell>
-              <HeadCell>Point</HeadCell>
-              <HeadCell className="max-sm:hidden">What happens there</HeadCell>
-            </tr>
-          </thead>
-          <tbody>
-            {cueRows(item.cues).map((row) => (
-              <Row key={row.label}>
-                <Cell>
-                  <Mono>{cueWords(row.atMs)}</Mono>
-                </Cell>
-                <Cell>{row.label}</Cell>
-                <Cell className="text-text-secondary max-sm:hidden">{row.means}</Cell>
-              </Row>
-            ))}
-          </tbody>
-        </Table>
-      </div>
-      {source !== null && (
-        <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
-          Places in the file, from its start. {source}
-        </p>
-      )}
     </Panel>
   );
 }

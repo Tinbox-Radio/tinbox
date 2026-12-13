@@ -38,6 +38,12 @@ import {
   Table,
   Tabs,
   TextAreaField,
+  Waveform,
+  levelBytes,
+  scaleTicks,
+  flagPlaces,
+  waveColumns,
+  waveHeight,
   TopBar,
   Trail,
   Wall,
@@ -554,5 +560,77 @@ describe("components", () => {
     expect(html(<EmptyState title="Nothing is wrong" />)).toBe(
       '<div class="tb-empty"><div class="tb-empty-title">Nothing is wrong</div></div>',
     );
+  });
+
+  test("Waveform is a group of sliders where its marks can move, and draws nothing it cannot measure", () => {
+    const levels = { pointMs: 20, peak: new Uint8Array([0, 255, 243]), rms: new Uint8Array([0, 243, 231]) };
+    const marks = [{ key: "in", atMs: 20, label: "In", name: "Cue in" }];
+    const still = html(<Waveform aria-label="Harbour Wall" levels={levels} durationMs={60} marks={marks} />);
+    expect(still).toStartWith('<div role="group" aria-label="Harbour Wall" class="tb-waveform" data-size="large">');
+    expect(still).toContain('<div class="tb-waveform-mark" style="left:33.333%" aria-hidden="true">');
+    expect(still).toContain('<svg class="tb-waveform-drawing"');
+    const moving = html(
+      <Waveform
+        aria-label="Harbour Wall"
+        levels={levels}
+        durationMs={60}
+        marks={marks}
+        chosen="in"
+        onMarkMove={() => undefined}
+        timeWords={(ms) => `${ms} ms`}
+        type="music"
+        headMs={40}
+        live
+        scale
+      />,
+    );
+    expect(moving).toContain('data-type="music"');
+    expect(moving).toContain(
+      'role="slider" tabindex="0" aria-label="Cue in" aria-valuemin="0" aria-valuemax="60" aria-valuenow="20" aria-valuetext="20 ms"',
+    );
+    expect(moving).toContain('data-chosen=""');
+    expect(moving).toContain('<span class="tb-waveform-head" data-live="" style="left:66.667%">');
+    expect(moving).toContain('<div class="tb-waveform-scale" aria-hidden="true">');
+  });
+
+  test("a level is drawn by its decibels from -48 dBFS, squared", () => {
+    expect(waveHeight(255)).toBe(1);
+    expect(waveHeight(255 - 48)).toBe(0.25);
+    expect(waveHeight(255 - 96)).toBe(0);
+    expect(waveHeight(0)).toBe(0);
+    expect([...levelBytes("AP8=")]).toEqual([0, 255]);
+  });
+
+  test("waveform columns take the loudest peak and the mean level of the points they cover", () => {
+    const levels = { pointMs: 10, peak: new Uint8Array([255, 207, 0, 0]), rms: new Uint8Array([255, 207, 0, 0]) };
+    expect(waveColumns(levels, 0, 40, 2)).toEqual([
+      { fromMs: 0, toMs: 20, peak: 1, rms: 0.625 },
+      { fromMs: 20, toMs: 40, peak: 0, rms: 0 },
+    ]);
+    // A column narrower than a point shows the point it lies in.
+    expect(waveColumns(levels, 0, 10, 4).map((column) => column.peak)).toEqual([1, 1, 1, 1]);
+    expect(waveColumns(levels, 0, 0, 4)).toEqual([]);
+  });
+
+  test("a scale of times goes by a round step", () => {
+    expect(scaleTicks(0, 254_000, 8)).toEqual([0, 60_000, 120_000, 180_000, 240_000]);
+    expect(scaleTicks(197_000, 203_000, 8)).toEqual([197_000, 198_000, 199_000, 200_000, 201_000, 202_000, 203_000]);
+    expect(scaleTicks(0, 0, 8)).toEqual([]);
+  });
+
+  test("flags that would cover each other take a second row, and one at the right edge hangs left", () => {
+    const marks = [
+      { key: "in", atMs: 0, label: "Start" },
+      { key: "intro", atMs: 12_000, label: "Intro" },
+      { key: "next", atMs: 250_000, label: "Next" },
+      { key: "out", atMs: 254_000, label: "End" },
+    ];
+    const places = flagPlaces(marks, 0, 257_000, 1000);
+    expect(places.get("in")).toEqual({ row: 0, left: false });
+    expect(places.get("intro")).toEqual({ row: 1, left: false });
+    expect(places.get("next")).toEqual({ row: 0, left: true });
+    expect(places.get("out")).toEqual({ row: 1, left: true });
+    // Far apart, they all keep the first row.
+    expect([...flagPlaces(marks, 0, 257_000, 10_000).values()].map((place) => place.row)).toEqual([0, 0, 0, 0]);
   });
 });

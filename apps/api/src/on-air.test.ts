@@ -62,6 +62,7 @@ const OnAir = z.strictObject({
       endsAt: z.string().nullable(),
       cut: z.boolean(),
       introMs: z.number().nullable(),
+      audio: z.strictObject({ fileId: z.string(), fromMs: z.number(), untilMs: z.number().nullable() }).nullable(),
     })
     .nullable(),
   next: z.array(Row),
@@ -139,6 +140,12 @@ describe("what a station plays now", () => {
   const entry = (index: number, of = plan): string => of[index]?.id ?? "";
   const itemOf = (index: number, of = plan): string => of[index]?.itemId ?? "";
   /** What the library calls a song of the scene. */
+  /** Where a clip lies in the file it plays, as the On air answer says it. */
+  const fileOf = async (table: "item" | "feed_edition", id: string, fromMs: number, untilMs: number) => {
+    const [row] = await api.t.admin(`select media_file_id from ${table} where id = $1`, [id]);
+    return { fileId: String(row?.["media_file_id"]), fromMs, untilMs };
+  };
+
   const song = (itemId: string) => {
     const index = songs.indexOf(itemId);
     return { title: `Song ${String(index)}`, artists: [`Artist ${String(index)}`] };
@@ -492,6 +499,7 @@ describe("what a station plays now", () => {
       endsAt: t(5700),
       cut: false,
       introMs: null,
+      audio: await fileOf("item", timeSignal, 0, 5 * SECOND),
     });
     expect(seen.hour.rows[0]).toMatchObject({ state: "on_air", startedAt: t(700), playedMs: null, expectedAt: null });
     expect(seen.next.map((row) => [row.title, row.expectedAt])).toEqual([
@@ -519,6 +527,7 @@ describe("what a station plays now", () => {
       endsAt: t(10_700),
       cut: false,
       introMs: null,
+      audio: await fileOf("item", newsIntro, 0, 5 * SECOND),
     });
     expect(opening.hour.rows[1]).toMatchObject({
       kind: "bulletin",
@@ -544,6 +553,8 @@ describe("what a station plays now", () => {
       endsAt: t(10_700 + BULLETIN),
       cut: false,
       introMs: null,
+      // The pretend analyser hears the bulletin start at 0.199 s.
+      audio: await fileOf("feed_edition", edition, 199, 199 + BULLETIN),
     });
     expect(reading.hour.rows[1]).toMatchObject({ state: "on_air", startedAt: t(5700), playedMs: null });
     // The bulletin that arrived is short: the break comes when it has been read.
@@ -589,6 +600,7 @@ describe("what a station plays now", () => {
       endsAt: t(opensAt + 25 * SECOND),
       cut: false,
       introMs: null,
+      audio: await fileOf("item", spot, 0, 20 * SECOND),
     });
   });
 
@@ -618,6 +630,8 @@ describe("what a station plays now", () => {
       endsAt: t(firstSong + SONG),
       cut: false,
       introMs: 12 * SECOND,
+      // From its cue in to where the next takes over.
+      audio: await fileOf("item", itemOf(3), 400, 400 + SONG),
     });
     // The song without audio is not what comes next.
     expect(seen.hour.rows[4]).toMatchObject({ state: "queued", problem: "no_audio", expectedAt: null });
@@ -709,6 +723,8 @@ describe("what a station plays now", () => {
       endsAt: t(30 * MINUTE),
       cut: true,
       introMs: null,
+      // The file as the clip would play it whole: the fixed start cuts it, not its file.
+      audio: await fileOf("item", oldie, 0, 3 * MINUTE),
     });
     expect(seen.next.map((row) => [row.entryId, row.expectedAt])).toEqual([
       [entry(13), t(30 * MINUTE)],

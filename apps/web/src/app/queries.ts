@@ -12,6 +12,7 @@ import {
   readCategories,
   readDayParts,
   readItem,
+  readWaveform,
   readItems,
   type ItemsAsked,
 } from "../api/library.ts";
@@ -453,6 +454,14 @@ export const itemQuery = (api: Api, orgId: string, itemId: string) =>
   queryOptions({
     queryKey: [...libraryKey(orgId), "item", itemId] as const,
     queryFn: ({ signal }) => readItem(api, orgId, itemId, { signal }),
+  });
+
+/** A file's waveform: it changes only when the file is measured again, so it is asked for once. */
+export const waveformQuery = (api: Api, orgId: string, fileId: string) =>
+  queryOptions({
+    queryKey: [...libraryKey(orgId), "waveform", fileId] as const,
+    queryFn: ({ signal }) => readWaveform(api, orgId, fileId, { signal }),
+    staleTime: 60 * 60_000,
   });
 
 export const categoriesQuery = (api: Api, orgId: string) =>

@@ -1,14 +1,15 @@
 /**
  * Everything that is not a request, in one container: the watch that raises alerts
- * (apps/api/scripts/watch.ts), the reader of the feeds' sources (check-feeds.ts) and the
- * listener to the public streams (check-streams.ts). Each stays a program of its own; this one
+ * (apps/api/scripts/watch.ts), the reader of the feeds' sources (check-feeds.ts), the
+ * listener to the public streams (check-streams.ts) and what measures files again that an
+ * older analyser measured (analyse-again.ts). Each stays a program of its own; this one
  * starts them, and when it is told to stop (SIGTERM or Ctrl-C) or one of them ends, stops them
  * all and ends itself, so that whatever runs the container starts all of it again.
  *
  *   DATABASE_URL=postgres://... PUBLIC_URL=https://... TINBOX_MEDIA_ROOT=/media \
  *     TINBOX_SECRET_KEY=... bun apps/worker/scripts/loops.ts
  *
- * The settings are the three programs' own, each checked by the program that needs it; the
+ * The settings are the programs' own, each checked by the program that needs it; the
  * analyser must be built or named in TINBOX_ANALYZE_BIN. The streams are listened to from here,
  * so this must run where it reaches the public internet directly.
  */
@@ -24,6 +25,7 @@ const programs: Program[] = [
   { name: "watch", command: script("apps", "api", "scripts", "watch.ts") },
   { name: "feeds", command: script("apps", "worker", "scripts", "check-feeds.ts") },
   { name: "streams", command: script("apps", "worker", "scripts", "check-streams.ts") },
+  { name: "analyses", command: script("apps", "worker", "scripts", "analyse-again.ts") },
 ];
 
 const stop = new AbortController();

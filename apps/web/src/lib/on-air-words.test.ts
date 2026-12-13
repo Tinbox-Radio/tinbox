@@ -6,6 +6,7 @@ import {
   artistWords,
   askAgainIn,
   categoryWords,
+  clipStretch,
   contentWords,
   hourWords,
   kindWords,
@@ -56,6 +57,7 @@ const current = (over: Partial<OnAirNow> = {}): OnAirNow => ({
   endsAt: at("13:24:40"),
   cut: false,
   introMs: 12_000,
+  audio: { fileId: "med_01", fromMs: 400, untilMs: 214_400 },
   ...over,
 });
 
@@ -300,5 +302,34 @@ describe("a box that is not heard", () => {
       now,
     );
     expect(words?.title).toBe("Studio rack has not spoken to Tinbox yet");
+  });
+});
+
+describe("the stretch of the file on air", () => {
+  const playing = { elapsedMs: 30_000, totalMs: 214_000 };
+
+  test("from where it went on air to where it hands over, with how far it got", () => {
+    expect(clipStretch(current(), playing, 230_000)).toEqual({
+      fromMs: 400,
+      toMs: 214_400,
+      playedMs: 30_400,
+      introMs: 12_400,
+    });
+  });
+
+  test("without an end of its own, it ends where the plan ends it, and never past the file", () => {
+    const open = current({ audio: { fileId: "med_01", fromMs: 0, untilMs: null } });
+    expect(clipStretch(open, { elapsedMs: 5000, totalMs: 60_000 }, 230_000)).toMatchObject({ toMs: 60_000 });
+    expect(clipStretch(open, { elapsedMs: 5000, totalMs: null }, 230_000)).toMatchObject({ toMs: 230_000 });
+    expect(clipStretch(open, { elapsedMs: 500_000, totalMs: 900_000 }, 230_000)).toMatchObject({
+      toMs: 230_000,
+      playedMs: 230_000,
+    });
+  });
+
+  test("an intro past the end is no mark, and a clip without a file shows nothing", () => {
+    expect(clipStretch(current({ introMs: 300_000 }), playing, 230_000)?.introMs).toBeNull();
+    expect(clipStretch(current({ audio: null }), playing, 230_000)).toBeNull();
+    expect(clipStretch(current(), playing, 0)).toBeNull();
   });
 });
