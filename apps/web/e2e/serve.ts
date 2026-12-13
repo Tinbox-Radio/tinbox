@@ -7,7 +7,7 @@
  * pass, have a box play an hour, have a machine enrol with a code, say what the streams sound
  * like and what a feed's source has, give the station break types more and the library a day
  * part and an attribute, have the watch look at the bulletins, and have the box play again
- * after an hour off the air. Those paths exist in
+ * after an hour off the air, and have the box send what it plays to who listens. Those paths exist in
  * this file only; nothing that is deployed has them.
  */
 import { createTestApp, TEST_PASSWORD } from "@tinbox/api/testing";
@@ -20,6 +20,7 @@ import {
   addProgramme,
   addStudio,
   boxComesBack,
+  boxGoesLive,
   boxPlaysAfterAnOutage,
   boxFallsSilent,
   boxPlaysTo,
@@ -69,6 +70,11 @@ let choices = false;
 
 /** The weather feed of the first station, once a test has asked for it. */
 let feeds: Feeds | null = null;
+
+/** What stops the first station's box sending its sound to listeners, once a test has asked for it. */
+let live: (() => void) | null = null;
+/** The tone the box sends as what it plays: a test file of the box's own. */
+const TONE = join(import.meta.dir, "..", "..", "..", "box", "crates", "audio", "tests", "fixtures", "tone.mp3");
 
 /** Whether the first station's box has been off the air for an hour, which a test asks for. */
 let wasOff = false;
@@ -173,6 +179,12 @@ async function control(request: Request, url: URL): Promise<Response> {
     wasOff = true;
     return told();
   }
+  if (what === "POST /__test/live") {
+    // The first station's box sends what it plays (a tone) whenever somebody listens, as a
+    // real box's agent does, from now on.
+    live ??= await boxGoesLive(app, scene, await Bun.file(TONE).bytes());
+    return told();
+  }
   if (what === "POST /__test/quiet") {
     // A minute and a second pass without a word from the box: it is no longer heard.
     app.advance(61 * 1000);
@@ -249,6 +261,7 @@ const server = Bun.serve({
 process.stdout.write(`the web app and its API are at ${origin}\n`);
 
 const shutDown = async (): Promise<void> => {
+  live?.();
   await server.stop(true);
   await app.dispose();
 };

@@ -17,6 +17,7 @@
 //!   numbers are worth sending.
 //! - [`devices`], [`snmp`]: the station's devices (an encoder, a transmitter, a UPS): which
 //!   of their numbers are worth sending, and asking for them over SNMP.
+//! - [`live`]: what the box plays, sent to the cloud while someone listens to it from afar.
 //! - [`cli`]: the commands.
 
 pub mod backoff;
@@ -27,6 +28,7 @@ pub mod enrol;
 pub mod http;
 pub mod identity;
 pub mod journal;
+pub mod live;
 pub mod os_release;
 pub mod outbox;
 pub mod plan;

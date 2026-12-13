@@ -2691,6 +2691,48 @@ test("on air: the clip that plays and the time it has left, what comes next, and
   await shot(page, "on-air-phone-light");
 });
 
+/** The mini player at the foot of the sidebar, on every screen of the organisation. */
+const livePlayer = (page: Page) => page.getByRole("region", { name: "Live player" });
+/** How far the page's one `<audio>` has played, in seconds. */
+const heardFor = (page: Page): Promise<number> =>
+  page.evaluate(() => document.querySelector("audio")?.currentTime ?? 0);
+
+test("live: the mini player plays what the box on air plays, keeps playing from screen to screen, and stops", async ({
+  page,
+}) => {
+  await hourPlaysTo(page, 23, 7);
+  // From here on the box sends what it plays (a tone) whenever somebody listens.
+  expect((await page.request.post("/__test/live")).ok()).toBe(true);
+  await page.goto(`/o/${scene.org.slug}/s/dune/alerts`);
+  await signIn(page, scene.owner, scene.password);
+
+  const player = livePlayer(page);
+  await expect(player).toContainText("Radio Dune");
+  await expect(player).toContainText("Listen live");
+  await player.getByRole("button", { name: "Listen to Radio Dune live" }).click();
+  // What plays on air, under the station: the box's own sound, so with the red dot of live.
+  await expect(player.getByText("Harbour Wall", { exact: true })).toBeVisible();
+  await expect(player.getByText("The Tidelines", { exact: true })).toBeVisible();
+  await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
+  await expect.poll(() => heardFor(page)).toBeGreaterThan(0.3);
+  await shot(page, "live-player-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "live-player-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // Another screen: the same sound goes on, it does not start again.
+  const before = await heardFor(page);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "On air" }).click();
+  await expect(heading(page, "On air")).toBeVisible();
+  await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
+  await expect.poll(() => heardFor(page)).toBeGreaterThan(before + 0.3);
+
+  await player.getByRole("button", { name: "Stop listening" }).click();
+  await expect(player).toContainText("Listen live");
+  await expect(player.getByRole("button", { name: "Listen to Radio Dune live" })).toBeVisible();
+  expect(await page.evaluate(() => document.querySelector("audio")?.paused)).toBe(true);
+});
+
 test("on air: the next clip takes over on the screen by itself", async ({ page }) => {
   await hourPlaysTo(page, 23, 7);
   await page.goto(`/o/${scene.org.slug}/s/dune/on-air`);

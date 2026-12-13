@@ -15,12 +15,14 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 sha2.workspace = true
-tokio.workspace = true
+# process: the command that records what the box plays while someone listens (live.rs)
+tokio = { workspace = true, features = ["process"] }
 reqwest.workspace = true
 ed25519-dalek.workspace = true
 base64.workspace = true
 getrandom.workspace = true
-rustix.workspace = true
+# process: the live recording is ended with everything it started (live.rs)
+rustix = { workspace = true, features = ["process"] }
 rusqlite.workspace = true
 async-snmp.workspace = true
 

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  customType,
   doublePrecision,
   foreignKey,
   index,
@@ -74,6 +75,11 @@ export const box = pgTable(
      * before that moment; one released later waits for its own moment.
      */
     updateAskedAt: timestamptz("update_asked_at"),
+    /**
+     * Until when someone listens to what this box plays (`live_part`), by the cloud's clock. A
+     * listener keeps moving it on; the box sends its sound only while it lies ahead.
+     */
+    listenUntil: timestamptz("listen_until"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -165,6 +171,41 @@ export const readingNow = pgTable(
     }),
     check("reading_now_source_filled", sql`${t.source} <> ''`),
     check("reading_now_metric_filled", sql`${t.metric} <> ''`),
+    ...tenantPolicies(),
+  ],
+);
+
+/** Bytes as they are, in a `bytea`. */
+const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
+  dataType: () => "bytea",
+  toDriver: (value) => Buffer.from(value.buffer, value.byteOffset, value.byteLength),
+  fromDriver: (value) => new Uint8Array(value.buffer, value.byteOffset, value.byteLength),
+});
+
+/**
+ * What a box plays, as it sends it while someone listens: a part of an MP3 stream, a second or
+ * so long, in the order it came (`id`). Only the last minute is kept: a listener is handed the
+ * newest parts and then each that follows, and a part that is older than that is gone.
+ */
+export const livePart = pgTable(
+  "live_part",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    orgId: orgIdColumn().references(() => org.id),
+    boxId: text("box_id").notNull(),
+    /** When it came in, by the cloud's clock. */
+    receivedAt: timestamptz("received_at").notNull(),
+    sound: bytes("sound").notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "live_part_box_fk",
+      columns: [t.orgId, t.boxId],
+      foreignColumns: [box.orgId, box.id],
+    }).onDelete("cascade"),
+    index("live_part_box_idx").on(t.orgId, t.boxId, t.id),
+    index("live_part_received_idx").on(t.receivedAt),
+    check("live_part_sound_filled", sql`octet_length(${t.sound}) > 0`),
     ...tenantPolicies(),
   ],
 );

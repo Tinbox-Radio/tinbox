@@ -1,0 +1,12 @@
+#!/bin/bash
+# What the box plays, as MP3 on standard output, for as long as it is read: the agent runs it
+# while someone listens to the box from afar (tinbox-agent run --live-sound), and sends what it
+# prints to the cloud. The agent ends it, with everything it started, once nobody listens.
+#
+# The sound is what the sound server's sink plays (the card, or tinbox-nowhere on a box
+# without one), recorded as the start-up test and listen-one record it, made MP3 by lame at
+# 128 kbit/s. Nothing it says goes anywhere: the agent says when it stops making sound.
+set -u
+pw-cat --record --raw --properties '{ stream.capture.sink = true }' \
+  --format=s16 --rate=48000 --channels=2 - 2>/dev/null |
+  lame --quiet -r -s 48 --bitwidth 16 --signed --little-endian -m j -b 128 - - 2>/dev/null

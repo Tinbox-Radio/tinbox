@@ -45,7 +45,7 @@ It prints every start, end, skip and failure with its instant. An hour takes abo
 Make a machine a box, and keep it in step: `tinbox-agent enrol --url https://<cloud> --data <folder>
 [--code <code>] [--replace]` (without `--code` the code is read from standard input), then
 `tinbox-agent run --data <folder> --state <folder> --media <folder> [--journal <folder>]
-[--reserve-mb n] [--systems <folder>]`, with the same `--state`, `--media` and `--journal` as the engine. `sync` instead of
+[--reserve-mb n] [--live-sound <command>] [--systems <folder>]`, with the same `--state`, `--media` and `--journal` as the engine. `sync` instead of
 `run` does one pass and ends: 0 when the box holds everything and the cloud has everything the box
 had to report, 1 when something is in the way. `tinbox-agent who --data <folder>` says which box
 the machine is (its name, its id, its station, where its cloud is) and never its key; on a
@@ -291,6 +291,16 @@ real folder and tokio's paused clock.
   the system it started (`os-release`) and runs another version takes an offer. Tests: the
   unit tests, `sync/tests.rs` (fetched last, asked at its moment, pressed in the web app,
   went back) and `tests/system_install.rs` (the agent's side against root's script).
+- `live.rs`: what the box plays, sent to who listens in the web app (`keep_live`, beside the
+  work in `run`, not in `sync`). The agent asks `GET /box/v1/live` every five seconds; while
+  the answer says `send` it runs the `--live-sound` command (on a box
+  `/usr/lib/tinbox/live-sound`: `pw-cat` records the sink, `lame` makes MP3 at 128 kbit/s) and
+  posts its output in parts of 16 KiB (`POST /box/v1/live`, `audio/mpeg`), whose answers say
+  whether to go on. Nobody listening, a command that stays quiet for ten seconds, more than
+  256 KiB behind or three failed posts stop it; the command's whole process group is killed
+  (`ShellSound`). A lost part is not sent again. Nothing is sent while nobody listens.
+  Tests: the unit tests on a paused clock, `tests/live_sound.rs` (a real command) and
+  `tests/listen.rs` (the script on the image and the agent's unit).
 - `cli.rs`: the commands (`who` among them: what the box's screen shows of who the box is;
   `look`: one look at the machine printed, which the start-up test takes through the agent's
   own unit to see what the service can see),

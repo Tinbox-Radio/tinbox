@@ -230,6 +230,8 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
     mailer,
     publicUrl,
     now: () => now,
+    // A listener looks for the box's next part all but at once: the tests' clock is their own.
+    wait: () => new Promise<void>((done) => setTimeout(done, 10)),
     bulletins: {
       store: diskStore(media),
       analyzer,

@@ -916,6 +916,20 @@
       "additionalProperties": false,
       "description": "A file at GET /box/v1/files/{sha256}; a Range request resumes a download."
     },
+    "LiveAsk": {
+      "title": "LiveAsk",
+      "type": "object",
+      "properties": {
+        "send": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "send"
+      ],
+      "additionalProperties": false,
+      "description": "GET /box/v1/live, and the answer to each part of POST /box/v1/live: whether someone listens to the box now, so that it should send what it plays. A part is the box's output as MP3, as it comes from the encoder, in the request's body (audio/mpeg); parts are sent in order and a part that is lost is not sent again."
+    },
     "LocalDate": {
       "title": "LocalDate",
       "type": "string",

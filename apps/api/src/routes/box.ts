@@ -6,6 +6,7 @@ import {
   type Challenge,
   type DayLog,
   type EnrolReply,
+  type LiveAsk,
   type Manifest,
   type OutboxAck,
   type TokenReply,
@@ -19,6 +20,7 @@ import { isPublicKey } from "../box-auth.ts";
 import type { AppDeps } from "../deps.ts";
 import { invalid, jsonBody, notFound, refused, unauthenticated } from "../http.ts";
 import { boxOfToken, enrolBox, fileOf, manifestOf, signInBox, takeOutbox, type BoxCaller } from "../services/boxes.ts";
+import { LIVE, liveAsked, takeLivePart } from "../services/live.ts";
 import { storedDay } from "../services/playout.ts";
 import { isSystemFile, newestRelease } from "../services/systems.ts";
 
@@ -58,122 +60,141 @@ export const boxRoutes = (deps: AppDeps) => {
     await next();
   });
 
-  return new Hono<BoxEnv>()
-    .post("/enrol", bodyLimit({ maxSize: SMALL_BODY, onError: tooLarge }), jsonBody(EnrolRequest), async (c) => {
-      const request = c.req.valid("json");
-      if (!(await isPublicKey(request.publicKey))) {
-        throw invalid([{ path: "publicKey", message: "This is not an Ed25519 public key." }]);
-      }
-      const enrolled = await enrolBox(deps.db, request, deps.now());
-      if (enrolled === null) {
-        throw refused("code_not_valid", "This code does not work. A code works once, for a day.");
-      }
-      return c.json(enrolled satisfies EnrolReply);
-    })
+  return (
+    new Hono<BoxEnv>()
+      .post("/enrol", bodyLimit({ maxSize: SMALL_BODY, onError: tooLarge }), jsonBody(EnrolRequest), async (c) => {
+        const request = c.req.valid("json");
+        if (!(await isPublicKey(request.publicKey))) {
+          throw invalid([{ path: "publicKey", message: "This is not an Ed25519 public key." }]);
+        }
+        const enrolled = await enrolBox(deps.db, request, deps.now());
+        if (enrolled === null) {
+          throw refused("code_not_valid", "This code does not work. A code works once, for a day.");
+        }
+        return c.json(enrolled satisfies EnrolReply);
+      })
 
-    .post(
-      "/challenge",
-      bodyLimit({ maxSize: SMALL_BODY, onError: tooLarge }),
-      jsonBody(ChallengeRequest),
-      async (c) => {
-        // Any box id gets a challenge: whether the box exists shows only when it is signed.
-        const challenge = await deps.boxTokens.challenge(c.req.valid("json").boxId, deps.now());
-        return c.json(challenge satisfies Challenge);
-      },
-    )
-
-    .post("/token", bodyLimit({ maxSize: SMALL_BODY, onError: tooLarge }), jsonBody(TokenRequest), async (c) => {
-      const now = deps.now();
-      const identity = await signInBox(deps.db, deps.boxTokens, c.req.valid("json"), now);
-      if (identity === null) throw unauthenticated();
-      return c.json((await deps.boxTokens.issue(identity, now)) satisfies TokenReply);
-    })
-
-    .get("/manifest", requireBox, async (c) => {
-      const caller = c.get("box");
-      // The systems released for boxes belong to no organisation.
-      const newest = await deps.db.withSystem("systems", (tx) => newestRelease(tx));
-      const { manifest, etag } = await deps.db.withOrg(caller.orgId, (tx) =>
-        manifestOf(tx, caller, { secrets: deps.bulletins.secrets, drivers: deps.drivers }, newest, deps.now()),
-      );
-      const tag = `"${etag}"`;
-      if (c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
-      return c.json(manifest satisfies Manifest, 200, { etag: tag });
-    })
-
-    .get("/days/:day", requireBox, async (c) => {
-      const caller = c.get("box");
-      const day = c.req.param("day");
-      if (!isDay(day)) throw notFound();
-      // As the manifest last listed it: asking for the manifest is what makes a day's log.
-      const found = await deps.db.withOrg(caller.orgId, (tx) => storedDay(tx, caller.orgId, caller.station.id, day));
-      if (found === null) throw notFound();
-      return c.json(found.log satisfies DayLog);
-    })
-
-    .get("/files/:sha256", requireBox, async (c) => {
-      const caller = c.get("box");
-      const sha256 = c.req.param("sha256");
-      if (!SHA256.test(sha256)) throw notFound();
-      // A box may have any file of its own organisation's library and the bundle of any system
-      // released for boxes, and no other.
-      const known = await deps.db.withOrg(caller.orgId, (tx) => fileOf(tx, caller.orgId, sha256));
-      const owner =
-        known !== null
-          ? caller.orgId
-          : (await deps.db.withSystem("systems", (tx) => isSystemFile(tx, sha256)))
-            ? SYSTEMS
-            : null;
-      if (owner === null) throw notFound();
-      const store = deps.bulletins.store;
-      const size = await store.size(owner, sha256);
-      if (size === null) {
-        deps.onError(new Error(`media file ${sha256} is in the database and not in the store`));
-        throw notFound();
-      }
-      // Sent as it is read, without a length: Cloud Run refuses a reply of more than 32 MiB that
-      // says its length, and a recording of an hour is longer than that. The box checks the bytes
-      // by their hash, and `content-range` still says where a part lies in the whole.
-      const headers = {
-        "content-type": "application/octet-stream",
-        "accept-ranges": "bytes",
-        // The name is the content: a file never changes.
-        "cache-control": "private, max-age=31536000, immutable",
-        etag: `"${sha256}"`,
-      };
-      const range = c.req.header("range");
-      const from = range === undefined ? null : Number(RANGE_FROM.exec(range)?.[1] ?? Number.NaN);
-      if (from === null || Number.isNaN(from) || from === 0) {
-        // No range, or one in a form a box does not use: the whole file is a right answer too.
-        return new Response(streamed(await store.read(owner, sha256)), { status: 200, headers });
-      }
-      if (from >= size) {
-        return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
-      }
-      return new Response(streamed(await store.read(owner, sha256, from)), {
-        status: 206,
-        headers: {
-          ...headers,
-          "content-range": `bytes ${from}-${size - 1}/${size}`,
+      .post(
+        "/challenge",
+        bodyLimit({ maxSize: SMALL_BODY, onError: tooLarge }),
+        jsonBody(ChallengeRequest),
+        async (c) => {
+          // Any box id gets a challenge: whether the box exists shows only when it is signed.
+          const challenge = await deps.boxTokens.challenge(c.req.valid("json").boxId, deps.now());
+          return c.json(challenge satisfies Challenge);
         },
-      });
-    })
+      )
 
-    .post(
-      "/outbox",
-      requireBox,
-      bodyLimit({ maxSize: OUTBOX_BODY, onError: tooLarge }),
-      jsonBody(OutboxBatch),
-      async (c) => {
+      .post("/token", bodyLimit({ maxSize: SMALL_BODY, onError: tooLarge }), jsonBody(TokenRequest), async (c) => {
+        const now = deps.now();
+        const identity = await signInBox(deps.db, deps.boxTokens, c.req.valid("json"), now);
+        if (identity === null) throw unauthenticated();
+        return c.json((await deps.boxTokens.issue(identity, now)) satisfies TokenReply);
+      })
+
+      .get("/manifest", requireBox, async (c) => {
         const caller = c.get("box");
-        const batch = c.req.valid("json");
-        if (batch.boxId !== caller.id) throw refused("other_box", "This batch names another box.");
-        const ack = await deps.db.withOrg(caller.orgId, (tx) =>
-          takeOutbox(tx, caller, batch, deps.drivers, deps.now()),
+        // The systems released for boxes belong to no organisation.
+        const newest = await deps.db.withSystem("systems", (tx) => newestRelease(tx));
+        const { manifest, etag } = await deps.db.withOrg(caller.orgId, (tx) =>
+          manifestOf(tx, caller, { secrets: deps.bulletins.secrets, drivers: deps.drivers }, newest, deps.now()),
         );
-        return c.json(ack satisfies OutboxAck);
-      },
-    );
+        const tag = `"${etag}"`;
+        if (c.req.header("if-none-match") === tag) return c.body(null, 304, { etag: tag });
+        return c.json(manifest satisfies Manifest, 200, { etag: tag });
+      })
+
+      .get("/days/:day", requireBox, async (c) => {
+        const caller = c.get("box");
+        const day = c.req.param("day");
+        if (!isDay(day)) throw notFound();
+        // As the manifest last listed it: asking for the manifest is what makes a day's log.
+        const found = await deps.db.withOrg(caller.orgId, (tx) => storedDay(tx, caller.orgId, caller.station.id, day));
+        if (found === null) throw notFound();
+        return c.json(found.log satisfies DayLog);
+      })
+
+      .get("/files/:sha256", requireBox, async (c) => {
+        const caller = c.get("box");
+        const sha256 = c.req.param("sha256");
+        if (!SHA256.test(sha256)) throw notFound();
+        // A box may have any file of its own organisation's library and the bundle of any system
+        // released for boxes, and no other.
+        const known = await deps.db.withOrg(caller.orgId, (tx) => fileOf(tx, caller.orgId, sha256));
+        const owner =
+          known !== null
+            ? caller.orgId
+            : (await deps.db.withSystem("systems", (tx) => isSystemFile(tx, sha256)))
+              ? SYSTEMS
+              : null;
+        if (owner === null) throw notFound();
+        const store = deps.bulletins.store;
+        const size = await store.size(owner, sha256);
+        if (size === null) {
+          deps.onError(new Error(`media file ${sha256} is in the database and not in the store`));
+          throw notFound();
+        }
+        // Sent as it is read, without a length: Cloud Run refuses a reply of more than 32 MiB that
+        // says its length, and a recording of an hour is longer than that. The box checks the bytes
+        // by their hash, and `content-range` still says where a part lies in the whole.
+        const headers = {
+          "content-type": "application/octet-stream",
+          "accept-ranges": "bytes",
+          // The name is the content: a file never changes.
+          "cache-control": "private, max-age=31536000, immutable",
+          etag: `"${sha256}"`,
+        };
+        const range = c.req.header("range");
+        const from = range === undefined ? null : Number(RANGE_FROM.exec(range)?.[1] ?? Number.NaN);
+        if (from === null || Number.isNaN(from) || from === 0) {
+          // No range, or one in a form a box does not use: the whole file is a right answer too.
+          return new Response(streamed(await store.read(owner, sha256)), { status: 200, headers });
+        }
+        if (from >= size) {
+          return new Response(null, { status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
+        }
+        return new Response(streamed(await store.read(owner, sha256, from)), {
+          status: 206,
+          headers: {
+            ...headers,
+            "content-range": `bytes ${from}-${size - 1}/${size}`,
+          },
+        });
+      })
+
+      .post(
+        "/outbox",
+        requireBox,
+        bodyLimit({ maxSize: OUTBOX_BODY, onError: tooLarge }),
+        jsonBody(OutboxBatch),
+        async (c) => {
+          const caller = c.get("box");
+          const batch = c.req.valid("json");
+          if (batch.boxId !== caller.id) throw refused("other_box", "This batch names another box.");
+          const ack = await deps.db.withOrg(caller.orgId, (tx) =>
+            takeOutbox(tx, caller, batch, deps.drivers, deps.now()),
+          );
+          return c.json(ack satisfies OutboxAck);
+        },
+      )
+
+      // Listening in: whether someone listens now, and a part of what the box plays while
+      // someone does (the bytes as the encoder gave them). Both answer whether to send.
+      .get("/live", requireBox, async (c) => {
+        const send = await liveAsked(deps.db, c.get("box"), deps.now());
+        return c.json({ send } satisfies LiveAsk);
+      })
+
+      .post("/live", requireBox, bodyLimit({ maxSize: LIVE.partMostBytes, onError: tooLarge }), async (c) => {
+        if (c.req.header("content-type")?.split(";")[0]?.trim() !== "audio/mpeg") {
+          throw refused("not_mpeg", "A part of the live sound is sent as audio/mpeg.");
+        }
+        const sound = new Uint8Array(await c.req.arrayBuffer());
+        if (sound.byteLength === 0) throw refused("empty", "A part of the live sound holds sound.");
+        const send = await takeLivePart(deps.db, c.get("box"), sound, deps.now());
+        return c.json({ send } satisfies LiveAsk);
+      })
+  );
 };
 
 /**

@@ -327,6 +327,16 @@ export const OutboxAck = z
     description: "The highest sequence the cloud holds of the batch's outbox; the box deletes up to here.",
   });
 
+export const LiveAsk = z
+  .strictObject({
+    send: z.boolean(),
+  })
+  .meta({
+    id: "LiveAsk",
+    description:
+      "GET /box/v1/live, and the answer to each part of POST /box/v1/live: whether someone listens to the box now, so that it should send what it plays. A part is the box's output as MP3, as it comes from the encoder, in the request's body (audio/mpeg); parts are sent in order and a part that is lost is not sent again.",
+  });
+
 export type EnrolRequest = z.infer<typeof EnrolRequest>;
 export type EnrolReply = z.infer<typeof EnrolReply>;
 export type ChallengeRequest = z.infer<typeof ChallengeRequest>;
@@ -349,6 +359,7 @@ export type OutboxEntry = z.infer<typeof OutboxEntry>;
 export type OutboxId = z.infer<typeof OutboxId>;
 export type OutboxBatch = z.infer<typeof OutboxBatch>;
 export type OutboxAck = z.infer<typeof OutboxAck>;
+export type LiveAsk = z.infer<typeof LiveAsk>;
 
 /** The bytes a box signs to sign in (see `Challenge`). */
 export const signInMessage = (boxId: string, nonce: string): Uint8Array =>
@@ -365,4 +376,5 @@ export const boxV1Messages = {
   Manifest,
   OutboxBatch,
   OutboxAck,
+  LiveAsk,
 } as const;

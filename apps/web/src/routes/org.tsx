@@ -33,6 +33,7 @@ import {
 import type { OrgHome, Station } from "../api/orgs.ts";
 import { signOut, type Me, type OrgOfMine } from "../api/session.ts";
 import { useApi } from "../app/context.tsx";
+import { LiveDock, LivePlayerProvider } from "./live-player.tsx";
 import { FIRST_PAGE, WALL_PAGE, currentPage, pagesFor } from "../app/pages.ts";
 import { orgQuery } from "../app/queries.ts";
 import { pickOrg, rememberOrg, rememberedOrg } from "../app/remember.ts";
@@ -115,53 +116,63 @@ function OrgFrame() {
   const at = useLocation({ select: (location) => location.pathname });
   // A wall screen is all of its screen: it stands without the frame.
   const onTheWall = useMatches({ select: (matches) => matches.some((match) => match.fullPath === WALL_PAGE) });
-  if (onTheWall) return <Outlet />;
+  // The player stays while a person goes from screen to screen, the wall included.
+  if (onTheWall) {
+    return (
+      <LivePlayerProvider>
+        <Outlet />
+      </LivePlayerProvider>
+    );
+  }
 
   return (
-    <Frame
-      at={at}
-      head={<Brand />}
-      sidebar={
-        <>
-          <StationSwitcher home={home} station={station} />
-          <Nav aria-label="Main">
-            {station === null ? (
-              <NavItem asChild icon="stations">
-                <Link
-                  to="/o/$org"
-                  params={{ org: org.slug }}
-                  activeOptions={{ exact: true }}
-                  activeProps={{ "aria-current": "page" }}
-                >
-                  Stations
-                </Link>
-              </NavItem>
-            ) : (
-              pagesFor(station.permissions).map(({ group, pages }) => (
-                <NavGroup key={group} label={group}>
-                  {pages.map((page) => (
-                    <NavItem key={page.id} asChild icon={page.icon}>
-                      <Link
-                        to={page.to}
-                        params={{ org: org.slug, station: station.slug }}
-                        activeProps={{ "aria-current": "page" }}
-                      >
-                        {page.label}
-                      </Link>
-                    </NavItem>
-                  ))}
-                </NavGroup>
-              ))
-            )}
-          </Nav>
-          <SidebarFoot>
-            <UserMenu me={me} org={org} />
-          </SidebarFoot>
-        </>
-      }
-    >
-      <Outlet />
-    </Frame>
+    <LivePlayerProvider>
+      <Frame
+        at={at}
+        head={<Brand />}
+        dock={<LiveDock open={station === null ? null : { orgId: org.id, id: station.id, name: station.name }} />}
+        sidebar={
+          <>
+            <StationSwitcher home={home} station={station} />
+            <Nav aria-label="Main">
+              {station === null ? (
+                <NavItem asChild icon="stations">
+                  <Link
+                    to="/o/$org"
+                    params={{ org: org.slug }}
+                    activeOptions={{ exact: true }}
+                    activeProps={{ "aria-current": "page" }}
+                  >
+                    Stations
+                  </Link>
+                </NavItem>
+              ) : (
+                pagesFor(station.permissions).map(({ group, pages }) => (
+                  <NavGroup key={group} label={group}>
+                    {pages.map((page) => (
+                      <NavItem key={page.id} asChild icon={page.icon}>
+                        <Link
+                          to={page.to}
+                          params={{ org: org.slug, station: station.slug }}
+                          activeProps={{ "aria-current": "page" }}
+                        >
+                          {page.label}
+                        </Link>
+                      </NavItem>
+                    ))}
+                  </NavGroup>
+                ))
+              )}
+            </Nav>
+            <SidebarFoot>
+              <UserMenu me={me} org={org} />
+            </SidebarFoot>
+          </>
+        }
+      >
+        <Outlet />
+      </Frame>
+    </LivePlayerProvider>
   );
 }
 

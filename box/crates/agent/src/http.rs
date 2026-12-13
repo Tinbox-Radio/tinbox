@@ -9,15 +9,15 @@ use std::{fmt, time::Duration};
 use chrono::NaiveDate;
 use reqwest::{
     Client, Method, RequestBuilder, Response, StatusCode, Url,
-    header::{AUTHORIZATION, CONTENT_RANGE, ETAG, IF_NONE_MATCH, RANGE},
+    header::{AUTHORIZATION, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE},
     redirect,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tinbox_contract::{
     BOX_API_PREFIX,
     box_v1::{
-        Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, Manifest, OutboxAck,
-        OutboxBatch, Sha256, TokenReply, TokenRequest,
+        Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, LiveAsk, Manifest,
+        OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
     },
 };
 
@@ -32,6 +32,10 @@ const CONNECT: Duration = Duration::from_secs(10);
 const READ: Duration = Duration::from_secs(30);
 /// A request that is not a file, from the first byte sent to the last received.
 const REQUEST: Duration = Duration::from_mins(1);
+/// A part of the live sound is a second of it: one that takes longer than this is late anyway.
+const LIVE_REQUEST: Duration = Duration::from_secs(10);
+/// The answer to a question about listening is a few bytes.
+const LIVE_ANSWER: usize = 1024;
 
 /// A day's log is refused by the engine over 16 MiB; nothing small is larger.
 const SMALL_ANSWER: usize = 16 * 1024 * 1024;
@@ -319,6 +323,32 @@ impl Cloud for HttpCloud {
         let response = send(request).await?;
         match response.status() {
             StatusCode::OK => json(response, SMALL_ANSWER).await,
+            _ => Err(refusal(response).await),
+        }
+    }
+
+    async fn live(&self, token: &str) -> Result<LiveAsk, CloudError> {
+        let request = self
+            .request(Method::GET, "/live")
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .timeout(LIVE_REQUEST);
+        let response = send(request).await?;
+        match response.status() {
+            StatusCode::OK => json(response, LIVE_ANSWER).await,
+            _ => Err(refusal(response).await),
+        }
+    }
+
+    async fn live_part(&self, token: &str, sound: Vec<u8>) -> Result<LiveAsk, CloudError> {
+        let request = self
+            .request(Method::POST, "/live")
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .header(CONTENT_TYPE, "audio/mpeg")
+            .body(sound)
+            .timeout(LIVE_REQUEST);
+        let response = send(request).await?;
+        match response.status() {
+            StatusCode::OK => json(response, LIVE_ANSWER).await,
             _ => Err(refusal(response).await),
         }
     }
