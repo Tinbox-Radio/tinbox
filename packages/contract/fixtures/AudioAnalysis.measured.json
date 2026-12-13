@@ -1,5 +1,5 @@
 {
-  "analysisVersion": 1,
+  "analysisVersion": 2,
   "channels": [
     {
       "peakDbfs": -6.36,
@@ -42,5 +42,10 @@
     "integratedLufs": -8.65,
     "rangeLu": 0.0,
     "truePeakDbtp": -6.35
+  },
+  "waveform": {
+    "peak": "AAAAAAAAAAAAmvLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vHx8PDv7+7u7e3s6+vq6ejo5+bl5OPi4eDf3dza2NbU0c7Kxb6yUBMAAAAAAAAAAA==",
+    "pointMs": 20,
+    "rms": "AAAAAAAAAAAAauzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs6+vq6urp6ejn5+bm5eTk4+Lh4ODf3t3c2tnY1tXT0c/NysbCvLOjLwAAAAAAAAAAAA=="
   }
 }

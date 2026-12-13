@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Api, CallOptions } from "./client.ts";
+import { isApiError, type Api, type CallOptions } from "./client.ts";
 
 /**
  * An organisation's library, as the API tells it: its items with the file behind each, the
@@ -164,6 +164,38 @@ export function readItems(api: Api, orgId: string, asked: ItemsAsked, options?: 
 
 export const readItem = (api: Api, orgId: string, itemId: string, options?: CallOptions): Promise<LibraryItem> =>
   api.get(`${library(orgId)}/items/${encodeURIComponent(itemId)}`, LibraryItem, options);
+
+/** A file's level through time, for its waveform: base64, one byte a point. */
+export const FileWaveform = z.object({
+  fileId: z.string(),
+  durationMs: z.number(),
+  pointMs: z.number().int().min(1),
+  peak: z.base64(),
+  rms: z.base64(),
+});
+export type FileWaveform = z.infer<typeof FileWaveform>;
+
+/**
+ * The waveform of one of the organisation's files; null while it has none (a file an older
+ * analyser measured, until it is measured again, and one that cannot be played).
+ */
+export async function readWaveform(
+  api: Api,
+  orgId: string,
+  fileId: string,
+  options?: CallOptions,
+): Promise<FileWaveform | null> {
+  try {
+    return await api.get(`${library(orgId)}/files/${encodeURIComponent(fileId)}/waveform`, FileWaveform, options);
+  } catch (error) {
+    if (isApiError(error) && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Where the browser listens to one of the organisation's files: the API gives it in parts. */
+export const soundAddress = (orgId: string, fileId: string): string =>
+  `${library(orgId)}/files/${encodeURIComponent(fileId)}/sound`;
 
 export const readCategories = async (api: Api, orgId: string, options?: CallOptions): Promise<Category[]> =>
   (await api.get(`${library(orgId)}/categories`, Categories, options)).categories;

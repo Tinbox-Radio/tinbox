@@ -4,8 +4,9 @@
 //! result with [`Meter::finish`]. Positions are frame numbers, so a test can say exactly
 //! where a tone starts and check that the meter found that frame.
 //!
-//! Memory: one number per 10 ms of audio (about 1.5 MB per hour) for the segue point, plus
-//! what the loudness meter keeps (one number per 100 ms). Everything else is a running sum.
+//! Memory: one number per 10 ms of audio (about 1.5 MB per hour) for the segue point, two
+//! more per 10 ms for the waveform (about 3 MB per hour), plus what the loudness meter keeps
+//! (one number per 100 ms). Everything else is a running sum.
 
 use ebur128::{Channel, EbuR128, Mode};
 
@@ -20,6 +21,9 @@ pub const CLIP_RUN: u64 = 3;
 
 /// The level envelope is kept in slices of this length.
 const SLICE_MS: u64 = 10;
+/// The waveform is kept in steps of this length, exactly: a step ends at the frame nearest to
+/// its time, so that a point of the waveform lies where its milliseconds say at any rate.
+pub const WAVE_STEP_MS: u64 = 10;
 /// Programme level: 400 ms windows every 100 ms, gated like BS.1770 (absolute, then relative).
 const PROGRAMME_WINDOW: usize = 40;
 const PROGRAMME_HOP: usize = 10;
@@ -77,6 +81,16 @@ pub struct Levels {
     /// The longest silence between cue in and cue out, in frames, and the frame where it starts.
     pub longest_gap: u64,
     pub longest_gap_at: u64,
+    /// The level through time, one step per [`WAVE_STEP_MS`] (the last may be shorter).
+    pub wave: Wave,
+}
+
+/// The level through time in steps of [`WAVE_STEP_MS`]: the loudest sample of any channel
+/// and the mean square of all channels, per step. Both are linear: 1.0 is full scale.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Wave {
+    pub peak: Vec<f32>,
+    pub mean_square: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -104,6 +118,13 @@ pub struct Meter {
     slice_squares: f64,
     /// Mean square per sample of each finished slice.
     slices: Vec<f32>,
+    sample_rate: u64,
+    /// The frame where the waveform's step under way ends.
+    wave_end: u64,
+    wave_fill: u64,
+    wave_peak: f32,
+    wave_squares: f64,
+    wave: Wave,
 }
 
 impl std::fmt::Debug for Meter {
@@ -150,6 +171,12 @@ impl Meter {
             slice_fill: 0,
             slice_squares: 0.0,
             slices: Vec::new(),
+            sample_rate: u64::from(sample_rate),
+            wave_end: wave_step_end(u64::from(sample_rate), 0),
+            wave_fill: 0,
+            wave_peak: 0.0,
+            wave_squares: 0.0,
+            wave: Wave::default(),
         })
     }
 
@@ -172,6 +199,9 @@ impl Meter {
                 squares += square;
                 if level > sums.peak {
                     sums.peak = level;
+                }
+                if level > self.wave_peak {
+                    self.wave_peak = level;
                 }
                 if level > SILENCE {
                     audible = true;
@@ -205,7 +235,12 @@ impl Meter {
             if self.slice_fill == self.slice_frames {
                 self.close_slice();
             }
+            self.wave_squares += squares;
+            self.wave_fill += 1;
             self.frames += 1;
+            if self.frames >= self.wave_end {
+                self.close_wave_step();
+            }
         }
     }
 
@@ -215,6 +250,10 @@ impl Meter {
         if self.slice_fill > 0 {
             // The last slice is short: the missing frames count as silence.
             self.close_slice();
+        }
+        if self.wave_fill > 0 {
+            // The last step is short and says what it holds.
+            self.close_wave_step();
         }
         for sums in &mut self.sums {
             if sums.clip_run > 0 {
@@ -274,7 +313,24 @@ impl Meter {
             cues,
             longest_gap: self.longest_gap,
             longest_gap_at: self.longest_gap_at,
+            wave: self.wave,
         }
+    }
+
+    fn close_wave_step(&mut self) {
+        let samples = count(self.wave_fill * self.channels as u64);
+        self.wave.peak.push(self.wave_peak);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a mean square of samples is far inside f32's range"
+        )]
+        self.wave
+            .mean_square
+            .push((self.wave_squares / samples) as f32);
+        self.wave_fill = 0;
+        self.wave_peak = 0.0;
+        self.wave_squares = 0.0;
+        self.wave_end = wave_step_end(self.sample_rate, self.wave.peak.len() as u64);
     }
 
     fn close_slice(&mut self) {
@@ -298,6 +354,11 @@ impl Clipping {
             self.longest_run = self.longest_run.max(run);
         }
     }
+}
+
+/// The frame where step `index` of the waveform ends: the frame nearest to its time.
+fn wave_step_end(sample_rate: u64, index: u64) -> u64 {
+    ((index + 1) * WAVE_STEP_MS * sample_rate + 500) / 1000
 }
 
 /// The slice where the next item should start: after it, no 100 ms stretch comes within

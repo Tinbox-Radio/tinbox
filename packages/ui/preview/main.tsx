@@ -1,6 +1,8 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Waveform,
+  type WaveLevels,
   Alert,
   Badge,
   Brand,
@@ -270,6 +272,9 @@ function Components() {
             {hours.filter(Boolean).length} hours chosen · the dashed ones have no break, and 18 is chosen all the same
           </span>
         </div>
+      </Panel>
+      <Panel title="Waveform">
+        <WaveformPreview />
       </Panel>
       <Panel title="Progress">
         <div className="pv-stack">
@@ -721,3 +726,67 @@ createRoot(root).render(
     </ThemeProvider>
   </StrictMode>,
 );
+
+/** Four minutes of something like a song: verses, choruses, a beat, a fade. */
+const SONG_MS = 254_000;
+const previewLevels = (): WaveLevels => {
+  const points = SONG_MS / 20;
+  const peak = new Uint8Array(points);
+  const rms = new Uint8Array(points);
+  for (let point = 0; point < points; point += 1) {
+    const at = point * 20;
+    const chorus = Math.floor(at / 24_000) % 2 === 1;
+    let level = (chorus ? -9 : -13) - 5 * ((at % 500) / 500) + Math.sin(point * 1.7);
+    if (at < 2500) level -= 30 * (1 - at / 2500);
+    if (SONG_MS - at < 8000) level -= 50 * (1 - (SONG_MS - at) / 8000) ** 1.5;
+    rms[point] = Math.max(0, Math.round(255 + 2 * level));
+    peak[point] = Math.max(0, Math.min(255, Math.round(255 + 2 * (level + 7 + Math.sin(point * 3.1) * 2))));
+  }
+  return { pointMs: 20, peak, rms };
+};
+
+function WaveformPreview() {
+  const [levels] = useState(previewLevels);
+  const [cues, setCues] = useState({ in: 400, intro: 12_400, segue: 247_000, out: 252_000 });
+  const [chosen, setChosen] = useState<string | null>(null);
+  const names: Record<string, [string, string]> = {
+    in: ["In", "Cue in"],
+    intro: ["Intro", "End of the intro"],
+    segue: ["Segue", "Segue"],
+    out: ["Out", "Cue out"],
+  };
+  const marks = Object.entries(cues).map(([key, atMs]) => ({
+    key,
+    atMs,
+    label: names[key]?.[0] ?? key,
+    name: names[key]?.[1] ?? key,
+  }));
+  return (
+    <div className="pv-stack">
+      <Waveform
+        aria-label="A song and its cue points"
+        levels={levels}
+        durationMs={SONG_MS}
+        type="music"
+        aired={{ fromMs: cues.in, toMs: cues.out }}
+        marks={marks}
+        chosen={chosen}
+        headMs={161_000}
+        onMarkChoose={setChosen}
+        onMarkMove={(key, atMs) => setCues((was) => ({ ...was, [key]: atMs }))}
+        scale
+      />
+      <span className="pv-label">Drag a flag, or take it with Tab and move it with the arrow keys.</span>
+      <Waveform
+        aria-label="On air"
+        levels={levels}
+        durationMs={SONG_MS}
+        type="music"
+        size="small"
+        playedMs={161_000}
+        headMs={161_000}
+        live
+      />
+    </div>
+  );
+}

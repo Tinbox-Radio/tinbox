@@ -119,8 +119,9 @@ say "One round of each loop"
 docker run --rm "${settings[@]}" "$image" bun apps/api/scripts/watch.ts --once
 docker run --rm "${settings[@]}" "$image" bun apps/worker/scripts/check-feeds.ts --once
 docker run --rm "${settings[@]}" "$image" bun apps/worker/scripts/check-streams.ts --once
+docker run --rm "${settings[@]}" "$image" bun apps/worker/scripts/analyse-again.ts --once
 
-say "The three loops together, and stopped as one"
+say "The four loops together, and stopped as one"
 docker run -d --name "$loops" "${settings[@]}" "$image" bun apps/worker/scripts/loops.ts >/dev/null
 sleep 5
 docker inspect -f '{{.State.Running}}' "$loops" | grep -q true || {

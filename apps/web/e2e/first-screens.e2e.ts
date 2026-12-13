@@ -1352,7 +1352,17 @@ test("library: one item with its file, what is wrong with it and its cue points"
   await expect(cues.getByRole("row", { name: /^0:12\.3 Intro ends/ })).toBeVisible();
   await expect(cues.getByRole("row", { name: /^4:14\.3 Next starts/ })).toBeVisible();
   await expect(page.getByText("Somebody set them by hand.")).toBeVisible();
+  // The sound of the file with a flag on each cue point; who only reads cannot move them.
+  const sound = page.getByRole("group", { name: "The sound of Harbour Wall", exact: true });
+  await expect(sound).toBeVisible();
+  await expect(sound.getByText("Intro", { exact: true })).toBeVisible();
+  await expect(sound.getByRole("slider")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Listen to Harbour Wall" })).toBeVisible();
+  await expect(cues.getByRole("button", { name: /^Listen/ })).toHaveCount(4);
   await shot(page, "library-item-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "library-item-dark");
+  await page.emulateMedia({ colorScheme: "light" });
   // Its category leads to the list of that category, and the trail back to the whole library.
   await about.getByRole("link", { name: "Gold" }).click();
   await expect(page).toHaveURL(/\/s\/dune\/library\?category=/);
@@ -1381,6 +1391,57 @@ test("library: one item with its file, what is wrong with it and its cue points"
   // An address that names no item of this library.
   await page.goto(`/o/${scene.org.slug}/s/dune/library/itm_00000000000000000000000000`);
   await expect(page.getByText("This item does not exist")).toBeVisible();
+});
+
+/** A key pressed several times, one after the other: each press moves what has the keyboard. */
+async function pressTimes(page: Page, key: string, times: number): Promise<void> {
+  for (let press = 0; press < times; press += 1) {
+    // One after the other, as a person presses them.
+    // oxlint-disable-next-line no-await-in-loop
+    await page.keyboard.press(key);
+  }
+}
+
+test("library: a cue point is moved on the sound of the file and saved, then moved back", async ({ page }) => {
+  await programmeIsMade(page);
+  await page.goto(`/o/${scene.org.slug}/s/dune/library?q=harbour`);
+  await signIn(page, scene.owner, scene.password);
+  await itemRow(page, "Harbour Wall").getByRole("link", { name: "Harbour Wall" }).click();
+  const sound = page.getByRole("group", { name: "The sound of Harbour Wall", exact: true });
+  const intro = sound.getByRole("slider", { name: "Intro ends", exact: true });
+  await expect(intro).toHaveAttribute("aria-valuetext", "0:12.3");
+  // Taken with the keyboard: a second later, ten steps of a tenth.
+  await intro.focus();
+  await pressTimes(page, "Shift+ArrowRight", 10);
+  await expect(intro).toHaveAttribute("aria-valuetext", "0:13.3");
+  await expect(page.getByText("Close up: six seconds around “Intro ends”")).toBeVisible();
+  await expect(page.getByText(/^Moved: intro ends from 0:12\.3 to 0:13\.3/i)).toBeVisible();
+  await shot(page, "library-item-cue-moved-light");
+  await page.getByRole("button", { name: "Save the cue points" }).click();
+  const cues = page.getByRole("table", { name: "Cue points" });
+  await expect(cues.getByRole("row", { name: /^0:13\.3 Intro ends/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save the cue points" })).toHaveCount(0);
+
+  // Back where it was, so that what plays later in these tests is as before.
+  await intro.focus();
+  await pressTimes(page, "Shift+ArrowLeft", 10);
+  await page.getByRole("button", { name: "Save the cue points" }).click();
+  await expect(cues.getByRole("row", { name: /^0:12\.3 Intro ends/ })).toBeVisible();
+  await expect(sound.getByRole("slider")).toHaveCount(4);
+
+  // A flag stops at its neighbour: the start cannot pass the end of the intro.
+  const start = sound.getByRole("slider", { name: "Start", exact: true });
+  // The page reads the library again after a save: the flag is taken once that has settled.
+  await expect(async () => {
+    await start.focus();
+    await expect(page.getByText("Close up: six seconds around “Start”")).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await page.keyboard.press("PageUp");
+  await expect(start).toHaveAttribute("aria-valuetext", "0:01.3");
+  await pressTimes(page, "PageUp", 20);
+  await expect(start).toHaveAttribute("aria-valuetext", "0:12.3");
+  await page.getByRole("button", { name: "Put them back" }).click();
+  await expect(page.getByRole("button", { name: "Save the cue points" })).toHaveCount(0);
 });
 
 /** What an item's page says of it: a fact by its label. */
@@ -2576,6 +2637,10 @@ test("on air: the clip that plays and the time it has left, what comes next, and
   await expect(now.getByText("2:41", { exact: true })).toBeVisible();
   await expect(now.getByText("4:14", { exact: true })).toBeVisible();
   await expect(now).toContainText("Intro 0:12");
+  // The sound of the song, played so far in colour, with the end of its intro flagged.
+  const sound = now.getByRole("group", { name: "The sound of Harbour Wall, played so far in colour" });
+  await expect(sound).toBeVisible();
+  await expect(sound.getByText("Intro", { exact: true })).toBeVisible();
 
   // The song without audio and the one in reserve are not what comes next.
   await expect(upNext(page)).toHaveCount(3);

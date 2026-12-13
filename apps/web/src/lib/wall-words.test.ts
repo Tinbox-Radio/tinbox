@@ -55,6 +55,7 @@ const current = (over: Partial<OnAirNow> = {}): OnAirNow => ({
   endsAt: at("13:24:40"),
   cut: false,
   introMs: 12_000,
+  audio: null,
   ...over,
 });
 

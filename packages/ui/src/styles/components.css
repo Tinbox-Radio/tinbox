@@ -1265,3 +1265,151 @@
   font-size: var(--tb-wall-label-size);
   line-height: var(--tb-wall-label-line);
 }
+
+/* ---------- Waveform ---------- */
+.tb-waveform {
+  --waveform-colour: var(--tb-text-secondary);
+  position: relative;
+  min-width: 0;
+}
+.tb-waveform[data-type="music"] {
+  --waveform-colour: var(--tb-music);
+}
+.tb-waveform[data-type="news"] {
+  --waveform-colour: var(--tb-news);
+}
+.tb-waveform[data-type="jingles"] {
+  --waveform-colour: var(--tb-jingles);
+}
+.tb-waveform[data-type="ads"] {
+  --waveform-colour: var(--tb-ads);
+}
+.tb-waveform[data-type="weather"] {
+  --waveform-colour: var(--tb-weather);
+}
+.tb-waveform-track {
+  --waveform-flags: 0px;
+  position: relative;
+  padding-top: var(--waveform-flags);
+  touch-action: none;
+  user-select: none;
+}
+/* Room above the drawing for the marks' flags. */
+.tb-waveform-track[data-flags] {
+  --waveform-flags: var(--tb-size-badge);
+}
+/* Flags that lie close together take a second row. */
+.tb-waveform-track[data-flags="2"] {
+  --waveform-flags: calc(2 * var(--tb-size-badge));
+}
+.tb-waveform-track[data-seeks] {
+  cursor: pointer;
+}
+.tb-waveform-drawing {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.tb-waveform-peak {
+  fill: var(--waveform-colour);
+  opacity: 0.4;
+}
+.tb-waveform-rms {
+  fill: var(--waveform-colour);
+}
+.tb-waveform g[data-shade="grey"] .tb-waveform-peak {
+  fill: var(--tb-line);
+  opacity: 1;
+}
+.tb-waveform g[data-shade="grey"] .tb-waveform-rms {
+  fill: var(--tb-line-strong);
+}
+.tb-waveform-head {
+  position: absolute;
+  top: var(--waveform-flags);
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--tb-text);
+  pointer-events: none;
+}
+.tb-waveform-head[data-live] {
+  background: var(--tb-on-air);
+}
+.tb-waveform-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--tb-text-secondary);
+  color: var(--tb-text-secondary);
+}
+.tb-waveform-mark[data-moves] {
+  cursor: ew-resize;
+}
+/* A wider place to take hold of than the line itself. */
+.tb-waveform-mark[data-moves]::before {
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+}
+.tb-waveform-mark:focus-visible {
+  outline: none;
+}
+.tb-waveform-mark:focus-visible .tb-waveform-flag {
+  outline: 2px solid var(--tb-link);
+  outline-offset: 1px;
+}
+.tb-waveform-flag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--tb-size-badge) - 2px);
+  padding: 0 var(--tb-space-1);
+  border: var(--tb-hairline) solid var(--tb-line-strong);
+  border-radius: var(--tb-radius-badge);
+  background: var(--tb-surface);
+  font-size: var(--tb-type-label-size);
+  font-weight: var(--tb-type-label-weight);
+  line-height: var(--tb-type-label-line);
+  white-space: nowrap;
+}
+.tb-waveform-flag[data-row="2"] {
+  top: var(--tb-size-badge);
+}
+/* Near the right edge a flag hangs to the left of its line. */
+.tb-waveform-flag[data-side="left"] {
+  right: 0;
+  left: auto;
+}
+.tb-waveform-mark[data-chosen] {
+  background: var(--tb-link);
+  color: var(--tb-link);
+}
+.tb-waveform-mark[data-chosen] .tb-waveform-flag {
+  border-color: var(--tb-link);
+  background: var(--tb-link-soft);
+}
+.tb-waveform-scale {
+  position: relative;
+  height: var(--tb-type-mono-line);
+  margin-top: var(--tb-space-1);
+  color: var(--tb-text-muted);
+  font-family: var(--tb-font-mono);
+  font-size: var(--tb-type-mono-size);
+  line-height: var(--tb-type-mono-line);
+  font-variant-numeric: tabular-nums;
+}
+.tb-waveform-scale span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.tb-waveform-scale span[data-edge="start"] {
+  transform: none;
+}
+.tb-waveform-scale span[data-edge="end"] {
+  transform: translateX(-100%);
+}

@@ -204,3 +204,44 @@ export async function standInBucket(root: string, bucket = "stand-in-media"): Pr
     stop: () => server.stop(true),
   };
 }
+
+/**
+ * A waveform such as the analyser would give a song of this length, for tests and pictures that
+ * need one without decoding a file: it rises in its first seconds, goes through quieter verses
+ * and louder choruses with a beat in them, and fades out over its last eight. The same `seed`
+ * gives the same waveform.
+ */
+export function pretendWaveform(seed: string, durationMs: number): { pointMs: number; peak: string; rms: string } {
+  const steps = Math.ceil(durationMs / 10);
+  const pointMs = Math.max(2, Math.ceil(steps / 20_000)) * 10;
+  const points = Math.ceil(durationMs / pointMs);
+  // A small generator of its own, so that the seed alone decides.
+  let state = Number.parseInt(createHashOf(seed).slice(0, 8), 16) || 1;
+  const random = (): number => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 4_294_967_296;
+  };
+  const peak = new Uint8Array(points);
+  const rms = new Uint8Array(points);
+  const fadeOutMs = Math.min(8000, durationMs / 4);
+  const riseMs = Math.min(2500, durationMs / 8);
+  for (let point = 0; point < points; point += 1) {
+    const at = point * pointMs;
+    // Verse and chorus take turns every 24 s; a beat every half second.
+    const chorus = Math.floor(at / 24_000) % 2 === 1;
+    const beat = (at % 500) / 500;
+    let level = (chorus ? -9 : -13) - 5 * beat + 2 * (random() - 0.5);
+    if (at < riseMs) level -= 30 * (1 - at / riseMs);
+    const left = durationMs - at;
+    if (left < fadeOutMs) level -= 50 * (1 - left / fadeOutMs) ** 1.5;
+    rms[point] = levelByte(level);
+    peak[point] = levelByte(Math.min(-0.3, level + 6 + 4 * random()));
+  }
+  return { pointMs, peak: base64(peak), rms: base64(rms) };
+}
+
+const levelByte = (db: number): number => Math.max(0, Math.min(255, Math.round(255 + 2 * db)));
+const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
+const createHashOf = (text: string): string => new Bun.CryptoHasher("sha256").update(text).digest("hex");

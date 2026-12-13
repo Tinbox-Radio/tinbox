@@ -55,6 +55,16 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   of parts in their content colours, with a line for now; `compact` in a list) and
   `ContentMark` are decorative (`aria-hidden`): say what they show in words and numbers beside
   them.
+- `Waveform` is a file's sound as bars mirrored round a middle line (`levels` from the
+  contract's `Waveform`, read with `levelBytes`; the peak lighter, the RMS solid, in the
+  content colour of `type`), the whole file or `fromMs`..`toMs`. What lies outside `aired`
+  and after `playedMs` is grey; `headMs` is a line (`live`: the on-air red). `marks` are
+  flags on lines (`flagPlaces` puts a flag that would cover another on a second row, and one
+  at the right edge to the left of its line); with `onMarkMove` each is a `slider` that is
+  dragged or moved with the arrow keys (10 ms, Shift 100 ms, Page 1 s). `onSeek` is a press
+  on the drawing; `scale` writes times under it. Heights go with `size` (96 or 48 px); the
+  drawing follows its box's width (`ResizeObserver`, let go on unmount). It is a `group` with
+  a name; the numbers it shows must stand beside it in words.
 - `Meter` is a level on a scale as a track that fills (`value` from 0 to 1, or null for a
   level nobody measured: an empty track, never a zero; `ticks` name places along it). It is
   decorative like `Progress`: the number stands beside it in words.
@@ -115,7 +125,9 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
 - `analysis.ts` is what the Rust analyser (`tinbox-analyze`) prints for a file. Its two golden
   fixtures are that program's real output for `box/crates/audio/tests/fixtures`; the Rust tests
   fail when the program and the fixture drift apart. A level of "no signal" is `null`, never a
-  missing key.
+  missing key. `AudioMeasurement.waveform` (`Waveform`: `pointMs`, `peak` and `rms` in base64,
+  one byte a point, byte b = (b - 255) / 2 dBFS, 0 for silence) is the file's sound for a
+  screen: points of at least 20 ms, never more than 20,000 a file (`ANALYSIS_VERSION` 2).
 
 ## db
 
@@ -238,6 +250,9 @@ that is fetched or sent in.
 - `takeFile(deps, orgId, file, { refuse })` is the one way in: hash, analyse unless today's
   analysis is stored, judge (`faultsOf`), ask `refuse` (a reason there stores nothing and throws
   `FileRefused`), copy into the store, save `media_file`. The same bytes again only hash.
+  The waveform is kept in a column of its own (`media_file.waveform`, `analysedColumns`), so
+  a list of files never reads it; `storedAnalysis` puts the two together again.
+  `pretendWaveform(seed, ms)` of `@tinbox/media/testing` is a song's sound for tests.
 - `DirectUploads` (`bucketUploads`, `src/uploads.ts`): uploads that go to the Cloud Storage
   bucket directly, by the JSON API's resumable uploads. `open` starts one for an object (never
   over one that is there: `ifGenerationMatch=0`) and a page's origin (without it the bucket

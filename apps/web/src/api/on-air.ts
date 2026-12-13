@@ -61,6 +61,11 @@ export const OnAirNow = z.object({
   /** A fixed start will end it before its own end. */
   cut: z.boolean(),
   introMs: z.number().nullable(),
+  /**
+   * The file the clip plays and the stretch of it that goes on air (`untilMs` null: to its end);
+   * null for a clip without a file of its own, such as silence.
+   */
+  audio: z.object({ fileId: z.string(), fromMs: z.number(), untilMs: z.number().nullable() }).nullable(),
 });
 export type OnAirNow = z.infer<typeof OnAirNow>;
 

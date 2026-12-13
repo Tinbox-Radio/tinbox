@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { createTestApp, type Person, type TestApp } from "./testing.ts";
+import { createTestApp, giveAudio, type Person, type TestApp } from "./testing.ts";
 
 /**
  * The isolation test: a member of one organisation calls every organisation route with another
@@ -50,6 +50,7 @@ describe("organisations are kept apart", () => {
         cues: { outMs: 200_000 },
       }),
     });
+    examples["fileId"] = await giveAudio(api, victim.orgId, String(examples["itemId"]), 200_000);
     const [artist] = await api.t.admin("select id from artist where org_id = $1", [victim.orgId]);
     examples["artistId"] = String(artist?.["id"]);
 

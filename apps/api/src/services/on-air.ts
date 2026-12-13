@@ -100,7 +100,20 @@ export interface OnAirNowJson {
   cut: boolean;
   /** How long its intro is, from where it starts; null when it has none. */
   introMs: number | null;
+  /**
+   * The file the clip plays, as the library has it now, for its waveform
+   * (`.../library/files/:fileId/waveform`): `fromMs` is where in the file the clip started (its
+   * cue in), `untilMs` where it hands over (null when nobody knows). Null when it has no file.
+   */
+  audio: { fileId: string; fromMs: number; untilMs: number | null } | null;
 }
+
+/** Where a clip lies in its file: from its cue in, for as long as it is on air. */
+const audioOf = (fileId: string | null, cueInMs: number | null, lengthMs: number | null): OnAirNowJson["audio"] => {
+  if (fileId === null) return null;
+  const fromMs = cueInMs ?? 0;
+  return { fileId, fromMs, untilMs: lengthMs === null ? null : fromMs + lengthMs };
+};
 
 export interface OnAirJson {
   now: string;
@@ -170,6 +183,7 @@ const ItemRow = z.object({
   segue_ms: z.number().nullable(),
   cue_out_ms: z.number().nullable(),
   media_ms: z.number().nullable(),
+  media_file_id: z.string().nullable(),
 });
 
 /** What the screen says of a library item. */
@@ -182,6 +196,8 @@ interface Named {
   /** Its time on air; null when neither its cue points nor its audio say. */
   lengthMs: number | null;
   introMs: number | null;
+  fileId: string | null;
+  cueInMs: number | null;
 }
 
 async function namedItems(tx: Tx, orgId: string, ids: ReadonlySet<string>): Promise<Map<string, Named>> {
@@ -189,7 +205,8 @@ async function namedItems(tx: Tx, orgId: string, ids: ReadonlySet<string>): Prom
   if (ids.size === 0) return named;
   const wanted = [...ids];
   const found = await tx.execute(
-    sql`select i.id, i.kind::text as kind, i.title, i.cue_in_ms, i.intro_ms, i.segue_ms, i.cue_out_ms, m.duration_ms as media_ms
+    sql`select i.id, i.kind::text as kind, i.title, i.cue_in_ms, i.intro_ms, i.segue_ms, i.cue_out_ms, m.duration_ms as media_ms,
+               i.media_file_id
           from item i
           left join media_file m on m.org_id = i.org_id and m.id = i.media_file_id
          where i.org_id = ${orgId} and i.id in ${wanted}`,
@@ -208,6 +225,8 @@ async function namedItems(tx: Tx, orgId: string, ids: ReadonlySet<string>): Prom
         mediaMs: row.media_ms,
       }),
       introMs: row.intro_ms !== null && row.intro_ms > start ? row.intro_ms - start : null,
+      fileId: row.media_file_id,
+      cueInMs: row.cue_in_ms,
     });
   }
   const names = await tx
@@ -239,6 +258,7 @@ const categoryOf = (named: Named | undefined, slot: readonly string[] | null): s
 };
 
 const EditionRow = z.object({
+  media_file_id: z.string(),
   feed_name: z.string(),
   feed_kind: z.enum(FEED_KINDS),
   duration_ms: z.number().nullable(),
@@ -251,9 +271,15 @@ async function editionOf(
   orgId: string,
   stationId: string,
   editionId: string,
-): Promise<{ feedName: string; feedKind: (typeof FEED_KINDS)[number]; lengthMs: number | null } | null> {
+): Promise<{
+  feedName: string;
+  feedKind: (typeof FEED_KINDS)[number];
+  lengthMs: number | null;
+  fileId: string;
+  cueInMs: number | null;
+} | null> {
   const found = await tx.execute(
-    sql`select f.name as feed_name, f.kind::text as feed_kind, m.duration_ms, m.analysis->'cues' as cues
+    sql`select e.media_file_id, f.name as feed_name, f.kind::text as feed_kind, m.duration_ms, m.analysis->'cues' as cues
           from feed_edition e
           join feed f on f.org_id = e.org_id and f.id = e.feed_id
           join media_file m on m.org_id = e.org_id and m.id = e.media_file_id
@@ -264,6 +290,8 @@ async function editionOf(
   return {
     feedName: row.feed_name,
     feedKind: row.feed_kind,
+    fileId: row.media_file_id,
+    cueInMs: row.cues?.inMs ?? null,
     // A bulletin plays to its end: nothing starts over its last words.
     lengthMs: airTimeMs({
       cueInMs: row.cues?.inMs ?? null,
@@ -469,6 +497,10 @@ export async function onAir(tx: Tx, orgId: string, station: StationContext, now:
       endsAt: iso(clip.endsAt),
       cut: clip.cut,
       introMs: named?.introMs ?? null,
+      audio:
+        clip.editionId === null
+          ? audioOf(named?.fileId ?? null, named?.cueInMs ?? null, named?.lengthMs ?? null)
+          : audioOf(edition?.fileId ?? null, edition?.cueInMs ?? null, edition?.lengthMs ?? null),
     };
   }
 

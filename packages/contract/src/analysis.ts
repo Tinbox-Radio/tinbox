@@ -11,7 +11,7 @@ import { FileRef } from "./box-v1.ts";
  */
 
 /** Bump when a measurement changes meaning, so the cloud knows which files to analyse again. */
-export const ANALYSIS_VERSION = 1;
+export const ANALYSIS_VERSION = 2;
 
 const AnalysisVersion = z.int().min(1);
 const Milliseconds = z.int().min(0);
@@ -75,6 +75,21 @@ export const Clipping = z
     description: "Runs of three or more samples in a row at full scale, counted per channel.",
   });
 
+/** Base64 of one byte per point, in the standard alphabet with padding. */
+const Levels = z.base64();
+
+export const Waveform = z
+  .strictObject({
+    pointMs: z.int().min(1),
+    peak: Levels,
+    rms: Levels,
+  })
+  .meta({
+    id: "Waveform",
+    description:
+      "The file's level through time, for drawing it: one point per pointMs from the start (the last may be shorter), as many as the file needs. Each point is one byte in peak and one in rms, the loudest sample of any channel and the mean square of all channels over the point: a byte b is (b - 255) / 2 dBFS, so 255 is full scale, every step half a decibel, and 0 is -127.5 dBFS or nothing at all.",
+  });
+
 export const AudioMeasurement = z
   .strictObject({
     kind: z.literal("measured"),
@@ -90,6 +105,7 @@ export const AudioMeasurement = z
     cues: AnalysedCues.nullable(),
     longestGapMs: Milliseconds,
     longestGapAtMs: Milliseconds,
+    waveform: Waveform,
   })
   .meta({
     id: "AudioMeasurement",
@@ -118,6 +134,7 @@ export type AudioFormat = z.infer<typeof AudioFormat>;
 export type Loudness = z.infer<typeof Loudness>;
 export type ChannelLevel = z.infer<typeof ChannelLevel>;
 export type AnalysedCues = z.infer<typeof AnalysedCues>;
+export type Waveform = z.infer<typeof Waveform>;
 export type Clipping = z.infer<typeof Clipping>;
 export type AudioMeasurement = z.infer<typeof AudioMeasurement>;
 export type AudioUnreadable = z.infer<typeof AudioUnreadable>;

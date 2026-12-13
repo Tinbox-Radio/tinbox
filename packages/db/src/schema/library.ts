@@ -65,6 +65,12 @@ export const mediaFile = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /**
+     * The analysis's `waveform` (the contract's `Waveform`), kept apart from `analysis` so that
+     * reading a page of the library does not read tens of kilobytes per file. Null for a file
+     * that cannot be played and for one an older analyser measured.
+     */
+    waveform: jsonb("waveform"),
   },
   (t) => [
     unique("media_file_org_id_key").on(t.orgId, t.id),
@@ -81,6 +87,7 @@ export const mediaFile = pgTable(
       sql`${t.analysis} is not null or (${t.durationMs} is null and ${t.loudnessLufs} is null and ${t.faults} = '{}')`,
     ),
     check("media_file_duration_not_negative", sql`${t.durationMs} >= 0`),
+    check("media_file_waveform_is_analysed", sql`${t.waveform} is null or ${t.analysis} is not null`),
     index("media_file_faults_idx").using("gin", t.faults),
     ...tenantPolicies(),
   ],

@@ -19,19 +19,26 @@ use std::{
     path::Path,
 };
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use tinbox_audio::{AudioError, Decoder};
 use tinbox_contract::box_v1::{
     AnalysedCues, AudioAnalysis, AudioFormat, AudioMeasurement, AudioMeasurementKind,
     AudioUnreadable, AudioUnreadableKind, AudioUnreadableReason, ChannelLevel, Clipping, FileRef,
-    Loudness,
+    Loudness, Waveform,
 };
 
-use crate::meter::{Levels, Meter};
+use crate::meter::{Levels, Meter, WAVE_STEP_MS, Wave};
 
 /// Bump when a measurement changes meaning, together with `ANALYSIS_VERSION` in
 /// `packages/contract/src/analysis.ts`. The golden fixture pins both.
-pub const ANALYSIS_VERSION: u64 = 1;
+pub const ANALYSIS_VERSION: u64 = 2;
+
+/// A waveform has at most this many points: a song gets one per 20 ms, a two-hour show one
+/// per 360 ms, and neither is more than 40 kB on the wire.
+pub const WAVEFORM_POINTS: usize = 20_000;
+/// The finest a waveform gets, in steps of the meter: 20 ms.
+const WAVEFORM_LEAST_STEPS: usize = 2;
 
 /// The analysis produced no result for this file.
 #[derive(Debug)]
@@ -204,7 +211,59 @@ fn measurement(
         } else {
             0
         },
+        waveform: waveform(&levels.wave)?,
     })
+}
+
+/// The meter's steps put together into at most [`WAVEFORM_POINTS`] points, each level a byte.
+fn waveform(wave: &Wave) -> Result<Waveform, AnalyzeError> {
+    let steps = wave.peak.len();
+    let per_point = steps.div_ceil(WAVEFORM_POINTS).max(WAVEFORM_LEAST_STEPS);
+    let peak: Vec<u8> = wave
+        .peak
+        .chunks(per_point)
+        .map(|chunk| level_byte(amplitude_db(chunk.iter().copied().fold(0.0_f32, f32::max))))
+        .collect();
+    let rms: Vec<u8> = wave
+        .mean_square
+        .chunks(per_point)
+        .map(|chunk| {
+            let sum: f64 = chunk.iter().map(|&square| f64::from(square)).sum();
+            #[allow(clippy::cast_precision_loss, reason = "a chunk holds a few steps")]
+            let mean = sum / chunk.len() as f64;
+            level_byte((mean > 0.0).then(|| 10.0 * mean.log10()))
+        })
+        .collect();
+    let point_ms = NonZeroU64::new(per_point as u64 * WAVE_STEP_MS)
+        .ok_or_else(|| AnalyzeError::Contract("a waveform point takes no time".to_owned()))?;
+    Ok(Waveform {
+        point_ms,
+        peak: STANDARD
+            .encode(peak)
+            .parse()
+            .map_err(|_| AnalyzeError::Contract("the peaks are not base64".to_owned()))?,
+        rms: STANDARD
+            .encode(rms)
+            .parse()
+            .map_err(|_| AnalyzeError::Contract("the levels are not base64".to_owned()))?,
+    })
+}
+
+fn amplitude_db(amplitude: f32) -> Option<f64> {
+    (amplitude > 0.0).then(|| 20.0 * f64::from(amplitude).log10())
+}
+
+/// A level as the contract's byte: 255 is full scale, every step down half a decibel, and 0
+/// is -127.5 dBFS or nothing at all.
+fn level_byte(dbfs: Option<f64>) -> u8 {
+    let Some(dbfs) = dbfs else { return 0 };
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to a byte first"
+    )]
+    let byte = (255.0 + 2.0 * dbfs).round().clamp(0.0, 255.0) as u8;
+    byte
 }
 
 /// The file's SHA-256 and size, read in one pass with a fixed buffer.
@@ -257,4 +316,66 @@ fn thousandths(value: f64) -> f64 {
 fn rounded(value: f64, steps_per_unit: f64) -> f64 {
     // Adding zero turns a rounded "-0.0" into "0.0", which is what a person expects to read.
     (value * steps_per_unit).round() / steps_per_unit + 0.0
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "tests report problems by panicking")]
+
+    use super::*;
+
+    fn bytes(base64: &str) -> Vec<u8> {
+        STANDARD.decode(base64).unwrap()
+    }
+
+    #[test]
+    fn a_level_is_a_byte_per_half_decibel_below_full_scale() {
+        assert_eq!(level_byte(Some(0.0)), 255);
+        assert_eq!(level_byte(Some(3.0)), 255);
+        assert_eq!(level_byte(Some(-6.0)), 243);
+        assert_eq!(level_byte(Some(-127.5)), 0);
+        assert_eq!(level_byte(Some(-200.0)), 0);
+        assert_eq!(level_byte(None), 0);
+    }
+
+    #[test]
+    fn a_song_gets_a_point_per_20_ms() {
+        let wave = Wave {
+            peak: vec![0.5, 1.0, 0.25, 0.0, 0.5],
+            mean_square: vec![0.25, 0.25, 0.0, 0.0, 0.0],
+        };
+        let drawn = waveform(&wave).unwrap();
+        assert_eq!(drawn.point_ms.get(), 20);
+        // The last point is the one step that is left.
+        assert_eq!(bytes(&drawn.peak), vec![255, 231, 243]);
+        assert_eq!(bytes(&drawn.rms), vec![243, 0, 0]);
+    }
+
+    #[test]
+    fn a_long_file_gets_longer_points_and_never_more_than_the_most() {
+        // Ten minutes of steps is 60,000: three a point, 30 ms each, 20,000 points.
+        let steps = 60_000;
+        let wave = Wave {
+            peak: vec![0.5; steps],
+            mean_square: vec![0.25; steps],
+        };
+        let drawn = waveform(&wave).unwrap();
+        assert_eq!(drawn.point_ms.get(), 30);
+        assert_eq!(bytes(&drawn.peak).len(), WAVEFORM_POINTS);
+        // One more step needs a fourth step a point.
+        let wave = Wave {
+            peak: vec![0.5; steps + 1],
+            mean_square: vec![0.25; steps + 1],
+        };
+        let drawn = waveform(&wave).unwrap();
+        assert_eq!(drawn.point_ms.get(), 40);
+        assert_eq!(bytes(&drawn.rms).len(), 15_001);
+    }
+
+    #[test]
+    fn an_empty_file_has_an_empty_waveform() {
+        let drawn = waveform(&Wave::default()).unwrap();
+        assert_eq!(drawn.peak.as_str(), "");
+        assert_eq!(drawn.rms.as_str(), "");
+    }
 }

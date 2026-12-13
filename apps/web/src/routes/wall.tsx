@@ -1,18 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, createRoute } from "@tanstack/react-router";
-import {
-  Badge,
-  Button,
-  ContentMark,
-  HourBar,
-  LiveBadge,
-  Meter,
-  Mono,
-  Progress,
-  Wall,
-  WallList,
-  WallPart,
-} from "@tinbox/ui";
+import { Badge, Button, ContentMark, HourBar, LiveBadge, Meter, Mono, Wall, WallList, WallPart } from "@tinbox/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Monitoring } from "../api/monitoring.ts";
 import type { OnAir, OnAirContent, OnAirNow, OnAirRow } from "../api/on-air.ts";
@@ -48,6 +36,7 @@ import {
   readingsOf,
 } from "../lib/wall-words.ts";
 import { errorWords } from "../lib/words.ts";
+import { ClipSound } from "./clip-sound.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { stationRoute, useStation } from "./station.tsx";
@@ -288,7 +277,7 @@ function Playing({
       </div>
       {counts ? (
         <div className="flex flex-col">
-          <Progress value={progress.fraction ?? 0} marks={progress.intro === null ? [] : [progress.intro]} />
+          <ClipSound current={current} progress={progress} heard={heard} wall />
           <div className="flex justify-between gap-wall-gap text-text-muted">
             <span>
               <span className="sr-only">Played </span>

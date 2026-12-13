@@ -68,7 +68,12 @@ export async function takeFile(
 
   const known = await deps.db.withOrg(orgId, async (tx) => {
     const [row] = await tx
-      .select({ id: mediaFile.id, analysis: mediaFile.analysis, analysisVersion: mediaFile.analysisVersion })
+      .select({
+        id: mediaFile.id,
+        analysis: mediaFile.analysis,
+        analysisVersion: mediaFile.analysisVersion,
+        waveform: mediaFile.waveform,
+      })
       .from(mediaFile)
       .where(eq(mediaFile.sha256, sha256));
     return row;
@@ -77,7 +82,7 @@ export async function takeFile(
   // An analysis by today's analyser is kept; an older one, or one that no longer parses, is redone.
   const kept =
     known !== undefined && known.analysisVersion === ANALYSIS_VERSION
-      ? AudioAnalysis.safeParse(known.analysis)
+      ? AudioAnalysis.safeParse(storedAnalysis(known))
       : undefined;
   const analysis = kept?.success ? kept.data : await deps.analyzer.analyze(file.path);
   if (analysis.file.sha256 !== sha256 || analysis.file.sizeBytes !== bytes) {
@@ -89,7 +94,6 @@ export async function takeFile(
   if (refused !== null) throw new FileRefused(refused, sha256);
 
   const { added } = await deps.store.put(orgId, sha256, file.path);
-  const measured = analysis.kind === "measured" ? analysis : null;
   const mediaFileId = await deps.db.withOrg(orgId, (tx) =>
     known !== undefined && kept?.success
       ? keepAnalysis(tx, known.id, faults)
@@ -99,15 +103,35 @@ export async function takeFile(
           sha256,
           bytes,
           originalName: file.name,
-          analysis,
-          analysisVersion: analysis.analysisVersion,
-          analysedAt: deps.now(),
-          durationMs: measured?.durationMs ?? null,
-          loudnessLufs: measured?.loudness.integratedLufs ?? null,
-          faults,
+          ...analysedColumns(analysis, faults, deps.now()),
         }),
   );
   return { mediaFileId, sha256, bytes, stored: added, analysed: !kept?.success, analysis, faults };
+}
+
+/**
+ * The columns of `media_file` that an analysis fills. The waveform has a column of its own,
+ * so `analysis` holds everything else.
+ */
+export function analysedColumns(analysis: AudioAnalysis, faults: FileFault[], at: Date) {
+  const common = { analysisVersion: analysis.analysisVersion, analysedAt: at, faults };
+  if (analysis.kind !== "measured") {
+    return { ...common, analysis, durationMs: null, loudnessLufs: null, waveform: null };
+  }
+  const { waveform, ...rest } = analysis;
+  return {
+    ...common,
+    analysis: rest,
+    durationMs: analysis.durationMs,
+    loudnessLufs: analysis.loudness.integratedLufs,
+    waveform,
+  };
+}
+
+/** The analysis as the analyser said it, from its two columns. */
+export function storedAnalysis(row: { analysis: unknown; waveform: unknown }): unknown {
+  if (row.waveform === null || typeof row.analysis !== "object" || row.analysis === null) return row.analysis;
+  return { ...row.analysis, waveform: row.waveform };
 }
 
 /** The analysis stands; only the faults follow today's limits, which may have moved. */

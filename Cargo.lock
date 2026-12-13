@@ -2363,6 +2363,7 @@ dependencies = [
 name = "tinbox-analyze"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "ebur128",
  "hound",
  "serde_json",
