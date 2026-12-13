@@ -81,7 +81,7 @@
   in `OrgFrame`) keeps playing from screen to screen. The box's sound ends by itself now and
   then (ten minutes at most, a box gone quiet): it is asked for again `BOX_AGAIN_MOST` times,
   then the next source is tried. While it plays it shows what is on air (`onAirQuery`), and the
-  red dot only for the box's own sound. The page policy lets media come from any https address,
+  red dot only for the box's own sound. On a phone it is folded with the menu unless it plays. The page policy lets media come from any https address,
   for the public streams.
 - What a station has planned (`src/routes/schedule.tsx`, `.../schedule?day=&hour=`): a day's
   hours with their clock, and one hour entry by entry with where each entry comes from and how

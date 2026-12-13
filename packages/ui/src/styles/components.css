@@ -701,10 +701,17 @@
   .tb-sidebar .tb-sidebar-toggle {
     display: inline-flex;
   }
-  /* Under the head, before a menu that is opened. */
+  /* Under the head, before a menu that is opened. Folded with the menu, so that a screen
+     starts right under the brand, unless what it holds is busy (a player that plays): that
+     stays in sight, to be stopped. */
   .tb-sidebar-dock {
+    display: none;
     order: 0;
     margin-top: 0;
+  }
+  .tb-sidebar-dock[data-open],
+  .tb-sidebar-dock:has([data-state="starting"], [data-state="playing"]) {
+    display: block;
   }
   .tb-sidebar-body {
     display: none;

@@ -2727,6 +2727,12 @@ test("live: the mini player plays what the box on air plays, keeps playing from 
   await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
   await expect.poll(() => heardFor(page)).toBeGreaterThan(before + 0.3);
 
+  // On a phone the player is folded with the menu, but not while it plays: it can be stopped.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
+  await shot(page, "live-player-phone-light");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await player.getByRole("button", { name: "Stop listening" }).click();
   await expect(player).toContainText("Listen live");
   await expect(player.getByRole("button", { name: "Listen to Radio Dune live" })).toBeVisible();

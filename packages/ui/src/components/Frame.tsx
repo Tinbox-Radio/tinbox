@@ -14,7 +14,8 @@ export interface FrameProps extends HTMLAttributes<HTMLDivElement> {
   at?: string;
   /**
    * What stays in sight on every screen, such as a `MiniPlayer`: above the foot of the sidebar
-   * beside the page, and under its head on a narrow screen, where the rest is folded away.
+   * beside the page. On a narrow screen it lies under the head and is folded with the menu,
+   * except while something in it is busy (`data-state` starting or playing).
    */
   dock?: ReactNode;
 }
@@ -50,7 +51,11 @@ export function Frame({ head, sidebar, at = "", dock, className, children, ...re
             <Icon name="chevronDown" />
           </Button>
         </div>
-        {dock !== undefined && dock !== null && <div className="tb-sidebar-dock">{dock}</div>}
+        {dock !== undefined && dock !== null && (
+          <div className="tb-sidebar-dock" data-open={open ? "" : undefined}>
+            {dock}
+          </div>
+        )}
         {/* The links are what a person works, by hand or by key; the body only hears that one was followed. */}
         {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
         <div id={body} className="tb-sidebar-body" data-open={open ? "" : undefined} onClick={followed}>
