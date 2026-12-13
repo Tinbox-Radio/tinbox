@@ -1423,6 +1423,8 @@ test("library: a cue point is moved on the sound of the file and saved, then mov
   await expect(page.getByRole("button", { name: "Save the cue points" })).toHaveCount(0);
 
   // Back where it was, so that what plays later in these tests is as before.
+  await page.reload();
+  await expect(intro).toHaveAttribute("aria-valuetext", "0:13.3");
   await intro.focus();
   await pressTimes(page, "Shift+ArrowLeft", 10);
   await page.getByRole("button", { name: "Save the cue points" }).click();
@@ -1431,11 +1433,11 @@ test("library: a cue point is moved on the sound of the file and saved, then mov
 
   // A flag stops at its neighbour: the start cannot pass the end of the intro.
   const start = sound.getByRole("slider", { name: "Start", exact: true });
-  // The page reads the library again after a save: the flag is taken once that has settled.
-  await expect(async () => {
-    await start.focus();
-    await expect(page.getByText("Close up: six seconds around “Start”")).toBeVisible({ timeout: 1000 });
-  }).toPass();
+  // On a page that was opened afresh, so that nothing read again after the save takes the keyboard away.
+  await page.reload();
+  await expect(start).toHaveAttribute("aria-valuetext", "0:00.3");
+  await start.focus();
+  await expect(page.getByText("Close up: six seconds around “Start”")).toBeVisible();
   await page.keyboard.press("PageUp");
   await expect(start).toHaveAttribute("aria-valuetext", "0:01.3");
   await pressTimes(page, "PageUp", 20);
