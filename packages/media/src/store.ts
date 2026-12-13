@@ -22,6 +22,12 @@ export interface MediaStore {
    * off goes on from where it was. Rejects when the file is not stored.
    */
   read(orgId: string, sha256: string, from?: number): Promise<ReadableStream<Uint8Array>>;
+  /**
+   * Where the file lies on this machine, for a program that reads a file by its path (the
+   * analyser), so that nothing is copied first; a store that is not a folder has none. The file
+   * may not be there: whoever reads it finds out.
+   */
+  localPath?: (orgId: string, sha256: string) => string;
 }
 
 export class MediaStoreError extends Error {
@@ -78,6 +84,7 @@ export function diskStore(root: string): MediaStore {
 
   return {
     size,
+    localPath: pathOf,
 
     async put(orgId, sha256, path) {
       const target = pathOf(orgId, sha256);

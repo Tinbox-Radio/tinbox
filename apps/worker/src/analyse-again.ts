@@ -4,7 +4,7 @@ import { ANALYSIS_VERSION } from "@tinbox/contract";
 import { mediaFile } from "@tinbox/db/schema";
 import { DEFAULT_FAULT_LIMITS, faultsOf } from "@tinbox/library";
 import { analysedColumns, type MediaDeps } from "@tinbox/media";
-import { and, asc, eq, isNotNull, ne, notInArray } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, ne, notInArray } from "drizzle-orm";
 import { restFor } from "./feed-loop.ts";
 
 /**
@@ -28,6 +28,8 @@ export interface AgainRound {
   failed: number;
   /** A full batch was found, so more may be waiting. */
   more: boolean;
+  /** How many files an older analyser measured are left after the round, failed ones too: how far the run has got. */
+  left: number;
 }
 
 export interface AgainOptions {
@@ -61,7 +63,7 @@ export async function analyseAgain(deps: AgainDeps, options: AgainOptions): Prom
       .orderBy(asc(mediaFile.createdAt), asc(mediaFile.id))
       .limit(batch),
   );
-  const round: AgainRound = { analysed: 0, failed: 0, more: due.length >= batch };
+  const round: AgainRound = { analysed: 0, failed: 0, more: due.length >= batch, left: 0 };
   for (const file of due) {
     // One file after the other: each is decoded whole, and a library is read once.
     // oxlint-disable-next-line no-await-in-loop
@@ -75,15 +77,29 @@ export async function analyseAgain(deps: AgainDeps, options: AgainOptions): Prom
       options.passOver.add(file.id);
     }
   }
+  const [older] = await deps.db.withSystem("fan-out", (tx) =>
+    tx
+      .select({ left: count() })
+      .from(mediaFile)
+      .where(and(isNotNull(mediaFile.analysisVersion), ne(mediaFile.analysisVersion, ANALYSIS_VERSION))),
+  );
+  round.left = older?.left ?? 0;
   return round;
 }
 
 async function measureAgain(deps: AgainDeps, file: { id: string; orgId: string; sha256: string }): Promise<boolean> {
-  const copy = join(deps.scratch, `${file.sha256}.again`);
+  // The analyser reads a file on this machine. A store in a folder (a disk, or a bucket mounted
+  // as one) is read where it lies: a copy would be held in memory where /tmp is memory, as on
+  // Cloud Run, and a long WAV could take all of it. Any other store is copied first.
+  const local = deps.store.localPath?.(file.orgId, file.sha256);
+  const copied = local === undefined;
+  const path = local ?? join(deps.scratch, `${file.sha256}.again`);
   try {
-    // The analyser reads a file on this machine; the store may be a bucket.
-    await Bun.write(copy, new Response(await deps.store.read(file.orgId, file.sha256)));
-    const analysis = await deps.analyzer.analyze(copy);
+    if (!copied && (await deps.store.size(file.orgId, file.sha256)) === null) {
+      throw new Error(`the file ${file.id} is not in the store`);
+    }
+    if (copied) await Bun.write(path, new Response(await deps.store.read(file.orgId, file.sha256)));
+    const analysis = await deps.analyzer.analyze(path);
     if (analysis.file.sha256 !== file.sha256) throw new Error(`the stored file ${file.id} is not what its name says`);
     const faults = faultsOf(analysis, deps.limits ?? DEFAULT_FAULT_LIMITS);
     const {
@@ -102,7 +118,7 @@ async function measureAgain(deps: AgainDeps, file: { id: string; orgId: string; 
     );
     return true;
   } finally {
-    await rm(copy, { force: true });
+    if (copied) await rm(path, { force: true });
   }
 }
 
@@ -140,4 +156,4 @@ export async function runAnalyseAgainLoop(deps: AgainDeps, options: AgainLoopOpt
 
 /** One line for the log about a round. */
 export const describeAgain = (round: AgainRound): string =>
-  `analyses: ${round.analysed} measured again, ${round.failed} failed${round.more ? ", more to come" : ""}`;
+  `analyses: ${round.analysed} measured again, ${round.failed} failed, ${round.left} left${round.more ? ", more to come" : ""}`;

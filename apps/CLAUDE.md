@@ -1256,7 +1256,10 @@
   organisation again whose analysis is older than `ANALYSIS_VERSION`, ten at a time, the
   oldest first, and rests an hour once none is left: only the file's measurement changes,
   never an item's cue points. A file that cannot be measured is passed over until the loop
-  starts again.
+  starts again. A file in a store that is a folder (the bucket is mounted as one) is read where
+  it lies (`localPath`): on Cloud Run `/tmp` is memory, and a copy there would count against
+  the loops' one gigabyte. Every round logs how many files are left
+  (`analyses: 10 measured again, 0 failed, 18230 left, more to come`).
 - `scripts/loops.ts` is what a deployment runs beside the API: the watch
   (`apps/api/scripts/watch.ts`), the feed reader, the stream listener and the analyses again
   as four programs in one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,

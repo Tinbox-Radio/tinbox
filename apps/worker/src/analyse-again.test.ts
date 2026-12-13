@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { ANALYSIS_VERSION, Waveform } from "@tinbox/contract";
 import { newId } from "@tinbox/db";
@@ -101,10 +101,11 @@ describe("files an older analyser measured are measured again", () => {
     const passOver = new Set<string>();
     const errors: string[] = [];
     const round = await analyseAgain(deps(), { passOver, onError: (_error, id) => errors.push(id) });
-    expect(round).toEqual({ analysed: 2, failed: 1, more: false });
+    // The lost file is still left: how far a run has got counts what failed too.
+    expect(round).toEqual({ analysed: 2, failed: 1, more: false, left: 1 });
     expect(errors).toEqual([ids.lost]);
     expect([...passOver]).toEqual([ids.lost]);
-    expect(describeAgain(round)).toBe("analyses: 2 measured again, 1 failed");
+    expect(describeAgain(round)).toBe("analyses: 2 measured again, 1 failed, 1 left");
 
     for (const id of [ids.song, ids.theirs]) {
       const saved = await row(id);
@@ -120,10 +121,24 @@ describe("files an older analyser measured are measured again", () => {
     }
     const [cues] = await t.admin("select cue_in_ms, segue_ms, cue_source from item where id = $1", [song]);
     expect(cues).toEqual({ cue_in_ms: 250, segue_ms: 1500, cue_source: "manual" });
+    // A store in a folder is read where the file lies: nothing is copied first.
+    const stored = orgs.map((orgId) => join(scratch.path, "media", orgId, sha.slice(0, 2), sha));
+    expect(analyzer.calls.toSorted()).toEqual(stored.toSorted());
     // The analyser was not asked about today's file, nor again about the lost one.
     const asked = analyzer.calls.length;
-    expect(await analyseAgain(deps(), { passOver })).toEqual({ analysed: 0, failed: 0, more: false });
+    expect(await analyseAgain(deps(), { passOver })).toEqual({ analysed: 0, failed: 0, more: false, left: 1 });
     expect(analyzer.calls.length).toBe(asked);
+  });
+
+  test("a store that is not a folder is copied to the scratch folder first, and the copy removed", async () => {
+    const folder = diskStore(join(scratch.path, "media"));
+    const { localPath: _unused, ...elsewhere } = folder;
+    await t.admin("update media_file set analysis_version = 1 where id = $1", [ids.song]);
+    const before = analyzer.calls.length;
+    const round = await analyseAgain({ ...deps(), store: elsewhere }, { passOver: new Set([ids.lost]) });
+    expect(round).toEqual({ analysed: 1, failed: 0, more: false, left: 1 });
+    expect(analyzer.calls.slice(before)).toEqual([join(scratch.path, "again", `${sha}.again`)]);
+    expect(await readdir(join(scratch.path, "again"))).toEqual([]);
   });
 
   test("the loop rests once nothing is left and stops when told", async () => {
