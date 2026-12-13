@@ -354,7 +354,7 @@ describe("components", () => {
           </>
         }
       >
-        <TopBar trail={<Trail steps={["Radio Dune", "On air"]} />} actions={<Button>Insert item</Button>} />
+        <TopBar trail={<Trail steps={["Radio Beach", "On air"]} />} actions={<Button>Insert item</Button>} />
         <Page>Now playing</Page>
       </Frame>,
     );
@@ -380,8 +380,8 @@ describe("components", () => {
   });
 
   test("Trail makes its last step the heading of the page, and only that one", () => {
-    const out = html(<Trail steps={["Radio Horizon", "Radio Dune", "Alerts"]} />);
-    expect(out).toContain("<li>Radio Horizon</li><li>Radio Dune</li>");
+    const out = html(<Trail steps={["Radio Horizon", "Radio Beach", "Alerts"]} />);
+    expect(out).toContain("<li>Radio Horizon</li><li>Radio Beach</li>");
     expect(out).toContain('<li aria-current="page"><h1>Alerts</h1></li>');
     expect(out.match(/<h1>/g)).toHaveLength(1);
   });
@@ -402,7 +402,7 @@ describe("components", () => {
   });
 
   test("initialsOf: two words give their first letters, one word its first two", () => {
-    expect(initialsOf("Radio Dune")).toBe("RB");
+    expect(initialsOf("Radio Beach")).toBe("RB");
     expect(initialsOf("station admin")).toBe("SA");
     expect(initialsOf("Tinbox")).toBe("TI");
     expect(initialsOf("  Radio   Noordzee  Nationaal ")).toBe("RN");
@@ -416,7 +416,7 @@ describe("components", () => {
   });
 
   test("Initials are decorative: the name stands beside them", () => {
-    expect(html(<Initials name="Radio Dune" />)).toBe(
+    expect(html(<Initials name="Radio Beach" />)).toBe(
       '<span class="tb-initials" data-shape="square" aria-hidden="true">RB</span>',
     );
     expect(html(<Initials name="Station admin" shape="round" />)).toContain('data-shape="round"');
@@ -525,13 +525,13 @@ describe("components", () => {
     const out = html(
       <Menu>
         <MenuTrigger asChild>
-          <Switcher name="Radio Dune" note="2 stations" />
+          <Switcher name="Radio Beach" note="2 stations" />
         </MenuTrigger>
       </Menu>,
     );
     expect(out).toStartWith('<button type="button" class="tb-switcher"');
     expect(out).toContain('aria-haspopup="menu"');
-    expect(out).toContain('<span class="tb-switcher-name">Radio Dune</span>');
+    expect(out).toContain('<span class="tb-switcher-name">Radio Beach</span>');
     expect(out).toContain('<span class="tb-switcher-note">2 stations</span>');
     expect(html(<Switcher name="Station admin" shape="round" plain />)).toContain('data-plain=""');
   });
@@ -564,17 +564,17 @@ describe("components", () => {
 
   test("Wall is a page of its own: one heading for what it is of, lights, a clock, and a foot", () => {
     const out = html(
-      <Wall title="Radio Dune" lights={<LiveBadge>ON AIR</LiveBadge>} clock="14:23:07" foot="Leave">
+      <Wall title="Radio Beach" lights={<LiveBadge>ON AIR</LiveBadge>} clock="14:23:07" foot="Leave">
         <p>parts</p>
       </Wall>,
     );
     expect(out).toStartWith('<main class="tb-wall"><header class="tb-wall-head">');
     expect(out.match(/<h1>/g)).toHaveLength(1);
-    expect(out).toContain("<h1>Radio Dune</h1>");
+    expect(out).toContain("<h1>Radio Beach</h1>");
     expect(out).toContain('<div class="tb-wall-lights"><span class="tb-live">ON AIR</span></div>');
     expect(out).toContain('<div class="tb-wall-clock">14:23:07</div>');
     expect(out).toContain('</header><p>parts</p><footer class="tb-wall-foot">Leave</footer></main>');
-    const bare = html(<Wall title="Radio Dune" />);
+    const bare = html(<Wall title="Radio Beach" />);
     expect(bare).not.toContain("tb-wall-lights");
     expect(bare).not.toContain("tb-wall-clock");
     expect(bare).not.toContain("<footer");
