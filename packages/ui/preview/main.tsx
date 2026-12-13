@@ -280,14 +280,14 @@ function Components() {
       <Panel title="MiniPlayer">
         <div className="pv-stack" style={{ maxWidth: 216 }}>
           <MiniPlayer
-            station="Radio Beach"
+            station="Radio Dune"
             title="Listen live"
             state="idle"
-            toggleLabel="Listen to Radio Beach live"
+            toggleLabel="Listen to Radio Dune live"
             onToggle={() => {}}
           />
           <MiniPlayer
-            station="Radio Beach"
+            station="Radio Dune"
             title="Harbour Wall"
             detail="The Tidelines"
             state="playing"
@@ -296,7 +296,7 @@ function Components() {
             onToggle={() => {}}
           />
           <MiniPlayer
-            station="Radio Beach"
+            station="Radio Dune"
             title="Harbour Wall"
             detail="Public stream: the box is not heard"
             state="playing"
@@ -304,7 +304,7 @@ function Components() {
             onToggle={() => {}}
           />
           <MiniPlayer
-            station="Radio Beach"
+            station="Radio Dune"
             title="Nothing to listen to"
             detail="No box is heard and no public stream plays"
             state="trouble"
@@ -508,7 +508,7 @@ function FrameExample() {
           dock={
             <MiniPlayer
               aria-label="Live player"
-              station="Radio Beach"
+              station="Radio Dune"
               title="Harbour Wall"
               detail="The Tidelines"
               state="playing"

@@ -14,7 +14,7 @@ export interface MiniPlayerProps extends Omit<HTMLAttributes<HTMLElement>, "titl
   state: MiniPlayerState;
   /** What is heard is the station on air (the red dot): not for a stand-in such as a public stream. */
   live?: boolean;
-  /** What the button does, in words: "Listen to Radio Beach live", "Stop listening". */
+  /** What the button does, in words: "Listen to Radio Dune live", "Stop listening". */
   toggleLabel: string;
   onToggle: () => void;
 }
