@@ -73,6 +73,16 @@
   the browser's wake lock, asked again whenever the page shows again, given back when the
   wall closes; a browser without one changes nothing), and the foot offers full screen
   where the browser has it. A size on the wall is a class of the wall scale, never pixels.
+- The live player (`src/routes/live-player.tsx`, `src/lib/live-words.ts`, `MiniPlayer` of
+  Grid in the `dock` of `Frame`, at the foot of the sidebar on every screen of a station):
+  "Listen to <station> live" plays the box on air (`.../live/sound` of the API) while it is
+  heard, else the station's public streams over https that are not down, the good ones first
+  (`sourcesOf`). One hidden `<audio>` in `LivePlayerProvider` (around the frame and the wall
+  in `OrgFrame`) keeps playing from screen to screen. The box's sound ends by itself now and
+  then (ten minutes at most, a box gone quiet): it is asked for again `BOX_AGAIN_MOST` times,
+  then the next source is tried. While it plays it shows what is on air (`onAirQuery`), and the
+  red dot only for the box's own sound. On a phone it is folded with the menu unless it plays. The page policy lets media come from any https address,
+  for the public streams.
 - What a station has planned (`src/routes/schedule.tsx`, `.../schedule?day=&hour=`): a day's
   hours with their clock, and one hour entry by entry with where each entry comes from and how
   the rules stand, for anyone who sees the station. Today is not written in the address; an
@@ -1140,6 +1150,16 @@
   and the last time (`total`, `first`, `newest`), and lists the plays as the play log tells
   them (`playsJson`), `limit` at a time from `offset`. Things go by the name they have now,
   and what is put away is still found.
+- Listening live: `GET .../stations/:stationId/live` (whether the station has a box on air
+  that is heard) and `GET .../live/sound` (`routes/live.ts`, `services/live.ts`), for anyone
+  who sees the station: an MP3 stream of what the box on air plays. A listener moves
+  `box.listen_until` 20 s on (`listenTo`); the box asks `GET /box/v1/live` and, while that is
+  ahead, posts its sound in parts (`POST /box/v1/live`, `audio/mpeg`, 256 KiB at most), which are
+  kept in `live_part` for a minute (Postgres, so any instance of the API can hand them out)
+  and only while somebody listens. The stream starts with the newest three parts and goes on
+  with every part after them; no part within 30 looks is 409 `box_silent`, 30 quiet looks
+  or 10 minutes end it (`LIVE`), and the player asks again. The watch prunes what is older
+  (`pruneLiveParts`). A standby box is never asked.
 - Monitoring, for people: `.../stations/:stationId/monitoring` (`routes/monitoring.ts`,
   `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
   `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest

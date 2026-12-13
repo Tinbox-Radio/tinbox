@@ -377,6 +377,13 @@ fn the_agent_starts_once_the_machine_is_a_stations_box_and_the_engine_waits_for_
     let (engine, agent) = (Unit::read(ENGINE), Unit::read(AGENT));
     let folders = agent_asks(&agent);
 
+    // Every box can be listened to from afar, with the script the image holds.
+    assert_eq!(
+        folders.live_sound.as_deref(),
+        Some("/usr/lib/tinbox/live-sound")
+    );
+    assert!(in_tree("usr/lib/tinbox/live-sound").is_file());
+
     // The file enrolling writes is the file the agent's start asks for.
     assert_eq!(
         Path::new(agent.one("Unit", "ConditionPathExists")),

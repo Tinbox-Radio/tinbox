@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256 as Hasher};
 use tinbox_contract::{
     box_v1::{
         Challenge, ChallengeRequest, Clip, DayLog, DevicePlan, EnrolReply, EnrolRequest,
-        FeedEdition, Manifest, OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
+        FeedEdition, LiveAsk, Manifest, OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
     },
     sign_in_message,
 };
@@ -93,6 +93,10 @@ pub struct Inner {
     pub sign_in_takes: Duration,
     /// The system each sign-in said the box started, in order.
     pub systems: Vec<Option<String>>,
+    /// Whether someone listens to the box: what `live` and every part are answered.
+    pub listening: bool,
+    /// The parts of the live sound that arrived, in order.
+    pub live_parts: Vec<Vec<u8>>,
 }
 
 /// The made-up cloud. Clones are the same cloud, so a test keeps one to look and change.
@@ -120,6 +124,8 @@ impl Default for FakeCloud {
             refused_items: HashSet::new(),
             sent_at: Vec::new(),
             sign_in_takes: Duration::ZERO,
+            listening: false,
+            live_parts: Vec::new(),
         })))
     }
 }
@@ -454,6 +460,28 @@ impl Cloud for FakeCloud {
             _ => Ok(OutboxAck {
                 highest_seq: highest,
             }),
+        }
+    }
+
+    async fn live(&self, token: &str) -> Result<LiveAsk, CloudError> {
+        self.begin("live?".into())?;
+        self.signed_in(token)?;
+        Ok(LiveAsk {
+            send: self.inner().listening,
+        })
+    }
+
+    async fn live_part(&self, token: &str, sound: Vec<u8>) -> Result<LiveAsk, CloudError> {
+        let fault = self.begin(format!("live part {}", sound.len()))?;
+        self.signed_in(token)?;
+        let mut inner = self.inner();
+        let send = inner.listening;
+        if send {
+            inner.live_parts.push(sound);
+        }
+        match fault {
+            Some(Fault::LostAnswer) => Err(CloudError::Unreachable("the connection broke".into())),
+            _ => Ok(LiveAsk { send }),
         }
     }
 }

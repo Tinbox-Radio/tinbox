@@ -12,8 +12,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use tinbox_contract::BOX_SOURCE;
 use tinbox_contract::box_v1::{
     AirEnding, AirPart, AudioAnalysis, AudioUnreadableReason, BoxMetric, BulletinFallback,
-    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, FeedEdition, LogEntry, LogStart,
-    Manifest, Metric, OutboxAck, OutboxBatch, OutboxEntry, TokenReply, TokenRequest,
+    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, FeedEdition, LiveAsk, LogEntry,
+    LogStart, Manifest, Metric, OutboxAck, OutboxBatch, OutboxEntry, TokenReply, TokenRequest,
 };
 
 fn fixture(name: &str) -> serde_json::Value {
@@ -188,6 +188,12 @@ fn what_aired_says_which_part_of_which_entry_and_how_it_ended() {
 fn outbox_ack_round_trips() {
     let a: OutboxAck = round_trip("OutboxAck");
     assert_eq!(a.highest_seq, 1006);
+}
+
+#[test]
+fn live_ask_round_trips() {
+    let a: LiveAsk = round_trip("LiveAsk");
+    assert!(a.send);
 }
 
 #[test]

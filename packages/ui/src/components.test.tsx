@@ -13,6 +13,7 @@ import {
   EmptyState,
   FormField,
   Frame,
+  MiniPlayer,
   HourBar,
   HourPicker,
   Initials,
@@ -285,6 +286,55 @@ describe("components", () => {
       /^<a href="\/devices" class="tb-nav-item" aria-current="page"><svg class="tb-icon"[^>]*>.*<\/svg>Devices<\/a>$/,
     );
     expect(html(<NavItem href="/log">Log</NavItem>)).toBe('<a class="tb-nav-item" href="/log">Log</a>');
+  });
+
+  test("Frame keeps a dock out of what folds away: between the head and the body", () => {
+    const out = html(
+      <Frame head={<Brand />} sidebar={<SidebarFoot>Station admin</SidebarFoot>} dock={<p>Player</p>}>
+        <Page>Now playing</Page>
+      </Frame>,
+    );
+    expect(out).toMatch(
+      /<\/button><\/div><div class="tb-sidebar-dock"><p>Player<\/p><\/div><div id="[^"]+" class="tb-sidebar-body">/,
+    );
+    const without = html(
+      <Frame head={<Brand />} sidebar={<SidebarFoot>Station admin</SidebarFoot>}>
+        <Page>Now playing</Page>
+      </Frame>,
+    );
+    expect(without).not.toContain("tb-sidebar-dock");
+  });
+
+  test("MiniPlayer is a region with one named button: play when still, pause while it goes", () => {
+    const still = html(<MiniPlayer station="Radio Dune" state="idle" toggleLabel="Listen live" onToggle={() => {}} />);
+    expect(still).toStartWith(
+      '<section class="tb-mini-player" data-state="idle"><button type="button" class="tb-mini-player-toggle" aria-label="Listen live">',
+    );
+    expect(still).toContain("M7 4.5v15l12-7.5z");
+    expect(still).not.toContain("tb-mini-player-bars");
+    expect(still).not.toContain("tb-mini-player-title");
+
+    const playing = html(
+      <MiniPlayer
+        station="Radio Dune"
+        title="Harbour Wall"
+        detail="The Tidelines"
+        state="playing"
+        live
+        toggleLabel="Stop listening"
+        onToggle={() => {}}
+        aria-label="Live player"
+      />,
+    );
+    expect(playing).toContain('aria-label="Live player"');
+    expect(playing).toContain("M8.5 5v14M15.5 5v14");
+    expect(playing).toContain('<span class="tb-mini-player-dot" aria-hidden="true"></span>');
+    expect(playing).toContain('<span class="tb-mini-player-bars" aria-hidden="true">');
+    expect(playing).toContain('<div class="tb-mini-player-title">Harbour Wall</div>');
+    expect(playing).toContain('<div class="tb-mini-player-detail">The Tidelines</div>');
+    // A stand-in for the station on air has no red dot.
+    const stream = html(<MiniPlayer station="Radio Dune" state="playing" toggleLabel="Stop" onToggle={() => {}} />);
+    expect(stream).not.toContain("tb-mini-player-dot");
   });
 
   test("Frame puts the sidebar beside the top bar and the page, folded behind a button for a narrow screen", () => {

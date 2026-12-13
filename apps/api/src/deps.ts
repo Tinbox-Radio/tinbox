@@ -20,6 +20,11 @@ export interface AppDeps {
   publicUrl: string;
   now: () => Date;
   /**
+   * Waits a while in real time: between two looks of a live listener for the box's next part.
+   * Tests pass one that waits next to nothing. Without it, it waits as long as it is asked.
+   */
+  wait?: (ms: number) => Promise<void>;
+  /**
    * What bulletins need from outside: where audio is stored and measured, how a feed's password
    * is kept, how a source is read, and a folder for files on their way in.
    */

@@ -19,6 +19,10 @@ Type=notify
 NotifyAccess=main
 User=tinbox
 Group=tinbox
+# Where the sound server is found, as for the engine: what the box plays is recorded there
+# while someone listens to it from afar (--live-sound).
+Environment=PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound
+Environment=XDG_RUNTIME_DIR=/run/tinbox-sound
 # The same three folders as the engine's unit, the agent's own, and where it fetches a new
 # system to and asks root to install it (tinbox-system-install.path).
 ExecStart=/usr/lib/tinbox/tinbox-agent run \
@@ -26,6 +30,7 @@ ExecStart=/usr/lib/tinbox/tinbox-agent run \
     --state /var/lib/tinbox/state \
     --media /var/lib/tinbox/media \
     --journal /var/lib/tinbox/journal \
+    --live-sound /usr/lib/tinbox/live-sound \
     --systems /var/lib/tinbox/systems
 
 Restart=always

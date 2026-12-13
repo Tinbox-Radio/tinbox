@@ -28,6 +28,7 @@ use crate::{
     enrol::{EnrolError, enrol},
     http::{AddressError, HttpCloud},
     identity::{IDENTITY_FILE, Identity, IdentityError},
+    live::{ShellRecorder, keep_live},
     os_release,
     outbox::{BROKEN_FILE, Opened, Outbox, OutboxError, Reading, random_id},
     reports::{Pace, Reports},
@@ -46,6 +47,7 @@ tinbox-agent who   --data <folder>
 tinbox-agent look  --media <folder>
 tinbox-agent run  --data <folder> --state <folder> --media <folder>
                   [--journal <folder>] [--reserve-mb <n>] [--systems <folder>]
+                  [--live-sound <command>]
 tinbox-agent sync --data <folder> --state <folder> --media <folder>
                   [--journal <folder>] [--reserve-mb <n>] [--systems <folder>]
 
@@ -79,6 +81,10 @@ transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they sa
                 audio is here, and at its moment root is asked there to install it and
                 start the box again (tinbox-system-install.path). Only a box started from
                 a Tinbox disk takes one. Without it no new system is taken
+  --live-sound  a command that prints what the box plays as MP3, run by sh while someone
+                listens to the box from afar: the agent asks the cloud every 5 s whether
+                someone does, and sends what the command prints a second at a time while
+                they do. Without it the box cannot be listened to
 
 Told to stop (SIGTERM, or SIGINT from a keyboard), it ends; a file is picked up where it
 stopped the next time. Started by systemd as a service of the kind notify, it says when it
@@ -228,6 +234,9 @@ pub struct Folders {
     pub reserve_bytes: Option<u64>,
     /// Where a new system is fetched to and asked for. Without it none is taken.
     pub systems: Option<PathBuf>,
+    /// The command that prints what the box plays as MP3, while someone listens. Without it
+    /// the box cannot be listened to.
+    pub live_sound: Option<String>,
 }
 
 /// What the words after `run` (or `sync`) ask for. Also how the box's own unit is held to
@@ -236,7 +245,15 @@ pub struct Folders {
 pub fn parse_keep(args: impl IntoIterator<Item = String>) -> Result<Folders, CliError> {
     let flags = Flags::parse(
         args.into_iter(),
-        &["data", "state", "media", "journal", "reserve-mb", "systems"],
+        &[
+            "data",
+            "state",
+            "media",
+            "journal",
+            "reserve-mb",
+            "systems",
+            "live-sound",
+        ],
         &[],
     )?;
     Ok(Folders {
@@ -248,6 +265,12 @@ pub fn parse_keep(args: impl IntoIterator<Item = String>) -> Result<Folders, Cli
             .number("reserve-mb", "megabytes")?
             .map(|megabytes| megabytes.saturating_mul(1024 * 1024)),
         systems: flags.get("systems").map(PathBuf::from),
+        live_sound: match flags.get("live-sound") {
+            Some(command) if command.trim().is_empty() => {
+                return Err(CliError::Usage("--live-sound is empty".to_owned()));
+            }
+            other => other.map(str::to_owned),
+        },
     })
 }
 
@@ -266,6 +289,7 @@ fn keep(
         journal,
         reserve_bytes,
         systems,
+        live_sound,
     } = parse_keep(args)?;
     let mut settings = Settings::default();
     if let Some(bytes) = reserve_bytes {
@@ -274,6 +298,13 @@ fn keep(
     let data = data.as_path();
     let identity = Identity::load(data)?;
     let cloud = HttpCloud::new(&identity.cloud)?;
+    // Listening in has a session of its own, as reporting has: `sync` never listens.
+    let live = live_sound.filter(|_| !once).map(|command| {
+        (
+            Session::new(cloud.clone(), identity.clone()),
+            ShellRecorder::new(command),
+        )
+    });
     // `run` always has something to report: how the box is doing. `sync` only reports
     // what aired, so without a journal it leaves the outbox alone.
     let reporting = (!once || journal.is_some()).then(|| Reporting {
@@ -337,16 +368,55 @@ fn keep(
                 .map_err(CliError::Report)?;
         }
         let stop = until_told(told, supervisor);
-        match &reporting {
+        // On the heap: everything the agent does at once is a large future, made once.
+        Box::pin(keep_running(&mut sync, reporting.as_ref(), live, out, stop))
+            .await
+            .map_err(CliError::Report)
+    })
+}
+
+/// `run` once it has started: keeps the box in step, reports, reads the devices and, given a
+/// command for it, lets the box be listened to, side by side, until `stop` is done.
+async fn keep_running(
+    sync: &mut Sync<HttpCloud, RealDisk>,
+    reporting: Option<&Reporting<HttpCloud>>,
+    live: Option<(Session<HttpCloud>, ShellRecorder)>,
+    out: &mut dyn Write,
+    stop: impl Future<Output = ()>,
+) -> io::Result<()> {
+    let shared = RefCell::new(out);
+    let (mut for_work, mut for_live) = (Shared(&shared), Shared(&shared));
+    let work = async {
+        match reporting {
             // A box that runs and reports also reads the station's devices.
             Some(reporting) => {
                 let mut asker = Snmp::default();
-                keep_going_reading(&mut sync, reporting, &mut asker, &time_of_day, out, stop).await
+                keep_going_reading(
+                    sync,
+                    reporting,
+                    &mut asker,
+                    &time_of_day,
+                    &mut for_work,
+                    stop,
+                )
+                .await
             }
-            None => keep_going(&mut sync, None, &time_of_day, out, stop).await,
+            None => keep_going(sync, None, &time_of_day, &mut for_work, stop).await,
         }
-        .map_err(CliError::Report)
-    })
+    };
+    match live {
+        // Listening in takes its turn beside the rest, which goes first.
+        Some((mut session, mut recorder)) => tokio::select! {
+            biased;
+            ended = work => ended,
+            failed = keep_live(&mut session, &mut recorder, &time_of_day, &mut for_live) => {
+                match failed {
+                    Err(e) => Err(e),
+                }
+            }
+        },
+        None => work.await,
+    }
 }
 
 /// This start of the machine, as the kernel names it: empty where it does not.

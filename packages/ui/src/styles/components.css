@@ -607,9 +607,18 @@
   transform: rotate(180deg);
 }
 .tb-sidebar-foot {
+  order: 2;
   margin-top: auto;
   padding-top: var(--tb-space-2);
   border-top: var(--tb-hairline) solid var(--tb-line);
+}
+/* Beside the page the dock stands above the foot, wherever it is in the sidebar's order. */
+.tb-sidebar-dock {
+  order: 1;
+  margin-top: auto;
+}
+.tb-sidebar:has(.tb-sidebar-dock) .tb-sidebar-foot {
+  margin-top: 0;
 }
 .tb-frame-main {
   display: flex;
@@ -691,6 +700,18 @@
   }
   .tb-sidebar .tb-sidebar-toggle {
     display: inline-flex;
+  }
+  /* Under the head, before a menu that is opened. Folded with the menu, so that a screen
+     starts right under the brand, unless what it holds is busy (a player that plays): that
+     stays in sight, to be stopped. */
+  .tb-sidebar-dock {
+    display: none;
+    order: 0;
+    margin-top: 0;
+  }
+  .tb-sidebar-dock[data-open],
+  .tb-sidebar-dock:has([data-state="starting"], [data-state="playing"]) {
+    display: block;
   }
   .tb-sidebar-body {
     display: none;
@@ -1412,4 +1433,122 @@
 }
 .tb-waveform-scale span[data-edge="end"] {
   transform: translateX(-100%);
+}
+
+/* ---------- MiniPlayer: a station's sound, in sight on every screen ---------- */
+.tb-mini-player {
+  display: flex;
+  align-items: center;
+  gap: var(--tb-space-2);
+  min-width: 0;
+  padding: var(--tb-space-2);
+  background: var(--tb-surface);
+  border: var(--tb-hairline) solid var(--tb-line);
+  border-radius: var(--tb-radius-panel);
+}
+.tb-mini-player-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tb-size-control);
+  height: var(--tb-size-control);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--tb-primary);
+  color: var(--tb-on-primary);
+  cursor: pointer;
+}
+.tb-mini-player-toggle:hover {
+  opacity: 0.88;
+}
+/* The drawing of play sits a little to the right of its middle, as the eye expects. */
+.tb-mini-player[data-state="idle"] .tb-mini-player-toggle .tb-icon,
+.tb-mini-player[data-state="trouble"] .tb-mini-player-toggle .tb-icon {
+  margin-left: 2px;
+}
+.tb-mini-player[data-state="starting"] .tb-mini-player-toggle {
+  opacity: 0.7;
+}
+.tb-mini-player-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tb-mini-player-station {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--tb-text-muted);
+  font-size: var(--tb-type-label-size);
+  line-height: var(--tb-type-label-line);
+  font-weight: var(--tb-type-label-weight);
+}
+.tb-mini-player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tb-mini-player-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tb-on-air);
+}
+.tb-mini-player-title,
+.tb-mini-player-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tb-mini-player-title {
+  color: var(--tb-text);
+  font-size: var(--tb-type-body-size);
+  line-height: var(--tb-type-body-line);
+  font-weight: 500;
+}
+.tb-mini-player-detail {
+  color: var(--tb-text-secondary);
+  font-size: var(--tb-type-label-size);
+  line-height: var(--tb-type-label-line);
+}
+.tb-mini-player[data-state="trouble"] .tb-mini-player-detail {
+  color: var(--tb-warning);
+}
+.tb-mini-player-bars {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+}
+.tb-mini-player-bars span {
+  width: 2px;
+  height: 100%;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: tb-mini-player-bar 0.9s ease-in-out infinite alternate;
+}
+.tb-mini-player-bars span:nth-child(2) {
+  animation-delay: -0.3s;
+}
+.tb-mini-player-bars span:nth-child(3) {
+  animation-delay: -0.6s;
+}
+@keyframes tb-mini-player-bar {
+  from {
+    transform: scaleY(0.3);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-mini-player-bars span {
+    animation: none;
+    transform: scaleY(0.6);
+  }
 }

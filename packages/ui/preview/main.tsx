@@ -45,6 +45,7 @@ import {
   SegmentedControl,
   SelectField,
   SidebarFoot,
+  MiniPlayer,
   size,
   space,
   Stage,
@@ -276,6 +277,42 @@ function Components() {
       <Panel title="Waveform">
         <WaveformPreview />
       </Panel>
+      <Panel title="MiniPlayer">
+        <div className="pv-stack" style={{ maxWidth: 216 }}>
+          <MiniPlayer
+            station="Radio Dune"
+            title="Listen live"
+            state="idle"
+            toggleLabel="Listen to Radio Dune live"
+            onToggle={() => {}}
+          />
+          <MiniPlayer
+            station="Radio Dune"
+            title="Harbour Wall"
+            detail="The Tidelines"
+            state="playing"
+            live
+            toggleLabel="Stop listening"
+            onToggle={() => {}}
+          />
+          <MiniPlayer
+            station="Radio Dune"
+            title="Harbour Wall"
+            detail="Public stream: the box is not heard"
+            state="playing"
+            toggleLabel="Stop listening"
+            onToggle={() => {}}
+          />
+          <MiniPlayer
+            station="Radio Dune"
+            title="Nothing to listen to"
+            detail="No box is heard and no public stream plays"
+            state="trouble"
+            toggleLabel="Try again"
+            onToggle={() => {}}
+          />
+        </div>
+      </Panel>
       <Panel title="Progress">
         <div className="pv-stack">
           <Progress value={161 / 254} marks={[12 / 254]} />
@@ -468,6 +505,18 @@ function FrameExample() {
       <div className="pv-frame">
         <Frame
           head={<Brand />}
+          dock={
+            <MiniPlayer
+              aria-label="Live player"
+              station="Radio Dune"
+              title="Harbour Wall"
+              detail="The Tidelines"
+              state="playing"
+              live
+              toggleLabel="Stop listening"
+              onToggle={() => {}}
+            />
+          }
           sidebar={
             <>
               <StationMenu fill />

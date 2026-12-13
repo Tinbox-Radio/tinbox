@@ -17,6 +17,7 @@ import {
   type ItemsAsked,
 } from "../api/library.ts";
 import { readAlert, readAlertHistory, readMonitoring, readRecipients } from "../api/monitoring.ts";
+import { readLive } from "../api/live.ts";
 import { readOnAir } from "../api/on-air.ts";
 import { readOrg } from "../api/orgs.ts";
 import { readInvitations, readMembers } from "../api/people.ts";
@@ -219,6 +220,14 @@ export const boxesQuery = (api: Api, orgId: string, stationId: string) =>
     queryKey: [...stationKey(orgId, stationId), "boxes"] as const,
     queryFn: ({ signal }) => readBoxes(api, orgId, stationId, { signal }),
     refetchInterval: LIVE_EVERY_MS,
+  });
+
+/** Whose sound listening live would be: asked when somebody presses play, never on its own. */
+export const liveQuery = (api: Api, orgId: string, stationId: string) =>
+  queryOptions({
+    queryKey: [...stationKey(orgId, stationId), "live"] as const,
+    queryFn: ({ signal }) => readLive(api, orgId, stationId, { signal }),
+    staleTime: 0,
   });
 
 export const streamsQuery = (api: Api, orgId: string, stationId: string) =>

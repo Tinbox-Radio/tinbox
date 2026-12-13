@@ -15,6 +15,7 @@ import { invitationRoutes } from "./routes/invitations.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { logRoutes } from "./routes/log.ts";
 import { meRoutes } from "./routes/me.ts";
+import { liveRoutes } from "./routes/live.ts";
 import { onAirRoutes } from "./routes/on-air.ts";
 import { monitoringRoutes } from "./routes/monitoring.ts";
 import { devicesRoutes } from "./routes/devices.ts";
@@ -38,7 +39,8 @@ export function contentSecurityPolicy(uploads?: string) {
     scriptSrc: ["'self'"],
     styleSrc: ["'self'", "'unsafe-inline'"],
     imgSrc: ["'self'", "data:", "blob:"],
-    mediaSrc: ["'self'", "blob:"],
+    // A station's public stream plays from wherever the station has it, when its box cannot be listened to.
+    mediaSrc: ["'self'", "blob:", "https:"],
     // The build writes its smallest font files into the style sheet itself (`data:`).
     fontSrc: ["'self'", "data:"],
     connectSrc: uploads === undefined ? ["'self'"] : ["'self'", uploads],
@@ -86,6 +88,7 @@ export function createApp(deps: AppDeps) {
     .route("/api/orgs/:orgId/stations/:stationId/streams", streamsRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/devices", devicesRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/on-air", onAirRoutes(deps))
+    .route("/api/orgs/:orgId/stations/:stationId/live", liveRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/log", logRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId/audit", auditRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))

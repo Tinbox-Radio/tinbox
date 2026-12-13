@@ -27,6 +27,8 @@ use tinbox_testkit::Scratch;
 
 const LISTEN: &str = "/usr/lib/tinbox/listen";
 const ONE: &str = "/usr/lib/tinbox/listen-one";
+const LIVE_SOUND: &str = "/usr/lib/tinbox/live-sound";
+const AGENT_UNIT: &str = "/usr/lib/systemd/system/tinbox-agent.service";
 const UNIT: &str = "/usr/lib/systemd/system/tinbox-listen.service";
 const ENGINE_UNIT: &str = "/usr/lib/systemd/system/tinbox-engine.service";
 const PRESET: &str = "/usr/lib/systemd/system-preset/80-tinbox.preset";
@@ -269,4 +271,51 @@ fn its_unit_runs_on_google_cloud_alone_as_the_player_and_finds_its_sound_server(
 
     let preset = read(&in_tree(PRESET));
     assert!(lines(&preset).contains(&"enable tinbox-listen.service"));
+}
+
+#[test]
+fn live_sound_prints_what_the_sink_plays_as_mp3_as_listen_one_records_it() {
+    let machine = Machine::new("live-sound");
+    let output = machine.command(LIVE_SOUND).output().unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    // Nothing but the sound on standard output: the agent sends all of it.
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "MP3:SOUND");
+    let recorded = machine.note("pw-cat.words").unwrap();
+    let one = Machine::new("live-sound-like-one");
+    fs::write(one.scratch.join("run/word"), format!("{WORD}\n")).unwrap();
+    one.ask(&get(&format!("/{WORD}.mp3")));
+    assert_eq!(recorded, one.note("pw-cat.words").unwrap());
+    assert_eq!(
+        machine.note("lame.words").unwrap(),
+        one.note("lame.words").unwrap()
+    );
+}
+
+#[test]
+fn the_agent_listens_with_live_sound_on_every_box_and_finds_the_sound_server() {
+    let service = settings(&in_tree(AGENT_UNIT), "Service");
+    // What the agent's own parser reads of the command is held in `system.rs`.
+    assert!(read(&in_tree(AGENT_UNIT)).contains(&format!("--live-sound {LIVE_SOUND} \\\n")));
+    let mode = fs::metadata(in_tree(LIVE_SOUND))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o111, 0o111, "live-sound runs");
+    let engine = settings(&in_tree(ENGINE_UNIT), "Service");
+    let told = |settings: &std::collections::BTreeMap<String, Vec<String>>, name: &str| {
+        settings
+            .get("Environment")
+            .unwrap()
+            .iter()
+            .find(|line| line.starts_with(&format!("{name}=")))
+            .cloned()
+    };
+    assert_eq!(
+        told(&service, "PIPEWIRE_RUNTIME_DIR"),
+        told(&engine, "PIPEWIRE_RUNTIME_DIR")
+    );
+    assert!(told(&service, "XDG_RUNTIME_DIR").is_some());
+    // Unlike tinbox-listen.service, it is no service of Google Cloud's alone.
+    let unit = settings(&in_tree(AGENT_UNIT), "Unit");
+    assert!(!unit.contains_key("ConditionVirtualization"));
 }

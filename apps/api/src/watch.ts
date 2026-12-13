@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Drivers } from "./drivers.ts";
 import type { Mailer } from "./mailer.ts";
 import { pruneBoxEntries } from "./services/boxes.ts";
+import { pruneLiveParts } from "./services/live.ts";
 import { watchStation, type WatchOptions, type WatchReport } from "./services/monitoring.ts";
 
 /**
@@ -282,6 +283,7 @@ export async function runWatchLoop(deps: WatchDeps, options: WatchLoopOptions): 
       if (started - prunedAt >= pruneEveryMs) {
         await pruneAlerts(deps);
         await pruneBoxEntries(deps.db, deps.now());
+        await pruneLiveParts(deps.db, deps.now());
         prunedAt = started;
       }
       rounds += 1;

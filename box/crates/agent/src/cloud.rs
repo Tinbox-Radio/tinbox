@@ -7,7 +7,7 @@ use std::fmt;
 
 use chrono::NaiveDate;
 use tinbox_contract::box_v1::{
-    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, Manifest, OutboxAck,
+    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, LiveAsk, Manifest, OutboxAck,
     OutboxBatch, Sha256, TokenReply, TokenRequest,
 };
 
@@ -107,4 +107,8 @@ pub trait Cloud {
     /// Entries of the box's outbox. The answer is the highest number the cloud holds of
     /// that outbox; an entry it had already changes nothing.
     async fn outbox(&self, token: &str, batch: &OutboxBatch) -> Result<OutboxAck, CloudError>;
+    /// Whether someone listens to the box now, so that it should send what it plays.
+    async fn live(&self, token: &str) -> Result<LiveAsk, CloudError>;
+    /// A part of what the box plays, as MP3. The answer says whether to go on sending.
+    async fn live_part(&self, token: &str, sound: Vec<u8>) -> Result<LiveAsk, CloudError>;
 }

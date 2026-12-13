@@ -11,6 +11,7 @@ const Made = z.object({ id: z.string() });
 const MadeBox = z.object({ box: Made, code: z.string() });
 const Challenge = z.object({ nonce: z.string() });
 const Token = z.object({ token: z.string() });
+const LiveAsk = z.object({ send: z.boolean() });
 
 type BoxKey = ReturnType<typeof newBoxKey>;
 
@@ -1169,4 +1170,68 @@ export async function boxPlaysAfterAnOutage(app: TestApp, scene: Scene, programm
     },
   });
   if (reply.status !== 200) throw new Error(`the box telling what it played answered ${reply.status}`);
+}
+
+/** How often the box of `boxGoesLive` asks whether to send, and sends a part while it should. */
+const LIVE_EVERY_MS = 100;
+/** A tenth of a second of the tone (96 kbit/s): the parts come as fast as the sound plays. */
+const LIVE_PART_BYTES = 1200;
+
+/** The MPEG frames of an MP3 file, past the ID3 tag in front of them (its size is four 7-bit bytes). */
+function framesOf(file: Uint8Array): Uint8Array {
+  const tagged = file[0] === 0x49 && file[1] === 0x44 && file[2] === 0x33;
+  if (!tagged) return file;
+  const size = [6, 7, 8, 9].reduce((sum, at) => sum * 128 + (file[at] ?? 0), 0);
+  return file.subarray(10 + size);
+}
+
+/**
+ * The box sends what it plays while somebody listens, as the agent does (`live.rs`): it asks
+ * every tenth of a second and sends a tone over and over, a tenth of a second a part, until the
+ * cloud says nobody listens any more. Signs in again when its token ends (the clock moves in
+ * later tests). Gives back what stops it.
+ */
+export async function boxGoesLive(app: TestApp, scene: Scene, mp3: Uint8Array): Promise<() => void> {
+  const frames = framesOf(mp3);
+  let token = await boxSignsIn(app, scene);
+  let sending = false;
+  let at = 0;
+  let busy = false;
+  const part = (): Uint8Array<ArrayBuffer> => {
+    const out = new Uint8Array(new ArrayBuffer(LIVE_PART_BYTES));
+    for (let index = 0; index < out.length; index += 1) {
+      out[index] = frames[at] ?? 0;
+      at = (at + 1) % frames.length;
+    }
+    return out;
+  };
+  const once = async (): Promise<void> => {
+    const reply = sending
+      ? await app.app.request("/box/v1/live", {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "audio/mpeg" },
+          body: part(),
+        })
+      : await app.box("GET", "/live", { token });
+    if (reply.status === 401) {
+      token = await boxSignsIn(app, scene);
+      sending = false;
+      return;
+    }
+    if (reply.status !== 200) throw new Error(`the box going live answered ${reply.status}`);
+    sending = LiveAsk.parse(await reply.json()).send;
+  };
+  const timer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    once()
+      .catch((error: unknown) => {
+        // The test server's own log: a box that cannot reach its cloud keeps asking, as a real one does.
+        process.stderr.write(`live: ${String(error)}\n`);
+      })
+      .finally(() => {
+        busy = false;
+      });
+  }, LIVE_EVERY_MS);
+  return () => clearInterval(timer);
 }

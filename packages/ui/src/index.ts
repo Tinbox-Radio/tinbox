@@ -20,6 +20,7 @@ export * from "./components/Meter.tsx";
 export * from "./components/Mono.tsx";
 export * from "./components/Nav.tsx";
 export * from "./components/Panel.tsx";
+export * from "./components/MiniPlayer.tsx";
 export * from "./components/Progress.tsx";
 export * from "./components/SegmentedControl.tsx";
 export * from "./components/SelectField.tsx";
