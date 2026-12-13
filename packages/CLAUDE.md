@@ -245,7 +245,8 @@ Audio files as the cloud keeps them, for whoever takes one in: the worker's inge
 that is fetched or sent in.
 
 - `MediaStore` (`diskStore(root)`: `<root>/<org id>/<2 hex>/<sha256>`, a disk or a mounted
-  bucket) hashes what it writes and refuses anything else. `Analyzer` is the Rust program
+  bucket) hashes what it writes and refuses anything else; `localPath` says where a file lies,
+  for a program that reads a path (a store that is not a folder has none). `Analyzer` is the Rust program
   (`commandAnalyzer`, one process per file); `findAnalyzerBinary()` finds it.
 - `takeFile(deps, orgId, file, { refuse })` is the one way in: hash, analyse unless today's
   analysis is stored, judge (`faultsOf`), ask `refuse` (a reason there stores nothing and throws
