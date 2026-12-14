@@ -24,15 +24,16 @@ export type Listening =
   | { stage: "trouble"; why: "none" | "failed" };
 
 /**
- * What can be listened to, the best first: the box on air while it is heard, then each public
+ * What can be listened to, the best first: the box on air while it is heard and the browser can
+ * be fed its sound part by part (`canFeed`), then each public
  * stream that a page may play (https: a page on https plays nothing over plain http) and that
  * was not found down, the ones heard well first.
  */
 const goodFirst = (stream: Stream): number => (stream.state === "ok" ? 0 : 1);
 
-export function sourcesOf(live: Live | null, streams: readonly Stream[]): LiveSource[] {
+export function sourcesOf(live: Live | null, streams: readonly Stream[], canFeed: boolean): LiveSource[] {
   const sources: LiveSource[] = [];
-  if (live?.box?.heard === true) sources.push({ kind: "box" });
+  if (canFeed && live?.box?.heard === true) sources.push({ kind: "box" });
   const playable = streams.filter((stream) => stream.url.startsWith("https://") && stream.state !== "down");
   for (const stream of playable.toSorted((a, b) => goodFirst(a) - goodFirst(b))) {
     sources.push({ kind: "stream", name: stream.name, url: stream.url });
@@ -116,5 +117,40 @@ export function playerWords(listening: Listening, stationName: string, onAir: On
   };
 }
 
-/** How many times in a row the box's sound may end before the next source is tried. */
+/** How many times in a row the box's sound may stop before the next source is tried. */
 export const BOX_AGAIN_MOST = 2;
+
+/** How the player is fed the box's sound (`feedLive` of `src/app/live-feed.ts`). */
+export const FEED = {
+  /** How often the player asks for the parts that came since its last ask. */
+  askEveryMs: 1_000,
+  /** Asks without a part, at the start, before the box is taken to send nothing. */
+  firstWithinAsks: 15,
+  /** Asks without a part, once the sound came, before the box is taken to have gone quiet. */
+  quietAsks: 10,
+  /** Seconds of sound kept behind what plays; the rest is given back. */
+  keepSeconds: 30,
+  /** Seconds the sound may lag behind what came before the player jumps ahead to it. */
+  behindMostSeconds: 6,
+} as const;
+
+/** What the player does with the sound it holds: give some back, jump ahead, both or neither. */
+export interface FeedMoves {
+  /** Remove what lies before this second; null to keep it all. */
+  removeUntil: number | null;
+  /** Play from this second; null to play on. */
+  jumpTo: number | null;
+}
+
+/**
+ * Where the sound it holds runs from `start` to `end` seconds and it plays at `at`: what lies
+ * further back than `FEED.keepSeconds` is given back, and a player that fell more than
+ * `FEED.behindMostSeconds` behind (a tab that slept, a slow line) jumps to a second before the
+ * newest, so that what is heard stays live.
+ */
+export function feedMoves(at: number, start: number, end: number): FeedMoves {
+  const jumpTo = end - at > FEED.behindMostSeconds ? Math.max(start, end - 1) : null;
+  const playsAt = jumpTo ?? at;
+  const removeUntil = playsAt - start > FEED.keepSeconds ? playsAt - FEED.keepSeconds : null;
+  return { removeUntil, jumpTo };
+}

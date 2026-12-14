@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MiniPlayer } from "@tinbox/ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { liveSoundAddress } from "../api/live.ts";
+import { livePartsAddress } from "../api/live.ts";
+import { canFeed, feedLive } from "../app/live-feed.ts";
 import { useApi } from "../app/context.tsx";
 import { liveQuery, onAirQuery, streamsQuery } from "../app/queries.ts";
 import {
@@ -41,9 +42,10 @@ function useLivePlayer(): LivePlayer {
  * a person goes from screen to screen (also to the wall, which has no sidebar). It plays the
  * box on air while the box is heard, which sends its sound only while somebody listens, and
  * a public stream of the station where the box cannot be heard or its sound does not come.
- * The box's sound ends now and then by itself (the API ends a stream after ten minutes, and
- * when the box went quiet): it is asked for again at once, `BOX_AGAIN_MOST` times in a row
- * before the next source is tried.
+ * The box's sound is fed to the element part by part (`feedLive`): short asks, so nothing
+ * keeps the service busy while somebody listens. A feed that stops (the box went quiet, the
+ * line broke) starts again at once, `BOX_AGAIN_MOST` times in a row before the next source is
+ * tried.
  */
 export function LivePlayerProvider({ children }: { children: ReactNode }) {
   const api = useApi();
@@ -60,10 +62,14 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
   /** Counts every start and stop, so that an answer to an older one changes nothing. */
   const turn = useRef(0);
   const boxEnds = useRef(0);
+  /** What stops the feed of the box's sound, while it is fed. */
+  const feed = useRef<(() => void) | null>(null);
 
   const silence = (): void => {
     const element = audio.current;
     now.current.source = null;
+    feed.current?.();
+    feed.current = null;
     if (element === null) return;
     element.pause();
     element.removeAttribute("src");
@@ -74,8 +80,19 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
     const element = audio.current;
     const playing = now.current.station;
     if (element === null || playing === null) return;
+    feed.current?.();
+    feed.current = null;
     now.current.source = source;
-    element.src = source.kind === "box" ? liveSoundAddress(playing.orgId, playing.id) : source.url;
+    if (source.kind === "box") {
+      feed.current = feedLive({
+        element,
+        addressAfter: (after) => livePartsAddress(playing.orgId, playing.id, after),
+        onTrouble: () => onTrouble(),
+      });
+    } else {
+      element.disableRemotePlayback = false;
+      element.src = source.url;
+    }
     setListening({ stage: "starting", source });
     element.play().catch((error: unknown) => {
       // A stop asked for before the sound came is no failure; any other refusal is the
@@ -118,7 +135,7 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
         queryClient.fetchQuery(streamsQuery(api, chosen.orgId, chosen.id)).catch(() => []),
       ]);
       if (mine !== turn.current) return;
-      const sources = sourcesOf(live, streams);
+      const sources = sourcesOf(live, streams, canFeed());
       now.current.sources = sources;
       const first = sources[0];
       if (first === undefined) setListening({ stage: "trouble", why: "none" });
@@ -136,6 +153,7 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
   // A player taken off the page leaves nothing playing.
   useEffect(
     () => () => {
+      feed.current?.();
       const element = audio.current;
       if (element === null) return;
       element.pause();
