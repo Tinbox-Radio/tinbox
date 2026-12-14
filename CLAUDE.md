@@ -58,6 +58,7 @@ Dockerfile        The cloud's one image: the API with the web app, the loops, a 
 | A new system for boxes        | `box/image/build.sh --keyring <pem> --bundle <file> --cert <pem> --key <pem>` (a signed bundle)              |
 | Keys for new systems          | `box/image/keys.sh root <folder>`, then `keys.sh signing <root folder> <folder>` (a person's own machine)    |
 | A new system, signed          | On GitHub: Actions, "Box release", Run workflow, then approve (environment `box-release`)                    |
+| A new system, to test boxes   | The same run, "test" ticked (default): the test environment offers it; Update now in Settings, Boxes         |
 | A new system, to boxes        | `DATABASE_URL=... TINBOX_MEDIA_ROOT=... bun apps/api/scripts/release-system.ts --bundle <f> --version <v>`   |
 | A stick for a real box        | On GitHub: Actions, "Box stick", Run workflow (made of `main`, tried first, kept a few days)                 |
 | Watch stations, raise alerts  | `bun run --filter @tinbox/api watch` (needs `DATABASE_URL` and `PUBLIC_URL`)                                 |
