@@ -57,6 +57,8 @@ pub struct Settings {
     pub min_play: u64,
     /// A gap shorter than this stays silent; a longer one gets the emergency list.
     pub min_fill: u64,
+    /// A reserve fits before a fixed start when it would be cut by no more than this.
+    pub fit_slack: u64,
 }
 
 impl Default for Settings {
@@ -66,6 +68,8 @@ impl Default for Settings {
             cut_fade: second * 3 / 2,
             min_play: second * 3 / 4,
             min_fill: second,
+            // The schedule generator's own tolerance for a song that fits.
+            fit_slack: second * 10,
         }
     }
 }
@@ -105,8 +109,7 @@ pub struct Aired {
 pub enum Ending {
     /// It reached its segue point, or the end of its audio before that.
     Complete,
-    /// It was cut: by a fixed start, by the engine being stopped, or (the emergency list)
-    /// by the log coming back.
+    /// It was cut: by a fixed start, or by the engine being stopped.
     Trimmed,
     /// Its file broke while it played.
     Failed,
@@ -541,6 +544,7 @@ impl<L: Library> Player<L> {
                     return;
                 }
                 Step::Play { index } => {
+                    let index = self.reserve_that_fits(index, now);
                     let needs = self
                         .sequencer
                         .entries()
@@ -557,6 +561,34 @@ impl<L: Library> Player<L> {
                 }
             }
         }
+    }
+
+    /// A reserve that a fixed start would cut gives way to the first reserve after it that
+    /// ends by that start (give or take [`Settings::fit_slack`]); the ones passed over are
+    /// said to be overtaken. When none fits, the first plays and is cut. Only reserves are
+    /// passed over: they are planned past the hour's end to be dropped, entries before them
+    /// are not.
+    fn reserve_that_fits(&self, index: usize, now: FrameTime) -> usize {
+        let entries = self.sequencer.entries();
+        let Some(cut) = self.sequencer.cut_after(index) else {
+            return index;
+        };
+        let room = cut.since(now).saturating_add(self.settings.fit_slack);
+        let song = |entry: &Entry| entry.reserve && matches!(entry.content, Content::Clip(_));
+        let fits = |entry: &Entry| entry.expected() <= room;
+        match entries.get(index) {
+            Some(entry) if song(entry) && !fits(entry) => {}
+            _ => return index,
+        }
+        for (later, entry) in entries.iter().enumerate().skip(index + 1) {
+            if !song(entry) || self.sequencer.cut_after(later) != Some(cut) {
+                break;
+            }
+            if fits(entry) {
+                return later;
+            }
+        }
+        index
     }
 
     /// Takes the entry at `index` from the log and starts its first part.

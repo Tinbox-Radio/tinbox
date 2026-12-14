@@ -91,7 +91,8 @@ Playing a log:
   starts when it would be cut within `min_play`. A bulletin slot is filled when it comes up: intro,
   bulletin, outro, or the slot's own clip, or nothing. When nothing of the log may play, the
   emergency list does; a log that comes back lets its song play to the segue point, and only a
-  fixed start cuts it. Three files in a row that do not open are passed over at once; from the
+  fixed start cuts it. A reserve that a fixed start would cut gives way to a later reserve that
+  ends by it (`Settings::fit_slack`, 10 s); with none, it plays and is cut. Three files in a row that do not open are passed over at once; from the
   fourth on each keeps its place in time, so a box without its files does not run through the day.
 - `render.rs`, `cli.rs`: rendering to a WAV file, and the commands above.
 - Everything the player keeps is bounded: tails (`TAILS`), events (`EVENTS`, the oldest is pushed

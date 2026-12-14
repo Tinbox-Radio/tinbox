@@ -20,6 +20,7 @@ const SETTINGS: Settings = Settings {
     cut_fade: 100,
     min_play: 50,
     min_fill: 80,
+    fit_slack: 100,
 };
 
 fn follow(clip: Clip) -> Entry {
@@ -32,6 +33,13 @@ fn fixed(at: u64, clip: Clip) -> Entry {
 
 fn soft(at: u64, clip: Clip) -> Entry {
     entry(Start::Soft(t(at)), clip)
+}
+
+fn reserve(clip: Clip) -> Entry {
+    Entry {
+        reserve: true,
+        ..follow(clip)
+    }
 }
 
 /// A player, the audio it made and what it said.
@@ -1147,6 +1155,75 @@ fn the_last_song_of_a_day_runs_into_the_next_day() {
             "12000 start news",
         ]
     );
+}
+
+#[test]
+fn a_reserve_that_would_be_cut_gives_way_to_a_later_one_that_fits() {
+    // The test box ran late into the reserves and "One Day" was cut after 39 seconds by
+    // the top of the hour, while a shorter reserve could have ended by it.
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 6_000)),
+        reserve(shelf.level("long", 0.25, 3_000)),
+        reserve(shelf.level("longer", 0.25, 4_000)),
+        reserve(shelf.level("fits", 0.125, 2_050)),
+        reserve(shelf.level("after", 0.125, 1_000)),
+        fixed(8_000, shelf.level("news", 0.0625, 1_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(8_500);
+    assert_eq!(
+        rig.story(),
+        [
+            "0 start a",
+            "6000 end a 6000 complete",
+            "6000 skip long overtaken",
+            "6000 skip longer overtaken",
+            "6000 start fits",
+            "8000 end fits 2000 trimmed",
+            "8000 skip after overtaken",
+            "8000 start news",
+        ]
+    );
+    assert_eq!(bits(rig.left(6_000)), bits(0.125));
+}
+
+#[test]
+fn a_reserve_that_would_be_cut_still_plays_when_none_fits() {
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 6_000)),
+        reserve(shelf.level("long", 0.25, 3_000)),
+        reserve(shelf.level("longer", 0.25, 4_000)),
+        fixed(8_000, shelf.level("news", 0.0625, 1_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(8_500);
+    assert_eq!(
+        rig.story(),
+        [
+            "0 start a",
+            "6000 end a 6000 complete",
+            "6000 start long",
+            "8000 end long 2000 trimmed",
+            "8000 skip longer overtaken",
+            "8000 start news",
+        ]
+    );
+}
+
+#[test]
+fn a_planned_entry_that_would_be_cut_is_not_passed_over_for_a_reserve() {
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 6_000)),
+        follow(shelf.level("planned", 0.25, 3_000)),
+        reserve(shelf.level("fits", 0.125, 1_000)),
+        fixed(8_000, shelf.level("news", 0.0625, 1_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(8_500);
+    assert_eq!(rig.story()[2], "6000 start planned");
 }
 
 #[test]
