@@ -334,6 +334,7 @@ async fn what_the_engine_played_reaches_the_cloud() {
         journal: Some(journal.clone()),
         machine: None,
         audio: None,
+        system: None,
     };
 
     // The agent is there first: its outbox is new, and reports what airs from now on.

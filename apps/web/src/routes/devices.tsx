@@ -10,6 +10,7 @@ import { whenWords } from "../lib/clock.ts";
 import {
   alertsAbout,
   audioFilesWords,
+  systemUpdateWords,
   boxWords,
   clockWords,
   deviceWords,
@@ -327,6 +328,11 @@ function BoxEntry({ box, told }: { box: Box; told: Told }) {
           <Fact label="Audio">
             <Value words={audioFilesWords(health?.audioFilesWanted ?? null, health?.audioFilesMissing ?? null)} />
           </Fact>
+          {systemUpdateWords(box, told.now) !== null && (
+            <Fact label="Update">
+              <Value words={systemUpdateWords(box, told.now)} />
+            </Fact>
+          )}
           <Fact label="Disk">
             <Value words={freeWords(health?.diskFreeBytes ?? null, health?.diskTotalBytes ?? null)} />
           </Fact>

@@ -18,6 +18,7 @@ use std::{
     time::Duration,
 };
 
+use crate::{store::Media, systems::SystemProgress};
 use tinbox_contract::box_v1::BoxMetric;
 use tokio::{sync::watch, time::Instant};
 
@@ -123,7 +124,10 @@ fn step_of(metric: BoxMetric) -> f64 {
         | BoxMetric::Load1m
         | BoxMetric::UsbSoundCards
         | BoxMetric::AudioFilesMissing
-        | BoxMetric::AudioFilesWanted => 1.0,
+        | BoxMetric::AudioFilesWanted
+        | BoxMetric::SystemStep
+        | BoxMetric::SystemBytes
+        | BoxMetric::SystemBytesHere => 1.0,
         BoxMetric::TemperatureC => 3.0,
         // Always moves, and says nothing new by it.
         BoxMetric::UptimeS => f64::INFINITY,
@@ -139,6 +143,8 @@ pub struct Health {
     next: Option<Instant>,
     /// How much of the audio is here, as the sync tells it; `None` when nobody tells.
     audio: Option<watch::Receiver<Option<AudioCount>>>,
+    /// Where the box is with a new system, as the sync tells it, and where its bundles are.
+    system: Option<(watch::Receiver<Option<SystemProgress>>, Media)>,
 }
 
 impl fmt::Debug for Health {
@@ -158,7 +164,20 @@ impl Health {
             told: Vec::new(),
             next: None,
             audio: None,
+            system: None,
         }
+    }
+
+    /// From now on, where the box is with a new system is reported too, as `system` tells
+    /// it; how much of its bundle is here is looked up in `bundles` each time.
+    #[must_use]
+    pub fn with_system(
+        mut self,
+        system: watch::Receiver<Option<SystemProgress>>,
+        bundles: Media,
+    ) -> Self {
+        self.system = Some((system, bundles));
+        self
     }
 
     /// From now on, how much of the audio is here is reported too, as `audio` tells it.
@@ -202,6 +221,38 @@ impl Health {
                 });
                 if worth {
                     due.push((metric, value));
+                }
+            }
+        }
+        if let Some((system, bundles)) = &self.system
+            && let Some(progress) = system.borrow().clone()
+        {
+            let step = progress.step.number();
+            // A new step goes at once; it is a person's to see.
+            let step_moved = last(BoxMetric::SystemStep)
+                .is_none_or(|(last, since)| (step - last).abs() >= 1.0 || since >= SAY_AGAIN_AFTER);
+            if step_moved {
+                due.push((BoxMetric::SystemStep, step));
+            }
+            if let Some((sha256, size)) = &progress.bundle {
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "a bundle is far under 2^53 bytes"
+                )]
+                let (here, size) = (bundles.bytes_here(sha256) as f64, *size as f64);
+                for (metric, value) in [
+                    (BoxMetric::SystemBytes, size),
+                    (BoxMetric::SystemBytesHere, here),
+                ] {
+                    let worth = step_moved
+                        || last(metric).is_none_or(|(last, since)| {
+                            let moved = (value - last).abs() >= step_of(metric);
+                            (moved && (since >= AUDIO_EVERY || (value - size).abs() < 1.0))
+                                || since >= SAY_AGAIN_AFTER
+                        });
+                    if worth {
+                        due.push((metric, value));
+                    }
                 }
             }
         }
@@ -678,6 +729,53 @@ pub(crate) mod tests {
             again.contains(&"audio_files_missing".to_owned()),
             "{again:?}"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_system_is_told_step_by_step_and_its_bundle_as_it_comes() {
+        use crate::systems::{SystemProgress, SystemStep};
+        let scratch = tinbox_testkit::Scratch::new("vitals-system").unwrap();
+        let bundles = Media::new(scratch.join("bundles"));
+        let sha: tinbox_contract::box_v1::Sha256 = "e".repeat(64).parse().unwrap();
+        let (tell, system) = watch::channel(None);
+        let mut health = health([well()]).with_system(system, bundles.clone());
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        assert_eq!(told(&mut health, start).len(), 8);
+        let fetching = SystemProgress {
+            step: SystemStep::Fetching,
+            bundle: Some((sha.clone(), 100)),
+        };
+        tell.send_replace(Some(fetching.clone()));
+        assert_eq!(
+            told(&mut health, at(1)),
+            ["system_step", "system_bytes", "system_bytes_here"]
+        );
+        let mut partial = bundles.resume(&sha).unwrap();
+        partial.write(&[0; 40]).unwrap();
+        // Bytes that came wait their ten seconds; then only they go.
+        assert!(told(&mut health, at(5)).is_empty());
+        let due = health.due(at(11));
+        assert_eq!(due, [(BoxMetric::SystemBytesHere, 40.0)]);
+        health.sent(&due, at(11));
+        partial.write(&[0; 60]).unwrap();
+        bundles.commit(partial).unwrap();
+        // All of it goes at once; so does every new step.
+        assert_eq!(told(&mut health, at(12)), ["system_bytes_here"]);
+        tell.send_replace(Some(SystemProgress {
+            step: SystemStep::Waiting,
+            ..fetching
+        }));
+        assert_eq!(
+            told(&mut health, at(13)),
+            ["system_step", "system_bytes", "system_bytes_here"]
+        );
+        tell.send_replace(Some(SystemProgress {
+            step: SystemStep::OnTrial,
+            bundle: None,
+        }));
+        let due = health.due(at(14));
+        assert_eq!(due, [(BoxMetric::SystemStep, 4.0)]);
     }
 
     #[tokio::test(start_paused = true)]

@@ -28,7 +28,7 @@ use crate::{
     plan::{Have, Plan, files_of, plan},
     session::Session,
     store::{Disk, Live, Media, StateFolder},
-    systems::NewSystems,
+    systems::{NewSystems, SystemProgress},
     vitals::AudioCount,
 };
 
@@ -302,6 +302,8 @@ pub struct Sync<C, D> {
     systems: Option<NewSystems>,
     /// Who reports how much of the audio is here, when anyone does.
     audio: Option<watch::Sender<Option<AudioCount>>>,
+    /// Who reports where the box is with a new system, when anyone does.
+    system: Option<watch::Sender<Option<SystemProgress>>>,
 }
 
 impl<C, D> fmt::Debug for Sync<C, D> {
@@ -343,7 +345,14 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             devices: None,
             systems: None,
             audio: None,
+            system: None,
         }
+    }
+
+    /// From now on, where the box is with a new system is told to `to` at every step that
+    /// looks at the offer: fetching, waiting, asked, on trial, kept, given up.
+    pub fn tell_system(&mut self, to: watch::Sender<Option<SystemProgress>>) {
+        self.system = Some(to);
     }
 
     /// From now on, how much of the audio that plays is here is told to `to` at every step
@@ -629,6 +638,9 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         }
         let offered = wanted.manifest.system.as_ref();
         systems.keep_only(offered.map(|offer| &offer.file.sha256))?;
+        if let Some(to) = &self.system {
+            tell(to, systems.progress(offered));
+        }
         let Some(offer) = offered.filter(|offer| systems.wants(offer)).cloned() else {
             return Ok(idle);
         };
@@ -652,6 +664,9 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             say(Note::SystemAsked {
                 version: offer.version.to_string(),
             });
+            if let Some(to) = &self.system {
+                tell(to, systems.progress(Some(&offer)));
+            }
         }
         Ok(idle)
     }
@@ -979,6 +994,18 @@ pub fn edition_of<'a>(live: &'a Live, feed: &str) -> Option<&'a FeedEdition> {
     live.editions
         .iter()
         .find(|edition| edition.feed_id.as_str() == feed)
+}
+
+/// Tells where the box is with a new system, when that moved.
+fn tell(to: &watch::Sender<Option<SystemProgress>>, now: SystemProgress) {
+    let now = Some(now);
+    to.send_if_modified(|told| {
+        let moved = *told != now;
+        if moved {
+            told.clone_from(&now);
+        }
+        moved
+    });
 }
 
 #[cfg(test)]

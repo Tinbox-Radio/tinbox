@@ -36,7 +36,7 @@ use crate::{
     snmp::Snmp,
     store::{Disk, Media, RealDisk, StateFolder},
     sync::{Settings, Step, Sync},
-    systems::{self, NewSystems},
+    systems::{self, NewSystems, SystemProgress},
     vitals::{AudioCount, Health, LinuxMachine, Machine},
 };
 
@@ -309,6 +309,11 @@ fn keep(
     // audio it is to play it has. `sync` only reports what aired, so without a journal it
     // leaves the outbox alone.
     let (audio_told, audio) = watch::channel(None);
+    // And where it is with a new system, on a box that takes one.
+    let (system_told, system) = watch::channel(None);
+    let bundles = systems
+        .as_ref()
+        .map(|folder| Media::new(folder.join(systems::BUNDLES)));
     let reporting = (!once || journal.is_some()).then(|| Reporting {
         cloud: cloud.clone(),
         identity: identity.clone(),
@@ -316,6 +321,7 @@ fn keep(
         journal,
         machine: (!once).then(|| LinuxMachine::new(&media)),
         audio: (!once).then_some(audio),
+        system: bundles.filter(|_| !once).map(|bundles| (system, bundles)),
     });
     writeln!(
         out,
@@ -338,9 +344,12 @@ fn keep(
     );
     if !once {
         sync.tell_audio(audio_told);
+        sync.tell_system(system_told);
     }
     if let Some(folder) = systems {
-        sync.take_systems(NewSystems::new(folder, systems::TRIED, running, boot_id()));
+        sync.take_systems(
+            NewSystems::new(folder, systems::TRIED, running, boot_id()).with_trial(on_trial()),
+        );
     }
     let runtime = runtime()?;
     if once {
@@ -423,6 +432,15 @@ async fn keep_running(
         },
         None => work.await,
     }
+}
+
+/// Whether GRUB started this machine on trial of the system it runs (`tinbox.trial=this` on
+/// the kernel's command line, `box/image`'s start.cfg).
+fn on_trial() -> bool {
+    std::fs::read_to_string("/proc/cmdline").is_ok_and(|line| {
+        line.split_whitespace()
+            .any(|word| word == "tinbox.trial=this")
+    })
 }
 
 /// This start of the machine, as the kernel names it: empty where it does not.
@@ -579,6 +597,8 @@ pub struct Reporting<C> {
     /// How much of the audio is here, as the sync tells it; reported with the machine's
     /// numbers.
     pub audio: Option<watch::Receiver<Option<AudioCount>>>,
+    /// Where the box is with a new system, as the sync tells it, and where its bundles are.
+    pub system: Option<(watch::Receiver<Option<SystemProgress>>, Media)>,
 }
 
 impl<C: Cloud + Clone> Reporting<C> {
@@ -626,6 +646,9 @@ impl<C: Cloud + Clone> Reporting<C> {
             let mut health = Health::new(Box::new(machine.clone()));
             if let Some(audio) = &self.audio {
                 health = health.with_audio(audio.clone());
+            }
+            if let Some((system, bundles)) = &self.system {
+                health = health.with_system(system.clone(), bundles.clone());
             }
             reports.watch_health(health);
         }
@@ -1106,6 +1129,7 @@ mod tests {
             journal: Some(scratch.join("journal")),
             machine: None,
             audio: None,
+            system: None,
         };
         let sync = Sync::new(
             Session::new(cloud.clone(), identity),
@@ -1364,6 +1388,7 @@ mod tests {
             journal: None,
             machine: Some(LinuxMachine::under(scratch.path(), scratch.path())),
             audio: None,
+            system: None,
             ..reporting
         };
         let mut out = Vec::new();

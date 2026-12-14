@@ -92,6 +92,19 @@ impl Media {
         meta.is_file().then_some(meta.len())
     }
 
+    /// How much of a file is here: all of it once it has its name, else what its download
+    /// holds so far; none when neither is there.
+    #[must_use]
+    pub fn bytes_here(&self, sha256: &Sha256) -> u64 {
+        self.size_of(sha256)
+            .or_else(|| {
+                fs::metadata(self.part_of(sha256))
+                    .ok()
+                    .map(|meta| meta.len())
+            })
+            .unwrap_or(0)
+    }
+
     /// Opens the download of a file where it stopped, or starts it. What is there already
     /// is read through once, so that the whole file is checked at the end and not only
     /// what comes now.

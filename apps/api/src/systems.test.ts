@@ -22,7 +22,21 @@ const DAY = 24 * HOUR;
 const RUNS = "20261201.aaaaaaa";
 
 const NewSystem = z.object({ version: z.string(), installAt: z.string(), asked: z.boolean() }).nullable();
-const Box = z.object({ id: z.string(), systemVersion: z.string().nullable(), newSystem: NewSystem });
+const SystemUpdate = z
+  .object({
+    step: z.string(),
+    version: z.string().nullable(),
+    bytesHere: z.number().nullable(),
+    bytes: z.number().nullable(),
+    at: z.string(),
+  })
+  .nullable();
+const Box = z.object({
+  id: z.string(),
+  systemVersion: z.string().nullable(),
+  newSystem: NewSystem,
+  systemUpdate: SystemUpdate,
+});
 const Made = z.object({ box: Box, code: z.string() });
 const Boxes = z.object({ boxes: z.array(Box) });
 const ErrorBody = z.object({ error: z.object({ code: z.string() }) });
@@ -246,5 +260,47 @@ describe("the systems released for boxes", () => {
     const twice = await withdrawSystem(api.t.db, "20261212.ccccccc", api.now()).catch((error: unknown) => error);
     expect(twice).toHaveProperty("code", "unknown_version");
     expect(api.errors).toEqual([]);
+  });
+
+  test("where the box is with a new system is shown as it says it, about the system it concerns", async () => {
+    let seq = 0;
+    const token = await signIn(rack.id, rack.key, RUNS);
+    const says = async (values: Record<string, number>) => {
+      const entries = Object.entries(values).map(([metric, value]) => {
+        seq += 1;
+        return { kind: "reading", seq, at: api.now().toISOString(), source: "box", metric, value };
+      });
+      const reply = await api.box("POST", "/outbox", {
+        token,
+        body: { boxId: rack.id, outboxId: "0123456789abcdef", sentAt: api.now().toISOString(), entries },
+      });
+      expect(reply.status).toBe(200);
+    };
+    expect((await boxOf(rack.id)).systemUpdate).toBeNull();
+
+    await says({ system_step: 1, system_bytes_here: 6, system_bytes: 16 });
+    expect((await boxOf(rack.id)).systemUpdate).toEqual({
+      step: "fetching",
+      version: "20261211.bbbbbbb",
+      bytesHere: 6,
+      bytes: 16,
+      at: api.now().toISOString(),
+    });
+    api.advance(60_000);
+    await says({ system_step: 3 });
+    expect((await boxOf(rack.id)).systemUpdate?.step).toBe("installing");
+    // Started from it: the system is the one the box runs now.
+    api.advance(60_000);
+    await signIn(rack.id, rack.key, "20261211.bbbbbbb");
+    await says({ system_step: 4 });
+    expect((await boxOf(rack.id)).systemUpdate).toMatchObject({ step: "on_trial", version: "20261211.bbbbbbb" });
+    await says({ system_step: 6 });
+    expect((await boxOf(rack.id)).systemUpdate?.step).toBe("given_up");
+    // Nothing under way, or a step this cloud does not know: nothing shown.
+    await says({ system_step: 0 });
+    expect((await boxOf(rack.id)).systemUpdate).toBeNull();
+    await says({ system_step: 9 });
+    expect((await boxOf(rack.id)).systemUpdate).toBeNull();
+    await signIn(rack.id, rack.key, RUNS);
   });
 });
