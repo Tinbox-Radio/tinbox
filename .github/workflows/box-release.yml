@@ -19,6 +19,10 @@ on:
         type: choice
         options: ["1", "2", "3", "7"]
         default: "7"
+      test:
+        description: "Offer it to the boxes of the test environment too, once it was tried"
+        type: boolean
+        default: true
 
 # One at a time, and each one finishes.
 concurrency:
@@ -36,6 +40,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: box-release
+    outputs:
+      version: ${{ steps.bundle.outputs.version }}
+      sha256: ${{ steps.bundle.outputs.sha256 }}
     steps:
       # These steps, up to the two programs, are the ones of CI's job "Box", word for word
       # (infra/envs/box-release.test.ts holds them to it): a system is built with what the trial
@@ -135,3 +142,88 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: ${{ inputs.keep_days }}
+
+  settings:
+    name: Settings (is the test environment set up?)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.read.outputs.ready }}
+      project_id: ${{ steps.read.outputs.project_id }}
+      region: ${{ steps.read.outputs.region }}
+      deployer: ${{ steps.read.outputs.deployer }}
+      identity_provider: ${{ steps.read.outputs.identity_provider }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read infra/envs/test/settings.auto.tfvars.json
+        id: read
+        run: infra/envs/settings.sh infra/envs/test/settings.auto.tfvars.json | tee -a "$GITHUB_OUTPUT"
+
+  # The bundle is laid where the cloud keeps a released system (packages/media, store.ts:
+  # systems/<first two hex digits>/<sha256>), and the operator's job, the API's own role in the
+  # database, then releases it: apps/api/scripts/release-system.ts finds it in place, checks its
+  # hash and records it. The key is not here: this job holds only what the run before it signed.
+  test:
+    name: Test (the signed bundle offered to the boxes of the test environment)
+    needs: [settings, release]
+    if: github.ref == 'refs/heads/main' && needs.settings.outputs.ready == 'true' && inputs.test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Lets this job ask GitHub for the token Google takes instead of a key.
+      id-token: write
+    env:
+      PROJECT_ID: ${{ needs.settings.outputs.project_id }}
+      REGION: ${{ needs.settings.outputs.region }}
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA256: ${{ needs.release.outputs.sha256 }}
+      # The module's media bucket and operator job: infra/envs/box-release.test.ts holds them to it.
+      MEDIA: ${{ needs.settings.outputs.project_id }}-tinbox-media
+      OPERATOR: tinbox-operator
+    steps:
+      - name: The bundle the run signed and tried
+        uses: actions/download-artifact@v8
+        with:
+          name: tinbox-system-${{ needs.release.outputs.version }}.raucb
+          path: ${{ runner.temp }}/system
+      - name: Be the deployer on Google Cloud (no key, GitHub's word for this run)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ needs.settings.outputs.identity_provider }}
+          service_account: ${{ needs.settings.outputs.deployer }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: The bundle, where the cloud keeps a released system
+        run: |
+          file="$RUNNER_TEMP/system/tinbox-system-${VERSION}.raucb"
+          if [ "$(sha256sum "$file" | cut -d' ' -f1)" != "$SHA256" ]; then
+            echo "::error::The bundle fetched is not the one the run signed."
+            exit 1
+          fi
+          # The bucket is a folder to the cloud's programs, and a folder is seen there by an
+          # empty object of its name: made once, never written over (412 = there already).
+          token="$(gcloud auth print-access-token)"
+          for folder in "systems/" "systems/${SHA256:0:2}/"; do
+            said="$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST \
+              -H "Authorization: Bearer ${token}" -H "Content-Type: application/x-directory" --data-binary '' \
+              "https://storage.googleapis.com/upload/storage/v1/b/${MEDIA}/o?uploadType=media&ifGenerationMatch=0&name=${folder//\//%2F}")"
+            case $said in
+            200 | 412) ;;
+            *)
+              echo "::error::The bucket did not take the folder ${folder} (${said})."
+              exit 1
+              ;;
+            esac
+          done
+          gcloud storage cp "$file" "gs://${MEDIA}/systems/${SHA256:0:2}/${SHA256}" --project "$PROJECT_ID"
+      - name: Released to the test environment's boxes
+        run: |
+          gcloud run jobs execute "$OPERATOR" --project "$PROJECT_ID" --region "$REGION" --wait \
+            --args="apps/api/scripts/release-system.ts,--bundle,/media/systems/${SHA256:0:2}/${SHA256},--version,${VERSION}"
+          {
+            echo
+            echo "## Offered to the test environment"
+            echo
+            echo "- System ${VERSION} is offered to every box of the test environment that runs another."
+            echo "- A box takes it when somebody presses **Update now** (Settings, Boxes), or by itself at 04:00 station time a week from now."
+          } >>"$GITHUB_STEP_SUMMARY"

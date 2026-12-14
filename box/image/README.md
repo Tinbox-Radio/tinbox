@@ -360,6 +360,14 @@ A new system: Actions, "Box release", Run workflow, then approve the run. It bui
 and the bundle of `main` with the signing key, tries the same code as CI's job "Box", and leaves
 the bundle with the run for the days asked for.
 
+Unless "test" is unticked, the run then offers the bundle to the boxes of the test environment
+(`infra/`), its own box among them: it lays the bundle where the cloud keeps a released system
+(`systems/<two hex digits>/<sha256>` in the media bucket) and runs
+`apps/api/scripts/release-system.ts` in the job `tinbox-operator`. A box takes it when somebody
+presses Update now (Settings, Boxes), or by itself at 04:00 a week on. Only a box from a disk
+built with this `keyring.pem` takes it: a disk built before the keyring was committed takes no new
+system, and has to be built again.
+
 When the signing key leaks or runs out: make a new one with `keys.sh signing` from the root and
 put it in place of the two secrets. Boxes need nothing new. When the root's key leaks, every box
 needs a disk with a new root's certificate: that is what the passphrase and the copy guard.
