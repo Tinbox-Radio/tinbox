@@ -183,8 +183,8 @@ const bytes = customType<{ data: Uint8Array; driverData: Buffer }>({
 });
 
 /**
- * What a box plays, as it sends it while someone listens: a part of an MP3 stream, a second or
- * so long, in the order it came (`id`). Only the last minute is kept: a listener is handed the
+ * What a box plays, as it sends it while someone listens: a part of an MP3 stream, half a second
+ * or so long, in the order it came (`id`). Only the last minute is kept: a listener is handed the
  * newest parts and then each that follows, and a part that is older than that is gone.
  */
 export const livePart = pgTable(
@@ -195,6 +195,8 @@ export const livePart = pgTable(
     boxId: text("box_id").notNull(),
     /** When it came in, by the cloud's clock. */
     receivedAt: timestamptz("received_at").notNull(),
+    /** When its sound played, by the box's clock, as the box said; null when it did not say. */
+    playedAt: timestamptz("played_at"),
     sound: bytes("sound").notNull(),
   },
   (t) => [

@@ -18,6 +18,50 @@ const SECOND_MS = 1000;
 export const screenNow = (browserNowMs: number, told: { now: string }, readAtMs: number): number =>
   Date.parse(told.now) + Math.max(0, browserNowMs - readAtMs);
 
+/** Clips the screen keeps of what was on air, for a listener who hears them a few seconds late. */
+export const SEEN_CLIPS = 4;
+/** A listener told to hear more than this late is not followed: the screen shows what plays now. */
+export const HEARD_MOST_BEHIND_MS = 30 * SECOND_MS;
+
+/** The clips seen on air, oldest first, with `current` added or put in place of what it updates. */
+export function rememberClip(seen: readonly OnAirNow[], current: OnAirNow): OnAirNow[] {
+  const others = seen.filter((clip) => clip.startedAt !== current.startedAt);
+  return [...others, current].toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)).slice(-SEEN_CLIPS);
+}
+
+/** What the screen shows of the clip on air: what plays now, or what a listener hears now. */
+export interface Followed {
+  clip: OnAirNow;
+  /** The moment the clip's progress is counted at. */
+  atMs: number;
+  /** How far what is heard lies behind what plays; null when the screen shows what plays. */
+  behindMs: number | null;
+}
+
+/**
+ * The clip a listener hears, of those seen (`rememberClip`): while the box's own sound plays,
+ * it comes a few seconds late, and the screen follows the ear rather than the clock. Without a
+ * moment heard, or one that makes no sense, it is what plays now: the newest seen.
+ */
+export function followHeard(
+  seen: readonly OnAirNow[],
+  current: OnAirNow,
+  nowMs: number,
+  heardAtMs: number | null,
+): Followed {
+  const plays: Followed = { clip: current, atMs: nowMs, behindMs: null };
+  if (heardAtMs === null) return plays;
+  const behindMs = Math.max(0, nowMs - heardAtMs);
+  if (behindMs > HEARD_MOST_BEHIND_MS) return plays;
+  const atMs = nowMs - behindMs;
+  const clip = seen.findLast((one) => Date.parse(one.startedAt) <= atMs) ?? current;
+  return { clip, atMs, behindMs };
+}
+
+/** What the screen says while it follows what a listener hears. */
+export const heardWords = (behindMs: number): string =>
+  `As you hear it, ${Math.max(1, Math.round(behindMs / SECOND_MS))} s behind`;
+
 /** How often the screen asks what is on air. */
 export const ON_AIR_EVERY_MS = 5 * SECOND_MS;
 /** And how often around a hand-over: when the clip on air is about to end, or nothing is on air. */

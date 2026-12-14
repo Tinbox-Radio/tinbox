@@ -2,17 +2,20 @@
 //!
 //! A box sits behind the station's router, so nobody can call it. It asks instead: every few
 //! seconds whether someone listens ([`Cloud::live`]); while someone does, it records what it
-//! plays, has it made MP3 by a command of the box's own ([`Recorder`]), and sends it a second
-//! or so at a time ([`Cloud::live_part`]). Each part's answer says whether to go on. Nothing is
+//! plays, has it made MP3 by a command of the box's own ([`Recorder`]), and sends it half a
+//! second at a time ([`Cloud::live_part`]), each part with the moment its first byte came from
+//! the encoder: when that sound played, by the box's clock. A listener's screen shows what they
+//! hear by it, not what plays now. Each part's answer says whether to go on. Nothing is
 //! recorded or sent while nobody listens.
 //!
 //! What is sent is late by a part and lost when the line is slow: a part that cannot be sent
-//! is not sent again, and what the command makes while a part is on its way waits in a buffer
-//! of [`BEHIND_MOST`] bytes at most. Listening never stands in the way of playing: the command
+//! is not sent again. The command is read on while a part is on its way, so that every byte is
+//! stamped when it came; what comes meanwhile waits in a buffer of [`BEHIND_MOST`] bytes at
+//! most. Listening never stands in the way of playing: the command
 //! records the sound server's sink beside the engine, and the agent's side of it is one task
 //! on its thread.
 
-use std::{convert::Infallible, fmt, io, io::Write, process::Stdio, time::Duration};
+use std::{convert::Infallible, fmt, io, io::Write, pin::pin, process::Stdio, time::Duration};
 
 use chrono::{DateTime, Utc};
 use tokio::{
@@ -28,8 +31,11 @@ use crate::{
 /// How often the box asks whether someone listens, while nobody does: about the time a
 /// listener waits before the sound comes.
 pub const ASK_EVERY: Duration = Duration::from_secs(5);
-/// A part is sent once this much has come: a second of sound at 128 kbit/s.
-pub const PART_BYTES: usize = 16 * 1024;
+/// A part is sent once this much has come: half a second of sound at 128 kbit/s.
+pub const PART_BYTES: usize = 8 * 1024;
+/// The header of a part that says when its first byte came from the encoder (RFC 3339, UTC).
+/// The contract's `LIVE_PLAYED_AT_HEADER`.
+pub const PLAYED_AT_HEADER: &str = "x-tinbox-played-at";
 /// What waits to be sent while the line is slow: sixteen seconds. Beyond it the oldest goes.
 pub const BEHIND_MOST: usize = 256 * 1024;
 /// A command that gives nothing for this long has stopped making sound.
@@ -195,6 +201,55 @@ pub async fn keep_live<C: Cloud, R: Recorder>(
     }
 }
 
+/// What came from the command and waits to be sent, with when its first byte came.
+#[derive(Debug, Default)]
+struct Waiting {
+    bytes: Vec<u8>,
+    /// None once the oldest bytes had to go: when the rest came is not known.
+    first_at: Option<DateTime<Utc>>,
+}
+
+impl Waiting {
+    fn take(&mut self, read: &[u8], at: DateTime<Utc>) {
+        if self.bytes.is_empty() {
+            self.first_at = Some(at);
+        }
+        self.bytes.extend_from_slice(read);
+        if self.bytes.len() > BEHIND_MOST {
+            // The line is too slow for the sound: what is oldest is the least worth hearing.
+            let over = self.bytes.len() - BEHIND_MOST;
+            self.bytes.drain(..over);
+            self.first_at = None;
+        }
+    }
+
+    /// A whole part, once one has come.
+    fn part(&mut self) -> Option<(Vec<u8>, Option<DateTime<Utc>>)> {
+        if self.bytes.len() < PART_BYTES {
+            return None;
+        }
+        let bytes = std::mem::replace(&mut self.bytes, Vec::with_capacity(PART_BYTES));
+        Some((bytes, self.first_at.take()))
+    }
+}
+
+/// One read of the command, put with what waits. An end, an error or a long quiet ends it all.
+async fn read_into<S: Sound>(
+    sound: &mut S,
+    piece: &mut [u8],
+    waiting: &mut Waiting,
+    wall: &dyn Fn() -> DateTime<Utc>,
+) -> Result<(), Ended> {
+    let read = match tokio::time::timeout(QUIET_MOST, sound.read(piece)).await {
+        Err(_) => return Err(Ended::Recording("it made nothing for a while".into())),
+        Ok(Err(e)) => return Err(Ended::Recording(e.to_string())),
+        Ok(Ok(0)) => return Err(Ended::Recording("it ended".into())),
+        Ok(Ok(read)) => read,
+    };
+    waiting.take(piece.get(..read).unwrap_or_default(), wall());
+    Ok(())
+}
+
 /// Records and sends until nobody listens or something is in the way.
 async fn send_while_heard<C: Cloud, R: Recorder>(
     session: &mut Session<C>,
@@ -205,31 +260,31 @@ async fn send_while_heard<C: Cloud, R: Recorder>(
         Ok(sound) => sound,
         Err(e) => return Ended::Recording(e.to_string()),
     };
-    let mut waiting: Vec<u8> = Vec::with_capacity(PART_BYTES);
+    let mut waiting = Waiting::default();
     let mut piece = vec![0_u8; PART_BYTES];
     let mut failed = 0_u32;
     loop {
-        let read = match tokio::time::timeout(QUIET_MOST, sound.read(&mut piece)).await {
-            Err(_) => return Ended::Recording("it made nothing for a while".into()),
-            Ok(Err(e)) => return Ended::Recording(e.to_string()),
-            Ok(Ok(0)) => return Ended::Recording("it ended".into()),
-            Ok(Ok(read)) => read,
-        };
-        waiting.extend_from_slice(piece.get(..read).unwrap_or_default());
-        if waiting.len() > BEHIND_MOST {
-            // The line is too slow for the sound: what is oldest is the least worth hearing.
-            let over = waiting.len() - BEHIND_MOST;
-            waiting.drain(..over);
-        }
-        if waiting.len() < PART_BYTES {
+        let Some((part, played_at)) = waiting.part() else {
+            if let Err(ended) = read_into(&mut sound, &mut piece, &mut waiting, wall).await {
+                return ended;
+            }
             continue;
-        }
-        let part = std::mem::replace(&mut waiting, Vec::with_capacity(PART_BYTES));
-        let sent = session
-            .ask(wall(), async |cloud, token| {
-                cloud.live_part(token, part.clone()).await
-            })
-            .await;
+        };
+        // The command is read on while the part is on its way: what it makes meanwhile is
+        // stamped when it came, not when the line was free again.
+        let mut sending = pin!(session.ask(wall(), async |cloud, token| {
+            cloud.live_part(token, part.clone(), played_at).await
+        }));
+        let sent = loop {
+            tokio::select! {
+                sent = &mut sending => break sent,
+                read = read_into(&mut sound, &mut piece, &mut waiting, wall) => {
+                    if let Err(ended) = read {
+                        return ended;
+                    }
+                }
+            }
+        };
         match sent {
             Ok(asked) if asked.send => failed = 0,
             Ok(_) => return Ended::Unheard,
@@ -265,6 +320,8 @@ mod tests {
     struct ScriptedSound {
         pieces: VecDeque<Vec<u8>>,
         then_quiet: bool,
+        /// When the next piece comes: kept, so that a read given up loses nothing, as a pipe's.
+        next_at: Option<tokio::time::Instant>,
     }
 
     impl Recorder for Scripted {
@@ -277,22 +334,28 @@ mod tests {
             Ok(ScriptedSound {
                 pieces: self.pieces.clone(),
                 then_quiet: self.then_quiet,
+                next_at: None,
             })
         }
     }
 
     impl Sound for ScriptedSound {
         async fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
-            match self.pieces.pop_front() {
-                Some(piece) => {
-                    // A piece of sound takes its time to come, as the encoder's would.
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                    into[..piece.len()].copy_from_slice(&piece);
-                    Ok(piece.len())
+            if self.pieces.is_empty() {
+                if self.then_quiet {
+                    std::future::pending::<()>().await;
                 }
-                None if self.then_quiet => std::future::pending().await,
-                None => Ok(0),
+                return Ok(0);
             }
+            // A piece of sound takes its time to come, as the encoder's would.
+            let at = *self
+                .next_at
+                .get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_millis(250));
+            tokio::time::sleep_until(at).await;
+            self.next_at = None;
+            let piece = self.pieces.pop_front().unwrap();
+            into[..piece.len()].copy_from_slice(&piece);
+            Ok(piece.len())
         }
     }
 
@@ -309,7 +372,9 @@ mod tests {
         secs: u64,
     ) -> Vec<String> {
         let mut out = Vec::new();
-        let wall = || t0();
+        // The box's clock goes with the test's.
+        let started = tokio::time::Instant::now();
+        let wall = || t0() + started.elapsed();
         tokio::select! {
             ended = keep_live(session, recorder, &wall, &mut out) => match ended {
                 Err(e) => panic!("{e}"),
@@ -357,6 +422,36 @@ mod tests {
         assert_eq!(parts[0][0], 0);
         assert_eq!(parts[1][0], 4);
         assert_eq!(parts[1][PART_BYTES - 1], 7);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_part_says_when_its_first_byte_came_also_while_the_one_before_is_on_its_way() {
+        let (cloud, mut session) = rig();
+        cloud.inner().listening = true;
+        cloud.inner().live_part_takes = Duration::from_millis(600);
+        let mut recorder = Scripted {
+            pieces: quarters(9),
+            then_quiet: true,
+            ..Scripted::default()
+        };
+        run_for(&mut session, &mut recorder, 5).await;
+        let at = |ms: i64| Some(t0() + chrono::TimeDelta::milliseconds(ms));
+        // A quarter comes every 250 ms. The fifth came while the first part was on its way
+        // (1000 ms to 1600 ms), and is stamped when it came, not when the line was free.
+        assert_eq!(cloud.inner().live_played, [at(250), at(1250)]);
+    }
+
+    #[test]
+    fn what_waits_after_its_oldest_bytes_went_is_not_stamped() {
+        let mut waiting = Waiting::default();
+        waiting.take(&vec![1; BEHIND_MOST], t0());
+        waiting.take(&[2; 10], t0());
+        let (bytes, played_at) = waiting.part().unwrap();
+        assert_eq!(bytes.len(), BEHIND_MOST);
+        assert_eq!(played_at, None);
+        // What comes next is stamped again.
+        waiting.take(&vec![3; PART_BYTES], t0());
+        assert_eq!(waiting.part().unwrap().1, Some(t0()));
     }
 
     #[tokio::test(start_paused = true)]

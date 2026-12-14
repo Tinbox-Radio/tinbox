@@ -334,8 +334,11 @@ export const LiveAsk = z
   .meta({
     id: "LiveAsk",
     description:
-      "GET /box/v1/live, and the answer to each part of POST /box/v1/live: whether someone listens to the box now, so that it should send what it plays. A part is the box's output as MP3, as it comes from the encoder, in the request's body (audio/mpeg); parts are sent in order and a part that is lost is not sent again.",
+      "GET /box/v1/live, and the answer to each part of POST /box/v1/live: whether someone listens to the box now, so that it should send what it plays. A part is the box's output as MP3, as it comes from the encoder, in the request's body (audio/mpeg); parts are sent in order and a part that is lost is not sent again. A part says when its first byte came from the encoder, which is when that sound played, in the header x-tinbox-played-at (RFC 3339 UTC, by the box's clock); a part without it is taken to have played as it came in.",
   });
+
+/** The header of a live part that says when its sound played (see `LiveAsk`); the agent's `PLAYED_AT_HEADER`. */
+export const LIVE_PLAYED_AT_HEADER = "x-tinbox-played-at";
 
 export type EnrolRequest = z.infer<typeof EnrolRequest>;
 export type EnrolReply = z.infer<typeof EnrolReply>;

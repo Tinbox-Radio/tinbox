@@ -23,6 +23,7 @@ import { clockTime, wallClock } from "../lib/clock.ts";
 import {
   artistWords,
   categoryWords,
+  heardWords,
   hourWords,
   kindWords,
   lengthWords,
@@ -39,6 +40,7 @@ import {
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
 import { ClipSound } from "./clip-sound.tsx";
+import { useFollowHeard } from "./live-player.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
@@ -102,7 +104,7 @@ function OnAirScreen() {
               {unheard.text}
             </Alert>
           )}
-          <Now view={view} timeZone={station.timezone} readAt={asked.dataUpdatedAt} />
+          <Now stationId={station.id} view={view} timeZone={station.timezone} readAt={asked.dataUpdatedAt} />
           <Hour view={view} timeZone={station.timezone} />
         </>
       )}
@@ -120,7 +122,17 @@ function Mark({ content }: { content: OnAirContent | null }) {
 const toTheSecond = (at: string, timeZone: string): string => wallClock(new Date(at), timeZone).time;
 
 /** The clip on air and what comes after it. */
-function Now({ view, timeZone, readAt }: { view: OnAir; timeZone: string; readAt: number }) {
+function Now({
+  stationId,
+  view,
+  timeZone,
+  readAt,
+}: {
+  stationId: string;
+  view: OnAir;
+  timeZone: string;
+  readAt: number;
+}) {
   const { box, current } = view;
   if (box === null) {
     return (
@@ -146,7 +158,14 @@ function Now({ view, timeZone, readAt }: { view: OnAir; timeZone: string; readAt
   return (
     <Panel aria-label="Now playing">
       <div className="flex flex-col gap-4">
-        <Playing current={current} heard={box.heard} view={view} timeZone={timeZone} readAt={readAt} />
+        <Playing
+          stationId={stationId}
+          current={current}
+          heard={box.heard}
+          view={view}
+          timeZone={timeZone}
+          readAt={readAt}
+        />
         {box.heard && view.next.length > 0 && <UpNext rows={view.next} timeZone={timeZone} />}
       </div>
     </Panel>
@@ -154,12 +173,14 @@ function Now({ view, timeZone, readAt }: { view: OnAir; timeZone: string; readAt
 }
 
 function Playing({
+  stationId,
   current,
   heard,
   view,
   timeZone,
   readAt,
 }: {
+  stationId: string;
   current: OnAirNow;
   heard: boolean;
   view: OnAir;
@@ -167,38 +188,45 @@ function Playing({
   readAt: number;
 }) {
   const browserNow = useNow(TICK_MS);
-  const progress = progressOf(current, screenNow(browserNow.getTime(), view, readAt));
-  const kind = kindWords(current);
-  const artists = artistWords(current.artists);
+  const nowMs = screenNow(browserNow.getTime(), view, readAt);
+  // While the live player plays the box, what it shows is what is heard, a few seconds late.
+  const followed = useFollowHeard(stationId, current, nowMs) ?? { clip: current, atMs: nowMs, behindMs: null };
+  const clip = followed.clip;
+  const progress = progressOf(clip, followed.atMs);
+  const kind = kindWords(clip);
+  const artists = artistWords(clip.artists);
   // What an unheard box had on air may be long over: no countdown is made of it.
   const counts = heard && progress.totalMs !== null && progress.leftMs !== null && progress.fraction !== null;
-  const intro = current.introMs !== null && progress.intro !== null ? lengthWords(current.introMs) : null;
+  const intro = clip.introMs !== null && progress.intro !== null ? lengthWords(clip.introMs) : null;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {heard ? <LiveBadge /> : <Badge>Last heard</Badge>}
           <span className="text-label text-text-muted">{heard ? "Now playing" : "On air when the box last spoke"}</span>
+          {heard && followed.behindMs !== null && (
+            <span className="text-label font-normal text-text-muted">{heardWords(followed.behindMs)}</span>
+          )}
           {kind !== null && (
             <span className="flex items-center gap-2 text-label font-normal text-text-secondary">
-              <Mark content={current.content} />
+              <Mark content={clip.content} />
               {kind}
             </span>
           )}
         </div>
         <span className="text-label font-normal text-text-muted">
-          Started <Mono className="text-text-secondary">{toTheSecond(current.startedAt, timeZone)}</Mono>
-          {heard && current.endsAt !== null && (
+          Started <Mono className="text-text-secondary">{toTheSecond(clip.startedAt, timeZone)}</Mono>
+          {heard && clip.endsAt !== null && (
             <>
-              {current.cut ? " · is cut off at " : " · ends "}
-              <Mono className="text-text-secondary">{toTheSecond(current.endsAt, timeZone)}</Mono>
+              {clip.cut ? " · is cut off at " : " · ends "}
+              <Mono className="text-text-secondary">{toTheSecond(clip.endsAt, timeZone)}</Mono>
             </>
           )}
         </span>
       </div>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="m-0 text-display wrap-anywhere">{titleWords(current)}</h2>
+          <h2 className="m-0 text-display wrap-anywhere">{titleWords(clip)}</h2>
           {artists !== null && <span className="text-text-secondary">{artists}</span>}
         </div>
         {counts && (
@@ -210,7 +238,7 @@ function Playing({
       </div>
       {counts && (
         <div className="flex flex-col gap-1">
-          <ClipSound current={current} progress={progress} heard={heard} />
+          <ClipSound current={clip} progress={progress} heard={heard} />
           <div className="flex justify-between gap-3 text-label font-normal text-text-muted">
             <span>
               <span className="sr-only">Played </span>

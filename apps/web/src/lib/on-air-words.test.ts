@@ -8,15 +8,20 @@ import {
   categoryWords,
   clipStretch,
   contentWords,
+  followHeard,
+  HEARD_MOST_BEHIND_MS,
+  heardWords,
   hourWords,
   kindWords,
   lengthWords,
   markOf,
   progressOf,
   remainingWords,
+  rememberClip,
   rowLengthMs,
   rowStart,
   screenNow,
+  SEEN_CLIPS,
   stateWords,
   titleWords,
   unheardWords,
@@ -331,5 +336,60 @@ describe("the stretch of the file on air", () => {
     expect(clipStretch(current({ introMs: 300_000 }), playing, 230_000)?.introMs).toBeNull();
     expect(clipStretch(current({ audio: null }), playing, 230_000)).toBeNull();
     expect(clipStretch(current(), playing, 0)).toBeNull();
+  });
+});
+
+describe("following what a listener hears", () => {
+  const before = current({ title: "Low Tide", startedAt: at("13:16:10"), endsAt: at("13:20:26") });
+  const now = current();
+
+  test("the clips seen are kept in the order they went on air, each once, the last few", () => {
+    expect(rememberClip([], now)).toEqual([now]);
+    expect(rememberClip([now], before)).toEqual([before, now]);
+    // The same clip told again, with something new about it, takes its own place.
+    const cut = { ...now, cut: true };
+    expect(rememberClip([before, now], cut)).toEqual([before, cut]);
+    const many = Array.from({ length: SEEN_CLIPS + 2 }, (_, n) => current({ startedAt: at(`13:0${n}:00`) }));
+    const kept = many.reduce<OnAirNow[]>((seen, clip) => rememberClip(seen, clip), []);
+    expect(kept).toEqual(many.slice(-SEEN_CLIPS));
+  });
+
+  test("without a listener it shows what plays now", () => {
+    expect(followHeard([before, now], now, ms("13:20:28"), null)).toEqual({
+      clip: now,
+      atMs: ms("13:20:28"),
+      behindMs: null,
+    });
+  });
+
+  test("a listener a few seconds behind still hears the clip before, and it shows that", () => {
+    expect(followHeard([before, now], now, ms("13:20:28"), ms("13:20:25"))).toEqual({
+      clip: before,
+      atMs: ms("13:20:25"),
+      behindMs: 3000,
+    });
+    expect(followHeard([before, now], now, ms("13:20:30"), ms("13:20:27"))).toMatchObject({
+      clip: now,
+      behindMs: 3000,
+    });
+    // A clip before any seen: what plays now, from its start.
+    expect(followHeard([now], now, ms("13:20:28"), ms("13:20:25"))).toMatchObject({ clip: now, behindMs: 3000 });
+  });
+
+  test("a moment heard that makes no sense is not followed", () => {
+    expect(followHeard([now], now, ms("13:21:00"), ms("13:21:00") - HEARD_MOST_BEHIND_MS - 1)).toMatchObject({
+      behindMs: null,
+    });
+    // Ahead of now, by a clock a little off: it is now.
+    expect(followHeard([now], now, ms("13:21:00"), ms("13:21:01"))).toEqual({
+      clip: now,
+      atMs: ms("13:21:00"),
+      behindMs: 0,
+    });
+  });
+
+  test("it says how far behind, in whole seconds, never under one", () => {
+    expect(heardWords(2400)).toBe("As you hear it, 2 s behind");
+    expect(heardWords(0)).toBe("As you hear it, 1 s behind");
   });
 });

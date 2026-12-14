@@ -5,8 +5,9 @@
 #
 # The sound is what the sound server's sink plays (the card, or tinbox-nowhere on a box
 # without one), recorded as the start-up test and listen-one record it, made MP3 by lame at
-# 128 kbit/s. Nothing it says goes anywhere: the agent says when it stops making sound.
+# 128 kbit/s. lame hands over each frame as it is made (--flush), not a pipe's buffer at a time:
+# the agent stamps each byte when it comes, and a listener's screen follows that. Nothing it says goes anywhere: the agent says when it stops making sound.
 set -u
 pw-cat --record --raw --properties '{ stream.capture.sink = true }' \
   --format=s16 --rate=48000 --channels=2 - 2>/dev/null |
-  lame --quiet -r -s 48 --bitwidth 16 --signed --little-endian -m j -b 128 - - 2>/dev/null
+  lame --quiet -r -s 48 --bitwidth 16 --signed --little-endian -m j -b 128 --flush - - 2>/dev/null

@@ -6,7 +6,7 @@
 
 use std::{fmt, time::Duration};
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
 use reqwest::{
     Client, Method, RequestBuilder, Response, StatusCode, Url,
     header::{AUTHORIZATION, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE},
@@ -339,13 +339,23 @@ impl Cloud for HttpCloud {
         }
     }
 
-    async fn live_part(&self, token: &str, sound: Vec<u8>) -> Result<LiveAsk, CloudError> {
-        let request = self
+    async fn live_part(
+        &self,
+        token: &str,
+        sound: Vec<u8>,
+        played_at: Option<DateTime<Utc>>,
+    ) -> Result<LiveAsk, CloudError> {
+        let mut request = self
             .request(Method::POST, "/live")
             .header(AUTHORIZATION, format!("Bearer {token}"))
-            .header(CONTENT_TYPE, "audio/mpeg")
-            .body(sound)
-            .timeout(LIVE_REQUEST);
+            .header(CONTENT_TYPE, "audio/mpeg");
+        if let Some(at) = played_at {
+            request = request.header(
+                crate::live::PLAYED_AT_HEADER,
+                at.to_rfc3339_opts(SecondsFormat::Millis, true),
+            );
+        }
+        let request = request.body(sound).timeout(LIVE_REQUEST);
         let response = send(request).await?;
         match response.status() {
             StatusCode::OK => json(response, LIVE_ANSWER).await,

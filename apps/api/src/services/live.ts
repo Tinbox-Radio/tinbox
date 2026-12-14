@@ -21,13 +21,13 @@ export const LIVE = {
   listenAgainWithinMs: 15_000,
   /** Parts older than this go: a listener starts at the newest. */
   keepMs: 60_000,
-  /** One part is about a second of sound at 128 kbit/s; this is room for a slow line. */
+  /** One part is about half a second of sound at 128 kbit/s; this is room for a slow line. */
   partMostBytes: 256 * 1024,
   /** A part that came this recently means the box is sending now. */
   freshMs: 4_000,
-  /** Parts a listener is given when it starts, so that the player has some in hand. */
-  leadParts: 3,
-  /** Parts a listener is given at most in one answer: twenty seconds of sound. */
+  /** Parts a listener is given when it starts: a second in hand, and no more behind than that. */
+  leadParts: 2,
+  /** Parts a listener is given at most in one answer: ten seconds of sound. */
   mostParts: 20,
 } as const;
 
@@ -89,10 +89,16 @@ export async function liveAsked(db: Db, caller: BoxCaller, now: Date): Promise<b
  * Takes a part of what the box plays, while someone listens, and says whether to go on. A part
  * that comes when nobody listens any more is not kept. What is older than a minute goes.
  */
-export async function takeLivePart(db: Db, caller: BoxCaller, sound: Uint8Array, now: Date): Promise<boolean> {
+export async function takeLivePart(
+  db: Db,
+  caller: BoxCaller,
+  sound: Uint8Array,
+  playedAt: Date | null,
+  now: Date,
+): Promise<boolean> {
   if (!(await liveAsked(db, caller, now))) return false;
   await db.withOrg(caller.orgId, async (tx) => {
-    await tx.insert(livePart).values({ orgId: caller.orgId, boxId: caller.id, receivedAt: now, sound });
+    await tx.insert(livePart).values({ orgId: caller.orgId, boxId: caller.id, receivedAt: now, playedAt, sound });
     await tx
       .delete(livePart)
       .where(
@@ -122,6 +128,8 @@ export async function listenTo(db: Db, orgId: string, boxId: string, now: Date):
 
 interface Part {
   id: number;
+  receivedAt: Date;
+  playedAt: Date | null;
   sound: Uint8Array;
 }
 
@@ -129,7 +137,7 @@ interface Part {
 async function newestParts(db: Db, orgId: string, boxId: string, now: Date, most: number): Promise<Part[]> {
   const rows = await db.withOrg(orgId, (tx) =>
     tx
-      .select({ id: livePart.id, sound: livePart.sound })
+      .select({ id: livePart.id, receivedAt: livePart.receivedAt, playedAt: livePart.playedAt, sound: livePart.sound })
       .from(livePart)
       .where(
         and(
@@ -147,7 +155,7 @@ async function newestParts(db: Db, orgId: string, boxId: string, now: Date, most
 async function partsAfter(db: Db, orgId: string, boxId: string, after: number): Promise<Part[]> {
   return db.withOrg(orgId, (tx) =>
     tx
-      .select({ id: livePart.id, sound: livePart.sound })
+      .select({ id: livePart.id, receivedAt: livePart.receivedAt, playedAt: livePart.playedAt, sound: livePart.sound })
       .from(livePart)
       .where(and(eq(livePart.orgId, orgId), eq(livePart.boxId, boxId), gt(livePart.id, after)))
       .orderBy(asc(livePart.id))
@@ -161,6 +169,17 @@ export interface LiveParts {
   sound: Uint8Array;
   /** The newest part given, or the one asked after when nothing new came; null before the first. */
   last: number | null;
+  /**
+   * When the start of `sound` played, by the box's clock, as the box said it with its first
+   * part; null when nothing came or the box did not say (an older box). What lets a screen show
+   * what a listener hears rather than what plays now: a listener hears it a few seconds late.
+   */
+  playedFrom: Date | null;
+  /**
+   * When the end of `sound` played, about: the moment its last part came in, as a box sends a
+   * part the moment it is full. Null when nothing came. For a box that does not say `playedFrom`.
+   */
+  playedUntil: Date | null;
 }
 
 /**
@@ -185,7 +204,13 @@ export async function livePartsAfter(
     sound.set(part.sound, at);
     at += part.sound.length;
   }
-  return { sound, last: parts.at(-1)?.id ?? after };
+  const newest = parts.at(-1);
+  return {
+    sound,
+    last: newest?.id ?? after,
+    playedFrom: parts[0]?.playedAt ?? null,
+    playedUntil: newest?.receivedAt ?? null,
+  };
 }
 
 /** Removes what boxes sent longer ago than it is kept, across every organisation. */
