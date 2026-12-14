@@ -40,6 +40,8 @@ pub const TRIED: &str = "/var/lib/tinbox/system/tried";
 pub const REFUSED: &str = "refused";
 /// The bundles, as the media folder holds audio.
 pub const BUNDLES: &str = "bundles";
+/// Beside `TRIED`: the boot id of the start in which `system-trial` kept the system it was on.
+pub const KEPT: &str = "kept";
 /// The boot id of the start of the machine in which the agent last heard the cloud answer.
 /// A new system on trial is kept only once this names its start (`system-trial`).
 pub const REACHED: &str = "reached";
@@ -56,6 +58,39 @@ pub struct NewSystems {
     boot: String,
     /// Whether `reached` was written in this start.
     told_reached: bool,
+    /// Whether the machine started on trial of the system it runs (`tinbox.trial=this`).
+    on_trial: bool,
+}
+
+/// Where the box is with a new system, as `system_step` says it to the cloud (the contract's
+/// `BoxMetric`); the number is the step's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemStep {
+    Nothing = 0,
+    Fetching = 1,
+    /// The bundle is here and waits for its moment.
+    Waiting = 2,
+    /// Asked for: root's unit puts it on, then the machine starts again.
+    Installing = 3,
+    OnTrial = 4,
+    Kept = 5,
+    /// It did not work or would not go on: the box is back on the system it had.
+    GivenUp = 6,
+}
+
+impl SystemStep {
+    #[must_use]
+    pub fn number(self) -> f64 {
+        f64::from(self as u8)
+    }
+}
+
+/// A step, and the bundle it is about while it is fetched or waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemProgress {
+    pub step: SystemStep,
+    /// The bundle and how big it is: how much of it is here is looked up as it is told.
+    pub bundle: Option<(Sha256, u64)>,
 }
 
 /// What a line of `install` or `trying` says.
@@ -84,7 +119,55 @@ impl NewSystems {
             running,
             boot: boot.into(),
             told_reached: false,
+            on_trial: false,
         }
+    }
+
+    /// The machine started on trial of the system it runs, as GRUB told the kernel.
+    #[must_use]
+    pub const fn with_trial(mut self, on_trial: bool) -> Self {
+        self.on_trial = on_trial;
+        self
+    }
+
+    /// Where the box is with a new system, given what the cloud offers. An offer for this
+    /// box comes first: fetched, waiting, asked. Then one it gave up. Then the system it
+    /// runs, when root's unit last put that one on: on trial until `system-trial` kept it
+    /// in this start.
+    #[must_use]
+    pub fn progress(&self, offered: Option<&SystemOffer>) -> SystemProgress {
+        let bare = |step| SystemProgress { step, bundle: None };
+        if let Some(offer) = offered {
+            let bundle = Some((offer.file.sha256.clone(), offer.file.size_bytes));
+            if self.wants(offer) {
+                let step = if self.asked() {
+                    SystemStep::Installing
+                } else if self.bundles.size_of(&offer.file.sha256) == Some(offer.file.size_bytes) {
+                    SystemStep::Waiting
+                } else {
+                    SystemStep::Fetching
+                };
+                return SystemProgress { step, bundle };
+            }
+            if self.running.as_ref() != Some(&offer.version) && self.is_refused(&offer.file.sha256)
+            {
+                return bare(SystemStep::GivenUp);
+            }
+        }
+        let put_on = read_tried(&self.tried).is_some_and(|tried| {
+            tried.outcome == Outcome::Installing
+                && self.running.as_ref() == Some(&tried.named.version)
+        });
+        if !put_on {
+            return bare(SystemStep::Nothing);
+        }
+        let kept = fs::read_to_string(self.tried.with_file_name(KEPT))
+            .is_ok_and(|boot| boot.trim() == self.boot);
+        bare(if self.on_trial && !kept {
+            SystemStep::OnTrial
+        } else {
+            SystemStep::Kept
+        })
     }
 
     #[must_use]
@@ -391,5 +474,72 @@ mod tests {
         assert_eq!(systems.bundles().size_of(&new), Some(6));
         systems.keep_only(None).unwrap();
         assert_eq!(systems.bundles().size_of(&new), None);
+    }
+
+    #[test]
+    fn where_the_box_is_with_a_new_system_is_told_step_by_step() {
+        let scratch = Scratch::new("agent-systems-progress").unwrap();
+        let systems = systems(&scratch, Some("20261201.aaaaaaa"));
+        let next = offer('c', "20261218.bbbbbbb");
+        let fetching = SystemProgress {
+            step: SystemStep::Fetching,
+            bundle: Some((sha('c'), 10)),
+        };
+        assert_eq!(systems.progress(None).step, SystemStep::Nothing);
+        assert_eq!(systems.progress(Some(&next)), fetching);
+        // Half of it here is still fetching; all of it waits for its moment.
+        let mut partial = systems.bundles().resume(&sha('c')).unwrap();
+        partial.write(b"01234").unwrap();
+        assert_eq!(systems.progress(Some(&next)), fetching);
+        partial.write(b"56789").unwrap();
+        systems.bundles().commit(partial).unwrap();
+        assert_eq!(systems.progress(Some(&next)).step, SystemStep::Waiting);
+        systems.ask(&next).unwrap();
+        assert_eq!(systems.progress(Some(&next)).step, SystemStep::Installing);
+        // Root's unit took the request and put it on in this start.
+        fs::remove_file(scratch.join("systems").join(REQUEST)).unwrap();
+        root_tried(&scratch, 'c', BOOT, "installing");
+        assert_eq!(systems.progress(Some(&next)).step, SystemStep::Installing);
+
+        // The next start is from it, on trial; kept once system-trial says so for this start.
+        let started = NewSystems::new(
+            scratch.join("systems"),
+            scratch.join("tried"),
+            Some(version("20261218.bbbbbbb")),
+            EARLIER,
+        )
+        .with_trial(true);
+        root_tried(&scratch, 'c', BOOT, "installing");
+        assert_eq!(started.progress(None).step, SystemStep::OnTrial);
+        fs::write(scratch.join(KEPT), format!("{BOOT}\n")).unwrap();
+        assert_eq!(started.progress(None).step, SystemStep::OnTrial);
+        fs::write(scratch.join(KEPT), format!("{EARLIER}\n")).unwrap();
+        assert_eq!(started.progress(None).step, SystemStep::Kept);
+        // A later start, not on trial, still runs what was put on: kept.
+        let later = NewSystems::new(
+            scratch.join("systems"),
+            scratch.join("tried"),
+            Some(version("20261218.bbbbbbb")),
+            "6c1d7c1e-0000-4000-8000-000000000003",
+        );
+        assert_eq!(later.progress(None).step, SystemStep::Kept);
+    }
+
+    #[test]
+    fn a_system_given_up_is_told_while_it_is_still_offered() {
+        let scratch = Scratch::new("agent-systems-given-up").unwrap();
+        let back = NewSystems::new(
+            scratch.join("systems"),
+            scratch.join("tried"),
+            Some(version("20261201.aaaaaaa")),
+            BOOT,
+        );
+        root_tried(&scratch, 'd', EARLIER, "installing");
+        assert!(back.look_back().unwrap().is_some());
+        let offered = offer('d', "20261218.bbbbbbb");
+        assert_eq!(back.progress(Some(&offered)).step, SystemStep::GivenUp);
+        // A system that did not run is never told as kept.
+        assert_eq!(back.progress(None).step, SystemStep::Nothing);
+        assert!((SystemStep::GivenUp.number() - 6.0).abs() < f64::EPSILON);
     }
 }

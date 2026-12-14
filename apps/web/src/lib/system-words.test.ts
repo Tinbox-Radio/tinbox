@@ -15,7 +15,9 @@ import {
   sizeWords,
   soundCardWords,
   audioFilesWords,
+  RESTART_AFTER_MS,
   standingOf,
+  systemUpdateWords,
   streamWords,
   temperatureWords,
 } from "./system-words.ts";
@@ -48,6 +50,7 @@ const box = (over: Partial<Box> = {}): Box => ({
   agentVersion: "0.1.0",
   systemVersion: null,
   newSystem: null,
+  systemUpdate: null,
   health: null,
   clock: null,
   ...over,
@@ -246,5 +249,49 @@ describe("how much of its audio a box has", () => {
     expect(audioFilesWords(840, 528)).toBe("312 of 840 files here");
     expect(audioFilesWords(840, 0)).toBe("All 840 files here");
     expect(audioFilesWords(null, 3)).toBeNull();
+  });
+});
+
+describe("where a box is with a new system", () => {
+  const now = new Date("2026-12-14T06:38:30Z");
+  const at = (ms: number) => new Date(now.getTime() + ms).toISOString();
+  const told = (
+    step: NonNullable<Box["systemUpdate"]>["step"],
+    over: Partial<NonNullable<Box["systemUpdate"]>> = {},
+    lastSeenAt: string | null = at(-5_000),
+  ): Pick<Box, "systemUpdate" | "lastSeenAt" | "state"> => ({
+    state: "enrolled",
+    lastSeenAt,
+    systemUpdate: { step, version: "20261214.4c1e994", bytesHere: null, bytes: null, at: at(-5_000), ...over },
+  });
+
+  test("fetching says how much is here, in the sizes a disk is sold in", () => {
+    expect(systemUpdateWords(told("fetching", { bytesHere: 120e6, bytes: 480e6 }), now)).toBe(
+      "Fetching system 20261214.4c1e994: 120 MB of 480 MB (25%)",
+    );
+    expect(systemUpdateWords(told("fetching"), now)).toBe("Fetching system 20261214.4c1e994");
+  });
+
+  test("each step after it in a line, and starting again once the box went quiet", () => {
+    expect(systemUpdateWords(told("waiting"), now)).toBe(
+      "System 20261214.4c1e994 is on the box and waits for its moment",
+    );
+    expect(systemUpdateWords(told("installing"), now)).toBe(
+      "Putting system 20261214.4c1e994 on; then the box starts again from it",
+    );
+    const quiet = told("installing", { at: at(-RESTART_AFTER_MS - 1_000) }, at(-RESTART_AFTER_MS - 1_000));
+    expect(systemUpdateWords(quiet, now)).toBe("Starting again from system 20261214.4c1e994");
+    expect(systemUpdateWords(told("on_trial"), now)).toBe(
+      "On trial on system 20261214.4c1e994: kept once it has played for a minute and reached Tinbox",
+    );
+    expect(systemUpdateWords(told("given_up", { version: null }), now)).toBe(
+      "The new system did not work; the box went back to the system it had",
+    );
+  });
+
+  test("nothing once it is kept, when nothing is under way, or for a box taken away", () => {
+    expect(systemUpdateWords(told("kept"), now)).toBeNull();
+    expect(systemUpdateWords({ state: "enrolled", lastSeenAt: null, systemUpdate: null }, now)).toBeNull();
+    expect(systemUpdateWords({ ...told("fetching"), state: "revoked" }, now)).toBeNull();
   });
 });

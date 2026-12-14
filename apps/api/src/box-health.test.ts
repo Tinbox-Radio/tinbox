@@ -68,6 +68,9 @@ const WELL: Record<BoxMetric, number> = {
   usb_sound_cards: 1,
   audio_files_wanted: 840,
   audio_files_missing: 0,
+  system_step: 0,
+  system_bytes_here: 0,
+  system_bytes: 0,
 };
 
 /** The time of day at the station, as an alert words it. */

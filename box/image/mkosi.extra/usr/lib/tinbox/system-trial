@@ -42,6 +42,9 @@ most_restarts=10
 # Who the box is (the agent's), and the start in which its agent last heard the cloud.
 enrolled=$root/var/lib/tinbox/agent/identity.json
 reached=$root/var/lib/tinbox/systems/reached
+# Which start of the machine kept the system it runs: the agent tells the cloud by it that the
+# trial is over (box/crates/agent/src/systems.rs, KEPT beside root's `tried`).
+kept_in=$root/var/lib/tinbox/system/kept
 
 # On the box's screen and its serial port, like what a start that cannot go on says
 # (start-again).
@@ -137,6 +140,12 @@ while :; do
             for_the_cloud=yes
         elif keep; then
             say "system $this is kept: it is the box's system from now on."
+            # Only for the agent to tell: what is kept is GRUB's, and that is written.
+            if read -r boot <"$root/proc/sys/kernel/random/boot_id" 2>/dev/null; then
+                mkdir -p "${kept_in%/*}" 2>/dev/null &&
+                    printf '%s\n' "$boot" >"$kept_in.new" 2>/dev/null &&
+                    mv -f "$kept_in.new" "$kept_in" 2>/dev/null
+            fi
             exit 0
         fi
     fi

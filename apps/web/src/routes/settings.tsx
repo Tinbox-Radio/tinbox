@@ -31,7 +31,7 @@ import {
   type CodedBox,
 } from "../lib/box-words.ts";
 import { whenWords } from "../lib/clock.ts";
-import { roleWords } from "../lib/system-words.ts";
+import { roleWords, systemUpdateWords } from "../lib/system-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { errorWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
@@ -409,6 +409,7 @@ function BoxEntry({
     moment === null ? null : whenWords(new Date(moment), station.timezone, now);
   const acts = actsOf(box);
   const newSystem = newSystemWords(box, station.timezone, now);
+  const update = systemUpdateWords(box, now);
   const gone = box.state === "revoked";
   const start = (act: BoxAct) => {
     change.reset();
@@ -448,6 +449,7 @@ function BoxEntry({
             </Fact>
           )}
           {newSystem !== null && <Fact label="New system">{newSystem}</Fact>}
+          {update !== null && <Fact label="Update">{update}</Fact>}
         </Facts>
       )}
       {gone && box.revokedAt !== null && (
