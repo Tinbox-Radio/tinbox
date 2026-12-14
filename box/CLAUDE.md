@@ -653,7 +653,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   - `/efi` is the firmware's partition, mounted when something asks for it and put away
     half a minute later (`etc/fstab`). Nothing asks at a start without a trial.
   - `build.sh --keyring <certificate>` lays the certificate in (`image/keyring.pem` when
-    there is one and nothing is said; there is none yet, so a box takes no new system).
+    nothing is said: the root's certificate, committed 14 Dec 2026; a disk from before takes none).
     `--bundle <file> --cert <pem> --key <pem>` cuts `system-a` out of the disk just built,
     signs it, and hands the bundle out only when it verifies against the keyring. The key
     is named by its file and never read or shown.
@@ -740,9 +740,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   stays off), a real card's level and real-time
   priority tried on it, the moment of a new system put off by a programme on air (today it is the cloud's
   `installAt` alone: by default 04:00 a week after the release, or at once when someone
-  presses "Update now"), the root's
-  certificate in the repository (until Stijn commits `image/keyring.pem`, a box from
-  today's stick takes no new system),
+  presses "Update now"),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is
   started), a data partition that is lost for good made new (today the box starts again once
   a minute and says why), the audio on a second disk, and the player in versioned folders

@@ -280,8 +280,8 @@ this disk knows a new system by; a disk built without one makes a box that takes
 `--cert` and `--key` sign the bundle, and the script hands it out only when it verifies
 against the keyring. The key is named by its file and is never read or shown by the script.
 `keyring.pem` in this folder is what `build.sh` takes when nothing else is said: the
-certificate of the root real boxes know a new system by (see below). Until it is committed, a
-box from a disk built here takes no new system.
+certificate of the root real boxes know a new system by (see below), committed on 14 Dec 2026.
+A disk built before then takes no new system: such a box needs a disk built again.
 
 A box takes a new system from its cloud by itself. The cloud offers the newest one released
 (`apps/api/scripts/release-system.ts`) to a box that runs another; the agent fetches the
