@@ -1,12 +1,14 @@
 import type { Db } from "@tinbox/db";
 import { box, livePart } from "@tinbox/db/schema";
 import { ON_AIR_HEARD_MS } from "@tinbox/playout";
-import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import type { BoxCaller } from "./boxes.ts";
 
 /**
  * Listening to a station live: what its box on air plays, sent by the box while someone listens,
- * kept a minute in `live_part` and handed to each listener as one MP3 stream.
+ * kept a minute in `live_part` and handed to each listener in short answers: the player asks
+ * every second for the parts after the last one it has (`livePartsAfter`). No request stays
+ * open, so the service works a few milliseconds for every second that somebody listens.
  *
  * A box behind a station's router cannot be called, so it asks: every few seconds it asks
  * whether anyone listens (`liveAsked`), and while someone does it sends what it plays a second
@@ -15,27 +17,18 @@ import type { BoxCaller } from "./boxes.ts";
 export const LIVE = {
   /** How far ahead a listener moves `box.listen_until`: a box that loses every listener stops within this. */
   listenForMs: 20_000,
-  /** How often, in looks, a listener moves it on. */
-  listenAgainLooks: 10,
+  /** A listener moves it on only once it lies less than this ahead: not a write at every ask. */
+  listenAgainWithinMs: 15_000,
   /** Parts older than this go: a listener starts at the newest. */
   keepMs: 60_000,
   /** One part is about a second of sound at 128 kbit/s; this is room for a slow line. */
   partMostBytes: 256 * 1024,
   /** A part that came this recently means the box is sending now. */
   freshMs: 4_000,
-  /** How long apart a listener looks for new parts. */
-  lookEveryMs: 500,
-  /** Looks a listener waits for the box to start sending before it is told the box sends nothing. */
-  firstWithinLooks: 30,
-  /** Looks without a new part after which a stream ends: the box went quiet. */
-  quietLooks: 30,
-  /**
-   * Looks after which a stream ends however it goes (ten minutes), so that no request outlives
-   * the service's own limit; the player asks again where it ended.
-   */
-  mostLooks: 1_200,
-  /** Parts a listener is given at once when it starts, so that the player has some in hand. */
+  /** Parts a listener is given when it starts, so that the player has some in hand. */
   leadParts: 3,
+  /** Parts a listener is given at most in one answer: twenty seconds of sound. */
+  mostParts: 20,
 } as const;
 
 /** The station's box on air, as listening needs it; null when the station has none. */
@@ -113,13 +106,17 @@ export async function takeLivePart(db: Db, caller: BoxCaller, sound: Uint8Array,
   return true;
 }
 
-/** Someone listens to this box: it should send its sound for a while yet. */
+/**
+ * Someone listens to this box: it should send its sound for a while yet. Written only when what
+ * is set lies less than `listenAgainWithinMs` ahead.
+ */
 export async function listenTo(db: Db, orgId: string, boxId: string, now: Date): Promise<void> {
+  const soon = new Date(now.getTime() + LIVE.listenAgainWithinMs);
   await db.withOrg(orgId, (tx) =>
     tx
       .update(box)
       .set({ listenUntil: new Date(now.getTime() + LIVE.listenForMs) })
-      .where(and(eq(box.orgId, orgId), eq(box.id, boxId))),
+      .where(and(eq(box.orgId, orgId), eq(box.id, boxId), or(isNull(box.listenUntil), lt(box.listenUntil, soon)))),
   );
 }
 
@@ -154,78 +151,41 @@ async function partsAfter(db: Db, orgId: string, boxId: string, after: number): 
       .from(livePart)
       .where(and(eq(livePart.orgId, orgId), eq(livePart.boxId, boxId), gt(livePart.id, after)))
       .orderBy(asc(livePart.id))
-      .limit(20),
+      .limit(LIVE.mostParts),
   );
 }
 
-export interface LiveDeps {
-  db: Db;
-  now: () => Date;
-  /** Waits between two looks: real time where Tinbox runs, next to nothing in tests. */
-  wait: (ms: number) => Promise<void>;
+/** What a listener is given at one ask: the sound, and the part to ask after next time. */
+export interface LiveParts {
+  /** The parts' sound, one after the other; empty when nothing new came. */
+  sound: Uint8Array;
+  /** The newest part given, or the one asked after when nothing new came; null before the first. */
+  last: number | null;
 }
 
 /**
- * What the box plays, as one MP3 stream for one listener: null when the box sent nothing
- * within the looks it is given to start. The stream ends when the box goes quiet, after ten
- * minutes, or when the listener goes (`cancel`); while it runs, the box is asked to keep sending.
+ * One ask of a listener: the box is asked to keep sending, and the listener gets the parts
+ * after `after`, or the newest few to start with (`after` null). A listener that has fallen
+ * behind further than the kept minute starts again at the newest.
  */
-export async function listenLive(
-  deps: LiveDeps,
+export async function livePartsAfter(
+  db: Db,
   orgId: string,
   boxId: string,
-): Promise<ReadableStream<Uint8Array> | null> {
-  const { db, now, wait } = deps;
-  // One look after the other, apart in time: that is the waiting.
-  /* oxlint-disable no-await-in-loop */
-  await listenTo(db, orgId, boxId, now());
-  let lead = await newestParts(db, orgId, boxId, now(), LIVE.leadParts);
-  for (let look = 0; lead.length === 0; look += 1) {
-    if (look >= LIVE.firstWithinLooks) return null;
-    await wait(LIVE.lookEveryMs);
-    lead = await newestParts(db, orgId, boxId, now(), LIVE.leadParts);
+  after: number | null,
+  now: Date,
+): Promise<LiveParts> {
+  await listenTo(db, orgId, boxId, now);
+  let parts = after === null ? [] : await partsAfter(db, orgId, boxId, after);
+  if (after === null || parts.length === LIVE.mostParts)
+    parts = await newestParts(db, orgId, boxId, now, LIVE.leadParts);
+  const sound = new Uint8Array(parts.reduce((sum, part) => sum + part.sound.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    sound.set(part.sound, at);
+    at += part.sound.length;
   }
-
-  let last = lead.at(-1)?.id ?? 0;
-  let looks = 0;
-  let quiet = 0;
-  let gone = false;
-  return new ReadableStream<Uint8Array>(
-    {
-      start(controller) {
-        for (const part of lead) controller.enqueue(part.sound);
-      },
-      // Asked for more each time the listener has taken what it was given.
-      async pull(controller) {
-        for (;;) {
-          if (gone) return;
-          if (looks >= LIVE.mostLooks || quiet >= LIVE.quietLooks) {
-            controller.close();
-            return;
-          }
-          await wait(LIVE.lookEveryMs);
-          looks += 1;
-          if (gone) return;
-          if (looks % LIVE.listenAgainLooks === 0) await listenTo(db, orgId, boxId, now());
-          const parts = await partsAfter(db, orgId, boxId, last);
-          if (parts.length === 0) {
-            quiet += 1;
-            continue;
-          }
-          quiet = 0;
-          for (const part of parts) controller.enqueue(part.sound);
-          last = parts.at(-1)?.id ?? last;
-          return;
-        }
-      },
-      cancel() {
-        gone = true;
-      },
-    },
-    // One part waiting at most: a listener that falls behind is not given more than it takes.
-    { highWaterMark: 1 },
-  );
-  /* oxlint-enable no-await-in-loop */
+  return { sound, last: parts.at(-1)?.id ?? after };
 }
 
 /** Removes what boxes sent longer ago than it is kept, across every organisation. */

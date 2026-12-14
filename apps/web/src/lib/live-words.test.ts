@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { OnAir } from "../api/on-air.ts";
 import type { Stream } from "../api/system.ts";
-import { playerWords, sameSource, sourceAfter, sourcesOf, type LiveSource } from "./live-words.ts";
+import { FEED, feedMoves, playerWords, sameSource, sourceAfter, sourcesOf, type LiveSource } from "./live-words.ts";
 
 const stream = (over: Partial<Stream> = {}): Stream => ({
   id: "str_01",
@@ -51,7 +51,7 @@ describe("what can be listened to", () => {
       stream({ id: "c", name: "Down", url: "https://s.example/c", state: "down" }),
       stream({ id: "d", name: "Main", url: "https://s.example/d" }),
     ];
-    expect(sourcesOf(heard, streams)).toEqual([
+    expect(sourcesOf(heard, streams, true)).toEqual([
       box,
       { kind: "stream", name: "Main", url: "https://s.example/d" },
       { kind: "stream", name: "Silent one", url: "https://s.example/a" },
@@ -60,9 +60,13 @@ describe("what can be listened to", () => {
 
   test("a box that is not heard, or no box, leaves the streams; nothing at all is nothing", () => {
     const unheard = { box: { id: "box_01", name: "Rack", heard: false }, sending: false };
-    expect(sourcesOf(unheard, [stream()])).toEqual([{ kind: "stream", name: "Main", url: stream().url }]);
-    expect(sourcesOf({ box: null, sending: false }, [])).toEqual([]);
-    expect(sourcesOf(null, [])).toEqual([]);
+    expect(sourcesOf(unheard, [stream()], true)).toEqual([{ kind: "stream", name: "Main", url: stream().url }]);
+    expect(sourcesOf({ box: null, sending: false }, [], true)).toEqual([]);
+    expect(sourcesOf(null, [], true)).toEqual([]);
+  });
+
+  test("a browser that cannot be fed the box's sound part by part goes to the streams", () => {
+    expect(sourcesOf(heard, [stream()], false)).toEqual([{ kind: "stream", name: "Main", url: stream().url }]);
   });
 
   test("after a source that failed comes the next, and none after the last", () => {
@@ -128,5 +132,20 @@ describe("what the player says", () => {
       state: "trouble",
     });
     expect(playerWords({ stage: "trouble", why: "failed" }, "Radio Beach", null).title).toBe("The sound does not come");
+  });
+});
+
+describe("feeding the box's sound", () => {
+  test("a player that keeps up keeps everything until there is more than it keeps", () => {
+    expect(feedMoves(10, 0, 11)).toEqual({ removeUntil: null, jumpTo: null });
+    expect(feedMoves(40, 0, 41)).toEqual({ removeUntil: 40 - FEED.keepSeconds, jumpTo: null });
+  });
+
+  test("a player far behind jumps to a second before the newest, and gives back what lies behind that", () => {
+    expect(feedMoves(2, 0, 2 + FEED.behindMostSeconds + 1)).toEqual({
+      removeUntil: null,
+      jumpTo: 2 + FEED.behindMostSeconds,
+    });
+    expect(feedMoves(1, 0, 60)).toEqual({ removeUntil: 59 - FEED.keepSeconds, jumpTo: 59 });
   });
 });

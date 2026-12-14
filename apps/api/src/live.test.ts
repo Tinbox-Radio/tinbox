@@ -20,24 +20,6 @@ const made = (reply: Reply): string => {
 /** A part of an MP3 stream, as a box sends it: its bytes tell the parts apart. */
 const part = (n: number, size = 4000): Uint8Array => new Uint8Array(size).fill(n);
 
-/** What a listener reads the sound with. */
-const readerOf = (reply: Response) => {
-  const body = reply.body;
-  if (body === null) throw new Error("the sound has no body");
-  return body.getReader();
-};
-
-/** The next bytes a listener gets, `bytes` of them. */
-const take = async (reader: ReturnType<typeof readerOf>, bytes: number): Promise<Uint8Array> => {
-  const got: number[] = [];
-  while (got.length < bytes) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    got.push(...value);
-  }
-  return new Uint8Array(got);
-};
-
 describe("listening to a station live", () => {
   let api: TestApp;
   let orgId: string;
@@ -92,15 +74,18 @@ describe("listening to a station live", () => {
     expect(reply.status).toBe(200);
     return Live.parse(reply.body);
   };
-  /** A listener's request for the sound, as the browser's player makes it. */
-  const listen = async (person: Person | null = viewer, station = main): Promise<Response> =>
-    await api.app.request(`/api/orgs/${orgId}/stations/${station}/live/sound`, {
-      headers: person === null ? {} : { cookie: person.cookie, origin: TEST_PUBLIC_URL },
-    });
-  /** A listener who comes and goes at once: the box is asked to send for a while. */
-  const comeAndGo = async (): Promise<void> => {
-    const reply = await listen();
-    await reply.body?.cancel();
+  /** One ask of a listener, as the browser's player makes it every second. */
+  const ask = async (after: string | null = null, person: Person | null = viewer, station = main): Promise<Response> =>
+    await api.app.request(
+      `/api/orgs/${orgId}/stations/${station}/live/parts${after === null ? "" : `?after=${after}`}`,
+      { headers: person === null ? {} : { cookie: person.cookie, origin: TEST_PUBLIC_URL } },
+    );
+  /** What a listener got at one ask, and where it asks from next. */
+  const heard = async (after: string | null = null): Promise<{ sound: Uint8Array; last: string }> => {
+    const reply = await ask(after);
+    expect([200, 204]).toContain(reply.status);
+    expect(reply.headers.get("cache-control")).toBe("no-store");
+    return { sound: new Uint8Array(await reply.arrayBuffer()), last: reply.headers.get("x-live-last") ?? "" };
   };
   /** Until nobody listens: the listener's last move of `listen_until` lies behind. */
   const nobodyListens = () => api.advance(LIVE.listenForMs + 1000);
@@ -130,7 +115,7 @@ describe("listening to a station live", () => {
 
   test("a station without a box has nothing to listen to", async () => {
     expect(await status(owner, bare)).toEqual({ box: null, sending: false });
-    expect((await listen(owner, bare)).status).toBe(404);
+    expect((await ask(null, owner, bare)).status).toBe(404);
   });
 
   test("while nobody listens the box is not asked for its sound, and a part it sends anyway is not kept", async () => {
@@ -141,70 +126,66 @@ describe("listening to a station live", () => {
     expect(row?.["parts"]).toBe(0);
   });
 
-  test("a listener asks the box to send; a box that sends nothing is said to be silent", async () => {
-    const listening = listen();
-    // The box hears it at its next question.
-    let heard = false;
-    for (let look = 0; look < 50 && !heard; look += 1) {
-      heard = await asked();
-      if (!heard) await Bun.sleep(5);
-    }
-    expect(heard).toBe(true);
-    const reply = await listening;
-    expect(reply.status).toBe(409);
-    expect(await reply.json()).toEqual({ error: { code: "box_silent", message: "The box on air sends no sound." } });
+  test("a listener's ask has the box send; until it does there is nothing to give, and nothing waits", async () => {
+    const first = await ask();
+    expect(first.status).toBe(204);
+    expect(first.headers.get("x-live-last")).toBe("");
+    expect(await asked()).toBe(true);
     nobodyListens();
     expect(await asked()).toBe(false);
   });
 
-  test("a listener who comes while the box sends hears the newest parts and then each that follows", async () => {
-    const listening = listen();
-    let heard = false;
-    for (let look = 0; look < 50 && !heard; look += 1) {
-      heard = await asked();
-      if (!heard) await Bun.sleep(5);
-    }
-    expect(heard).toBe(true);
+  test("a listener starts at the newest parts and then gets each that follows, once, in order", async () => {
+    await ask();
     for (const n of [11, 12, 13, 14]) expect(await sent(part(n))).toBe(true);
-    const reply = await listening;
-    expect(reply.status).toBe(200);
-    expect(reply.headers.get("content-type")).toBe("audio/mpeg");
-    expect(reply.headers.get("cache-control")).toBe("no-store");
     expect(await status()).toMatchObject({ sending: true });
-    const reader = readerOf(reply);
-    // At most three parts it has in hand, from where it started.
-    const lead = await take(reader, 3 * 4000);
-    const first = lead[0] ?? 0;
-    expect(first).toBeGreaterThanOrEqual(11);
-    expect(first).toBeLessThanOrEqual(12);
-    const leadParts = [...new Set(lead)];
-    expect(leadParts.at(-1)).toBeLessThanOrEqual(14);
+    const lead = await ask();
+    expect(lead.status).toBe(200);
+    expect(lead.headers.get("content-type")).toBe("audio/mpeg");
+    const start = await heard();
+    // The newest three it has in hand.
+    expect(start.sound).toEqual(new Uint8Array([...part(12), ...part(13), ...part(14)]));
 
-    // What the box sends next comes after, in order, once each.
+    // Nothing new: nothing given, and it asks from the same place.
+    const none = await heard(start.last);
+    expect(none.sound.length).toBe(0);
+    expect(none.last).toBe(start.last);
+
     await sent(part(21, 3000));
     await sent(part(22, 3000));
-    const rest = await take(reader, (14 - (leadParts.at(-1) ?? 14)) * 4000 + 6000);
-    expect(rest.slice(-6000)).toEqual(new Uint8Array([...part(21, 3000), ...part(22, 3000)]));
-    await reader.cancel();
+    const next = await heard(start.last);
+    expect(next.sound).toEqual(new Uint8Array([...part(21, 3000), ...part(22, 3000)]));
+    expect(Number(next.last)).toBeGreaterThan(Number(start.last));
+    expect((await heard(next.last)).sound.length).toBe(0);
   });
 
-  test("a stream ends when the box goes quiet", async () => {
-    expect(await sent(part(31))).toBe(true);
-    const reply = await listen();
-    expect(reply.status).toBe(200);
-    const reader = readerOf(reply);
-    // Everything it is given, then the end, without the box sending again.
-    for (;;) {
-      const { done } = await reader.read();
-      if (done) break;
-    }
+  test("a listener far behind starts again at the newest", async () => {
+    const from = (await heard()).last;
+    for (let n = 0; n < LIVE.mostParts + 2; n += 1) await sent(part(100 + n, 100));
+    const caught = await heard(from);
+    expect(caught.sound).toEqual(new Uint8Array([...part(119, 100), ...part(120, 100), ...part(121, 100)]));
+  });
+
+  test("asking says the box should go on, without a write at every ask", async () => {
+    nobodyListens();
+    await ask();
+    const until = async () =>
+      String((await api.t.admin(`select listen_until from box where id = '${rack.id}'`))[0]?.["listen_until"]);
+    const set = await until();
+    api.advance(1000);
+    await ask();
+    expect(await until()).toBe(set);
+    api.advance(LIVE.listenForMs - LIVE.listenAgainWithinMs + 1000);
+    await ask();
+    expect(await until()).not.toBe(set);
+    expect(await asked()).toBe(true);
   });
 
   test("only the last minute is kept", async () => {
     await sent(part(41));
     api.advance(LIVE.keepMs + 1000);
-    await comeAndGo();
-    // The listener above came and asked the box; what it sends now pushes out what is older.
+    await ask();
+    // The listener above asked the box; what it sends now pushes out what is older.
     expect(await sent(part(42))).toBe(true);
     const parts = await api.t.admin("select received_at from live_part");
     for (const row of parts) {
@@ -216,30 +197,23 @@ describe("listening to a station live", () => {
     expect(left?.["parts"]).toBe(0);
   });
 
-  test("a part is MP3, holds sound and is not too large", async () => {
-    await comeAndGo();
+  test("a part is MP3, holds sound and is not too large; where to ask from is a number", async () => {
+    await ask();
     expect((await send(part(51), rack.token, "application/json")).status).toBe(400);
     expect((await send(new Uint8Array(0))).status).toBe(400);
     expect((await send(part(52, LIVE.partMostBytes + 1))).status).toBe(400);
     expect((await send(part(53), "not-a-token")).status).toBe(401);
     expect((await api.box("GET", "/live")).status).toBe(401);
+    expect((await ask("x")).status).toBe(400);
+    expect((await ask("-1")).status).toBe(400);
   });
 
   test("the sound is the box on air's: a box that stands by is not listened to", async () => {
     const bench = await newBox(main, "Bench");
     nobodyListens();
-    const listening = listen();
-    let rackAsked = false;
-    for (let look = 0; look < 50 && !rackAsked; look += 1) {
-      rackAsked = await asked();
-      if (!rackAsked) await Bun.sleep(5);
-    }
-    expect(rackAsked).toBe(true);
+    await ask();
+    expect(await asked()).toBe(true);
     expect(await asked(bench.token)).toBe(false);
-    await sent(part(61));
-    const reply = await listening;
-    expect(reply.status).toBe(200);
-    await reply.body?.cancel();
   });
 
   test("anyone who sees the station may listen; nobody else", async () => {
@@ -247,9 +221,9 @@ describe("listening to a station live", () => {
     expect((await api.call("GET", path, { cookie: owner.cookie })).status).toBe(200);
     expect((await api.call("GET", path, { cookie: stranger.cookie })).status).toBe(404);
     expect((await api.call("GET", path)).status).toBe(401);
-    expect((await listen(stranger)).status).toBe(404);
-    expect((await listen(null)).status).toBe(401);
-    expect((await listen(viewer, bare)).status).toBe(404);
+    expect((await ask(null, stranger)).status).toBe(404);
+    expect((await ask(null, null)).status).toBe(401);
+    expect((await ask(null, viewer, bare)).status).toBe(404);
   });
 
   test("nothing in this file became a 500", () => {
