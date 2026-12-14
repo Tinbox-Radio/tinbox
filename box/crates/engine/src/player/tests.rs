@@ -910,32 +910,61 @@ fn a_new_version_of_the_log_goes_on_after_what_is_on_air() {
 }
 
 #[test]
-fn the_log_coming_back_fades_the_emergency_list_out_under_its_first_entry() {
+fn the_log_coming_back_lets_the_emergency_song_play_to_its_segue_point() {
+    // A box that has just been given its days: the song of the emergency list on air is
+    // not cut at once, as "Stir It Up" was on the test box after 29 seconds.
     let mut shelf = Shelf::new();
-    let filler = vec![shelf.level("x", 0.125, 20_000)];
+    let filler = vec![shelf.level("x", 0.125, 5_000)];
     shelf.set_filler(filler);
     let entries = vec![
         follow(shelf.level("a", 0.5, 2_000)),
         follow(shelf.level("b", 0.5, 5_000)),
         follow(shelf.level("c", 0.25, 3_000)),
+        follow(shelf.level("d", 0.25, 3_000)),
     ];
     let mut rig = Rig::new(shelf, Vec::new());
     rig.run(3_000);
-    // By the clock "a" is over and "b" is on air: neither is played from its middle.
     rig.player.load_entries(entries, t(0), t(3_000));
-    rig.run(3_500);
+    rig.run(5_500);
+    // By the clock "a" and "b" are over when the song ends: the log goes on with "c".
+    // Neither is played from its middle.
     assert_eq!(
         rig.story(),
         [
             "0 start x filler",
-            "3000 end x 3000 trimmed",
-            "3000 start c"
+            "5000 end x 5000 complete",
+            "5000 start c"
         ]
     );
-    assert_eq!(bits(rig.left(2_999)), bits(0.125));
-    assert_eq!(bits(rig.left(3_000)), bits(0.375));
-    assert!(close(rig.left(3_050), 0.25 + 0.125 * 0.5));
-    assert_eq!(bits(rig.left(3_100)), bits(0.25));
+    assert_eq!(bits(rig.left(3_000)), bits(0.125));
+    assert_eq!(bits(rig.left(4_500)), bits(0.125));
+    assert_eq!(bits(rig.left(5_000)), bits(0.25));
+}
+
+#[test]
+fn a_fixed_start_in_the_log_that_comes_back_still_cuts_the_emergency_song() {
+    let mut shelf = Shelf::new();
+    let filler = vec![shelf.level("x", 0.125, 20_000)];
+    shelf.set_filler(filler);
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 2_000)),
+        fixed(4_000, shelf.level("news", 0.25, 3_000)),
+    ];
+    let mut rig = Rig::new(shelf, Vec::new());
+    rig.run(3_000);
+    rig.player.load_entries(entries, t(0), t(3_000));
+    rig.run(4_500);
+    assert_eq!(
+        rig.story(),
+        [
+            "0 start x filler",
+            "4000 end x 4000 trimmed",
+            "4000 start news"
+        ]
+    );
+    assert_eq!(bits(rig.left(3_500)), bits(0.125));
+    assert!(close(rig.left(3_950), 0.125 * 0.5));
+    assert_eq!(bits(rig.left(4_000)), bits(0.25));
 }
 
 #[test]

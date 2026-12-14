@@ -13,7 +13,8 @@
 //!   and the fixed entry starts on that frame.
 //! - A file ends before its segue point, or breaks: the next entry starts on that frame.
 //! - Nothing of the log may play (it ran out before a fixed start, a day without a log, a
-//!   run of files that do not open): the emergency list plays, and is cut like anything else.
+//!   run of files that do not open): the emergency list plays. A fixed start cuts it like
+//!   anything else; a log that comes back without one waits for the song's segue point.
 
 use std::{collections::VecDeque, fmt, sync::Arc};
 
@@ -221,12 +222,6 @@ struct OnAir {
     voice: Voice,
     what: Aired,
     started: FrameTime,
-}
-
-impl OnAir {
-    const fn is_filler(&self) -> bool {
-        matches!(self.what.part, Part::Filler)
-    }
 }
 
 /// A part of the entry on air that has not started.
@@ -509,7 +504,10 @@ impl<L: Library> Player<L> {
 
     /// Starts what the log says starts now, when nothing of the log is on air.
     fn ask_the_log(&mut self, now: FrameTime) {
-        if self.on_air.as_ref().is_some_and(|on| !on.is_filler()) {
+        // A song of the emergency list is not cut when the log comes back (a box that has
+        // just been given its days, a day log that arrives late): the log goes on at the
+        // song's segue point. Only a fixed start cuts it, as it cuts anything on air.
+        if self.on_air.is_some() {
             return;
         }
         let fixed_due = self.sequencer.next_cut().is_some_and(|cut| cut <= now);
@@ -553,8 +551,7 @@ impl<L: Library> Player<L> {
                         return;
                     }
                     self.begin(index, now);
-                    let started = self.on_air.as_ref().is_some_and(|on| !on.is_filler());
-                    if started || self.hold.is_some() {
+                    if self.on_air.is_some() || self.hold.is_some() {
                         return;
                     }
                 }
@@ -764,9 +761,10 @@ impl<L: Library> Player<L> {
     }
 
     fn put_on_air(&mut self, voice: Voice, what: Aired, now: FrameTime) {
-        // Only the emergency list can still be on air here: the log is back.
-        if let Some(filler) = self.on_air.take() {
-            self.retire(filler, now, Ending::Trimmed, Some(self.settings.cut_fade));
+        // Nothing is on air here: what was has reached its segue point or been cut. Should
+        // that ever change, the old clip fades out rather than stopping dead.
+        if let Some(old) = self.on_air.take() {
+            self.retire(old, now, Ending::Trimmed, Some(self.settings.cut_fade));
         }
         self.emit(Event::Started {
             at: now,
