@@ -212,6 +212,8 @@ const BOX_NUMBERS: Readonly<Record<string, number>> = {
   load_1m: 0.42,
   uptime_s: 20 * DAY_S + 0.5,
   usb_sound_cards: 1,
+  audio_files_wanted: 840,
+  audio_files_missing: 0,
 };
 
 /** What a UPS says on mains power, and when the power is out (the standard UPS-MIB's numbers). */
@@ -272,6 +274,27 @@ export async function boxTells(
     },
   });
   if (reply.status !== 200) throw new Error(`the box reporting answered ${reply.status}`);
+}
+
+/**
+ * The box says how far it is in fetching the audio it plays, as a box's agent does while it
+ * fetches: `missing` of the 840 files are still to come (0: all are here).
+ */
+export async function boxGetsItsAudio(app: TestApp, scene: Scene, missing: number): Promise<void> {
+  const token = await boxSignsIn(app, scene);
+  const at = app.now().toISOString();
+  const entries = [
+    { metric: "audio_files_wanted", value: BOX_NUMBERS["audio_files_wanted"] ?? 0 },
+    { metric: "audio_files_missing", value: missing },
+  ].map((reading) => {
+    scene.outbox.seq += 1;
+    return { kind: "reading", seq: scene.outbox.seq, at, source: "box", ...reading };
+  });
+  const reply = await app.box("POST", "/outbox", {
+    token,
+    body: { boxId: scene.boxId, outboxId: scene.outbox.id, sentAt: at, entries },
+  });
+  if (reply.status !== 200) throw new Error(`the box telling of its audio answered ${reply.status}`);
 }
 
 /**

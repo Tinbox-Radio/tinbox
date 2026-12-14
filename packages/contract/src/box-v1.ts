@@ -259,11 +259,13 @@ export const BoxMetric = z
     "load_1m",
     "uptime_s",
     "usb_sound_cards",
+    "audio_files_missing",
+    "audio_files_wanted",
   ])
   .meta({
     id: "BoxMetric",
     description:
-      "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started; usb_sound_cards is how many sound cards on USB its kernel has, and a box plays out of no other kind.",
+      "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started; usb_sound_cards is how many sound cards on USB its kernel has, and a box plays out of no other kind. audio_files_wanted is how many files the box is to hold for what it plays (the days, the bulletins and the emergency list its manifest lists) and audio_files_missing how many of them it is still to fetch: a day plays only once all its files are here, so a new box is silent until the first day is whole.",
   });
 
 export const ReadingEntry = z

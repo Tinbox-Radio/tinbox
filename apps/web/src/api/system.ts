@@ -22,6 +22,9 @@ export const BoxHealth = z.object({
   upSince: When.nullable(),
   /** How many sound cards on USB it has; null when the box does not tell. */
   usbSoundCards: z.number().nullable(),
+  /** How many files it is to hold for what it plays, and how many of them it is still to fetch. */
+  audioFilesWanted: z.number().nullable(),
+  audioFilesMissing: z.number().nullable(),
 });
 export type BoxHealth = z.infer<typeof BoxHealth>;
 

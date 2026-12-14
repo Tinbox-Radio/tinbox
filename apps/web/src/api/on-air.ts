@@ -69,11 +69,26 @@ export const OnAirNow = z.object({
 });
 export type OnAirNow = z.infer<typeof OnAirNow>;
 
+/** How far a box is in fetching the audio it plays: a day plays only once all its files are here. */
+export const BoxAudio = z.object({ wanted: z.number(), missing: z.number(), at: When });
+export type BoxAudio = z.infer<typeof BoxAudio>;
+
 export const OnAir = z.object({
   /** The API's clock when it answered: what "remaining" is counted from, not the browser's clock. */
   now: When,
-  /** The box on air; `heard` while it spoke to Tinbox in the last minute. Null without a box. */
-  box: z.object({ id: z.string(), name: z.string(), lastSeenAt: When.nullable(), heard: z.boolean() }).nullable(),
+  /**
+   * The box on air; `heard` while it spoke to Tinbox in the last minute. Null without a box.
+   * `audio`: how far it is in fetching the files it plays, as it last said; null when it never said.
+   */
+  box: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      lastSeenAt: When.nullable(),
+      heard: z.boolean(),
+      audio: BoxAudio.nullable(),
+    })
+    .nullable(),
   current: OnAirNow.nullable(),
   next: z.array(OnAirRow),
   hour: z.object({ startsAt: When, endsAt: When, scheduled: z.boolean(), rows: z.array(OnAirRow) }),

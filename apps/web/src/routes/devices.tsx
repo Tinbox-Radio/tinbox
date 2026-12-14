@@ -9,6 +9,7 @@ import { boxesQuery, devicesQuery, monitoringQuery, streamsQuery } from "../app/
 import { whenWords } from "../lib/clock.ts";
 import {
   alertsAbout,
+  audioFilesWords,
   boxWords,
   clockWords,
   deviceWords,
@@ -322,6 +323,9 @@ function BoxEntry({ box, told }: { box: Box; told: Told }) {
             <Value
               words={health === null || health.usbSoundCards === null ? null : soundCardWords(health.usbSoundCards)}
             />
+          </Fact>
+          <Fact label="Audio">
+            <Value words={audioFilesWords(health?.audioFilesWanted ?? null, health?.audioFilesMissing ?? null)} />
           </Fact>
           <Fact label="Disk">
             <Value words={freeWords(health?.diskFreeBytes ?? null, health?.diskTotalBytes ?? null)} />

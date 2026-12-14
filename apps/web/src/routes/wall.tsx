@@ -13,6 +13,7 @@ import { wallClock } from "../lib/clock.ts";
 import {
   artistWords,
   categoryWords,
+  gettingWords,
   heardWords,
   hourWords,
   kindWords,
@@ -222,9 +223,12 @@ function Now({
   }
   const unheard = unheardWords(box, timeZone, new Date(view.now));
   if (current === null) {
+    const getting = gettingWords(box);
     return (
       <WallPart title="Now">
-        {unheard === null ? (
+        {unheard === null && getting !== null ? (
+          <Said title={getting.title}>{getting.text}</Said>
+        ) : unheard === null ? (
           <Said title={`${box.name} has not said what is on air`}>
             A box tells Tinbox when something goes on air. Between two clips this shows for a moment; when it stays, the
             box is not playing.

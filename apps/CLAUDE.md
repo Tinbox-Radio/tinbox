@@ -24,7 +24,9 @@
   `.../alerts/$alertId` one alert with who was told. The alert's own words come from the API;
   what the screens add is in `src/lib/alert-words.ts`, on the station's clock.
 - A station's devices (`src/routes/devices.tsx`, `.../devices`): its boxes with what they
-  measure about themselves, the public streams as they were last heard and the studio devices
+  measure about themselves (with "Audio": "312 of 840 files here" while a box fetches what it
+  plays, `audioFilesWords`; On air, the wall and the mini player say the same when the box on
+  air plays nothing yet, from the On air reply's `box.audio`, `gettingWords`), the public streams as they were last heard and the studio devices
   with what the box read, for anyone who sees the station; changing them belongs to the
   settings, which a station that lacks a box, a stream or a device points to for who may add
   one. The screen holds no limit: a box's light is the worst open alert about it

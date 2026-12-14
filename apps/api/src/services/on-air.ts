@@ -29,6 +29,7 @@ import { HOUR_MS, hourStartAt } from "@tinbox/scheduler";
 import { and, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { StationContext } from "../principal.ts";
+import { boxAudioOf, type BoxAudioView } from "./boxes.ts";
 import { airTimeMs } from "./item-length.ts";
 import { notPlayable } from "./playout.ts";
 
@@ -117,8 +118,11 @@ const audioOf = (fileId: string | null, cueInMs: number | null, lengthMs: number
 
 export interface OnAirJson {
   now: string;
-  /** The box on air; null when the station has none. */
-  box: { id: string; name: string; lastSeenAt: string | null; heard: boolean } | null;
+  /**
+   * The box on air; null when the station has none. `audio`: how far it is in fetching the
+   * audio it plays, as it last said (a new box is silent until its first day is whole).
+   */
+  box: { id: string; name: string; lastSeenAt: string | null; heard: boolean; audio: BoxAudioView | null } | null;
   current: OnAirNowJson | null;
   /** The entries expected next, of this hour or the one after it. */
   next: OnAirRowJson[];
@@ -514,6 +518,7 @@ export async function onAir(tx: Tx, orgId: string, station: StationContext, now:
             name: onAirBox.name,
             lastSeenAt: iso(onAirBox.lastSeenAt?.getTime() ?? null),
             heard: view.heard,
+            audio: await boxAudioOf(tx, orgId, onAirBox.id),
           },
     current,
     next: view.next.map(rowJson),

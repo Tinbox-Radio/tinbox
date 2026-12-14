@@ -14,7 +14,7 @@ import {
   type Listening,
   type LiveSource,
 } from "../lib/live-words.ts";
-import { followHeard, rememberClip, screenNow, type Followed } from "../lib/on-air-words.ts";
+import { followHeard, gettingWords, rememberClip, screenNow, type Followed } from "../lib/on-air-words.ts";
 import { useNow } from "../lib/use-now.ts";
 
 /** A station as the player needs it. */
@@ -244,7 +244,12 @@ export function LiveDock({ open }: { open: LiveStation | null }) {
   const nowMs = view === null ? browserNow : screenNow(browserNow, view, onAir.dataUpdatedAt);
   const followed = useFollowHeard(shown?.id ?? null, view?.current ?? null, nowMs);
   if (shown === null) return null;
-  const words = playerWords(listening, shown.name, followed?.clip ?? null);
+  const words = playerWords(
+    listening,
+    shown.name,
+    followed?.clip ?? null,
+    gettingWords(view?.box ?? null)?.count ?? null,
+  );
   const going = listening.stage === "asking" || listening.stage === "starting" || listening.stage === "playing";
   return (
     <MiniPlayer

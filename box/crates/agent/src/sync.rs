@@ -29,6 +29,7 @@ use crate::{
     session::Session,
     store::{Disk, Live, Media, StateFolder},
     systems::NewSystems,
+    vitals::AudioCount,
 };
 
 /// How the agent goes about it.
@@ -299,6 +300,8 @@ pub struct Sync<C, D> {
     devices: Option<watch::Sender<Plans>>,
     /// Where a new system is fetched to and asked for, on a box that can take one.
     systems: Option<NewSystems>,
+    /// Who reports how much of the audio is here, when anyone does.
+    audio: Option<watch::Sender<Option<AudioCount>>>,
 }
 
 impl<C, D> fmt::Debug for Sync<C, D> {
@@ -339,7 +342,14 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             said_other_station: false,
             devices: None,
             systems: None,
+            audio: None,
         }
+    }
+
+    /// From now on, how much of the audio that plays is here is told to `to` at every step
+    /// that works it out: the files the manifest lists, and those still to fetch.
+    pub fn tell_audio(&mut self, to: watch::Sender<Option<AudioCount>>) {
+        self.audio = Some(to);
     }
 
     /// From now on a new system the cloud offers is fetched into `systems` and asked for at
@@ -575,6 +585,18 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
                 &have,
             )
         };
+        if let Some(audio) = &self.audio {
+            let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            let now = Some(AudioCount {
+                wanted: count(wanted.sizes.len().saturating_sub(wanted.never.len())),
+                missing: count(plan.fetch.len()),
+            });
+            audio.send_if_modified(|told| {
+                let moved = *told != now;
+                *told = now;
+                moved
+            });
+        }
         if !plan.unlisted.is_empty() && !wanted.said_unlisted {
             wanted.said_unlisted = true;
             say(Note::Unlisted(plan.unlisted.len()));

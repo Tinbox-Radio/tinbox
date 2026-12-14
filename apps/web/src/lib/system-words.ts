@@ -45,6 +45,17 @@ export function soundCardWords(count: number): string {
   return cards === 1 ? "On USB" : `${cards} on USB`;
 }
 
+/**
+ * How much of the audio a box plays is on it: "312 of 840 files here" while it fetches (a
+ * day plays once all its files are there), "All 840 files here" once it has them.
+ */
+export function audioFilesWords(wanted: number | null, missing: number | null): string | null {
+  if (wanted === null || missing === null) return null;
+  const all = Math.max(wanted, missing);
+  if (missing <= 0) return `All ${String(all)} files here`;
+  return `${String(all - missing)} of ${String(all)} files here`;
+}
+
 /** How loud, in dBFS: "−12.4 dBFS". */
 export const loudnessWords = (dbfs: number): string => `${signed(dbfs, 1)} dBFS`;
 

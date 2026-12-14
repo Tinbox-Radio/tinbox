@@ -61,7 +61,7 @@ const current = (over: Partial<OnAirNow> = {}): OnAirNow => ({
 
 const view = (over: Partial<OnAir> = {}): OnAir => ({
   now: at("13:23:07"),
-  box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:23:00"), heard: true },
+  box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:23:00"), heard: true, audio: null },
   current: current(),
   next: [],
   hour: { startsAt: at("13:00:00"), endsAt: at("14:00:00"), scheduled: true, rows: [] },
@@ -207,7 +207,7 @@ describe("what comes up", () => {
   test("is nothing while the box is not heard, and nothing without a box", () => {
     const hour = hourOf([onAir, next, ident]);
     const unheard = view({
-      box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false },
+      box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false, audio: null },
       hour,
     });
     expect(comingOf(unheard)).toEqual([]);
@@ -227,7 +227,7 @@ describe("what comes up", () => {
     expect(aheadOf(due, ms("13:30:00"))).toEqual({ title: null, at: at("14:00:00"), leftMs: 1_800_000 });
     // A box that is not heard keeps no promise: only the clock's own.
     const unheard = view({
-      box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false },
+      box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false, audio: null },
       hour: hourOf([onAir, next, ident]),
     });
     expect(aheadOf(unheard, ms("13:24:45"))).toEqual(toTheHour);
@@ -299,7 +299,9 @@ describe("the wall's lights", () => {
   });
 
   test("a box that is not heard is a warning, not dead air; so is a box with nothing on air", () => {
-    const unheard = view({ box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false } });
+    const unheard = view({
+      box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false, audio: null },
+    });
     expect(onAirLight(unheard)).toEqual({ live: false, tone: "warning", word: "Box not heard" });
     expect(onAirLight(view({ current: null }))).toEqual({ live: false, tone: "warning", word: "Nothing on air" });
     expect(onAirLight(view({ box: null, current: null }))).toEqual({ live: false, tone: "neutral", word: "No box" });
@@ -369,7 +371,9 @@ describe("what the station runs on", () => {
   });
 
   test("a box that is not heard says when it last spoke, and one that never did says so", () => {
-    const quiet = view({ box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false } });
+    const quiet = view({
+      box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:20:00"), heard: false, audio: null },
+    });
     expect(read([], [], quiet).readings).toEqual([
       {
         key: "box-box_01",
@@ -378,7 +382,7 @@ describe("what the station runs on", () => {
         detail: "Box on air · last heard 13:20",
       },
     ]);
-    const never = view({ box: { id: "box_01", name: "Studio rack", lastSeenAt: null, heard: false } });
+    const never = view({ box: { id: "box_01", name: "Studio rack", lastSeenAt: null, heard: false, audio: null } });
     expect(read([], [], never).readings[0]?.detail).toBe("Box on air · has not spoken to Tinbox yet");
   });
 

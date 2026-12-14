@@ -101,6 +101,9 @@ export interface BoxHealthView {
   upSince: string | null;
   /** How many sound cards on USB it has: the only kind a box plays out of. */
   usbSoundCards: number | null;
+  /** How many files it is to hold for what it plays, and how many of those it is still to fetch. */
+  audioFilesWanted: number | null;
+  audioFilesMissing: number | null;
 }
 
 /** A reading of the box itself, as `reading_now` keeps it. */
@@ -134,7 +137,38 @@ function healthOf(readings: readonly OwnReading[]): BoxHealthView | null {
     upSince:
       uptime === undefined ? null : new Date(upSince({ value: uptime.value, at: uptime.at.getTime() })).toISOString(),
     usbSoundCards: value("usb_sound_cards"),
+    audioFilesWanted: value("audio_files_wanted"),
+    audioFilesMissing: value("audio_files_missing"),
   };
+}
+
+/**
+ * How far a box is in fetching the audio it plays, as it last told it; null when it never
+ * told. A day plays only once all its files are on the box, so a new box is silent until then.
+ */
+export interface BoxAudioView {
+  wanted: number;
+  missing: number;
+  /** When it said so. */
+  at: string;
+}
+
+export async function boxAudioOf(tx: Tx, orgId: string, boxId: string): Promise<BoxAudioView | null> {
+  const rows = await tx
+    .select({ metric: readingNow.metric, value: readingNow.value, at: readingNow.at })
+    .from(readingNow)
+    .where(
+      and(
+        eq(readingNow.orgId, orgId),
+        eq(readingNow.boxId, boxId),
+        eq(readingNow.source, BOX_SOURCE),
+        inArray(readingNow.metric, ["audio_files_wanted", "audio_files_missing"] satisfies BoxMetric[]),
+      ),
+    );
+  const wanted = rows.find((row) => row.metric === "audio_files_wanted");
+  const missing = rows.find((row) => row.metric === "audio_files_missing");
+  if (wanted === undefined || missing === undefined) return null;
+  return { wanted: wanted.value, missing: missing.value, at: missing.at.toISOString() };
 }
 
 /** What the boxes of a station are offered of the systems released for boxes. */

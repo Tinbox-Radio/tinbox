@@ -115,6 +115,20 @@ describe("what the player says", () => {
     expect(playerWords({ stage: "playing", source: box }, "Radio Dune", null).title).toBe("Live");
   });
 
+  test("from a box that is still getting its audio it says so, as that is why it is silent", () => {
+    expect(playerWords({ stage: "playing", source: box }, "Radio Dune", null, "312 of 840 files")).toEqual({
+      title: "Getting its audio",
+      detail: "312 of 840 files",
+      toggle: "Stop listening",
+      live: false,
+      state: "playing",
+    });
+    // Once something is on air, that is what it names.
+    expect(playerWords({ stage: "playing", source: box }, "Radio Dune", harbour, "312 of 840 files").title).toBe(
+      "Harbour Wall",
+    );
+  });
+
   test("from a public stream it says so, and is not called live", () => {
     const words = playerWords(
       { stage: "playing", source: { kind: "stream", name: "Main", url: "https://s.example/d" } },

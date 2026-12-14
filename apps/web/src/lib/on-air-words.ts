@@ -236,6 +236,32 @@ export function unheardWords(box: OnAir["box"], timeZone: string, now: Date): { 
     : { title: `${box.name} was last heard ${whenWords(new Date(box.lastSeenAt), timeZone, now)}`, text };
 }
 
+/** What to say of a box that is still getting the audio it plays. */
+export interface GettingWords {
+  title: string;
+  text: string;
+  /** "312 of 840 files", for a small place. */
+  count: string;
+}
+
+/**
+ * What to say of a box that is still fetching the files it plays; null when they are all
+ * there, or it never said. A day plays only once all its files are on the box, so a box that
+ * is new, or that was given much at once, is silent until the first day is whole, and then
+ * starts by itself.
+ */
+export function gettingWords(box: OnAir["box"]): GettingWords | null {
+  const audio = box?.audio ?? null;
+  if (box === null || audio === null || audio.missing <= 0) return null;
+  const wanted = Math.max(audio.wanted, audio.missing);
+  const count = `${String(wanted - audio.missing)} of ${String(wanted)} files`;
+  return {
+    title: `${box.name} is getting the audio it plays`,
+    text: `${count} are on the box. A day plays once all its files are there: until today's are, the box is silent, and then it starts by itself.`,
+    count,
+  };
+}
+
 /**
  * The stretch of its file the clip on air plays, as the waveform shows it: from where it went
  * on air to where it hands over (the file's end when nothing says), with how far it has got in

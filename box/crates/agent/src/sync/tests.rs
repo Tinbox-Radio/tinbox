@@ -307,6 +307,34 @@ async fn an_empty_box_fetches_everything_and_gives_it_to_the_engine_as_it_become
 }
 
 #[tokio::test(start_paused = true)]
+async fn how_much_of_the_audio_is_here_is_told_as_it_comes() {
+    let mut rig = Rig::new("audio-count");
+    Station::on(&rig.cloud);
+    let (tell, audio) = tokio::sync::watch::channel(None);
+    rig.sync.tell_audio(tell);
+    let mut seen = Vec::new();
+    loop {
+        let wall = rig.wall();
+        rig.cloud.inner().now = wall;
+        let step = rig.sync.step(wall, &mut |_| {}).await;
+        if let Some(count) = *audio.borrow()
+            && seen.last() != Some(&count)
+        {
+            seen.push(count);
+        }
+        if step != Step::Again {
+            break;
+        }
+    }
+    let count = |missing| crate::vitals::AudioCount { wanted: 5, missing };
+    // Five files listed; one fewer to fetch after each.
+    assert_eq!(
+        seen,
+        [count(5), count(4), count(3), count(2), count(1), count(0)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_box_in_step_only_asks_whether_anything_changed() {
     let mut rig = Rig::new("idle");
     let _station = Station::on(&rig.cloud);

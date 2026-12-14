@@ -70,7 +70,13 @@ export interface PlayerWords {
  * `followHeard`), with the artist; what comes from a public stream says so, since it is the
  * station's sound as listeners get it and not the box's.
  */
-export function playerWords(listening: Listening, stationName: string, current: OnAirNow | null): PlayerWords {
+export function playerWords(
+  listening: Listening,
+  stationName: string,
+  current: OnAirNow | null,
+  /** While the box is still getting the audio it plays: how far it is ("312 of 840 files"). */
+  getting: string | null = null,
+): PlayerWords {
   if (listening.stage === "idle") {
     return {
       title: "Listen live",
@@ -94,6 +100,10 @@ export function playerWords(listening: Listening, stationName: string, current: 
   }
   if (listening.stage === "playing") {
     const fromBox = listening.source.kind === "box";
+    if (fromBox && current === null && getting !== null) {
+      // Silent, and why: a box plays a day once all its audio is there.
+      return { title: "Getting its audio", detail: getting, toggle: "Stop listening", live: false, state: "playing" };
+    }
     const title = current === null ? "Live" : titleWords(current);
     const about = current === null ? null : (artistWords(current.artists) ?? kindWords(current));
     return {

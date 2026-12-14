@@ -9,6 +9,7 @@ import {
   clipStretch,
   contentWords,
   followHeard,
+  gettingWords,
   HEARD_MOST_BEHIND_MS,
   heardWords,
   hourWords,
@@ -68,7 +69,7 @@ const current = (over: Partial<OnAirNow> = {}): OnAirNow => ({
 
 const view = (over: Partial<OnAir> = {}): OnAir => ({
   now: at("13:23:07"),
-  box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:23:00"), heard: true },
+  box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:23:00"), heard: true, audio: null },
   current: current(),
   next: [],
   hour: { startsAt: at("13:00:00"), endsAt: at("14:00:00"), scheduled: true, rows: [] },
@@ -106,7 +107,9 @@ describe("how soon to ask again", () => {
   });
 
   test("no faster when the box is not heard, or when there is none: nothing new is coming", () => {
-    const unheard = view({ box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:10:00"), heard: false } });
+    const unheard = view({
+      box: { id: "box_01", name: "Studio rack", lastSeenAt: at("13:10:00"), heard: false, audio: null },
+    });
     expect(askAgainIn(unheard, ms("13:24:35"))).toBe(ON_AIR_EVERY_MS);
     expect(askAgainIn(view({ box: null, current: null }), ms("13:24:35"))).toBe(ON_AIR_EVERY_MS);
   });
@@ -292,7 +295,7 @@ describe("a box that is not heard", () => {
 
   test("says when it last spoke, and that silence is not dead air", () => {
     const words = unheardWords(
-      { id: "box_01", name: "Studio rack", lastSeenAt: at("13:10:00"), heard: false },
+      { id: "box_01", name: "Studio rack", lastSeenAt: at("13:10:00"), heard: false, audio: null },
       "Europe/Brussels",
       now,
     );
@@ -302,7 +305,7 @@ describe("a box that is not heard", () => {
 
   test("a box that never spoke", () => {
     const words = unheardWords(
-      { id: "box_01", name: "Studio rack", lastSeenAt: null, heard: false },
+      { id: "box_01", name: "Studio rack", lastSeenAt: null, heard: false, audio: null },
       "Europe/Brussels",
       now,
     );
@@ -391,5 +394,23 @@ describe("following what a listener hears", () => {
   test("it says how far behind, in whole seconds, never under one", () => {
     expect(heardWords(2400)).toBe("As you hear it, 2 s behind");
     expect(heardWords(0)).toBe("As you hear it, 1 s behind");
+  });
+});
+
+describe("a box still getting its audio", () => {
+  const box = { id: "box_01", name: "Studio rack", lastSeenAt: at("13:23:00"), heard: true };
+
+  test("says how far it is, and why it is silent", () => {
+    expect(gettingWords({ ...box, audio: { wanted: 840, missing: 528, at: at("13:23:00") } })).toEqual({
+      title: "Studio rack is getting the audio it plays",
+      text: "312 of 840 files are on the box. A day plays once all its files are there: until today's are, the box is silent, and then it starts by itself.",
+      count: "312 of 840 files",
+    });
+  });
+
+  test("says nothing once all of it is there, or when the box never said", () => {
+    expect(gettingWords({ ...box, audio: { wanted: 840, missing: 0, at: at("13:23:00") } })).toBeNull();
+    expect(gettingWords({ ...box, audio: null })).toBeNull();
+    expect(gettingWords(null)).toBeNull();
   });
 });

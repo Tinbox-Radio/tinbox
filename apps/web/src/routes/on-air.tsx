@@ -23,6 +23,7 @@ import { clockTime, wallClock } from "../lib/clock.ts";
 import {
   artistWords,
   categoryWords,
+  gettingWords,
   heardWords,
   hourWords,
   kindWords,
@@ -146,6 +147,14 @@ function Now({
   if (current === null) {
     // A box that is not heard and said nothing: the warning above says all there is to say.
     if (!box.heard) return null;
+    const getting = gettingWords(box);
+    if (getting !== null) {
+      return (
+        <Panel>
+          <EmptyState title={getting.title}>{getting.text}</EmptyState>
+        </Panel>
+      );
+    }
     return (
       <Panel>
         <EmptyState title={`${box.name} has not said what is on air`}>

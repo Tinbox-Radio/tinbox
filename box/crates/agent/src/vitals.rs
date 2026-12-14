@@ -1,5 +1,6 @@
 //! How the box itself is doing: room on the disk its audio is on, memory, heat, load, how
-//! long the machine has been up, and whether the sound card it plays out of is there.
+//! long the machine has been up, whether the sound card it plays out of is there, and how
+//! much of the audio it is to play it has ([`AudioCount`], told by the sync).
 //!
 //! The box measures and never judges: what is too full or too hot is the cloud's to say,
 //! so a limit can change without touching a box. A [`Machine`] takes one look
@@ -18,13 +19,25 @@ use std::{
 };
 
 use tinbox_contract::box_v1::BoxMetric;
-use tokio::time::Instant;
+use tokio::{sync::watch, time::Instant};
 
 /// The machine is looked at this often.
 pub const LOOK_EVERY: Duration = Duration::from_mins(1);
 
 /// A number that has not changed is sent again after this long.
 pub const SAY_AGAIN_AFTER: Duration = Duration::from_mins(5);
+
+/// How much of the audio is here goes up at most this often while it moves: a person
+/// watching a new box fill sees it move, and a thousand files make no thousand readings.
+pub const AUDIO_EVERY: Duration = Duration::from_secs(10);
+
+/// How many files the box is to hold for what it plays, and how many of them it is still to
+/// fetch, as the sync last worked it out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AudioCount {
+    pub wanted: u32,
+    pub missing: u32,
+}
 
 /// No file read here is longer than this; `/proc/meminfo` is under two kilobytes.
 const MOST_BYTES: u64 = 64 * 1024;
@@ -103,11 +116,14 @@ fn step_of(metric: BoxMetric) -> f64 {
         BoxMetric::DiskFreeBytes | BoxMetric::MemoryAvailableBytes => 64.0 * MIB,
         // The size of a disk or of memory does not move, so any change is news; a load
         // that moved by one is one more program waiting for its turn; a sound card that
-        // went or came back is the difference between being heard and not.
+        // went or came back is the difference between being heard and not; any file of the
+        // audio more or less is news (how often it goes up is `AUDIO_EVERY`'s).
         BoxMetric::DiskTotalBytes
         | BoxMetric::MemoryTotalBytes
         | BoxMetric::Load1m
-        | BoxMetric::UsbSoundCards => 1.0,
+        | BoxMetric::UsbSoundCards
+        | BoxMetric::AudioFilesMissing
+        | BoxMetric::AudioFilesWanted => 1.0,
         BoxMetric::TemperatureC => 3.0,
         // Always moves, and says nothing new by it.
         BoxMetric::UptimeS => f64::INFINITY,
@@ -121,6 +137,8 @@ pub struct Health {
     told: Vec<(BoxMetric, f64, Instant)>,
     /// The next look; `None` before the first.
     next: Option<Instant>,
+    /// How much of the audio is here, as the sync tells it; `None` when nobody tells.
+    audio: Option<watch::Receiver<Option<AudioCount>>>,
 }
 
 impl fmt::Debug for Health {
@@ -139,27 +157,54 @@ impl Health {
             machine,
             told: Vec::new(),
             next: None,
+            audio: None,
         }
     }
 
+    /// From now on, how much of the audio is here is reported too, as `audio` tells it.
+    #[must_use]
+    pub fn with_audio(mut self, audio: watch::Receiver<Option<AudioCount>>) -> Self {
+        self.audio = Some(audio);
+        self
+    }
+
     /// Looks at the machine when it is time, and gives the numbers worth sending: those
-    /// never sent, those that moved, those that are due again. Empty in between. What was
-    /// given counts as sent only once [`Health::sent`] says so.
+    /// never sent, those that moved, those that are due again. Empty in between. How much
+    /// of the audio is here is looked at every time, and goes when it moved and
+    /// [`AUDIO_EVERY`] passed, or at once when nothing is missing any more. What was given
+    /// counts as sent only once [`Health::sent`] says so.
     pub fn due(&mut self, now: Instant) -> Vec<(BoxMetric, f64)> {
-        if self.next.is_some_and(|next| now < next) {
-            return Vec::new();
-        }
-        self.next = Some(now + LOOK_EVERY);
-        let mut due = self.machine.look().readings();
-        due.retain(|(metric, value)| {
+        let last = |metric: BoxMetric| {
             self.told
                 .iter()
-                .find(|(told, _, _)| told == metric)
-                .is_none_or(|(_, last, at)| {
-                    (value - last).abs() >= step_of(*metric)
-                        || now.saturating_duration_since(*at) >= SAY_AGAIN_AFTER
+                .find(|(told, _, _)| *told == metric)
+                .map(|(_, value, at)| (*value, now.saturating_duration_since(*at)))
+        };
+        let mut due = Vec::new();
+        if self.next.is_none_or(|next| now >= next) {
+            self.next = Some(now + LOOK_EVERY);
+            due = self.machine.look().readings();
+            due.retain(|(metric, value)| {
+                last(*metric).is_none_or(|(last, since)| {
+                    (value - last).abs() >= step_of(*metric) || since >= SAY_AGAIN_AFTER
                 })
-        });
+            });
+        }
+        if let Some(count) = self.audio.as_ref().and_then(|audio| *audio.borrow()) {
+            for (metric, value) in [
+                (BoxMetric::AudioFilesWanted, count.wanted),
+                (BoxMetric::AudioFilesMissing, count.missing),
+            ] {
+                let value = f64::from(value);
+                let worth = last(metric).is_none_or(|(last, since)| {
+                    let moved = (value - last).abs() >= step_of(metric);
+                    (moved && (since >= AUDIO_EVERY || value == 0.0)) || since >= SAY_AGAIN_AFTER
+                });
+                if worth {
+                    due.push((metric, value));
+                }
+            }
+        }
         due
     }
 
@@ -595,6 +640,44 @@ pub(crate) mod tests {
         assert!(told(&mut health, start + Duration::from_secs(59)).is_empty());
         // A minute on nothing has moved: nothing to tell.
         assert!(told(&mut health, start + LOOK_EVERY).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn how_much_of_the_audio_is_here_goes_up_as_it_moves_at_most_every_ten_seconds() {
+        let (tell, audio) = watch::channel(None);
+        let mut health = health([well()]).with_audio(audio);
+        let start = Instant::now();
+        // Before the sync worked it out: only the machine.
+        assert_eq!(told(&mut health, start).len(), 8);
+        tell.send_replace(Some(AudioCount {
+            wanted: 840,
+            missing: 840,
+        }));
+        let at = |secs| start + Duration::from_secs(secs);
+        assert_eq!(
+            told(&mut health, at(1)),
+            ["audio_files_wanted", "audio_files_missing"]
+        );
+        tell.send_replace(Some(AudioCount {
+            wanted: 840,
+            missing: 800,
+        }));
+        // It moved, but ten seconds have not passed: it waits, and then goes alone.
+        assert!(told(&mut health, at(5)).is_empty());
+        assert_eq!(told(&mut health, at(11)), ["audio_files_missing"]);
+        // Nothing missing any more goes at once.
+        tell.send_replace(Some(AudioCount {
+            wanted: 840,
+            missing: 0,
+        }));
+        assert_eq!(told(&mut health, at(12)), ["audio_files_missing"]);
+        // And stands still like any number: told again every five minutes.
+        assert!(told(&mut health, at(40)).is_empty());
+        let again = told(&mut health, at(12) + SAY_AGAIN_AFTER);
+        assert!(
+            again.contains(&"audio_files_missing".to_owned()),
+            "{again:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
