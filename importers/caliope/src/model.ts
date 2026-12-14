@@ -45,6 +45,8 @@ export interface CaliopeItem {
   dayPartId: number | null;
   mood: number | null;
   createdAt: Date | null;
+  /** When Caliope last played it, as its wall clock says: only compared, never shown. */
+  lastPlayedAt: Date | null;
   /** Folder and file name as Caliope stores them, such as `U:\muziek1` and `Song.mp3`. */
   folder: string | null;
   fileName: string | null;
@@ -110,6 +112,7 @@ export const ItemRow = z.object({
   day_part_id: Int.nullable(),
   mood: Int.nullable(),
   create_date: z.date().nullable(),
+  last_played: z.date().nullable(),
   path_name: z.string().nullable(),
   sound_file_name: z.string().nullable(),
 });

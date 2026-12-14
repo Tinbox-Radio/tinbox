@@ -150,3 +150,79 @@ export function distinctNames<Id>(entries: readonly { id: Id; name: string }[]):
   }
   return result;
 }
+
+/** What deciding on twins needs to know of one Caliope item. */
+export interface TwinCandidate {
+  id: number;
+  kind: ItemKind;
+  hidden: boolean;
+  /** Where its audio lies, as `pathKey` makes it; null without a file. */
+  fileKey: string | null;
+  /** The audio Tinbox already stores for the item an earlier run made of it, if any. */
+  mediaFileId: string | null;
+  /** In at least one category that has no categories below it. */
+  inLeafCategory: boolean;
+  lastPlayedAt: Date | null;
+}
+
+/**
+ * Songs that are one recording: Caliope puts an item in one category, so a song a station wanted
+ * in two categories became two items on one file. Checked on Radio Beach's copy of 8 Dec 2026:
+ * 1,061 files had 2 to 4 items, nearly all a song under a decade (which Caliope never plays) and
+ * the same song again under "Anderstalig" or a language; 62 more songs were the same file saved
+ * in two folders, which Tinbox sees once it stores both under one SHA-256.
+ *
+ * Songs sharing a file or a stored audio file are joined, also through each other. Spots, jingles
+ * and the rest stay apart: a spot is one campaign's, whatever its file.
+ *
+ * Returns, for every item of a group of two or more, the item that the group becomes. The one
+ * kept before stays kept, so a second run does not swap the fields over; otherwise the first of:
+ * not hidden, in a category without children (where Caliope plays from), played last, the
+ * oldest id. On Radio Beach this keeps the copy that aired most in 1,045 of 1,055 groups; the
+ * other 10 keep the copy the station has not hidden.
+ */
+export function keepersOf(
+  items: readonly TwinCandidate[],
+  keptBefore: ReadonlySet<number> = new Set(),
+): Map<number, number> {
+  const songs = items.filter((one) => one.kind === "song");
+  const parent = new Map<number, number>(songs.map((one) => [one.id, one.id]));
+  const rootOf = (id: number): number => {
+    let root = id;
+    for (let up = parent.get(root); up !== undefined && up !== root; up = parent.get(root)) root = up;
+    parent.set(id, root);
+    return root;
+  };
+  const firstBy = new Map<string, number>();
+  const join = (key: string, id: number): void => {
+    const first = firstBy.get(key);
+    if (first === undefined) firstBy.set(key, id);
+    else parent.set(rootOf(id), rootOf(first));
+  };
+  for (const one of songs) {
+    if (one.fileKey !== null) join(`file:${one.fileKey}`, one.id);
+    if (one.mediaFileId !== null) join(`media:${one.mediaFileId}`, one.id);
+  }
+
+  const groups = new Map<number, TwinCandidate[]>();
+  for (const one of songs) {
+    const root = rootOf(one.id);
+    groups.set(root, [...(groups.get(root) ?? []), one]);
+  }
+  const played = (one: TwinCandidate): number => one.lastPlayedAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+  const keepers = new Map<number, number>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const [keeper] = group.toSorted(
+      (a, b) =>
+        Number(a.hidden) - Number(b.hidden) ||
+        Number(keptBefore.has(b.id)) - Number(keptBefore.has(a.id)) ||
+        Number(b.inLeafCategory) - Number(a.inLeafCategory) ||
+        played(b) - played(a) ||
+        a.id - b.id,
+    );
+    if (!keeper) continue;
+    for (const one of group) keepers.set(one.id, keeper.id);
+  }
+  return keepers;
+}

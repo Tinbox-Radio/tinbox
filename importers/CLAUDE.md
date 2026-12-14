@@ -16,6 +16,12 @@ One package per system a station can move from. `caliope/` is the first and the 
   analysis, a station's own rules. What the old system no longer has is archived, not deleted.
 - Times in an old system are often wall-clock times: convert them with the station's time zone at
   the source (`readCaliopePlays`).
+- One recording is one item. Caliope puts an item in one category, so a station that wanted a
+  song in two made a second item on the same file. `keepersOf` (`caliope/src/map.ts`) groups songs
+  by file and by the audio Tinbox stores; the import makes each group one item in the categories
+  of its copies, links every Caliope id to it, and joins items an earlier run made apart
+  (`joinItems` in `load.ts`: whatever named the one that goes names the one that stays). Spots
+  stay apart: each belongs to its campaign.
 - Odd data is noted in the report with a count and a few examples, not thrown: one bad row must
   not stop a library of 26,000.
 - A mapping rule that rests on a guess about the old system is checked against its real data
