@@ -280,8 +280,8 @@ this disk knows a new system by; a disk built without one makes a box that takes
 `--cert` and `--key` sign the bundle, and the script hands it out only when it verifies
 against the keyring. The key is named by its file and is never read or shown by the script.
 `keyring.pem` in this folder is what `build.sh` takes when nothing else is said: the
-certificate of the root real boxes know a new system by (see below). Until it is committed, a
-box from a disk built here takes no new system.
+certificate of the root real boxes know a new system by (see below), committed on 14 Dec 2026.
+A disk built before then takes no new system: such a box needs a disk built again.
 
 A box takes a new system from its cloud by itself. The cloud offers the newest one released
 (`apps/api/scripts/release-system.ts`) to a box that runs another; the agent fetches the
@@ -359,6 +359,14 @@ Then:
 A new system: Actions, "Box release", Run workflow, then approve the run. It builds the disk
 and the bundle of `main` with the signing key, tries the same code as CI's job "Box", and leaves
 the bundle with the run for the days asked for.
+
+Unless "test" is unticked, the run then offers the bundle to the boxes of the test environment
+(`infra/`), its own box among them: it lays the bundle where the cloud keeps a released system
+(`systems/<two hex digits>/<sha256>` in the media bucket) and runs
+`apps/api/scripts/release-system.ts` in the job `tinbox-operator`. A box takes it when somebody
+presses Update now (Settings, Boxes), or by itself at 04:00 a week on. Only a box from a disk
+built with this `keyring.pem` takes it: a disk built before the keyring was committed takes no new
+system, and has to be built again.
 
 When the signing key leaks or runs out: make a new one with `keys.sh signing` from the root and
 put it in place of the two secrets. Boxes need nothing new. When the root's key leaks, every box

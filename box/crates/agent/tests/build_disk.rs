@@ -57,6 +57,25 @@ struct Builder {
 impl Builder {
     fn new(name: &str) -> Self {
         let scratch = Scratch::new(name).unwrap();
+        // The image's folder as it is, but for the certificate committed beside the script
+        // and what earlier builds left: a disk here is given a certificate only when a test
+        // says so (`--keyring`, or one it lays beside the script).
+        // The script finds the repository two folders up: box/crates is there as it is.
+        let folder = scratch.join("repo").join("box").join("image");
+        fs::create_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink(
+            image("../crates"),
+            scratch.join("repo").join("box").join("crates"),
+        )
+        .unwrap();
+        for entry in fs::read_dir(image("")).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            if name == "keyring.pem" || name == "out" {
+                continue;
+            }
+            std::os::unix::fs::symlink(entry.path(), folder.join(name)).unwrap();
+        }
         for name in ["tinbox-engine", "tinbox-agent"] {
             program(&scratch.join("programs").join(name), "exit 0");
         }
@@ -157,10 +176,15 @@ impl Builder {
         self.scratch.join("made/stick.img")
     }
 
+    /// The image's folder the script runs from.
+    fn folder(&self) -> PathBuf {
+        self.scratch.join("repo").join("box").join("image")
+    }
+
     fn command(&self, words: &[&str]) -> Command {
         let mut command = Command::new("bash");
         command
-            .arg(image("build.sh"))
+            .arg(self.folder().join("build.sh"))
             .args(words)
             .env(
                 "PATH",
@@ -221,7 +245,7 @@ fn a_boxs_disk_is_given_the_two_programs_and_nothing_of_the_trial() {
         words,
         [
             "--directory",
-            fs::canonicalize(image("")).unwrap().to_str().unwrap(),
+            builder.folder().to_str().unwrap(),
             "--output-directory",
             work.join("out").to_str().unwrap(),
             "--extra-tree",
@@ -275,10 +299,18 @@ fn a_disk_is_given_the_certificate_its_boxes_know_a_new_system_by() {
         ]
     );
     assert!(said(&output).contains(&format!("takes a new system signed for {keyring}")));
-    // No certificate comes with the repository yet: which key signs a box's systems is
-    // not decided. Once there is one beside the script, a disk is given it unasked.
-    assert!(!image("keyring.pem").exists());
-    assert!(read(&image("build.sh")).contains("keyring=$here/keyring.pem\n"));
+    // One beside the script is given unasked: the repository's own, the root's
+    // certificate (box/image/README.md, "Who signs a new system").
+    let beside = Builder::new("build-disk-keyring-beside");
+    let laid = beside.folder().join("keyring.pem");
+    fs::write(&laid, CERTIFICATE).unwrap();
+    let output = beside.build(&[]);
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(beside.given()[0], "-rw-r--r-- usr/lib/tinbox/keyring.pem");
+    assert!(said(&output).contains(&format!("takes a new system signed for {}", laid.display())));
+    let committed = read(&image("keyring.pem"));
+    assert_eq!(committed.matches("-----BEGIN CERTIFICATE-----").count(), 1);
+    assert!(!committed.contains("PRIVATE KEY"));
 
     // What is no certificate is refused before anything is built, and so is a file
     // with a key in it: what is laid into a system is on every box.
