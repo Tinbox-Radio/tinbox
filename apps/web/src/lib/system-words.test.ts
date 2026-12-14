@@ -14,6 +14,7 @@ import {
   roleWords,
   sizeWords,
   soundCardWords,
+  audioFilesWords,
   standingOf,
   streamWords,
   temperatureWords,
@@ -237,5 +238,13 @@ describe("a studio device", () => {
     expect(deviceWords(device())).toEqual({ tone: "ok", word: "Answers" });
     expect(deviceWords(device({ state: "silent" }))).toEqual({ tone: "warning", word: "No answer" });
     expect(deviceWords(device({ state: "unknown" }))).toEqual({ tone: "neutral", word: "Unknown" });
+  });
+});
+
+describe("how much of its audio a box has", () => {
+  test("while it fetches, how many are here; then that all are; nothing when not told", () => {
+    expect(audioFilesWords(840, 528)).toBe("312 of 840 files here");
+    expect(audioFilesWords(840, 0)).toBe("All 840 files here");
+    expect(audioFilesWords(null, 3)).toBeNull();
   });
 });

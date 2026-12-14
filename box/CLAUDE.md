@@ -229,6 +229,11 @@ real folder and tokio's paused clock.
   (`box_sound_card_gone`): the box says a count and nothing about what it means.
   The box measures and never judges: every limit is the cloud's (`@tinbox/monitoring`
   `health.ts`), so one can change without a box update. Names are the contract's `BoxMetric`.
+  How much of the audio it plays is here (`AudioCount`: `audio_files_wanted`,
+  `audio_files_missing`) comes from the sync (`Sync::tell_audio`, a `watch` worked out at every
+  step of `work`) through `Health::with_audio`, looked at every step: it goes up when it moved
+  and ten seconds passed (`AUDIO_EVERY`), at once when nothing is missing any more. A day plays
+  only once all its files are here, so the web app tells from this why a new box is silent.
 - `devices.rs`: the station's studio devices (an encoder, a transmitter, a UPS). The manifest
   lists what to read (`Manifest.devices`); `Sync::adopt` takes that list out of the manifest at
   once and hands it on as `Plans` (`tell_devices`, a `watch` channel), so nothing else of the
