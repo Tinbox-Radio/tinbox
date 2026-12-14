@@ -24,4 +24,4 @@ fi
 printf 'HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n'
 pw-cat --record --raw --properties '{ stream.capture.sink = true }' \
   --format=s16 --rate=48000 --channels=2 - 2>/dev/null |
-  lame --quiet -r -s 48 --bitwidth 16 --signed --little-endian -m j -b 128 - -
+  lame --quiet -r -s 48 --bitwidth 16 --signed --little-endian -m j -b 128 --flush - -

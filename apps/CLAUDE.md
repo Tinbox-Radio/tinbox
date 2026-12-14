@@ -82,7 +82,13 @@
   keeps playing from screen to screen. The box's sound is fed to it part by part
   (`feedLive` of `src/app/live-feed.ts`): every second a short ask for the parts since the
   last (`.../live/parts?after=`), appended in `sequence` mode; what lies more than 30 s
-  behind is given back, and a player more than 6 s behind jumps ahead (`feedMoves`, `FEED`).
+  behind is given back; a player that holds more than 2.5 s ahead plays at 1.05 until it holds
+  1.5 s, and one more than 4 s behind jumps (`feedMoves`, `FEED`). Each answer says when its
+  sound played (`x-live-from`, the box's stamp; else `x-live-at`, when it came in), from which
+  the feed knows the moment heard (`heardOffset`, `heardAt()`). On air, the wall and the mini
+  player show the clip heard, not the one playing now, while the box's sound plays
+  (`useFollowHeard`, `followHeard` and `rememberClip` of on-air-words: the last 4 clips seen),
+  and say "As you hear it, N s behind"; past 30 s behind they show what plays.
   No part within 15 asks, or 10 asks without one later, stops the feed: it is started again
   `BOX_AGAIN_MOST` times, then the next source is tried. While it plays it shows what is on
   air (`onAirQuery`), and the red dot only for the box's own sound. On a phone it is folded
@@ -1158,12 +1164,13 @@
 - Listening live: `GET .../stations/:stationId/live` (whether the station has a box on air
   that is heard) and `GET .../live/parts?after=` (`routes/live.ts`, `services/live.ts`), for
   anyone who sees the station: what the box on air plays, a few MP3 parts at a time. Each ask
-  answers at once (the parts after `after`, or the newest three without it; 204 while nothing
-  new came; the part to ask after next in `x-live-last`), so no request stays open and Cloud
+  answers at once (the parts after `after`, or the newest two without it; 204 while nothing
+  new came; the part to ask after next in `x-live-last`; when the first part's sound played,
+  as the box said, in `x-live-from`, and when the last came in in `x-live-at`), so no request stays open and Cloud
   Run works milliseconds for every second of listening. Each ask moves `box.listen_until` 20 s
   on, written only when it lies less than 15 s ahead (`listenTo`); the box asks
   `GET /box/v1/live` and, while that is ahead, posts its sound in parts (`POST /box/v1/live`,
-  `audio/mpeg`, 256 KiB at most), which are kept in `live_part` for a minute (Postgres, so
+  `audio/mpeg`, 256 KiB at most, with `x-tinbox-played-at`, kept as `played_at`), which are kept in `live_part` for a minute (Postgres, so
   any instance of the API can hand them out) and only while somebody listens. A listener more
   than `LIVE.mostParts` behind starts again at the newest. The watch prunes what is older
   (`pruneLiveParts`). A standby box is never asked.

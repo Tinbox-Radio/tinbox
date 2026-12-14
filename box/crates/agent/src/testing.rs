@@ -97,6 +97,10 @@ pub struct Inner {
     pub listening: bool,
     /// The parts of the live sound that arrived, in order.
     pub live_parts: Vec<Vec<u8>>,
+    /// When each of them said it played, in the same order.
+    pub live_played: Vec<Option<DateTime<Utc>>>,
+    /// Taking a part takes the cloud this long.
+    pub live_part_takes: Duration,
 }
 
 /// The made-up cloud. Clones are the same cloud, so a test keeps one to look and change.
@@ -126,6 +130,8 @@ impl Default for FakeCloud {
             sign_in_takes: Duration::ZERO,
             listening: false,
             live_parts: Vec::new(),
+            live_played: Vec::new(),
+            live_part_takes: Duration::ZERO,
         })))
     }
 }
@@ -471,13 +477,23 @@ impl Cloud for FakeCloud {
         })
     }
 
-    async fn live_part(&self, token: &str, sound: Vec<u8>) -> Result<LiveAsk, CloudError> {
+    async fn live_part(
+        &self,
+        token: &str,
+        sound: Vec<u8>,
+        played_at: Option<DateTime<Utc>>,
+    ) -> Result<LiveAsk, CloudError> {
         let fault = self.begin(format!("live part {}", sound.len()))?;
         self.signed_in(token)?;
+        let takes = self.inner().live_part_takes;
+        if !takes.is_zero() {
+            tokio::time::sleep(takes).await;
+        }
         let mut inner = self.inner();
         let send = inner.listening;
         if send {
             inner.live_parts.push(sound);
+            inner.live_played.push(played_at);
         }
         match fault {
             Some(Fault::LostAnswer) => Err(CloudError::Unreachable("the connection broke".into())),

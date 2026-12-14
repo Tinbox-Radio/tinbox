@@ -296,9 +296,13 @@ real folder and tokio's paused clock.
 - `live.rs`: what the box plays, sent to who listens in the web app (`keep_live`, beside the
   work in `run`, not in `sync`). The agent asks `GET /box/v1/live` every five seconds; while
   the answer says `send` it runs the `--live-sound` command (on a box
-  `/usr/lib/tinbox/live-sound`: `pw-cat` records the sink, `lame` makes MP3 at 128 kbit/s) and
-  posts its output in parts of 16 KiB (`POST /box/v1/live`, `audio/mpeg`), whose answers say
-  whether to go on. Nobody listening, a command that stays quiet for ten seconds, more than
+  `/usr/lib/tinbox/live-sound`: `pw-cat` records the sink, `lame --flush` makes MP3 at 128
+  kbit/s, a frame at a time) and posts its output in parts of 8 KiB, half a second
+  (`POST /box/v1/live`, `audio/mpeg`), whose answers say whether to go on. Each part carries
+  `x-tinbox-played-at` (`PLAYED_AT_HEADER`): when its first byte came, by the box's clock, so
+  that a listener's screen shows what they hear. The command is read on while a part is on its
+  way (`read_into` beside the send in a `select!`), so the stamp never holds the upload; a
+  part whose oldest bytes had to go carries none. Nobody listening, a command that stays quiet for ten seconds, more than
   256 KiB behind or three failed posts stop it; the command's whole process group is killed
   (`ShellSound`). A lost part is not sent again. Nothing is sent while nobody listens.
   Tests: the unit tests on a paused clock, `tests/live_sound.rs` (a real command) and

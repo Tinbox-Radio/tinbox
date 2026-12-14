@@ -1,5 +1,5 @@
 import type { Live } from "../api/live.ts";
-import type { OnAir } from "../api/on-air.ts";
+import type { OnAirNow } from "../api/on-air.ts";
 import type { Stream } from "../api/system.ts";
 import { artistWords, kindWords, titleWords } from "./on-air-words.ts";
 
@@ -66,11 +66,11 @@ export interface PlayerWords {
 }
 
 /**
- * What the player says. While it plays it names what the station has on air (the On air
- * answer), with the artist; what comes from a public stream says so, since it is the
+ * What the player says. While it plays it names the clip on air (as the listener hears it,
+ * `followHeard`), with the artist; what comes from a public stream says so, since it is the
  * station's sound as listeners get it and not the box's.
  */
-export function playerWords(listening: Listening, stationName: string, onAir: OnAir | null): PlayerWords {
+export function playerWords(listening: Listening, stationName: string, current: OnAirNow | null): PlayerWords {
   if (listening.stage === "idle") {
     return {
       title: "Listen live",
@@ -94,7 +94,6 @@ export function playerWords(listening: Listening, stationName: string, onAir: On
   }
   if (listening.stage === "playing") {
     const fromBox = listening.source.kind === "box";
-    const current = onAir?.current ?? null;
     const title = current === null ? "Live" : titleWords(current);
     const about = current === null ? null : (artistWords(current.artists) ?? kindWords(current));
     return {
@@ -130,27 +129,59 @@ export const FEED = {
   quietAsks: 10,
   /** Seconds of sound kept behind what plays; the rest is given back. */
   keepSeconds: 30,
+  /** Seconds of sound the player keeps in hand ahead of what it plays: enough for an ask that comes late. */
+  leadSeconds: 1.5,
+  /** Seconds more than that before it plays a little faster to catch up. */
+  catchUpAfterSeconds: 1,
+  /** How much faster it then plays: not to be heard, a second gained in twenty. */
+  catchUpRate: 1.05,
   /** Seconds the sound may lag behind what came before the player jumps ahead to it. */
-  behindMostSeconds: 6,
+  behindMostSeconds: 4,
+  /** A moment told for the sound this much later than the one held: the sound jumped, not the line. */
+  heardJumpMs: 1_500,
+  /** How far a later moment moves the one held: a slow answer is not a late sound. */
+  heardDrift: 0.1,
 } as const;
 
-/** What the player does with the sound it holds: give some back, jump ahead, both or neither. */
+/**
+ * Which moment the player's time 0 stands for, from one answer of the box's sound: `playedAt`
+ * is when a place of what was handed over played, `atSeconds` where that place lies on the
+ * player's time. The box's own word (`said`: when the start played, by its clock) is taken as
+ * it is. Without it, the end of the sound played about when it came in: one that came in
+ * quickly tells the truth best (a slow line only makes the moment later), so an earlier moment
+ * is taken at once and a later one moves the held one only a little, unless it is so much later
+ * that the sound itself jumped ahead.
+ */
+export function heardOffset(held: number | null, playedAt: number, atSeconds: number, said: boolean): number {
+  const told = playedAt - atSeconds * 1000;
+  if (said || held === null || told < held || told - held > FEED.heardJumpMs) return told;
+  return held + (told - held) * FEED.heardDrift;
+}
+
+/** What the player does with the sound it holds: give some back, jump ahead, speed, or nothing. */
 export interface FeedMoves {
   /** Remove what lies before this second; null to keep it all. */
   removeUntil: number | null;
   /** Play from this second; null to play on. */
   jumpTo: number | null;
+  /** How fast to play: 1, or a little faster while it catches up. */
+  rate: number;
 }
 
 /**
- * Where the sound it holds runs from `start` to `end` seconds and it plays at `at`: what lies
- * further back than `FEED.keepSeconds` is given back, and a player that fell more than
- * `FEED.behindMostSeconds` behind (a tab that slept, a slow line) jumps to a second before the
- * newest, so that what is heard stays live.
+ * Where the sound it holds runs from `start` to `end` seconds, it plays at `at` and at `rate`:
+ * what lies further back than `FEED.keepSeconds` is given back. A player that holds more than
+ * it needs ahead plays a little faster until it holds `FEED.leadSeconds` again, so that what is
+ * heard stays as near live as the asks allow; one that fell more than `FEED.behindMostSeconds`
+ * behind (a tab that slept, a slow line) jumps there at once.
  */
-export function feedMoves(at: number, start: number, end: number): FeedMoves {
-  const jumpTo = end - at > FEED.behindMostSeconds ? Math.max(start, end - 1) : null;
+export function feedMoves(at: number, start: number, end: number, rate: number): FeedMoves {
+  const ahead = end - at;
+  const jumpTo = ahead > FEED.behindMostSeconds ? Math.max(start, end - FEED.leadSeconds) : null;
   const playsAt = jumpTo ?? at;
   const removeUntil = playsAt - start > FEED.keepSeconds ? playsAt - FEED.keepSeconds : null;
-  return { removeUntil, jumpTo };
+  let next = rate;
+  if (jumpTo !== null || ahead <= FEED.leadSeconds) next = 1;
+  else if (ahead > FEED.leadSeconds + FEED.catchUpAfterSeconds) next = FEED.catchUpRate;
+  return { removeUntil, jumpTo, rate: next };
 }

@@ -2726,6 +2726,9 @@ test("live: the mini player plays what the box on air plays, keeps playing from 
   await expect(heading(page, "On air")).toBeVisible();
   await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
   await expect.poll(() => heardFor(page)).toBeGreaterThan(before + 0.3);
+  // The screen follows what is heard, which the box played a moment ago, and says so.
+  await expect(playing(page)).toContainText(/As you hear it, [1-4] s behind/);
+  await expect(playing(page).getByRole("heading", { name: "Harbour Wall" })).toBeVisible();
 
   // On a phone the player is folded with the menu, but not while it plays: it can be stopped.
   await page.setViewportSize({ width: 390, height: 844 });

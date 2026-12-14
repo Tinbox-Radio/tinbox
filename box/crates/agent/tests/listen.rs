@@ -285,10 +285,10 @@ fn live_sound_prints_what_the_sink_plays_as_mp3_as_listen_one_records_it() {
     fs::write(one.scratch.join("run/word"), format!("{WORD}\n")).unwrap();
     one.ask(&get(&format!("/{WORD}.mp3")));
     assert_eq!(recorded, one.note("pw-cat.words").unwrap());
-    assert_eq!(
-        machine.note("lame.words").unwrap(),
-        one.note("lame.words").unwrap()
-    );
+    let lame = machine.note("lame.words").unwrap();
+    assert_eq!(lame, one.note("lame.words").unwrap());
+    // Each frame as it is made: the agent stamps the sound when it comes.
+    assert!(lame.lines().any(|line| line == "--flush"), "{lame}");
 }
 
 #[test]

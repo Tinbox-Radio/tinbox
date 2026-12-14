@@ -1187,8 +1187,8 @@ function framesOf(file: Uint8Array): Uint8Array {
 
 /**
  * The box sends what it plays while somebody listens, as the agent does (`live.rs`): it asks
- * every tenth of a second and sends a tone over and over, a tenth of a second a part, until the
- * cloud says nobody listens any more. Signs in again when its token ends (the clock moves in
+ * every tenth of a second and sends a tone over and over, a tenth of a second a part, each with
+ * when it played by the box's clock, until the cloud says nobody listens any more. Signs in again when its token ends (the clock moves in
  * later tests). Gives back what stops it.
  */
 export async function boxGoesLive(app: TestApp, scene: Scene, mp3: Uint8Array): Promise<() => void> {
@@ -1197,6 +1197,9 @@ export async function boxGoesLive(app: TestApp, scene: Scene, mp3: Uint8Array): 
   let sending = false;
   let at = 0;
   let busy = false;
+  // The box's clock: the API's, as chrony keeps a real one, going on as the sound plays.
+  const began = Date.now();
+  const boxNow = (): string => new Date(app.now().getTime() + (Date.now() - began)).toISOString();
   const part = (): Uint8Array<ArrayBuffer> => {
     const out = new Uint8Array(new ArrayBuffer(LIVE_PART_BYTES));
     for (let index = 0; index < out.length; index += 1) {
@@ -1209,7 +1212,12 @@ export async function boxGoesLive(app: TestApp, scene: Scene, mp3: Uint8Array): 
     const reply = sending
       ? await app.app.request("/box/v1/live", {
           method: "POST",
-          headers: { authorization: `Bearer ${token}`, "content-type": "audio/mpeg" },
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "audio/mpeg",
+            // When the part's sound played (the contract's LIVE_PLAYED_AT_HEADER): sent as it plays, so a tenth ago.
+            "x-tinbox-played-at": new Date(Date.parse(boxNow()) - LIVE_EVERY_MS).toISOString(),
+          },
           body: part(),
         })
       : await app.box("GET", "/live", { token });

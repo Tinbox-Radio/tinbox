@@ -1,6 +1,7 @@
 import {
   ChallengeRequest,
   EnrolRequest,
+  LIVE_PLAYED_AT_HEADER,
   OutboxBatch,
   TokenRequest,
   type Challenge,
@@ -16,12 +17,16 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { SYSTEMS } from "@tinbox/media";
+import { z } from "zod";
 import { isPublicKey } from "../box-auth.ts";
 import type { AppDeps } from "../deps.ts";
 import { invalid, jsonBody, notFound, refused, unauthenticated } from "../http.ts";
 import { boxOfToken, enrolBox, fileOf, manifestOf, signInBox, takeOutbox, type BoxCaller } from "../services/boxes.ts";
 import { LIVE, liveAsked, takeLivePart } from "../services/live.ts";
 import { storedDay } from "../services/playout.ts";
+
+/** When a part of the live sound played, as the box says it (`LIVE_PLAYED_AT_HEADER`); older boxes do not. */
+const PlayedAt = z.iso.datetime({ offset: true }).optional();
 import { isSystemFile, newestRelease } from "../services/systems.ts";
 
 interface BoxEnv {
@@ -191,7 +196,11 @@ export const boxRoutes = (deps: AppDeps) => {
         }
         const sound = new Uint8Array(await c.req.arrayBuffer());
         if (sound.byteLength === 0) throw refused("empty", "A part of the live sound holds sound.");
-        const send = await takeLivePart(deps.db, c.get("box"), sound, deps.now());
+        const said = c.req.header(LIVE_PLAYED_AT_HEADER);
+        const played = PlayedAt.safeParse(said);
+        if (!played.success) throw refused("played_at", "When a part played is said as an RFC 3339 time.");
+        const playedAt = played.data === undefined ? null : new Date(played.data);
+        const send = await takeLivePart(deps.db, c.get("box"), sound, playedAt, deps.now());
         return c.json({ send } satisfies LiveAsk);
       })
   );
