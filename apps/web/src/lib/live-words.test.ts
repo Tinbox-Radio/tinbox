@@ -3,6 +3,7 @@ import type { OnAirNow } from "../api/on-air.ts";
 import type { Stream } from "../api/system.ts";
 import {
   FEED,
+  askAnswer,
   feedMoves,
   heardOffset,
   playerWords,
@@ -200,5 +201,18 @@ describe("which moment the player plays", () => {
   test("a sound that jumped ahead is taken as it is", () => {
     const held = AT - 3000;
     expect(heardOffset(held, AT + 30_000, 4, false)).toBe(AT + 26_000);
+  });
+});
+
+describe("askAnswer", () => {
+  test("sound, or none yet", () => {
+    expect(askAnswer(200)).toBe("sound");
+    expect(askAnswer(204)).toBe("sound");
+  });
+  test("no answer in time, or a cloud in trouble for a moment, is ridden out", () => {
+    for (const status of [null, 408, 429, 500, 502, 503, 504]) expect(askAnswer(status)).toBe("missed");
+  });
+  test("a refusal ends the feed", () => {
+    for (const status of [400, 401, 403, 404]) expect(askAnswer(status)).toBe("refused");
   });
 });

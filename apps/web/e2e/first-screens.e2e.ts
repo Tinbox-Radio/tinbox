@@ -2741,8 +2741,23 @@ test("live: the mini player plays what the box on air plays, keeps playing from 
   await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
   await expect.poll(() => heardFor(page)).toBeGreaterThan(before + 0.3);
   // The screen follows what is heard, which the box played a moment ago, and says so.
-  await expect(playing(page)).toContainText(/As you hear it, [1-4] s behind/);
+  await expect(playing(page)).toContainText(/As you hear it, [1-6] s behind/);
   await expect(playing(page).getByRole("heading", { name: "Harbour Wall" })).toBeVisible();
+
+  // The line hiccups: two asks get no answer and the cloud fails a third. What is in hand plays
+  // on, and the sound goes on from where it was: it does not stop or start again.
+  let hiccups = 0;
+  await page.route("**/live/parts**", async (route) => {
+    hiccups += 1;
+    if (hiccups <= 2) await route.abort("connectionreset");
+    else if (hiccups === 3) await route.fulfill({ status: 503 });
+    else await route.continue();
+  });
+  const beforeHiccups = await heardFor(page);
+  await expect.poll(() => hiccups).toBeGreaterThan(4);
+  await page.unroute("**/live/parts**");
+  await expect.poll(() => heardFor(page)).toBeGreaterThan(beforeHiccups + 3);
+  await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
 
   // On a phone the player is folded with the menu, but not while it plays: it can be stopped.
   await page.setViewportSize({ width: 390, height: 844 });

@@ -139,19 +139,36 @@ export const FEED = {
   quietAsks: 10,
   /** Seconds of sound kept behind what plays; the rest is given back. */
   keepSeconds: 30,
-  /** Seconds of sound the player keeps in hand ahead of what it plays: enough for an ask that comes late. */
-  leadSeconds: 1.5,
+  /**
+   * Seconds of sound the player keeps in hand ahead of what it plays: enough for a part that
+   * comes late. A part waits up to half a second at the box, its way to the cloud, up to an ask
+   * (`askEveryMs`) and its way here: with less in hand the sound stops now and then.
+   */
+  leadSeconds: 3,
   /** Seconds more than that before it plays a little faster to catch up. */
-  catchUpAfterSeconds: 1,
+  catchUpAfterSeconds: 1.5,
   /** How much faster it then plays: not to be heard, a second gained in twenty. */
   catchUpRate: 1.05,
   /** Seconds the sound may lag behind what came before the player jumps ahead to it. */
-  behindMostSeconds: 4,
+  behindMostSeconds: 7,
+  /** An ask not answered in this time is given up and counts as an ask without a part. */
+  askMostMs: 4_000,
   /** A moment told for the sound this much later than the one held: the sound jumped, not the line. */
   heardJumpMs: 1_500,
   /** How far a later moment moves the one held: a slow answer is not a late sound. */
   heardDrift: 0.1,
 } as const;
+
+/**
+ * What an answer to an ask for parts means (`status` null: no answer came, or not in time):
+ * sound (or none yet); a miss, which the feed rides out like an ask without a part, as the line
+ * or the cloud may be back at the next ask; or a refusal, which ends the feed.
+ */
+export function askAnswer(status: number | null): "sound" | "missed" | "refused" {
+  if (status === 200 || status === 204) return "sound";
+  if (status === null || status === 408 || status === 429 || status >= 500) return "missed";
+  return "refused";
+}
 
 /**
  * Which moment the player's time 0 stands for, from one answer of the box's sound: `playedAt`
