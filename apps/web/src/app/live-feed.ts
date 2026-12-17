@@ -1,4 +1,4 @@
-import { FEED, feedMoves, heardOffset } from "../lib/live-words.ts";
+import { askAnswer, FEED, feedMoves, heardOffset } from "../lib/live-words.ts";
 
 declare global {
   /** Safari on an iPhone has this in place of `MediaSource` (iOS 17.1 on). */
@@ -36,7 +36,8 @@ export interface Fed {
 
 /**
  * Feeds the box's sound to `element`: asks for the parts that came since the last ask every
- * `FEED.askEveryMs`, each a short request, and hands them to the element through the browser's
+ * `FEED.askEveryMs`, each a short request given up after `FEED.askMostMs` (an ask that fails
+ * or is given up counts as one without a part, so one bad moment of the line stops nothing), and hands them to the element through the browser's
  * `MediaSource`. Keeps what plays live (`feedMoves`), and from each answer's `x-live-at` which
  * moment it plays (`heardOffset`): the box says when the start of each answer played
  * (`x-live-from`); an older box's sound is taken to have played as it came in (`x-live-at`). Once stopped nothing of it runs any more. Call `play()` on
@@ -92,15 +93,38 @@ export function feedLive({ element, addressAfter, onTrouble }: Feed): Fed {
     let after: string | null = null;
     let came = false;
     let quiet = 0;
+    /** One ask, given up after `FEED.askMostMs`: its answer, or null when none came in time. */
+    const ask = async (): Promise<{ reply: Response; sound: Uint8Array<ArrayBuffer> } | null> => {
+      const one = new AbortController();
+      const giveUp = setTimeout(() => one.abort(), FEED.askMostMs);
+      const stopping = () => one.abort();
+      asking.signal.addEventListener("abort", stopping, { once: true });
+      try {
+        const reply = await fetch(addressAfter(after), { signal: one.signal, cache: "no-store" });
+        const sound = new Uint8Array(await reply.arrayBuffer());
+        return { reply, sound };
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(giveUp);
+        asking.signal.removeEventListener("abort", stopping);
+      }
+    };
     const once = async (): Promise<void> => {
-      const reply = await fetch(addressAfter(after), { signal: asking.signal, cache: "no-store" });
-      if (reply.status !== 200 && reply.status !== 204) throw new Error(`the box's sound answered ${reply.status}`);
+      const answer = await ask();
+      if (stopped) return;
+      const meant = askAnswer(answer?.reply.status ?? null);
+      if (meant === "refused") throw new Error(`the box's sound answered ${answer?.reply.status ?? "nothing"}`);
+      if (answer === null || meant === "missed") {
+        // A line that hiccups, or a cloud slow for a moment: what is in hand plays on.
+        quiet += 1;
+        return;
+      }
+      const { reply, sound } = answer;
       const last = reply.headers.get("x-live-last") ?? "";
       if (last !== "") after = last;
       const playedFrom = Date.parse(reply.headers.get("x-live-from") ?? "");
       const playedUntil = Date.parse(reply.headers.get("x-live-at") ?? "");
-      const sound = new Uint8Array(await reply.arrayBuffer());
-      if (stopped) return;
       if (sound.length === 0) {
         quiet += 1;
         return;
