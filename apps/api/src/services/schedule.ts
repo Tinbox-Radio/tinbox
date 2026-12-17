@@ -196,6 +196,12 @@ export interface GenerateOptions {
   /** Also hours that have a schedule already and have not started; their locked entries stay. */
   replace: boolean;
   allowMissingAudio: boolean;
+  /**
+   * For the standing job that keeps a station scheduled ahead: an hour its week gives no clock
+   * is left without a schedule, so that it is generated once a clock is planned for it, and a
+   * stored hour that has no clock and has not started is generated once its week gives it one.
+   */
+  waitForClock?: boolean;
 }
 
 export interface GenerateResult {
@@ -774,25 +780,31 @@ export async function generateSchedule(
   await lockSchedule(tx, station.id);
   const targets = hoursOf(station, options.from, options.days);
   const existing = await existingHours(tx, orgId, station.id, targets);
-  const todo: Target[] = [];
+  const waitForClock = options.waitForClock ?? false;
+  let todo: Target[] = [];
   for (const target of targets) {
     const row = existing.get(target.hour.startsAt) ?? null;
     const started = target.hour.startsAt <= now.getTime();
     // An hour on air without a schedule gets one, so a new station can start at once; an hour
     // that is over gets none, because nothing of it would ever play.
-    if (row ? !options.replace || started : target.hour.startsAt + HOUR_MS <= now.getTime()) continue;
-    todo.push({ ...target, existing: row });
+    const wanted = row
+      ? !started && (options.replace || (waitForClock && row.clockId === null))
+      : target.hour.startsAt + HOUR_MS > now.getTime();
+    if (wanted) todo.push({ ...target, existing: row });
   }
+  // Only what is to be done is looked at further: a station that is scheduled ahead costs a
+  // lock and one query.
+  const programme = todo.length > 0 ? await loadProgramme(tx, orgId, station.id) : null;
+  if (programme && waitForClock) todo = todo.filter((target) => clockFor(programme, target.hour) !== null);
   const result: GenerateResult = {
     generated: todo.length,
     kept: targets.length - todo.length,
     entries: 0,
     hoursWithWarnings: 0,
   };
-  if (todo.length === 0) return result;
+  if (!programme || todo.length === 0) return result;
 
   const library = await loadLibrary(tx, orgId, options.allowMissingAudio);
-  const programme = await loadProgramme(tx, orgId, station.id);
   // The ads come first: a break is as long as its spots, and the music fills what is left.
   const fresh = new Set(todo.map((target) => target.hour.startsAt));
   const ads = await planAds(tx, orgId, station, options, now, { programme: () => Promise.resolve(programme), fresh });

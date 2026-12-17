@@ -63,7 +63,8 @@ Dockerfile        The cloud's one image: the API with the web app, the loops, a 
 | A stick for a real box        | On GitHub: Actions, "Box stick", Run workflow (made of `main`, tried first, kept a few days)                 |
 | Watch stations, raise alerts  | `bun run --filter @tinbox/api watch` (needs `DATABASE_URL` and `PUBLIC_URL`)                                 |
 | Listen to public streams      | `bun run --filter @tinbox/worker streams` (needs `DATABASE_URL` and the analyser)                            |
-| All four loops as one         | `bun apps/worker/scripts/loops.ts` (the watch, the feeds, the streams, the analyses; what a deployment runs) |
+| Keep stations scheduled ahead | `bun run --filter @tinbox/api schedule-ahead` (needs `DATABASE_URL`; the hour on air till 7 days past today) |
+| All five loops as one         | `bun apps/worker/scripts/loops.ts` (the watch, schedule, feeds, streams, analyses: what a deployment runs)   |
 | What a release does to the db | `DATABASE_OWNER_URL=... DATABASE_URL=... bun packages/db/scripts/release.ts`                                 |
 | The cloud's image             | `docker build -t tinbox .`, then `scripts/try-image.sh tinbox` (needs `bun run db:up`)                       |
 | The cloud environment's tests | `bun test infra` (the bootstrap against a stand-in for gcloud, every workflow's rules)                       |
