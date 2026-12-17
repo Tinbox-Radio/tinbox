@@ -1,6 +1,7 @@
 /**
  * Everything that is not a request, in one container: the watch that raises alerts
- * (apps/api/scripts/watch.ts), the reader of the feeds' sources (check-feeds.ts), the
+ * (apps/api/scripts/watch.ts), what keeps every station scheduled a week ahead
+ * (apps/api/scripts/schedule-ahead.ts), the reader of the feeds' sources (check-feeds.ts), the
  * listener to the public streams (check-streams.ts) and what measures files again that an
  * older analyser measured (analyse-again.ts). Each stays a program of its own; this one
  * starts them, and when it is told to stop (SIGTERM or Ctrl-C) or one of them ends, stops them
@@ -23,6 +24,7 @@ const repository = join(import.meta.dir, "..", "..", "..");
 const script = (...path: string[]): string[] => [process.execPath, join(repository, ...path)];
 const programs: Program[] = [
   { name: "watch", command: script("apps", "api", "scripts", "watch.ts") },
+  { name: "schedule", command: script("apps", "api", "scripts", "schedule-ahead.ts") },
   { name: "feeds", command: script("apps", "worker", "scripts", "check-feeds.ts") },
   { name: "streams", command: script("apps", "worker", "scripts", "check-streams.ts") },
   { name: "analyses", command: script("apps", "worker", "scripts", "analyse-again.ts") },

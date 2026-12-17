@@ -1240,6 +1240,18 @@
   `--feeds` says (kept per station in `station_watch`). The watch does not listen to streams
   itself: it reads what the worker's stream loop wrote. It lives here and not in the worker because it needs the API's services.
   The timer and the signal listener of a rest belong to `restFor`, which takes both away.
+- Keeping every station scheduled ahead (`src/schedule-ahead.ts`, run by
+  `scripts/schedule-ahead.ts` next to the API, a round a minute): `scheduleAheadOnce` asks
+  `generateSchedule` of every station that is not archived for its today and the `AHEAD_DAYS`
+  (7) days after it, with `replace: false`, so only what is missing is made: the hour on air
+  when it has no schedule, and every hour to come that has none. What a person planned or
+  changed stays, an hour that started is never touched, and the station's advisory lock lets
+  several run side by side. With `waitForClock` an hour the week gives no clock is left
+  without a schedule (a station without a week gets nothing), and a stored hour without a
+  clock that has not started is generated once the week gives it one. A round that made
+  hours writes `schedule.generate` to the trail as a job (`actor` system, `schedule-ahead`).
+  A station whose round breaks is reported by id and the others go on. A station that is
+  scheduled ahead costs a lock and one query a round.
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.
@@ -1297,8 +1309,9 @@
   the loops' one gigabyte. Every round logs how many files are left
   (`analyses: 10 measured again, 0 failed, 18230 left, more to come`).
 - `scripts/loops.ts` is what a deployment runs beside the API: the watch
-  (`apps/api/scripts/watch.ts`), the feed reader, the stream listener and the analyses again
-  as four programs in one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,
+  (`apps/api/scripts/watch.ts`), what keeps the stations scheduled ahead
+  (`apps/api/scripts/schedule-ahead.ts`), the feed reader, the stream listener and the
+  analyses again as five programs in one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,
   gives them eight seconds and ends what is left; when one ends by itself, however it ends,
   it stops the others and ends with an error, so that whatever runs the container starts all
   of it again and never a set with one loop missing.

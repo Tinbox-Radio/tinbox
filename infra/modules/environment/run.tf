@@ -131,8 +131,8 @@ resource "google_cloud_run_v2_service" "app" {
   ]
 }
 
-# The loops (apps/worker/scripts/loops.ts): the watch that raises alerts, the reading of feed
-# sources, the listening to public streams. One instance around the clock, or none.
+# The loops (apps/worker/scripts/loops.ts): the watch that raises alerts, keeping every station
+# scheduled a week ahead, the reading of feed sources, the listening to public streams. One instance around the clock, or none.
 resource "google_cloud_run_v2_worker_pool" "loops" {
   project             = var.project_id
   name                = "${var.name}-loops"
