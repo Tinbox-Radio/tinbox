@@ -26,6 +26,8 @@ import { playoutRoutes } from "./routes/playout.ts";
 import { programmingRoutes } from "./routes/programming.ts";
 import { scheduleRoutes } from "./routes/schedule.ts";
 import { stationAdsRoutes } from "./routes/station-ads.ts";
+import { langOf } from "./language.ts";
+import { inDutch, saidInDutch } from "./messages-nl.ts";
 
 /**
  * What a browser may load and do on a page of Tinbox: only what comes from Tinbox's own
@@ -102,15 +104,27 @@ export function createApp(deps: AppDeps) {
   // of its files, or its page for an address that is a screen (the app's router reads it).
   app.notFound(async (c) => {
     const page = deps.pages === undefined ? null : await deps.pages(c.req.raw);
-    return page ?? c.json({ error: { code: "not_found", message: "Not found." } } satisfies ErrorBody, 404);
+    const message = langOf(c.req.header("accept-language")) === "nl" ? inDutch("Not found.") : "Not found.";
+    return page ?? c.json({ error: { code: "not_found", message } } satisfies ErrorBody, 404);
   });
 
-  app.onError((error, c) => {
-    if (error instanceof HTTPException) return error.getResponse();
+  app.onError(async (error, c) => {
+    if (error instanceof HTTPException) {
+      const answer = error.getResponse();
+      return langOf(c.req.header("accept-language")) === "nl" ? await saidInDutch(answer) : answer;
+    }
     // Never the error's own text: a failed query's message lists its parameters.
     deps.onError(error);
     return c.json(
-      { error: { code: "internal", message: "Something went wrong on our side." } } satisfies ErrorBody,
+      {
+        error: {
+          code: "internal",
+          message:
+            langOf(c.req.header("accept-language")) === "nl"
+              ? inDutch("Something went wrong on our side.")
+              : "Something went wrong on our side.",
+        },
+      } satisfies ErrorBody,
       500,
     );
   });

@@ -127,6 +127,19 @@ describe("invitations", () => {
     expect((await api.call("GET", `/api/invitations/${second}`)).status).toBe(200);
   });
 
+  test("the invitation is in the language of who invites, and its link works the same", async () => {
+    const invited = await api.call("POST", `/api/orgs/${org.orgId}/invitations`, {
+      cookie: org.owner.cookie,
+      body: { email: "wout@example.test", role: "member", stationRoles: [{ stationId, role: "viewer" }] },
+      headers: { "accept-language": "nl-BE, nl;q=0.9, en;q=0.5" },
+    });
+    expect(invited.status).toBe(201);
+    const mail = api.mails.findLast((sent) => sent.to === "wout@example.test");
+    expect(mail?.subject).toStartWith("Je bent uitgenodigd voor ");
+    const link = await api.call("GET", `/api/invitations/${api.invitationToken("wout@example.test")}`);
+    expect(link.status).toBe(200);
+  });
+
   test("a revoked invitation stops working and leaves the list", async () => {
     const created = await invite("fay@example.test");
     const { id } = z.object({ id: z.string() }).parse(created.body);

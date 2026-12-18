@@ -45,6 +45,22 @@ describe("api", () => {
     expect(res.status).toBe(400);
   });
 
+  test("a refusal is in Dutch for who asks for Dutch, in English otherwise", async () => {
+    const asked = (language: string) =>
+      api.app.request("/api/me/language", {
+        method: "PUT",
+        headers: { "accept-language": language, "content-type": "application/json" },
+        body: "{}",
+      });
+    const dutch = await asked("nl-BE, nl;q=0.9, en;q=0.5");
+    expect(dutch.status).toBe(401);
+    expect(await dutch.json()).toEqual({ error: { code: "unauthenticated", message: "Meld je eerst aan." } });
+    const english = await asked("fr, en;q=0.8");
+    expect(await english.json()).toEqual({ error: { code: "unauthenticated", message: "Sign in first." } });
+    const unknown = await api.app.request("/api/nope", { headers: { "accept-language": "nl" } });
+    expect(await unknown.json()).toEqual({ error: { code: "not_found", message: "Niet gevonden." } });
+  });
+
   test("replies carry the standard security headers", async () => {
     const res = await api.app.request("/health");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");

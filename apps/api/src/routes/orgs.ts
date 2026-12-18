@@ -1,3 +1,4 @@
+import { langOf } from "../language.ts";
 import { isForeignKeyViolation, isUniqueViolation, newId, type Tx } from "@tinbox/db";
 import { authUser, invitation, member, org, station, stationRole } from "@tinbox/db/schema";
 import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
@@ -307,6 +308,7 @@ export const orgRoutes = (deps: AppDeps) =>
         orgName: created.orgName,
         token: created.token,
         publicUrl: deps.publicUrl,
+        lang: langOf(c.req.header("accept-language")),
       });
       return c.json({ id: created.id, email: body.email, expiresAt: created.expiresAt }, 201);
     })

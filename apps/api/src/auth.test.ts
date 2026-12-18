@@ -107,6 +107,17 @@ describe("sign-in", () => {
     expect((await api.call("GET", "/api/me", { cookie: before.cookie ?? undefined })).status).toBe(401);
   });
 
+  test("the reset mail is in the language of the page it was asked from", async () => {
+    const asked = await api.call("POST", "/api/auth/request-password-reset", {
+      body: { email: owner.email, redirectTo: "/reset" },
+      headers: { "accept-language": "nl-BE, nl;q=0.9, en;q=0.5" },
+    });
+    expect(asked.status).toBe(200);
+    const mail = api.mails.at(-1);
+    expect(mail?.subject).toBe("Kies een nieuw wachtwoord voor Tinbox");
+    expect(mail?.text).toContain("Hij werkt een uur lang.");
+  });
+
   test("asking to reset an unknown address looks the same and sends nothing", async () => {
     const count = api.mails.length;
     const asked = await api.call("POST", "/api/auth/request-password-reset", {

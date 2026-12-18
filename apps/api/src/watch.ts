@@ -142,11 +142,12 @@ async function loadNotice(tx: Tx, orgId: string, noticeId: string) {
   if (!row) return null;
   // Only someone who is still a member is written to.
   const [person] = await tx
-    .select({ email: authUser.email })
+    .select({ email: authUser.email, language: authUser.language })
     .from(member)
     .innerJoin(authUser, eq(authUser.id, member.userId))
     .where(and(eq(member.orgId, orgId), eq(member.userId, row.userId)));
-  return { ...row, email: person?.email ?? null };
+  // A notice is in the language its person reads Tinbox in.
+  return { ...row, email: person?.email ?? null, lang: person?.language === "nl" ? ("nl" as const) : ("en" as const) };
 }
 
 /**
@@ -199,6 +200,7 @@ export async function sendDueNotices(deps: WatchDeps, options: { limit?: number 
         station: { name: notice.stationName, timeZone: notice.timeZone },
         at: notice.at.getTime(),
         link: deps.publicUrl,
+        lang: notice.lang,
       });
       await deps.mailer.send({ to: notice.email, subject: words.subject, text: words.text });
       await mark(orgId, id, "sent");

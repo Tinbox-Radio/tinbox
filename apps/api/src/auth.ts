@@ -1,3 +1,4 @@
+import { langOf } from "./language.ts";
 import { newId, type Db, type IdKind } from "@tinbox/db";
 import { authAccount, authSession, authUser, authVerification } from "@tinbox/db/schema";
 import { betterAuth } from "better-auth";
@@ -59,12 +60,23 @@ export function createAuth(options: AuthOptions) {
       enabled: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url }) => {
-        await options.mailer.send({
-          to: user.email,
-          subject: "Reset your Tinbox password",
-          text: `Open this link to choose a new password. It works for one hour.\n\n${url}\n\nIf you did not ask for this, ignore this mail.`,
-        });
+      // In the language of the page it was asked from, which is the person's own when they
+      // chose one there (the web app sends it with every call).
+      sendResetPassword: async ({ user, url }, request) => {
+        const dutch = langOf(request?.headers.get("accept-language")) === "nl";
+        await options.mailer.send(
+          dutch
+            ? {
+                to: user.email,
+                subject: "Kies een nieuw wachtwoord voor Tinbox",
+                text: `Open deze link om een nieuw wachtwoord te kiezen. Hij werkt een uur lang.\n\n${url}\n\nVroeg je hier niet om, dan mag je deze mail negeren.`,
+              }
+            : {
+                to: user.email,
+                subject: "Reset your Tinbox password",
+                text: `Open this link to choose a new password. It works for one hour.\n\n${url}\n\nIf you did not ask for this, ignore this mail.`,
+              },
+        );
       },
     },
     hooks: {
