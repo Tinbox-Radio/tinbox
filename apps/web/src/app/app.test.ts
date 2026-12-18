@@ -142,7 +142,7 @@ describe("a session that ends while a screen is open", () => {
 
 /** The screens offered to who holds these permissions, by their words in the sidebar. */
 const labelsFor = (permissions: string[]): string[] =>
-  pagesFor(permissions).flatMap((entry) => entry.pages.map((page) => page.label));
+  pagesFor(permissions).flatMap((entry) => entry.pages.map((page) => page.label.en));
 
 describe("the screens of a station", () => {
   test("a station opens at what it plays, a screen that is offered to everyone who sees the station", () => {
@@ -153,8 +153,8 @@ describe("the screens of a station", () => {
 
   test("only groups with a screen in them are shown, in the sidebar's order", () => {
     const groups = pagesFor([]);
-    expect(groups.map((entry) => entry.group)).toEqual(["Live", "Programming", "Commercial", "System"]);
-    expect(groups.flatMap((entry) => entry.pages.map((page) => page.label))).toEqual([
+    expect(groups.map((entry) => entry.group)).toEqual(["live", "programming", "commercial", "system"]);
+    expect(groups.flatMap((entry) => entry.pages.map((page) => page.label.en))).toEqual([
       "On air",
       "Schedule",
       "Log",

@@ -4,13 +4,22 @@
  */
 
 import type { IconName } from "@tinbox/ui";
+import type { Said } from "../lib/language.ts";
 
-export const PAGE_GROUPS = ["Live", "Programming", "Commercial", "System"] as const;
+export const PAGE_GROUPS = ["live", "programming", "commercial", "system"] as const;
 export type PageGroup = (typeof PAGE_GROUPS)[number];
+
+/** Each group's word over its screens in the sidebar. */
+export const GROUP_WORDS: Readonly<Record<PageGroup, Said>> = {
+  live: { en: "Live", nl: "Live" },
+  programming: { en: "Programming", nl: "Programmatie" },
+  commercial: { en: "Ads and news", nl: "Reclame en nieuws" },
+  system: { en: "System", nl: "Systeem" },
+};
 
 export interface StationPage {
   id: string;
-  label: string;
+  label: Said;
   group: PageGroup;
   /** The drawing before the label in the sidebar. */
   icon: IconName;
@@ -35,20 +44,68 @@ export interface StationPage {
 }
 
 export const STATION_PAGES: readonly StationPage[] = [
-  { id: "on-air", label: "On air", group: "Live", icon: "onAir", to: "/o/$org/s/$station/on-air" },
-  { id: "schedule", label: "Schedule", group: "Live", icon: "schedule", to: "/o/$org/s/$station/schedule" },
-  { id: "log", label: "Log", group: "Live", icon: "log", to: "/o/$org/s/$station/log" },
-  { id: "clocks", label: "Clocks", group: "Programming", icon: "clock", to: "/o/$org/s/$station/clocks" },
-  { id: "library", label: "Library", group: "Programming", icon: "library", to: "/o/$org/s/$station/library" },
-  { id: "rules", label: "Rules", group: "Programming", icon: "rules", to: "/o/$org/s/$station/rules" },
-  { id: "ads", label: "Ads", group: "Commercial", icon: "ads", to: "/o/$org/s/$station/ads" },
-  { id: "bulletins", label: "Bulletins", group: "Commercial", icon: "bulletins", to: "/o/$org/s/$station/bulletins" },
-  { id: "alerts", label: "Alerts", group: "System", icon: "alerts", to: "/o/$org/s/$station/alerts" },
-  { id: "devices", label: "Devices", group: "System", icon: "devices", to: "/o/$org/s/$station/devices" },
+  {
+    id: "on-air",
+    label: { en: "On air", nl: "Op antenne" },
+    group: "live",
+    icon: "onAir",
+    to: "/o/$org/s/$station/on-air",
+  },
+  {
+    id: "schedule",
+    label: { en: "Schedule", nl: "Planning" },
+    group: "live",
+    icon: "schedule",
+    to: "/o/$org/s/$station/schedule",
+  },
+  { id: "log", label: { en: "Log", nl: "Logboek" }, group: "live", icon: "log", to: "/o/$org/s/$station/log" },
+  {
+    id: "clocks",
+    label: { en: "Clocks", nl: "Klokken" },
+    group: "programming",
+    icon: "clock",
+    to: "/o/$org/s/$station/clocks",
+  },
+  {
+    id: "library",
+    label: { en: "Library", nl: "Bibliotheek" },
+    group: "programming",
+    icon: "library",
+    to: "/o/$org/s/$station/library",
+  },
+  {
+    id: "rules",
+    label: { en: "Rules", nl: "Regels" },
+    group: "programming",
+    icon: "rules",
+    to: "/o/$org/s/$station/rules",
+  },
+  { id: "ads", label: { en: "Ads", nl: "Reclame" }, group: "commercial", icon: "ads", to: "/o/$org/s/$station/ads" },
+  {
+    id: "bulletins",
+    label: { en: "Bulletins", nl: "Bulletins" },
+    group: "commercial",
+    icon: "bulletins",
+    to: "/o/$org/s/$station/bulletins",
+  },
+  {
+    id: "alerts",
+    label: { en: "Alerts", nl: "Meldingen" },
+    group: "system",
+    icon: "alerts",
+    to: "/o/$org/s/$station/alerts",
+  },
+  {
+    id: "devices",
+    label: { en: "Devices", nl: "Toestellen" },
+    group: "system",
+    icon: "devices",
+    to: "/o/$org/s/$station/devices",
+  },
   {
     id: "settings",
-    label: "Settings",
-    group: "System",
+    label: { en: "Settings", nl: "Instellingen" },
+    group: "system",
     icon: "settings",
     to: "/o/$org/s/$station/settings",
     needs: ["boxes.manage", "monitoring.manage", "audit.view"],

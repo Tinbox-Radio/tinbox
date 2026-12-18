@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LANGUAGES, type Lang } from "../lib/language.ts";
 import { Anything, type Api, type CallOptions } from "./client.ts";
 
 /** The shortest password the API takes (its `MIN_PASSWORD_LENGTH`; `session.test.ts` holds the two together). */
@@ -7,6 +8,8 @@ export const PASSWORD_MAX = 128;
 
 export const Me = z.object({
   user: z.object({ id: z.string(), email: z.string(), name: z.string() }),
+  /** The language the person chose; null until they choose one. */
+  language: z.enum(LANGUAGES).nullable(),
   /** The organisations the caller is a member of, by name. */
   orgs: z.array(z.object({ id: z.string(), name: z.string(), slug: z.string(), role: z.enum(["owner", "member"]) })),
 });
@@ -15,6 +18,10 @@ export type OrgOfMine = Me["orgs"][number];
 
 /** Who is signed in. Refused with 401 when nobody is. */
 export const readMe = (api: Api, options?: CallOptions): Promise<Me> => api.get("/api/me", Me, options);
+
+/** Keeps the language on the person's account, for every browser they sign in on. */
+export const chooseLanguage = (api: Api, language: Lang): Promise<unknown> =>
+  api.send("PUT", "/api/me/language", { language }, z.object({ language: z.enum(LANGUAGES) }));
 
 export const signIn = (api: Api, input: { email: string; password: string }): Promise<unknown> =>
   api.send("POST", "/api/auth/sign-in/email", { email: input.email, password: input.password }, Anything);

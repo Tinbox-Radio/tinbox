@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import "./app.css";
 import { browserApi } from "./api/client.ts";
 import { ApiProvider } from "./app/context.tsx";
+import { LanguageProvider } from "./app/language.tsx";
 import { createQueries, wayBackAfterSignIn } from "./app/queries.ts";
 import { createAppRouter } from "./router.tsx";
 import { authedRoute } from "./routes/authed.tsx";
@@ -34,7 +35,9 @@ createRoot(root).render(
     <ThemeProvider>
       <QueryClientProvider client={queries.client}>
         <ApiProvider api={api}>
-          <RouterProvider router={router} />
+          <LanguageProvider>
+            <RouterProvider router={router} />
+          </LanguageProvider>
         </ApiProvider>
       </QueryClientProvider>
     </ThemeProvider>

@@ -18,6 +18,8 @@ export interface FrameProps extends HTMLAttributes<HTMLDivElement> {
    * except while something in it is busy (`data-state` starting or playing).
    */
   dock?: ReactNode;
+  /** The word on the button that opens the sidebar on a narrow screen, in the app's language. */
+  menuLabel?: string;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface FrameProps extends HTMLAttributes<HTMLDivElement> {
  * On a narrow screen the sidebar lies on top and is folded to its head: "Menu" opens the rest,
  * and following a link folds it again.
  */
-export function Frame({ head, sidebar, at = "", dock, className, children, ...rest }: FrameProps) {
+export function Frame({ head, sidebar, at = "", dock, menuLabel = "Menu", className, children, ...rest }: FrameProps) {
   const body = useId();
   // The menu is open for the address it was opened at. On another screen it is folded again,
   // with no effect to run and nothing to dispose.
@@ -47,7 +49,7 @@ export function Frame({ head, sidebar, at = "", dock, className, children, ...re
             aria-controls={body}
             onClick={() => setOpenAt(open ? null : at)}
           >
-            Menu
+            {menuLabel}
             <Icon name="chevronDown" />
           </Button>
         </div>
@@ -91,13 +93,15 @@ export function TopBar({ trail, actions, className, ...rest }: TopBarProps) {
 export interface TrailProps {
   /** From the widest to the screen itself; the last one is the screen's heading. */
   steps: readonly ReactNode[];
+  /** What the trail is to a screen reader, in the app's language. */
+  label?: string;
 }
 
 /** Where a screen is, such as "Radio Beach / On air". The last step is the page's `h1`. */
-export function Trail({ steps }: TrailProps) {
+export function Trail({ steps, label = "You are here" }: TrailProps) {
   const last = steps.length - 1;
   return (
-    <nav aria-label="You are here">
+    <nav aria-label={label}>
       <ol className="tb-trail">
         {steps.map((step, index) => (
           // The steps of a trail never change places, so their position names them.

@@ -2,6 +2,7 @@ import type { ContentType } from "@tinbox/ui";
 import type { AudioFormat, Category, ItemKind, ItemsAsked, LibraryItem } from "../api/library.ts";
 import { formatWords } from "./system-words.ts";
 import type { LevelWords } from "./words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 
 /**
  * What the Library screen says about items and their audio. The API measures and judges: a fault
@@ -182,50 +183,98 @@ export interface FaultWords extends LevelWords {
 }
 
 /** With one of these a file does not go on air at all; the others are heard, and still play. */
-const FAULTS: Readonly<Record<string, FaultWords>> = {
+const FAULTS: Readonly<Record<string, { tone: FaultWords["tone"]; word: Said; means: Said }>> = {
   unreadable: {
     tone: "error",
-    word: "Cannot be played",
-    means: "Tinbox cannot play this file: its format is not one it knows, there is no audio in it, or it is damaged.",
+    word: { en: "Cannot be played", nl: "Niet speelbaar" },
+    means: {
+      en: "Tinbox cannot play this file: its format is not one it knows, there is no audio in it, or it is damaged.",
+      nl: "Tinbox kan dit bestand niet spelen: het formaat is onbekend, er zit geen audio in, of het is beschadigd.",
+    },
   },
-  silent: { tone: "error", word: "Silent", means: "The file plays, and there is nothing to hear." },
+  silent: {
+    tone: "error",
+    word: { en: "Silent", nl: "Stil" },
+    means: {
+      en: "The file plays, and there is nothing to hear.",
+      nl: "Het bestand speelt, maar er is niets te horen.",
+    },
+  },
   flipped_channel: {
     tone: "warning",
-    word: "One side flipped",
-    means: "Left and right work against each other: fine on headphones, hollow or gone on a mono radio.",
+    word: { en: "One side flipped", nl: "Eén kant omgekeerd" },
+    means: {
+      en: "Left and right work against each other: fine on headphones, hollow or gone on a mono radio.",
+      nl: "Links en rechts werken elkaar tegen: goed in een koptelefoon, hol of weg op een monoradio.",
+    },
   },
-  one_side_silent: { tone: "warning", word: "One side silent", means: "Left or right is silent, or nearly." },
+  one_side_silent: {
+    tone: "warning",
+    word: { en: "One side silent", nl: "Eén kant stil" },
+    means: { en: "Left or right is silent, or nearly.", nl: "Links of rechts is stil, of bijna." },
+  },
   low_bitrate: {
     tone: "warning",
-    word: "Low bit rate",
-    means: "It is coded with few bits, which a transmitter's sound processing makes easy to hear.",
+    word: { en: "Low bit rate", nl: "Lage bitrate" },
+    means: {
+      en: "It is coded with few bits, which a transmitter's sound processing makes easy to hear.",
+      nl: "Het is gecodeerd met weinig bits, wat de klankbewerking van een zender goed hoorbaar maakt.",
+    },
   },
   low_sample_rate: {
     tone: "warning",
-    word: "Low sample rate",
-    means: "It is sampled too slowly to carry the high tones FM does.",
+    word: { en: "Low sample rate", nl: "Lage samplefrequentie" },
+    means: {
+      en: "It is sampled too slowly to carry the high tones FM does.",
+      nl: "Het is te traag gesampled om de hoge tonen van FM te dragen.",
+    },
   },
   odd_sample_rate: {
     tone: "warning",
-    word: "Odd sample rate",
-    means: "It is sampled at a rate the box does not play as it is, mostly because the file says the wrong one.",
+    word: { en: "Odd sample rate", nl: "Vreemde samplefrequentie" },
+    means: {
+      en: "It is sampled at a rate the box does not play as it is, mostly because the file says the wrong one.",
+      nl: "Het is gesampled aan een frequentie die de box niet zo speelt, meestal omdat het bestand de verkeerde vermeldt.",
+    },
   },
-  clipping: { tone: "warning", word: "Clipping", means: "The top of the wave is cut off, again and again." },
+  clipping: {
+    tone: "warning",
+    word: { en: "Clipping", nl: "Clipping" },
+    means: {
+      en: "The top of the wave is cut off, again and again.",
+      nl: "De top van de golf wordt telkens afgesneden.",
+    },
+  },
   dropouts: {
     tone: "warning",
-    word: "Dropouts",
-    means: "Parts of the file are damaged: each one is a short gap in the sound.",
+    word: { en: "Dropouts", nl: "Haperingen" },
+    means: {
+      en: "Parts of the file are damaged: each one is a short gap in the sound.",
+      nl: "Delen van het bestand zijn beschadigd: elk is een kort gat in de klank.",
+    },
   },
   dead_air: {
     tone: "warning",
-    word: "Silence inside",
-    means: "There is a silence in the middle, long enough to sound like the station fell off air.",
+    word: { en: "Silence inside", nl: "Stilte binnenin" },
+    means: {
+      en: "There is a silence in the middle, long enough to sound like the station fell off air.",
+      nl: "Er zit een stilte in het midden, lang genoeg om te klinken alsof de zender uit de lucht viel.",
+    },
   },
 };
 
-/** A fault in words. One this page does not know yet is still said to be one. */
-export const faultWords = (fault: string): FaultWords =>
-  FAULTS[fault] ?? { tone: "warning", word: "A fault", means: "Something is wrong with this file." };
+/** What a fault of a file means, as a badge and a sentence; a fault this page does not know is still one. */
+export function faultWords(fault: string, lang: Lang = "en"): FaultWords {
+  const known = FAULTS[fault];
+  if (known === undefined) {
+    return {
+      tone: "warning",
+      word: say(lang, { en: "A fault", nl: "Een fout" }),
+      means: say(lang, { en: "Something is wrong with this file.", nl: "Er is iets mis met dit bestand." }),
+    };
+  }
+  return { tone: known.tone, word: say(lang, known.word), means: say(lang, known.means) };
+}
 
 type Sounding = Pick<LibraryItem, "audio">;
 

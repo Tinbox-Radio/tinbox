@@ -31,12 +31,14 @@ import {
   type ThemePreference,
 } from "@tinbox/ui";
 import type { OrgHome, Station } from "../api/orgs.ts";
-import { signOut, type Me, type OrgOfMine } from "../api/session.ts";
+import { chooseLanguage, signOut, type Me, type OrgOfMine } from "../api/session.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang, useUseLang } from "../app/language.tsx";
 import { LiveDock, LivePlayerProvider } from "./live-player.tsx";
-import { FIRST_PAGE, WALL_PAGE, currentPage, pagesFor } from "../app/pages.ts";
-import { orgQuery } from "../app/queries.ts";
+import { FIRST_PAGE, GROUP_WORDS, WALL_PAGE, currentPage, pagesFor } from "../app/pages.ts";
+import { meQuery, orgQuery } from "../app/queries.ts";
 import { pickOrg, rememberOrg, rememberedOrg } from "../app/remember.ts";
+import { LANGUAGES, LANGUAGE_NAMES, say, type Lang } from "../lib/language.ts";
 import { counted } from "../lib/words.ts";
 import { authedRoute } from "./authed.tsx";
 
@@ -55,14 +57,18 @@ export const homeRoute = createRoute({
 function NoOrganisation() {
   const { me } = authedRoute.useRouteContext();
   const leave = useSignOut();
+  const lang = useLang();
   return (
     <Stage
-      title="No organisation yet"
-      lead={`You are signed in as ${me.user.email}, and that address is not a member of an organisation. Ask whoever runs your station to invite it.`}
+      title={say(lang, { en: "No organisation yet", nl: "Nog geen organisatie" })}
+      lead={say(lang, {
+        en: `You are signed in as ${me.user.email}, and that address is not a member of an organisation. Ask whoever runs your station to invite it.`,
+        nl: `Je bent aangemeld als ${me.user.email}, en dat adres is geen lid van een organisatie. Vraag wie je zender beheert om het uit te nodigen.`,
+      })}
     >
       <div>
         <Button disabled={leave.isPending} onClick={() => leave.mutate()}>
-          Sign out
+          {say(lang, { en: "Sign out", nl: "Afmelden" })}
         </Button>
       </div>
     </Stage>
@@ -115,6 +121,7 @@ function OrgFrame() {
   // On a phone the menu is folded away, and folds again on the screen a link of it led to.
   const at = useLocation({ select: (location) => location.pathname });
   // A wall screen is all of its screen: it stands without the frame.
+  const lang = useLang();
   const onTheWall = useMatches({ select: (matches) => matches.some((match) => match.fullPath === WALL_PAGE) });
   // The player stays while a person goes from screen to screen, the wall included.
   if (onTheWall) {
@@ -129,12 +136,13 @@ function OrgFrame() {
     <LivePlayerProvider>
       <Frame
         at={at}
+        menuLabel={say(lang, { en: "Menu", nl: "Menu" })}
         head={<Brand />}
         dock={<LiveDock open={station === null ? null : { orgId: org.id, id: station.id, name: station.name }} />}
         sidebar={
           <>
             <StationSwitcher home={home} station={station} />
-            <Nav aria-label="Main">
+            <Nav aria-label={say(lang, { en: "Main", nl: "Hoofdmenu" })}>
               {station === null ? (
                 <NavItem asChild icon="stations">
                   <Link
@@ -143,12 +151,12 @@ function OrgFrame() {
                     activeOptions={{ exact: true }}
                     activeProps={{ "aria-current": "page" }}
                   >
-                    Stations
+                    {say(lang, { en: "Stations", nl: "Zenders" })}
                   </Link>
                 </NavItem>
               ) : (
                 pagesFor(station.permissions).map(({ group, pages }) => (
-                  <NavGroup key={group} label={group}>
+                  <NavGroup key={group} label={say(lang, GROUP_WORDS[group])}>
                     {pages.map((page) => (
                       <NavItem key={page.id} asChild icon={page.icon}>
                         <Link
@@ -156,7 +164,7 @@ function OrgFrame() {
                           params={{ org: org.slug, station: station.slug }}
                           activeProps={{ "aria-current": "page" }}
                         >
-                          {page.label}
+                          {say(lang, page.label)}
                         </Link>
                       </NavItem>
                     ))}
@@ -182,6 +190,7 @@ function StationSwitcher({ home, station }: { home: OrgHome; station: Station | 
   const open = currentPage(matches.map((match) => match.fullPath));
   // A station that is put away is not offered, but stays named while it is the one that is open.
   const offered = home.stations.filter((one) => !one.archived || one.id === station?.id);
+  const lang = useLang();
   const offeredHere = (other: Station) =>
     open !== null && pagesFor(other.permissions).some(({ pages }) => pages.includes(open)) ? open.to : FIRST_PAGE;
 
@@ -190,16 +199,28 @@ function StationSwitcher({ home, station }: { home: OrgHome; station: Station | 
       <MenuTrigger asChild>
         <Switcher
           name={station?.name ?? home.org.name}
-          note={station === null ? counted(offered.length, "station", "stations") : home.org.name}
+          note={
+            station === null
+              ? say(lang, {
+                  en: counted(offered.length, "station", "stations"),
+                  nl: counted(offered.length, "zender", "zenders"),
+                })
+              : home.org.name
+          }
           aria-label={
-            station === null ? `${home.org.name}: choose a station` : `${station.name}: choose another station`
+            station === null
+              ? say(lang, { en: `${home.org.name}: choose a station`, nl: `${home.org.name}: kies een zender` })
+              : say(lang, {
+                  en: `${station.name}: choose another station`,
+                  nl: `${station.name}: kies een andere zender`,
+                })
           }
         />
       </MenuTrigger>
-      <MenuContent fill aria-label="Stations">
+      <MenuContent fill aria-label={say(lang, { en: "Stations", nl: "Zenders" })}>
         <MenuItem asChild>
           <Link to="/o/$org" params={{ org: home.org.slug }} activeOptions={{ exact: true }}>
-            All stations
+            {say(lang, { en: "All stations", nl: "Alle zenders" })}
           </Link>
         </MenuItem>
         {offered.length > 0 && <MenuSeparator />}
@@ -221,15 +242,39 @@ function StationSwitcher({ home, station }: { home: OrgHome; station: Station | 
   );
 }
 
-const THEMES: ReadonlyArray<{ value: ThemePreference; label: string }> = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "system", label: "As the device" },
+const THEMES = (lang: Lang): ReadonlyArray<{ value: ThemePreference; label: string }> => [
+  { value: "light", label: say(lang, { en: "Light", nl: "Licht" }) },
+  { value: "dark", label: say(lang, { en: "Dark", nl: "Donker" }) },
+  { value: "system", label: say(lang, { en: "As the device", nl: "Zoals het toestel" }) },
 ];
 
-/** Who is signed in, with what is theirs alone: the look, their other organisations, signing out. */
+/** Each language by its own name. */
+const LANGUAGE_CHOICES = LANGUAGES.map((value) => ({ value, label: LANGUAGE_NAMES[value] }));
+
+/**
+ * The language a person reads Tinbox in: the screen speaks it at once, and the account keeps it
+ * for every browser they sign in on.
+ */
+function useChooseLanguage() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const use = useUseLang();
+  return useMutation({
+    mutationFn: (language: Lang) => {
+      use(language);
+      return chooseLanguage(api, language);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: meQuery(api).queryKey });
+    },
+  });
+}
+
+/** Who is signed in, with what is theirs alone: the look, the language, their other organisations, signing out. */
 function UserMenu({ me, org }: { me: Me; org: OrgOfMine }) {
   const { preference, setPreference } = useTheme();
+  const lang = useLang();
+  const choose = useChooseLanguage();
   const leave = useSignOut();
   const others = me.orgs.filter((mine) => mine.id !== org.id);
 
@@ -241,13 +286,13 @@ function UserMenu({ me, org }: { me: Me; org: OrgOfMine }) {
           note={me.user.email}
           shape="round"
           plain
-          aria-label={`${me.user.name}: your account`}
+          aria-label={say(lang, { en: `${me.user.name}: your account`, nl: `${me.user.name}: je account` })}
         />
       </MenuTrigger>
-      <MenuContent side="top" fill aria-label="Your account">
+      <MenuContent side="top" fill aria-label={say(lang, { en: "Your account", nl: "Je account" })}>
         {others.length > 0 && (
           <>
-            <MenuLabel>Organisation</MenuLabel>
+            <MenuLabel>{say(lang, { en: "Organisation", nl: "Organisatie" })}</MenuLabel>
             {others.map((other) => (
               <MenuItem key={other.id} asChild>
                 <Link to="/o/$org" params={{ org: other.slug }}>
@@ -258,11 +303,20 @@ function UserMenu({ me, org }: { me: Me; org: OrgOfMine }) {
             <MenuSeparator />
           </>
         )}
-        <MenuLabel>Look</MenuLabel>
-        <MenuChoice value={preference} onValueChange={setPreference} options={THEMES} />
+        <MenuLabel>{say(lang, { en: "Look", nl: "Weergave" })}</MenuLabel>
+        <MenuChoice value={preference} onValueChange={setPreference} options={THEMES(lang)} />
+        <MenuSeparator />
+        <MenuLabel>{say(lang, { en: "Language", nl: "Taal" })}</MenuLabel>
+        <MenuChoice
+          value={lang}
+          onValueChange={(chosen) => {
+            if (chosen !== lang) choose.mutate(chosen);
+          }}
+          options={LANGUAGE_CHOICES}
+        />
         <MenuSeparator />
         <MenuItem disabled={leave.isPending} onSelect={() => leave.mutate()}>
-          Sign out
+          {say(lang, { en: "Sign out", nl: "Afmelden" })}
         </MenuItem>
       </MenuContent>
     </Menu>

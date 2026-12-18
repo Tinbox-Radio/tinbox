@@ -6,6 +6,7 @@ import {
   Brand,
   Button,
   CheckField,
+  FileDrop,
   FileField,
   Choice,
   ChoiceList,
@@ -483,6 +484,31 @@ describe("components", () => {
     expect(wrong).toContain('<textarea id="notes" rows="5" aria-invalid="true" aria-describedby="notes-note">');
     expect(wrong).toContain('<p class="tb-form-error" id="notes-note" role="alert">Too long.</p>');
     expect(wrong).not.toContain("For the station only.");
+  });
+
+  test("FileDrop says everything in the app's words, the browser's input out of sight but tied to them", () => {
+    const plain = html(
+      <FileDrop
+        id="news"
+        label="Drop the audio file here"
+        choose="Choose a file"
+        hint="100 MB at most."
+        accept="audio/*"
+        onFile={() => undefined}
+      />,
+    );
+    expect(plain).toContain('<div class="tb-file-drop">');
+    expect(plain).toContain('<span class="tb-file-drop-label">Drop the audio file here</span>');
+    expect(plain).toContain('<label class="tb-button" data-size="sm" for="news">Choose a file</label>');
+    expect(plain).toContain('<input type="file" id="news" accept="audio/*" aria-describedby="news-note"/>');
+    expect(plain).toContain('<p class="tb-form-hint" id="news-note">100 MB at most.</p>');
+
+    const wrong = html(
+      <FileDrop id="news" label="Drop" choose="Choose" error="This file is empty." disabled onFile={() => undefined} />,
+    );
+    expect(wrong).toContain('<div class="tb-file-drop" data-invalid="" data-disabled="">');
+    expect(wrong).toContain('aria-invalid="true"');
+    expect(wrong).toContain('<p class="tb-form-error" id="news-note" role="alert">This file is empty.</p>');
   });
 
   test("FileField is the browser's own file input as a field, with its help and what is wrong tied to it", () => {

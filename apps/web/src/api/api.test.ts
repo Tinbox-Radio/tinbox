@@ -4411,10 +4411,11 @@ describe("the web app and the API", () => {
       awayFeedWords(
         { name: saved.name, archived: false, fetched: false, standsIn: false },
         clocksWith(clocks, made.id),
+        "en",
       ),
     ).toMatchObject({
-      question: 'Put "Traffic" away?',
-      said: "Its bulletins no longer go to the box, and none can be sent in. No clock has it.",
+      question: 'Archive "Traffic"?',
+      said: "Its bulletins no longer go to the box, and none can be uploaded. No clock has it.",
     });
     expect((await changeFeed(...at, made.id, { archived: true })).archived).toBe(true);
     // It leaves the Bulletins page, and stays among the feeds to set up.
@@ -4428,8 +4429,10 @@ describe("the web app and the API", () => {
     if (!news) throw new Error("the first station has the news");
     const having = clocksWith((await readProgramme(owner, scene.orgId, dune.id)).clocks, news.id);
     expect(having).toEqual(["Daytime"]);
-    expect(awayFeedWords({ name: news.name, archived: false, fetched: false, standsIn: false }, having).said).toBe(
-      'Its bulletins no longer go to the box, and none can be sent in. "Daytime" still has it: its place in an hour is planned all the same and plays nothing. Take it out of the clock as well.',
+    expect(
+      awayFeedWords({ name: news.name, archived: false, fetched: false, standsIn: false }, having, "en").said,
+    ).toBe(
+      'Its bulletins no longer go to the box, and none can be uploaded. "Daytime" still has it: its place in an hour is planned all the same and plays nothing. Take it out of the clock as well.',
     );
 
     // Who only looks changes nothing; at a station they have no role at, it does not exist.
@@ -4978,21 +4981,21 @@ describe("the web app and the API", () => {
       edition: { origin: "upload", fileName: null, uploadedBy: { userId: scene.owner.userId, name: "owner" } },
       next: { state: "ready", plays: "bulletin", editionId: news.edition.id },
     });
-    expect(arrivedWords(news.edition)).toBe("Sent in by owner");
-    expect(feedLight(news)).toEqual({ tone: "ok", word: "Ready" });
-    expect(ruleLines(news).map((line) => line.said)).toEqual([
-      "People send it in",
+    expect(arrivedWords(news.edition, "en")).toBe("Uploaded by owner");
+    expect(feedLight(news, "en")).toEqual({ tone: "ok", word: "Ready" });
+    expect(ruleLines(news, "en").map((line) => line.said)).toEqual([
+      "Somebody uploads it here",
       "Whatever came in last",
       "15 min before it airs",
-      "The slot is skipped",
+      "Nothing plays: the moment is skipped",
     ]);
     // The day lists its airings from the first hour that had a plan: nothing of Tinbox's played
     // in the hours before the station had one, so nothing is said of them.
     expect(news.airings.length).toBeGreaterThan(0);
     expect(news.airings.length).toBeLessThan(24);
-    expect(airingsWords(news.airings).note).toMatch(/^\d+ aired, \d+ to come(, \d+ without a fresh bulletin)?$/);
+    expect(airingsWords(news.airings, "en").note).toMatch(/^\d+ aired, \d+ to come(, \d+ without a fresh bulletin)?$/);
     expect(
-      news.airings.filter(hasAired).every((airing) => ["Aired", "Skipped"].includes(airingWords(airing).word)),
+      news.airings.filter(hasAired).every((airing) => ["Aired", "Skipped"].includes(airingWords(airing, "en").word)),
     ).toBe(true);
     expect(news.airings.filter((airing) => !hasAired(airing)).every((airing) => airing.state === "ready")).toBe(true);
 
@@ -5001,7 +5004,7 @@ describe("the web app and the API", () => {
     const feeds = await addBulletins(app, scene, programme);
     app.advance(untilMinute(app.now().getTime(), 30));
     const waiting = await readBulletins(viewer, ...at(dune.id));
-    expect(waiting.feeds.map((feed) => [feed.name, feedLight(feed).word])).toEqual([
+    expect(waiting.feeds.map((feed) => [feed.name, feedLight(feed, "en").word])).toEqual([
       ["News", "Ready"],
       ["Weather", "Waiting"],
     ]);
@@ -5030,18 +5033,18 @@ describe("the web app and the API", () => {
       username: null,
     });
     expect((await failure(readFeeds(viewer, ...at(dune.id)))).code).toBe("unreadable_reply");
-    expect(ruleLines(weather).map((line) => line.said)).toEqual([
-      "Tinbox reads it from a web address",
+    expect(ruleLines(weather, "en").map((line) => line.said)).toEqual([
+      "Tinbox fetches it from a web address",
       "What came in at most 2 h before it airs",
       "20 min before it airs",
       "The last bulletin plays, however old",
     ]);
     // It airs after the time signal and the news, a little past three minutes into the hour.
-    expect(feedLine(weather, zone, new Date(waiting.now))).toMatch(/^Weather · next \d\d:03$/);
-    const waits = nextAiringWords(weather, zone, new Date(waiting.now));
+    expect(feedLine(weather, zone, new Date(waiting.now), "en")).toMatch(/^Weather · next \d\d:03$/);
+    const waits = nextAiringWords(weather, zone, new Date(waiting.now), "en");
     expect(waits.tone).toBe("neutral");
     expect(waits.title).toMatch(/^The next airing waits for its bulletin, which has to be in by \d\d:43$/);
-    expect(waits.said).toBe("No bulletin has come in yet. Unless one arrives, the slot is skipped.");
+    expect(waits.said).toBe("No bulletin has come in yet. Unless one arrives, nothing plays: the moment is skipped.");
     expect(chosenFeed(waiting.feeds, undefined)?.name).toBe("News");
 
     // Ten to: the deadline has passed, and the watch says so at its next look at the feeds.
@@ -5050,14 +5053,14 @@ describe("the web app and the API", () => {
     const late = await readBulletins(owner, ...at(dune.id));
     const lateWeather = secondOf(late.feeds);
     if (!lateWeather.next) throw new Error("the weather airs next hour");
-    expect(feedLight(lateWeather)).toEqual({ tone: "warning", word: "Late" });
+    expect(feedLight(lateWeather, "en")).toEqual({ tone: "warning", word: "Late" });
     expect(lateWeather.alerts).toEqual([
       { kind: "late", airsAt: lateWeather.next.airsAt, deadline: lateWeather.next.deadline, plays: "nothing" },
     ]);
-    const isLate = nextAiringWords(lateWeather, zone, new Date(late.now));
+    const isLate = nextAiringWords(lateWeather, zone, new Date(late.now), "en");
     expect(isLate.tone).toBe("warning");
     expect(isLate.title).toMatch(/^The next airing has no fresh bulletin, and one had to be in by \d\d:43$/);
-    expect(isLate.said).toBe("No bulletin has come in. Unless one arrives, the slot is skipped.");
+    expect(isLate.said).toBe("No bulletin has come in. Unless one arrives, nothing plays: the moment is skipped.");
     // The page opens on what needs someone.
     expect(chosenFeed(late.feeds, undefined)?.name).toBe("Weather");
     const about = alertsAbout((await readMonitoring(owner, ...at(dune.id))).alerts, "feed", feeds.weatherId);
@@ -5083,19 +5086,22 @@ describe("the web app and the API", () => {
         bytes: new TextEncoder().encode(noon).byteLength,
       },
     });
-    expect(sentWords(sent)).toEqual({ tone: "ok", said: "It is in, and the feed's newest bulletin from now on." });
+    expect(sentWords(sent, null, "en")).toEqual({
+      tone: "ok",
+      said: "Uploaded. It is the feed's newest bulletin from now on.",
+    });
     // The very file again is not news, whatever it is called.
     const again = await sendNews(owner, noon, "again.mp3");
     expect(again).toMatchObject({ added: false, edition: { id: sent.edition.id, fileName: "nieuws 12u één.mp3" } });
-    expect(sentWords(again).tone).toBe("neutral");
+    expect(sentWords(again, null, "en").tone).toBe("neutral");
     // What holds no audio, or nothing to hear, is refused in the API's own words.
     const page = await failure(sendNews(owner, "<html><body>The news</body></html>", "news.html"));
     expect(page.code).toBe("not_a_bulletin");
-    expect(sendRefusedWords(page)).toBe("The file holds no audio that Tinbox can play.");
+    expect(sendRefusedWords(page, "en")).toBe("The file holds no audio that Tinbox can play.");
     const silent = await failure(sendNews(owner, "silence, three minutes of it", "silence.mp3"));
-    expect(sendRefusedWords(silent)).toBe("There is nothing to hear in the file.");
+    expect(sendRefusedWords(silent, "en")).toBe("There is nothing to hear in the file.");
     // An empty file never leaves the screen; the API refuses one all the same.
-    expect(fileProblem({ size: 0 })).toBe("This file is empty.");
+    expect(fileProblem({ size: 0 }, "en")).toBe("This file is empty.");
     expect((await failure(sendNews(owner, "", "empty.mp3"))).status).toBe(400);
 
     // What came in for the news, the newest first, for anyone who sees the station.
@@ -5111,20 +5117,20 @@ describe("the web app and the API", () => {
     sourceGives(app, "down");
     const down = await readSourceNow(owner, ...at(dune.id), feeds.weatherId);
     expect(down).toEqual({ outcome: "failed", error: "The server could not be reached.", edition: null });
-    expect(lookedWords(down)).toEqual({
+    expect(lookedWords(down, "en")).toEqual({
       tone: "error",
-      said: "The source could not be read. The server could not be reached.",
+      said: "The source could not be fetched. The server could not be reached.",
     });
     const soon = await failure(readSourceNow(owner, ...at(dune.id), feeds.weatherId));
     expect([soon.status, soon.code]).toEqual([409, "too_soon"]);
     expect(errorWords(soon)).toBe("The source was read a moment ago. Try again in a few seconds.");
     const failed = await readBulletins(owner, ...at(dune.id));
     expect(secondOf(failed.feeds).check).toMatchObject({ outcome: "failed", failuresInRow: 1 });
-    expect(checkWords(secondOf(failed.feeds).check, zone, new Date(failed.now))).toMatchObject({
+    expect(checkWords(secondOf(failed.feeds).check, zone, new Date(failed.now), "en")).toMatchObject({
       trouble: "The server could not be reached.",
     });
-    expect(checkWords(secondOf(failed.feeds).check, zone, new Date(failed.now)).last).toMatch(
-      /^Last read at \d\d:50: it could not be read\.$/,
+    expect(checkWords(secondOf(failed.feeds).check, zone, new Date(failed.now), "en").last).toMatch(
+      /^Last fetched at \d\d:50: it could not be fetched\.$/,
     );
 
     // Then the weather is there: read, measured, and good for the airing that waited for it.
@@ -5137,17 +5143,17 @@ describe("the web app and the API", () => {
       error: null,
       edition: { origin: "fetch", fileName: "today.mp3", uploadedBy: null },
     });
-    expect(lookedWords(fresh)).toEqual({ tone: "ok", said: "A new bulletin came in." });
-    expect(arrivedWords(fresh.edition)).toBe("Read from the source");
+    expect(lookedWords(fresh, "en")).toEqual({ tone: "ok", said: "A new bulletin came in." });
+    expect(arrivedWords(fresh.edition, "en")).toBe("Fetched from the source");
     const ready = await readBulletins(owner, ...at(dune.id));
-    expect(ready.feeds.map((feed) => feedLight(feed).word)).toEqual(["Ready", "Ready"]);
+    expect(ready.feeds.map((feed) => feedLight(feed, "en").word)).toEqual(["Ready", "Ready"]);
     expect(secondOf(ready.feeds)).toMatchObject({
       edition: { id: fresh.edition.id },
       check: { outcome: "new", error: null, failuresInRow: 0 },
       next: { state: "ready", plays: "bulletin", editionId: fresh.edition.id },
       alerts: [],
     });
-    expect(nextAiringWords(secondOf(ready.feeds), zone, new Date(ready.now)).title).toMatch(
+    expect(nextAiringWords(secondOf(ready.feeds), zone, new Date(ready.now), "en").title).toMatch(
       /^The next airing has its bulletin: the one that came in at \d\d:50$/,
     );
     expect(await readEditions(owner, ...at(dune.id), feeds.weatherId)).toEqual([fresh.edition]);
@@ -5155,7 +5161,7 @@ describe("the web app and the API", () => {
     // The same file is nothing new; a web page where the audio should be is no bulletin.
     app.advance(11_000);
     sourceGives(app, "same");
-    expect(lookedWords(await readSourceNow(owner, ...at(dune.id), feeds.weatherId))).toEqual({
+    expect(lookedWords(await readSourceNow(owner, ...at(dune.id), feeds.weatherId), "en")).toEqual({
       tone: "neutral",
       said: "Nothing new: the source still has the bulletin there is.",
     });
@@ -5163,7 +5169,7 @@ describe("the web app and the API", () => {
     sourceGives(app, "page");
     const refused = await readSourceNow(owner, ...at(dune.id), feeds.weatherId);
     expect(refused.outcome).toBe("refused");
-    expect(lookedWords(refused)).toEqual({
+    expect(lookedWords(refused, "en")).toEqual({
       tone: "error",
       said: "What the source gave is no bulletin. The file holds no audio that Tinbox can play.",
     });

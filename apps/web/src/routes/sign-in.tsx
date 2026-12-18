@@ -5,10 +5,12 @@ import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { signIn } from "../api/session.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { meQuery } from "../app/queries.ts";
+import { say } from "../lib/language.ts";
 import { safeNext } from "../lib/next.ts";
 import { signInWords } from "../lib/words.ts";
-import { rootRoute } from "./root.tsx";
+import { LanguageSwitch, rootRoute } from "./root.tsx";
 
 const Search = z.object({
   /** Where to go once signed in. Written by anyone: `safeNext` decides whether it is followed. */
@@ -34,6 +36,7 @@ function SignIn() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const search = signInRoute.useSearch();
+  const lang = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -52,16 +55,16 @@ function SignIn() {
   };
 
   return (
-    <Stage title="Sign in">
+    <Stage title={say(lang, { en: "Sign in", nl: "Aanmelden" })}>
       {search.note === "password-changed" && !entering.isError && (
-        <Alert tone="ok" title="Your password is changed">
-          Sign in with the new one.
+        <Alert tone="ok" title={say(lang, { en: "Your password is changed", nl: "Je wachtwoord is gewijzigd" })}>
+          {say(lang, { en: "Sign in with the new one.", nl: "Meld je aan met het nieuwe." })}
         </Alert>
       )}
-      {entering.isError && <Alert tone="error" title={signInWords(entering.error)} />}
+      {entering.isError && <Alert tone="error" title={signInWords(entering.error, lang)} />}
       <form className="flex flex-col gap-4" onSubmit={submit}>
         <FormField
-          label="Email"
+          label={say(lang, { en: "Email", nl: "E-mail" })}
           type="email"
           name="email"
           autoComplete="username"
@@ -70,7 +73,7 @@ function SignIn() {
           onChange={(event) => setEmail(event.target.value)}
         />
         <FormField
-          label="Password"
+          label={say(lang, { en: "Password", nl: "Wachtwoord" })}
           type="password"
           name="password"
           autoComplete="current-password"
@@ -79,12 +82,15 @@ function SignIn() {
           onChange={(event) => setPassword(event.target.value)}
         />
         <Button type="submit" variant="primary" disabled={entering.isPending}>
-          {entering.isPending ? "Signing in…" : "Sign in"}
+          {entering.isPending
+            ? say(lang, { en: "Signing in…", nl: "Aanmelden…" })
+            : say(lang, { en: "Sign in", nl: "Aanmelden" })}
         </Button>
       </form>
       <p className="text-text-secondary">
-        <Link to="/forgot-password">Forgot your password?</Link>
+        <Link to="/forgot-password">{say(lang, { en: "Forgot your password?", nl: "Wachtwoord vergeten?" })}</Link>
       </p>
+      <LanguageSwitch />
     </Stage>
   );
 }

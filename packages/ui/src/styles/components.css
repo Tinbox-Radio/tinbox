@@ -895,6 +895,52 @@
   cursor: not-allowed;
 }
 
+/* A file to send by dropping it or choosing it: a dashed box with the app's own words and a
+   small button, the browser's input out of sight. A file held over it fills it in the link's
+   soft colour. */
+.tb-file-drop {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tb-space-3);
+  padding: var(--tb-space-5) var(--tb-space-4);
+  border: var(--tb-hairline) dashed var(--tb-line-strong);
+  border-radius: var(--tb-radius-panel);
+  background: var(--tb-subtle);
+  color: var(--tb-text-secondary);
+  text-align: center;
+}
+.tb-file-drop[data-over] {
+  border-color: var(--tb-link);
+  background: var(--tb-link-soft);
+  color: var(--tb-text);
+}
+.tb-file-drop[data-invalid] {
+  border-color: var(--tb-error);
+}
+.tb-file-drop[data-disabled] {
+  opacity: 0.6;
+}
+.tb-file-drop label.tb-button {
+  cursor: pointer;
+}
+.tb-file-drop label.tb-button[data-disabled] {
+  cursor: not-allowed;
+}
+.tb-file-drop input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+.tb-file-drop:has(input:focus-visible) label.tb-button {
+  outline: var(--tb-focus-width) solid var(--tb-link);
+  outline-offset: var(--tb-focus-offset);
+}
+
 /* Something that is so or is not: the browser's own checkbox in Grid's colour, with a label
    that is as good to click. The hint takes the row below, under the label. */
 .tb-check {

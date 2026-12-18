@@ -18,6 +18,22 @@
   On a phone the sidebar is folded to the brand and a "Menu" button (`Frame` of Grid, which
   `OrgFrame` tells the path that is open): a screen starts at the top of the phone however many
   screens the menu lists.
+- Language. Tinbox speaks English and Dutch (Belgian Dutch, `je`, dates as nl-BE). Every
+  sentence is written side by side where it is made: `say(lang, { en: "...", nl: "..." })` of
+  `src/lib/language.ts` (`Said`, `LOCALES`, `listed`). A words function takes `lang` as its
+  last argument; a screen reads it with `useLang()` (`src/app/language.tsx`). The language is
+  the person's: `language` of `/api/me`, set with `PUT /api/me/language` from the account menu,
+  and an account that says none keeps the one its person signed in with (`useAccountLang`).
+  Before sign-in it is the one this browser chose last (`tinbox.language`, the only other
+  thing kept in the browser besides the look and the organisation) or the browser's own;
+  those screens offer the other language (`LanguageSwitch` of `root.tsx`). One idea has one
+  word in each language, listed in `src/lib/glossary.ts` (station/zender, feed/rubriek,
+  upload/uploaden, archive/archiveren, ad break/reclameblok, advertiser/adverteerder, airing
+  plan/uitzendplan, alert/melding...) with the words to avoid; `glossary.test.ts` fails on a
+  sentence that uses an avoided one. A new term goes there first. Screens not yet translated
+  call shared words without `lang` (it defaults to English there), and the API's refusals are
+  still English; a Grid component that holds words of its own takes them as props (`Frame`'s
+  `menuLabel`, `Trail`'s `label`, `FileDrop`'s `label` and `choose`).
 - A station's alerts (`src/routes/alerts.tsx`): `.../alerts` is what is open, with "I have seen
   it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time
   (the two are `Tabs`, as every screen with pages of its own);
@@ -618,9 +634,11 @@
 - A station's bulletins (`src/routes/bulletins.tsx`, `.../bulletins?feed=`): the station's
   feeds with how each stands, and one feed: its next airing, what it goes by, its newest
   bulletin, today's airings and what came in; for anyone who sees the station. Who holds
-  `bulletins.edit` sends a file in as the feed's newest bulletin (`FileField`, `sendFile`:
-  the raw bytes, never read into the page) and has a source read now where Tinbox reads one;
-  nobody else is shown either. The API judges everything (what is fresh, how an airing
+  `bulletins.edit` uploads a file as the feed's newest bulletin, right under how the feed
+  stands (`Upload`: a `FileDrop` that sends the file as soon as it is dropped or chosen,
+  `sendFile`: the raw bytes, never read into the page; it says when the next airing is and,
+  while its deadline is ahead, by when to upload), and has a source fetched now where Tinbox
+  fetches one; nobody else is shown either. The API judges everything (what is fresh, how an airing
   stands, what a file holds); the screen's words are in `src/lib/bulletin-words.ts`, told on
   the API's `now` and asked again every half minute, and they are the alerts' words: a
   bulletin is "fresh", a slot is "skipped". A feed's light is a warning when its next airing
@@ -769,7 +787,7 @@
   sign in again with the way back; "who is signed in?" (`meQuery`) is the one question where
   "nobody" is an answer. Signing in, signing out and accepting an invitation call
   `queryClient.clear()`: what was read belongs to somebody else.
-- A timer belongs to a hook that takes it away (`useNow`); the look and the organisation looked
+- A timer belongs to a hook that takes it away (`useNow`); the look, the language and the organisation looked
   at last are the only things kept in the browser (`localStorage`), never anything of a session.
 - Tests. `src/api/api.test.ts` runs the web app's own reading of the API against the real API
   in process (`createTestApp()` of `@tinbox/api/testing`, a pretend browser with a cookie jar in

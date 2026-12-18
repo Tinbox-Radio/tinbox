@@ -4,7 +4,8 @@ import { spanKept, spanOf, type TypedTune } from "./break-type-form-words.ts";
 import { spanWords } from "./bulletin-words.ts";
 import { MAX_NAME, type Asked } from "./clock-form-words.ts";
 import { lengthWords } from "./on-air-words.ts";
-import { issueWords, listed, NOT_PLAYABLE } from "./words.ts";
+import { listed, say, type Lang, type Said } from "./language.ts";
+import { issueWords, notPlayableWords } from "./words.ts";
 
 /**
  * The words and rules of the form that makes and changes a feed: what a clock plays "the newest
@@ -53,29 +54,52 @@ export interface TypedFeed {
   instead: TypedTune | null;
 }
 
-export const KIND_CHOICES: readonly { id: FeedKind; name: string }[] = [
-  { id: "news", name: "News" },
-  { id: "weather", name: "Weather" },
-  { id: "other", name: "Other" },
-];
+/** Choices, each said in every language. */
+const choices = <T extends string>(lang: Lang, list: readonly { id: T; name: Said }[]): { id: T; name: string }[] =>
+  list.map((one) => ({ id: one.id, name: say(lang, one.name) }));
 
-export const SOURCE_CHOICES: readonly { id: SourceKind; name: string }[] = [
-  { id: "upload", name: "People send it in" },
-  { id: "http", name: "Tinbox reads it from a web address" },
-  { id: "ftp", name: "Tinbox reads it from an FTP server" },
-];
+export const kindChoices = (lang: Lang): { id: FeedKind; name: string }[] =>
+  choices(lang, [
+    { id: "news", name: { en: "News", nl: "Nieuws" } },
+    { id: "weather", name: { en: "Weather", nl: "Weer" } },
+    { id: "other", name: { en: "Other", nl: "Ander" } },
+  ]);
 
-export const FRESH_CHOICES: readonly { id: FreshRule; name: string }[] = [
-  { id: "any", name: "Whatever came in last" },
-  { id: "max_age", name: "What came in not too long before it airs" },
-  { id: "same_day", name: "What came in on the day it airs" },
-];
+export const sourceChoices = (lang: Lang): { id: SourceKind; name: string }[] =>
+  choices(lang, [
+    { id: "upload", name: { en: "Somebody uploads it here", nl: "Iemand uploadt het hier" } },
+    { id: "http", name: { en: "Tinbox fetches it from a web address", nl: "Tinbox haalt het op van een webadres" } },
+    { id: "ftp", name: { en: "Tinbox fetches it from an FTP server", nl: "Tinbox haalt het op van een FTP-server" } },
+  ]);
 
-export const WITHOUT_CHOICES: readonly { id: Fallback; name: string }[] = [
-  { id: "skip", name: "The slot is skipped" },
-  { id: "stale", name: "The last bulletin plays, however old" },
-  { id: "item", name: "An item of the library plays instead" },
-];
+export const freshChoices = (lang: Lang): { id: FreshRule; name: string }[] =>
+  choices(lang, [
+    { id: "any", name: { en: "Whatever came in last", nl: "Wat het laatst binnenkwam" } },
+    {
+      id: "max_age",
+      name: { en: "What came in not too long before it airs", nl: "Wat niet te lang voor de uitzending binnenkwam" },
+    },
+    {
+      id: "same_day",
+      name: { en: "What came in on the day it airs", nl: "Wat binnenkwam op de dag van de uitzending" },
+    },
+  ]);
+
+export const withoutChoices = (lang: Lang): { id: Fallback; name: string }[] =>
+  choices(lang, [
+    {
+      id: "skip",
+      name: { en: "Nothing plays: the moment is skipped", nl: "Er speelt niets: het moment wordt overgeslagen" },
+    },
+    {
+      id: "stale",
+      name: { en: "The last bulletin plays, however old", nl: "Het laatste bulletin speelt, hoe oud ook" },
+    },
+    {
+      id: "item",
+      name: { en: "An item of the library plays instead", nl: "Er speelt een item uit de bibliotheek in de plaats" },
+    },
+  ]);
 
 const ANONYMOUS = "anonymous";
 const FTP_PORT = 21;
@@ -219,15 +243,29 @@ export function passwordStanding(was: FeedSettings | undefined, typed: TypedFeed
 }
 
 /** Said under the password. */
-export function passwordHint(was: FeedSettings | undefined, typed: TypedFeed): string {
+export function passwordHint(was: FeedSettings | undefined, typed: TypedFeed, lang: Lang): string {
   const standing = passwordStanding(was, typed);
-  if (standing === "kept") return "A password is kept. Leave this empty to keep it. Tinbox never shows it.";
+  if (standing === "kept") {
+    return say(lang, {
+      en: "A password is kept. Leave this empty to keep it. Tinbox never shows it.",
+      nl: "Er is een wachtwoord bewaard. Laat dit leeg om het te houden. Tinbox toont het nooit.",
+    });
+  }
   if (standing === "dropped") {
-    return "The password that is kept was given for another server or name and is not sent to this one. Type the one for this, or leave it empty for none.";
+    return say(lang, {
+      en: "The password that is kept was given for another server or name and is not sent to this one. Type the one for this, or leave it empty for none.",
+      nl: "Het bewaarde wachtwoord hoort bij een andere server of naam en wordt niet naar deze gestuurd. Typ het wachtwoord voor deze, of laat het leeg voor geen.",
+    });
   }
   return typed.from === "ftp" && typed.account.trim() === ""
-    ? "Leave it empty when the server asks for none. Tinbox keeps it sealed and never shows it again."
-    : "Tinbox keeps it sealed and never shows it again.";
+    ? say(lang, {
+        en: "Leave it empty when the server asks for none. Tinbox keeps it sealed and never shows it again.",
+        nl: "Laat het leeg als de server er geen vraagt. Tinbox bewaart het verzegeld en toont het nooit meer.",
+      })
+    : say(lang, {
+        en: "Tinbox keeps it sealed and never shows it again.",
+        nl: "Tinbox bewaart het verzegeld en toont het nooit meer.",
+      });
 }
 
 export interface FeedProblems {
@@ -245,37 +283,78 @@ export interface FeedProblems {
   instead?: string;
 }
 
-function addressProblem(typed: TypedFeed): string | undefined {
+function addressProblem(typed: TypedFeed, lang: Lang): string | undefined {
   const text = typed.address.trim();
-  if (text === "") return "Give the address the bulletin is read from.";
-  if (text.length > MAX_ADDRESS) return `An address is ${MAX_ADDRESS} characters at most.`;
+  if (text === "") {
+    return say(lang, {
+      en: "Give the address the bulletin is fetched from.",
+      nl: "Geef het adres waar het bulletin opgehaald wordt.",
+    });
+  }
+  if (text.length > MAX_ADDRESS) {
+    return say(lang, {
+      en: `An address is ${MAX_ADDRESS} characters at most.`,
+      nl: `Een adres is ten hoogste ${MAX_ADDRESS} tekens lang.`,
+    });
+  }
   const url = parsed(text);
   if (url === null || (url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") {
-    return "An address starts with http:// or https://.";
+    return say(lang, {
+      en: "An address starts with http:// or https://.",
+      nl: "Een adres begint met http:// of https://.",
+    });
   }
   if (url.username !== "" || url.password !== "") {
-    return "Leave the name and password out of the address: they have fields of their own.";
+    return say(lang, {
+      en: "Leave the name and password out of the address: they have fields of their own.",
+      nl: "Laat de naam en het wachtwoord uit het adres: ze hebben elk een eigen veld.",
+    });
   }
   return typed.account.trim() !== "" && url.protocol !== "https:"
-    ? "A name and password are only sent to an https:// address."
+    ? say(lang, {
+        en: "A name and password are only sent to an https:// address.",
+        nl: "Een naam en wachtwoord gaan alleen naar een https://-adres.",
+      })
     : undefined;
 }
 
-function accountProblem(typed: TypedFeed): string | undefined {
-  if (typed.account.trim().length > MAX_ACCOUNT) return `A name is ${MAX_ACCOUNT} characters at most.`;
-  return PLAIN.test(typed.account) ? undefined : "A name holds no line breaks.";
+const NO_BREAKS: Said = { en: "No line breaks, please.", nl: "Zonder regeleinden, graag." };
+
+function accountProblem(typed: TypedFeed, lang: Lang): string | undefined {
+  if (typed.account.trim().length > MAX_ACCOUNT) {
+    return say(lang, {
+      en: `A name is ${MAX_ACCOUNT} characters at most.`,
+      nl: `Een naam is ten hoogste ${MAX_ACCOUNT} tekens lang.`,
+    });
+  }
+  return PLAIN.test(typed.account) ? undefined : say(lang, NO_BREAKS);
 }
 
-function passwordProblem(typed: TypedFeed): string | undefined {
-  if (typed.password.length > MAX_PASSWORD) return `A password is ${MAX_PASSWORD} characters at most.`;
-  return PLAIN.test(typed.password) ? undefined : "A password holds no line breaks.";
+function passwordProblem(typed: TypedFeed, lang: Lang): string | undefined {
+  if (typed.password.length > MAX_PASSWORD) {
+    return say(lang, {
+      en: `A password is ${MAX_PASSWORD} characters at most.`,
+      nl: `Een wachtwoord is ten hoogste ${MAX_PASSWORD} tekens lang.`,
+    });
+  }
+  return PLAIN.test(typed.password) ? undefined : say(lang, NO_BREAKS);
 }
 
-function fileProblem(typed: TypedFeed): string | undefined {
+function fileProblem(typed: TypedFeed, lang: Lang): string | undefined {
   const file = typed.file.trim();
-  if (file === "") return "Give the file on the server, such as news/latest.mp3.";
-  if (file.length > MAX_FILE) return `A file's path is ${MAX_FILE} characters at most.`;
-  return PLAIN.test(file) ? undefined : "A path holds no line breaks.";
+  if (file === "") {
+    return say(lang, {
+      en: "Give the file on the server, such as news/latest.mp3.",
+      nl: "Geef het bestand op de server, zoals nieuws/laatste.mp3.",
+    });
+  }
+  if (file.length > MAX_FILE) {
+    return say(lang, {
+      en: `A file's path is ${MAX_FILE} characters at most.`,
+      nl: `Het pad van een bestand is ten hoogste ${MAX_FILE} tekens lang.`,
+    });
+  }
+  return PLAIN.test(file) ? undefined : say(lang, NO_BREAKS);
 }
 
 const FIELDS = [
@@ -307,46 +386,70 @@ function said(problems: Readonly<Record<keyof FeedProblems, string | undefined>>
  * What keeps a feed from being saved, as far as it shows without asking. Only the fields of the
  * source that is chosen count. A name another feed has is the API's to refuse.
  */
-export function feedProblems(typed: TypedFeed): FeedProblems {
+export function feedProblems(typed: TypedFeed, lang: Lang = "en"): FeedProblems {
   const name = typed.name.trim();
   const fetched = typed.from !== "upload";
   const signsIn = typed.from === "ftp" || (typed.from === "http" && typed.account.trim() !== "");
   return said({
     name:
       name === ""
-        ? "Give the feed a name."
+        ? say(lang, { en: "Give the feed a name.", nl: "Geef de rubriek een naam." })
         : name.length > MAX_NAME
-          ? `A name has at most ${MAX_NAME} signs.`
+          ? say(lang, {
+              en: `A name has at most ${MAX_NAME} signs.`,
+              nl: `Een naam heeft ten hoogste ${MAX_NAME} tekens.`,
+            })
           : undefined,
     usual:
       spanOf(typed.usual) === null
-        ? "Give a length as minutes and seconds, such as 3:00, or minutes alone. At most an hour."
+        ? say(lang, {
+            en: "Give a length as minutes and seconds, such as 3:00, or minutes alone. At most an hour.",
+            nl: "Geef een lengte in minuten en seconden, zoals 3:00, of alleen minuten. Ten hoogste een uur.",
+          })
         : undefined,
-    address: typed.from === "http" ? addressProblem(typed) : undefined,
+    address: typed.from === "http" ? addressProblem(typed, lang) : undefined,
     server:
       typed.from === "ftp" && !HOST.test(typed.server.trim().toLowerCase())
-        ? "Give the server's name, such as ftp.example.com, without ftp:// and without a path."
+        ? say(lang, {
+            en: "Give the server's name, such as ftp.example.com, without ftp:// and without a path.",
+            nl: "Geef de naam van de server, zoals ftp.example.com, zonder ftp:// en zonder pad.",
+          })
         : undefined,
     port:
       typed.from === "ftp" && wholeOf(typed.port, 1, 65_535) === null
-        ? "Give a port from 1 to 65535. FTP servers listen on 21 unless told otherwise."
+        ? say(lang, {
+            en: "Give a port from 1 to 65535. FTP servers listen on 21 unless told otherwise.",
+            nl: "Geef een poort van 1 tot 65535. FTP-servers luisteren op 21, tenzij anders vermeld.",
+          })
         : undefined,
-    file: typed.from === "ftp" ? fileProblem(typed) : undefined,
-    account: fetched ? accountProblem(typed) : undefined,
-    password: signsIn ? passwordProblem(typed) : undefined,
+    file: typed.from === "ftp" ? fileProblem(typed, lang) : undefined,
+    account: fetched ? accountProblem(typed, lang) : undefined,
+    password: signsIn ? passwordProblem(typed, lang) : undefined,
     every:
       fetched && wholeOf(typed.every, 1, MAX_EVERY) === null
-        ? `Give a whole number of minutes from 1 to ${MAX_EVERY}.`
+        ? say(lang, {
+            en: `Give a whole number of minutes from 1 to ${MAX_EVERY}.`,
+            nl: `Geef een geheel aantal minuten van 1 tot ${MAX_EVERY}.`,
+          })
         : undefined,
     maxAge:
       typed.fresh === "max_age" && wholeOf(typed.maxAge, 1, MAX_AGE) === null
-        ? `Give a whole number of minutes from 1 to ${MAX_AGE}, which is a week.`
+        ? say(lang, {
+            en: `Give a whole number of minutes from 1 to ${MAX_AGE}, which is a week.`,
+            nl: `Geef een geheel aantal minuten van 1 tot ${MAX_AGE}, dat is een week.`,
+          })
         : undefined,
     lead:
       wholeOf(typed.lead, 0, MAX_LEAD) === null
-        ? `Give a whole number of minutes from 0 to ${MAX_LEAD}. 0 is by the time it airs.`
+        ? say(lang, {
+            en: `Give a whole number of minutes from 0 to ${MAX_LEAD}. 0 is by the time it airs.`,
+            nl: `Geef een geheel aantal minuten van 0 tot ${MAX_LEAD}. 0 is tegen de uitzending.`,
+          })
         : undefined,
-    instead: typed.without === "item" && typed.instead === null ? "Choose the item that plays instead." : undefined,
+    instead:
+      typed.without === "item" && typed.instead === null
+        ? say(lang, { en: "Choose the item that plays instead.", nl: "Kies het item dat in de plaats speelt." })
+        : undefined,
   });
 }
 
@@ -372,26 +475,36 @@ export function feedRefusedWords(error: unknown): FeedProblems {
 }
 
 /** Under a field of minutes: what they come to. */
-export function minutesHint(text: string, most: number, rest: string): string {
+export function minutesHint(text: string, most: number, rest: string, lang: Lang): string {
   const minutes = wholeOf(text, 0, most);
-  return minutes === null || minutes < 60 ? rest : `${spanWords(minutes)}. ${rest}`;
+  return minutes === null || minutes < 60 ? rest : `${spanWords(minutes, lang)}. ${rest}`;
 }
 
 /** Said under a tune or stand-in that cannot go on air as it is. */
-export const feedTuneNote = (tune: TypedTune | null, what: "tune" | "instead"): string | null =>
-  tune === null || tune.problem === null
-    ? null
-    : what === "tune"
-      ? `It will not play as it is: ${NOT_PLAYABLE[tune.problem].said}. A bulletin then plays without it.`
-      : `It will not play as it is: ${NOT_PLAYABLE[tune.problem].said}. The slot is then skipped.`;
+export function feedTuneNote(tune: TypedTune | null, what: "tune" | "instead", lang: Lang): string | null {
+  if (tune === null || tune.problem === null) return null;
+  const why = notPlayableWords(tune.problem, lang).said;
+  return what === "tune"
+    ? say(lang, {
+        en: `It will not play as it is: ${why}. A bulletin then plays without it.`,
+        nl: `Het speelt niet zoals het is: ${why}. Een bulletin speelt dan zonder.`,
+      })
+    : say(lang, {
+        en: `It will not play as it is: ${why}. Nothing plays then: the moment is skipped.`,
+        nl: `Het speelt niet zoals het is: ${why}. Er speelt dan niets: het moment wordt overgeslagen.`,
+      });
+}
 
 /**
  * Said under the length of a feed whose bulletins take no time: nothing forbids it, but an hour
  * has no place for it.
  */
-export const lengthNote = (typed: TypedFeed): string | null =>
+export const lengthNote = (typed: TypedFeed, lang: Lang): string | null =>
   spanOf(typed.usual) === 0
-    ? "A bulletin that takes no time holds no place in an hour: the clocks leave this feed out until it has a length."
+    ? say(lang, {
+        en: "A bulletin that takes no time holds no place in an hour: the clocks leave this feed out until it has a length.",
+        nl: "Een bulletin dat geen tijd duurt, krijgt geen plaats in een uur: de klokken laten deze rubriek weg tot ze een lengte heeft.",
+      })
     : null;
 
 /** What the form says, read: null while something of it is missing or cannot be read. */
@@ -467,14 +580,23 @@ export const startsOver = (change: FeedChange | null): boolean =>
   change !== null && (change.source !== undefined || change.password !== undefined);
 
 /** The button that saves: what it says, and what it says while it is being done. */
-export const feedSaveWords = (isNew: boolean, saving: boolean): string =>
-  isNew ? (saving ? "Making the feed…" : "Make the feed") : saving ? "Saving…" : "Save";
+export const feedSaveWords = (isNew: boolean, saving: boolean, lang: Lang): string =>
+  isNew
+    ? saving
+      ? say(lang, { en: "Making the feed…", nl: "Rubriek maken…" })
+      : say(lang, { en: "Make the feed", nl: "Maak de rubriek" })
+    : saving
+      ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+      : say(lang, { en: "Save", nl: "Bewaren" });
 
 /** What saving a feed does to the hours, said beside the button. */
-export const FEED_SAVING =
-  "A bulletin's place in the hours to come takes the feed's length as it is saved, and those hours are laid out again. Hours that have started stay as they are.";
+export const feedSaving = (lang: Lang): string =>
+  say(lang, {
+    en: "A bulletin's place in the hours to come takes the feed's length as it is saved, and those hours are laid out again. Hours that have started stay as they are.",
+    nl: "De plaats van een bulletin in de komende uren krijgt de lengte van de rubriek zoals ze bewaard wordt, en die uren worden opnieuw geschikt. Uren die al begonnen zijn, blijven zoals ze zijn.",
+  });
 
-/** The clocks that have a place for the feed, by name. A clock that is put away is left out. */
+/** The clocks that have a place for the feed, by name. A clock that is archived is left out. */
 export const clocksWith = (
   clocks: readonly Pick<Clock, "name" | "archived" | "elements">[],
   feedId: string,
@@ -487,37 +609,63 @@ export const clocksWith = (
     .map((clock) => clock.name);
 
 /**
- * What is asked before a feed is put away or brought back. `clocks` names the clocks that have
+ * What is asked before a feed is archived or brought back. `clocks` names the clocks that have
  * the feed, once the programme has told them.
  */
 export function awayFeedWords(
   feed: { name: string; archived: boolean; fetched: boolean; standsIn: boolean },
   clocks: readonly string[] | undefined,
+  lang: Lang,
 ): Asked {
   if (feed.archived) {
     return {
-      question: `Bring "${feed.name}" back?`,
+      question: say(lang, { en: `Bring "${feed.name}" back?`, nl: `"${feed.name}" terugzetten?` }),
       said: feed.fetched
-        ? "Tinbox reads its source again, and its bulletins go to the box again."
-        : "Bulletins can be sent in for it again, and they go to the box again.",
-      yes: "Bring it back",
-      doing: "Bringing it back…",
+        ? say(lang, {
+            en: "Tinbox fetches its source again, and its bulletins go to the box again.",
+            nl: "Tinbox haalt de bron weer op, en de bulletins gaan weer naar de box.",
+          })
+        : say(lang, {
+            en: "Bulletins can be uploaded for it again, and they go to the box again.",
+            nl: "Er kunnen weer bulletins voor geüpload worden, en ze gaan weer naar de box.",
+          }),
+      yes: say(lang, { en: "Bring it back", nl: "Terugzetten" }),
+      doing: say(lang, { en: "Bringing it back…", nl: "Terugzetten…" }),
     };
   }
   const gone = feed.fetched
-    ? "Tinbox stops reading its source, and its bulletins no longer go to the box."
-    : "Its bulletins no longer go to the box, and none can be sent in.";
-  const plays = feed.standsIn ? "plays the item that stands in for a bulletin" : "plays nothing";
+    ? say(lang, {
+        en: "Tinbox stops fetching its source, and its bulletins no longer go to the box.",
+        nl: "Tinbox haalt de bron niet meer op, en de bulletins gaan niet meer naar de box.",
+      })
+    : say(lang, {
+        en: "Its bulletins no longer go to the box, and none can be uploaded.",
+        nl: "De bulletins gaan niet meer naar de box, en er kan er geen meer geüpload worden.",
+      });
+  const plays = feed.standsIn
+    ? say(lang, { en: "plays the item that stands in for a bulletin", nl: "speelt het vervangende item" })
+    : say(lang, { en: "plays nothing", nl: "speelt niets" });
+  const names =
+    clocks === undefined
+      ? ""
+      : listed(
+          lang,
+          clocks.map((name) => `"${name}"`),
+        );
+  const one = clocks?.length === 1;
   const inClocks =
     clocks === undefined
       ? ""
       : clocks.length === 0
-        ? " No clock has it."
-        : ` ${listed(clocks.map((name) => `"${name}"`))} still ${clocks.length === 1 ? "has" : "have"} it: its place in an hour is planned all the same and ${plays}. Take it out of ${clocks.length === 1 ? "the clock" : "the clocks"} as well.`;
+        ? say(lang, { en: " No clock has it.", nl: " Geen klok heeft ze." })
+        : say(lang, {
+            en: ` ${names} still ${one ? "has" : "have"} it: its place in an hour is planned all the same and ${plays}. Take it out of ${one ? "the clock" : "the clocks"} as well.`,
+            nl: ` ${names} ${one ? "heeft" : "hebben"} ze nog: haar plaats in een uur wordt toch gepland en ${plays}. Haal ze ook uit ${one ? "de klok" : "de klokken"}.`,
+          });
   return {
-    question: `Put "${feed.name}" away?`,
+    question: say(lang, { en: `Archive "${feed.name}"?`, nl: `"${feed.name}" archiveren?` }),
     said: `${gone}${inClocks}`,
-    yes: "Put it away",
-    doing: "Putting it away…",
+    yes: say(lang, { en: "Archive it", nl: "Archiveren" }),
+    doing: say(lang, { en: "Archiving it…", nl: "Archiveren…" }),
   };
 }

@@ -5,8 +5,10 @@ import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { choosePassword, PASSWORD_MAX, PASSWORD_MIN } from "../api/session.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { errorWords, isDeadLink } from "../lib/words.ts";
-import { rootRoute } from "./root.tsx";
+import { LanguageSwitch, rootRoute } from "./root.tsx";
 
 const Search = z.object({
   /** What the link in the mail carries. */
@@ -23,11 +25,18 @@ export const resetPasswordRoute = createRoute({
 });
 
 function DeadLink() {
+  const lang = useLang();
   return (
-    <Stage title="This link no longer works" lead="A link to choose a password works once, and for one hour.">
+    <Stage
+      title={say(lang, { en: "This link no longer works", nl: "Deze link werkt niet meer" })}
+      lead={say(lang, {
+        en: "A link to choose a password works once, and for one hour.",
+        nl: "Een link om een wachtwoord te kiezen werkt één keer, en één uur lang.",
+      })}
+    >
       <div>
         <Button asChild variant="primary">
-          <Link to="/forgot-password">Ask for a new link</Link>
+          <Link to="/forgot-password">{say(lang, { en: "Ask for a new link", nl: "Vraag een nieuwe link" })}</Link>
         </Button>
       </div>
     </Stage>
@@ -39,6 +48,7 @@ function ResetPassword() {
   const navigate = useNavigate();
   const { token, error } = resetPasswordRoute.useSearch();
   const [password, setPassword] = useState("");
+  const lang = useLang();
 
   const choosing = useMutation({
     mutationFn: (input: { token: string; password: string }) => choosePassword(api, input),
@@ -53,25 +63,34 @@ function ResetPassword() {
   };
 
   return (
-    <Stage title="Choose a new password" lead="Every device that is signed in to your account is signed out.">
-      {choosing.isError && <Alert tone="error" title={errorWords(choosing.error)} />}
+    <Stage
+      title={say(lang, { en: "Choose a new password", nl: "Kies een nieuw wachtwoord" })}
+      lead={say(lang, {
+        en: "Every device that is signed in to your account is signed out.",
+        nl: "Elk toestel dat met je account is aangemeld, wordt afgemeld.",
+      })}
+    >
+      {choosing.isError && <Alert tone="error" title={errorWords(choosing.error, lang)} />}
       <form className="flex flex-col gap-4" onSubmit={submit}>
         <FormField
-          label="New password"
+          label={say(lang, { en: "New password", nl: "Nieuw wachtwoord" })}
           type="password"
           name="password"
           autoComplete="new-password"
           required
           minLength={PASSWORD_MIN}
           maxLength={PASSWORD_MAX}
-          hint={`${PASSWORD_MIN} characters or more.`}
+          hint={say(lang, { en: `${PASSWORD_MIN} characters or more.`, nl: `${PASSWORD_MIN} tekens of meer.` })}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
         <Button type="submit" variant="primary" disabled={choosing.isPending}>
-          {choosing.isPending ? "Saving…" : "Choose this password"}
+          {choosing.isPending
+            ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+            : say(lang, { en: "Choose this password", nl: "Kies dit wachtwoord" })}
         </Button>
       </form>
+      <LanguageSwitch />
     </Stage>
   );
 }
