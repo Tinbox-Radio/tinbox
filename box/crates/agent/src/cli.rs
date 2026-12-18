@@ -23,6 +23,7 @@ use tokio::{
 
 use crate::{
     AGENT_VERSION, BOX_API_PREFIX,
+    access::{AccessFolders, keep_access},
     cloud::Cloud,
     devices::{Ask, Plans, WAITING, keep_reading},
     enrol::{EnrolError, enrol},
@@ -47,7 +48,7 @@ tinbox-agent who   --data <folder>
 tinbox-agent look  --media <folder>
 tinbox-agent run  --data <folder> --state <folder> --media <folder>
                   [--journal <folder>] [--reserve-mb <n>] [--systems <folder>]
-                  [--live-sound <command>]
+                  [--live-sound <command>] [--access <folder> --tunnel-key <file>]
 tinbox-agent sync --data <folder> --state <folder> --media <folder>
                   [--journal <folder>] [--reserve-mb <n>] [--systems <folder>]
 
@@ -85,6 +86,11 @@ transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they sa
                 listens to the box from afar: the agent asks the cloud every 5 s whether
                 someone does, and sends what the command prints a second at a time while
                 they do. Without it the box cannot be listened to
+  --access      with --tunnel-key: the agent sends the tunnel's public key (the file
+  --tunnel-key  --tunnel-key, which root made) to the cloud every 5 minutes, and writes
+                what it answers into this folder (wanted): the box's tunnel to the gate
+                and the keys that may log in to its SSH, for root to put in place
+                (tinbox-access.path). Without them the box is not reached from afar
 
 Told to stop (SIGTERM, or SIGINT from a keyboard), it ends; a file is picked up where it
 stopped the next time. Started by systemd as a service of the kind notify, it says when it
@@ -237,6 +243,9 @@ pub struct Folders {
     /// The command that prints what the box plays as MP3, while someone listens. Without it
     /// the box cannot be listened to.
     pub live_sound: Option<String>,
+    /// Where the tunnel's key is read and what root is to put in place is written. Without
+    /// it the box is not reached from afar.
+    pub access: Option<AccessFolders>,
 }
 
 /// What the words after `run` (or `sync`) ask for. Also how the box's own unit is held to
@@ -253,6 +262,8 @@ pub fn parse_keep(args: impl IntoIterator<Item = String>) -> Result<Folders, Cli
             "reserve-mb",
             "systems",
             "live-sound",
+            "access",
+            "tunnel-key",
         ],
         &[],
     )?;
@@ -270,6 +281,15 @@ pub fn parse_keep(args: impl IntoIterator<Item = String>) -> Result<Folders, Cli
                 return Err(CliError::Usage("--live-sound is empty".to_owned()));
             }
             other => other.map(str::to_owned),
+        },
+        access: match (flags.get("tunnel-key"), flags.get("access")) {
+            (Some(key), Some(folder)) => Some(AccessFolders::new(key, folder)),
+            (None, None) => None,
+            _ => {
+                return Err(CliError::Usage(
+                    "--access and --tunnel-key go together".to_owned(),
+                ));
+            }
         },
     })
 }
@@ -290,6 +310,7 @@ fn keep(
         reserve_bytes,
         systems,
         live_sound,
+        access,
     } = parse_keep(args)?;
     let mut settings = Settings::default();
     if let Some(bytes) = reserve_bytes {
@@ -305,6 +326,10 @@ fn keep(
             ShellRecorder::new(command),
         )
     });
+    // And the way in from afar, beside them: `sync` never asks for it.
+    let access = access
+        .filter(|_| !once)
+        .map(|folders| (Session::new(cloud.clone(), identity.clone()), folders));
     // `run` always has something to report: how the box is doing, and how much of the
     // audio it is to play it has. `sync` only reports what aired, so without a journal it
     // leaves the outbox alone.
@@ -323,16 +348,7 @@ fn keep(
         audio: (!once).then_some(audio),
         system: bundles.filter(|_| !once).map(|bundles| (system, bundles)),
     });
-    writeln!(
-        out,
-        "tinbox-agent {AGENT_VERSION}: {name} ({box_id}), a box of station {station}, \
-         with the cloud at {address}",
-        name = identity.name,
-        box_id = identity.box_id.as_str(),
-        station = identity.station_id,
-        address = identity.cloud,
-    )
-    .map_err(CliError::Report)?;
+    introduce(&identity, out).map_err(CliError::Report)?;
     let running = os_release::system_version(Path::new("/"));
     let mut sync = Sync::new(
         Session::new(cloud, identity).with_system(running.clone()),
@@ -384,23 +400,44 @@ fn keep(
         }
         let stop = until_told(told, supervisor);
         // On the heap: everything the agent does at once is a large future, made once.
-        Box::pin(keep_running(&mut sync, reporting.as_ref(), live, out, stop))
+        let sides = (reporting.as_ref(), live, access);
+        Box::pin(keep_running(&mut sync, sides, out, stop))
             .await
             .map_err(CliError::Report)
     })
+}
+
+/// What `run` does beside keeping in step: report, listen in, keep the way in from afar.
+type Sides<'a> = (
+    Option<&'a Reporting<HttpCloud>>,
+    Option<(Session<HttpCloud>, ShellRecorder)>,
+    Option<(Session<HttpCloud>, AccessFolders)>,
+);
+
+/// The first line of `run` and `sync`: which box this is, and where its cloud is.
+fn introduce(identity: &Identity, out: &mut dyn Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "tinbox-agent {AGENT_VERSION}: {name} ({box_id}), a box of station {station}, \
+         with the cloud at {address}",
+        name = identity.name,
+        box_id = identity.box_id.as_str(),
+        station = identity.station_id,
+        address = identity.cloud,
+    )
 }
 
 /// `run` once it has started: keeps the box in step, reports, reads the devices and, given a
 /// command for it, lets the box be listened to, side by side, until `stop` is done.
 async fn keep_running(
     sync: &mut Sync<HttpCloud, RealDisk>,
-    reporting: Option<&Reporting<HttpCloud>>,
-    live: Option<(Session<HttpCloud>, ShellRecorder)>,
+    (reporting, live, access): Sides<'_>,
     out: &mut dyn Write,
     stop: impl Future<Output = ()>,
 ) -> io::Result<()> {
     let shared = RefCell::new(out);
-    let (mut for_work, mut for_live) = (Shared(&shared), Shared(&shared));
+    let (mut for_work, mut for_live, mut for_access) =
+        (Shared(&shared), Shared(&shared), Shared(&shared));
     let work = async {
         match reporting {
             // A box that runs and reports also reads the station's devices.
@@ -419,18 +456,33 @@ async fn keep_running(
             None => keep_going(sync, None, &time_of_day, &mut for_work, stop).await,
         }
     };
-    match live {
-        // Listening in takes its turn beside the rest, which goes first.
-        Some((mut session, mut recorder)) => tokio::select! {
-            biased;
-            ended = work => ended,
-            failed = keep_live(&mut session, &mut recorder, &time_of_day, &mut for_live) => {
-                match failed {
-                    Err(e) => Err(e),
-                }
+    let listening = async {
+        match live {
+            Some((mut session, mut recorder)) => {
+                keep_live(&mut session, &mut recorder, &time_of_day, &mut for_live).await
             }
+            None => std::future::pending().await,
+        }
+    };
+    let reached = async {
+        match access {
+            Some((mut session, folders)) => {
+                keep_access(&mut session, &folders, &time_of_day, &mut for_access).await
+            }
+            None => std::future::pending().await,
+        }
+    };
+    // Listening in and the way in from afar take their turns beside the rest, which goes
+    // first. Neither ends but when what it says cannot be written.
+    tokio::select! {
+        biased;
+        ended = work => ended,
+        failed = listening => match failed {
+            Err(e) => Err(e),
         },
-        None => work.await,
+        failed = reached => match failed {
+            Err(e) => Err(e),
+        },
     }
 }
 
@@ -975,6 +1027,12 @@ mod tests {
         assert_eq!(
             usage_of(&["run", "--data", "/d", "--media", "/m"]),
             "--state is missing"
+        );
+        assert_eq!(
+            usage_of(&[
+                "run", "--data", "/d", "--state", "/s", "--media", "/m", "--access", "/a"
+            ]),
+            "--access and --tunnel-key go together"
         );
         let text = CliError::Usage("x".into()).to_string();
         assert!(text.starts_with("x\n\ntinbox-agent version"));

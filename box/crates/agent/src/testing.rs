@@ -22,8 +22,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256 as Hasher};
 use tinbox_contract::{
     box_v1::{
-        Challenge, ChallengeRequest, Clip, DayLog, DevicePlan, EnrolReply, EnrolRequest,
-        FeedEdition, LiveAsk, Manifest, OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
+        AccessReply, AccessRequest, Challenge, ChallengeRequest, Clip, DayLog, DevicePlan,
+        EnrolReply, EnrolRequest, FeedEdition, LiveAsk, Manifest, OutboxAck, OutboxBatch, Sha256,
+        TokenReply, TokenRequest,
     },
     sign_in_message,
 };
@@ -101,6 +102,11 @@ pub struct Inner {
     pub live_played: Vec<Option<DateTime<Utc>>>,
     /// Taking a part takes the cloud this long.
     pub live_part_takes: Duration,
+    /// How the box is reached, as `access` answers it; `None`: the cloud offers no such thing
+    /// (404).
+    pub access: Option<AccessReply>,
+    /// Every tunnel key the box sent, in order.
+    pub tunnel_keys: Vec<String>,
 }
 
 /// The made-up cloud. Clones are the same cloud, so a test keeps one to look and change.
@@ -132,6 +138,8 @@ impl Default for FakeCloud {
             live_parts: Vec::new(),
             live_played: Vec::new(),
             live_part_takes: Duration::ZERO,
+            access: None,
+            tunnel_keys: Vec::new(),
         })))
     }
 }
@@ -467,6 +475,22 @@ impl Cloud for FakeCloud {
                 highest_seq: highest,
             }),
         }
+    }
+
+    async fn access(
+        &self,
+        token: &str,
+        request: &AccessRequest,
+    ) -> Result<AccessReply, CloudError> {
+        let key = request.tunnel_key.as_str().to_owned();
+        self.begin(format!("access {}", &key[..8]))?;
+        self.signed_in(token)?;
+        let mut inner = self.inner();
+        inner.tunnel_keys.push(key);
+        inner.access.clone().ok_or_else(|| CloudError::Refused {
+            status: 404,
+            code: "not_found".into(),
+        })
     }
 
     async fn live(&self, token: &str) -> Result<LiveAsk, CloudError> {

@@ -7,8 +7,8 @@ use std::fmt;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use tinbox_contract::box_v1::{
-    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, LiveAsk, Manifest, OutboxAck,
-    OutboxBatch, Sha256, TokenReply, TokenRequest,
+    AccessReply, AccessRequest, Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest,
+    LiveAsk, Manifest, OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
 };
 
 /// Why a request got no usable answer.
@@ -117,4 +117,8 @@ pub trait Cloud {
         sound: Vec<u8>,
         played_at: Option<DateTime<Utc>>,
     ) -> Result<LiveAsk, CloudError>;
+    /// The public key of the box's tunnel; the answer is how the box is reached from afar.
+    /// A cloud that offers no such thing answers 404 ([`CloudError::Refused`]).
+    async fn access(&self, token: &str, request: &AccessRequest)
+    -> Result<AccessReply, CloudError>;
 }

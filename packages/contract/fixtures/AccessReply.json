@@ -1,0 +1,11 @@
+{
+  "tunnel": {
+    "address": "fd5b:1f0e:7a3c:0:9c2e:41d7:a8f0:3b65",
+    "gate": {
+      "publicKey": "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=",
+      "endpoint": "203.0.113.7:51820",
+      "address": "fd5b:1f0e:7a3c::1"
+    }
+  },
+  "sshKeys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGkJ6Ex0oCq5DfZrgCmZ4T6bTzJ7mqtxJq5n0Zp8m3Qe support@tinbox"]
+}

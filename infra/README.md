@@ -117,6 +117,35 @@ What the machine says while it starts: `gcloud compute instances get-serial-port
 tinbox-box --zone europe-west1-b --project <project-id>`. Making it new (a new disk, nobody's
 box again): run "Test box" with "disk" and "remake" ticked.
 
+## Into a box from afar
+
+Every box keeps a WireGuard tunnel to the gate (`modules/environment/gate.tf`, `gate = true` in
+`envs/test/main.tf`): a small machine with a fixed address that takes the tunnels on UDP 51820
+and lets nothing else in but Google's own door (IAP). A box's SSH listens on its end of the
+tunnel alone, and lets in root with one of `support_ssh_keys` (public keys, in
+`envs/test/main.tf`); without a key no box opens its SSH. The gate passes nothing from one box
+to another.
+
+1. Put your public key in `support_ssh_keys` (`cat ~/.ssh/id_ed25519.pub`) and merge: the next
+   deployment tells the API, and every box takes it within five minutes.
+2. See which boxes the gate knows (their names are `<station>.<box>`):
+
+   ```
+   gcloud compute ssh tinbox-gate --zone europe-west1-b --tunnel-through-iap --project <project-id> -- tinbox-boxes
+   ```
+
+3. Log in to one, through the gate, with your own key:
+
+   ```
+   ssh -o ProxyCommand='gcloud compute ssh tinbox-gate --zone europe-west1-b --tunnel-through-iap --project <project-id> -- -W [%h]:22' root@<box's tunnel address>
+   ```
+
+The gate logs in whoever may in the project (OS Login), never a key in its metadata. It asks the
+API for the boxes every half minute (`POST /gate/v1/peers`, signed in with the token
+`tinbox-gate-token`, which only it and the API read). What it did: `sudo journalctl -u
+tinbox-gate-sync` on the gate. The gate's service account (`tinbox-gate`) is the bootstrap's:
+run it again before the first deployment with a gate.
+
 ## Taking it away
 
 Delete the project (`gcloud projects delete <project-id>`): everything in it goes with it, and

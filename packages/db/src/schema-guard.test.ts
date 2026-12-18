@@ -15,6 +15,8 @@ const SYSTEM_ONLY: ReadonlySet<string> = new Set([
   "auth_account",
   "auth_verification",
   "system_release",
+  // The gate into boxes: its own key, one row for the whole cloud.
+  "gate",
 ]);
 
 /** Tenant tables matched on their own id instead of an org_id column. */

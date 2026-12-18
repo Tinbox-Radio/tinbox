@@ -1,3 +1,4 @@
+import { GateEndpoint, SshKey } from "@tinbox/contract";
 import { z } from "zod";
 
 /** The API's settings, read from the environment once at start-up. */
@@ -32,6 +33,27 @@ const Config = z.object({
    * address: set wherever Tinbox is deployed. Not set in development, where Vite serves it.
    */
   TINBOX_WEB_DIST: z.string().min(1).optional(),
+  /**
+   * Where the gate takes WireGuard from boxes (`203.0.113.7:51820`): its fixed address. Without
+   * it no box is given a tunnel.
+   */
+  TINBOX_GATE_ENDPOINT: GateEndpoint.optional(),
+  /** What the gate signs in to `/gate/v1` with. Without it the gate is let in nowhere. */
+  TINBOX_GATE_TOKEN: z.string().min(32).max(512).optional(),
+  /**
+   * The public keys that may log in to every box's SSH through the gate, one a line, as in an
+   * authorized_keys file without options. A line that is not one stops the start.
+   */
+  TINBOX_SUPPORT_SSH_KEYS: z
+    .string()
+    .optional()
+    .transform((text) =>
+      (text ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && !line.startsWith("#")),
+    )
+    .pipe(z.array(SshKey).max(50)),
   /** Which commit this build is; the image sets it, and `/health` repeats it. */
   TINBOX_REVISION: z
     .string()

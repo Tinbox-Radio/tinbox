@@ -108,3 +108,32 @@ variable "test_box_machine" {
   type        = string
   default     = "e2-small"
 }
+
+variable "gate" {
+  description = "Whether the environment has a gate (gate.tf): the machine every box keeps a WireGuard tunnel to, the one way into a box from afar. Its service account is the bootstrap's."
+  type        = bool
+  default     = false
+}
+
+variable "gate_machine" {
+  description = "The machine of the gate. It passes a few SSH sessions at most."
+  type        = string
+  default     = "e2-micro"
+}
+
+variable "gate_account_id" {
+  description = "The service account the gate runs as: it may read the gate's token and nothing more. The bootstrap makes it."
+  type        = string
+  default     = "tinbox-gate"
+}
+
+variable "support_ssh_keys" {
+  description = "The public SSH keys that may log in to every box through the gate, as root: one key each, as in an authorized_keys file without options (\"ssh-ed25519 AAAA... name\"). Public keys, no secret. None: no box opens its SSH."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(var.support_ssh_keys) <= 50 && alltrue([for key in var.support_ssh_keys : can(regex("^(ssh-ed25519|sk-ssh-ed25519@openssh\\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\\.com|ssh-rsa) [A-Za-z0-9+/]{16,1400}={0,2}( [A-Za-z0-9@._+-]{1,100})?$", key))])
+    error_message = "At most 50 keys, each \"<type> <base64> [name]\" on one line, with a name of letters, digits and @._+-."
+  }
+}

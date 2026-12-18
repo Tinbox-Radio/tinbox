@@ -41,4 +41,8 @@ module "environment" {
   loops_running = true
   # A box of the environment's own, a virtual machine around the clock (about 17 dollars a month).
   test_box = true
+  # The way into boxes from afar: a small machine every box keeps a WireGuard tunnel to (about
+  # 11 dollars a month with its fixed address), and the keys that may log in to every box.
+  gate             = true
+  support_ssh_keys = []
 }

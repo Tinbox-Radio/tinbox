@@ -328,6 +328,14 @@ never_started() { is "$1" LoadState masked; }
 # there by name, also while no name server has said where they are.
 asks_the_pool() { [ "$(chronyc -N sources -a 2>/dev/null | grep -c 'pool\.ntp\.org')" -ge 1 ]; }
 no_door_for_the_clock() { ! ss --listening --udp --numeric 2>/dev/null | grep -q ':323 '; }
+# The way in from afar: the tunnel's key is root's and its public half matches it; without
+# anything from the cloud there is no tunnel, and no SSH listens on any network.
+tunnel_key_made() {
+    [ "$(stat --format '%U %a' /var/lib/tinbox/tunnel/private 2>&1)" = "root 600" ] &&
+        wg pubkey </var/lib/tinbox/tunnel/private | cmp -s - /var/lib/tinbox/tunnel/public
+}
+no_tunnel() { ! ip link show dev tinbox-tunnel >/dev/null 2>&1; }
+no_door_for_ssh() { ! ss --listening --tcp --numeric 2>/dev/null | grep -q ':22 '; }
 # The machine's own watchdog: systemd found it at its start, and tells it again and again
 # that the system runs.
 watchdog_found() { journalctl --boot --no-pager --output cat | grep -q 'Using hardware watchdog'; }
@@ -579,6 +587,12 @@ held "it remembers this machine's clock on the data partition" \
     [ "$(stat --format '%U' /var/lib/chrony 2>&1)" = _chrony ]
 held "it has no door to the network" no_door_for_the_clock
 held "nothing waited for the right time" nothing_waits_for chrony-wait.service
+
+printf '== the way in from afar\n'
+held "the tunnel to the gate has a key of root's, and its public half beside it" within 10 tunnel_key_made
+held "the cloud asked for no tunnel, so there is none" no_tunnel
+held "and no SSH listens on any network" no_door_for_ssh
+held "Debian's own SSH is not started" nothing_waits_for ssh.service
 
 printf '== who starts the box again when all of it hangs\n'
 held "the driver of the machine's own watchdog was asked for" is tinbox-watchdog.service ActiveState active

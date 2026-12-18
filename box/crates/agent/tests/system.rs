@@ -67,6 +67,13 @@ const INSTALL: [&str; 2] = [
 ];
 
 /// Everything the player keeps is under this folder, on the box's data partition.
+/// The way in from afar: the tunnel's key, and what the agent writes down put in place
+/// (`access.rs`).
+const ACCESS: [&str; 3] = [
+    "tinbox-access-key.service",
+    "tinbox-access.service",
+    "tinbox-access.path",
+];
 const HOME: &str = "/var/lib/tinbox";
 /// The user both services run as.
 const USER: &str = "tinbox";
@@ -319,6 +326,19 @@ fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
     }
     // Who the box is, with its key: the player's alone.
     assert_eq!(made(&folders.data)[2..5], ["0700", USER, USER]);
+    // How the box is reached: the agent writes, root reads. The tunnel's key is root's,
+    // with its public half for the agent to read; the box's SSH host key is root's alone.
+    let access = folders.access.unwrap();
+    assert_eq!(
+        made(access.folder())[..5],
+        ["d", "/var/lib/tinbox/access", "0750", USER, USER]
+    );
+    let tunnel = access.key_path().parent().unwrap();
+    assert_eq!(made(tunnel)[2..5], ["0755", "root", "root"]);
+    assert_eq!(
+        made(Path::new("/var/lib/tinbox/ssh"))[..5],
+        ["d", "/var/lib/tinbox/ssh", "0700", "root", "root"]
+    );
     // What RAUC notes about the systems it wrote is root's alone (`new_system.rs` holds
     // the folder to RAUC's settings).
     assert_eq!(
@@ -328,8 +348,8 @@ fn the_folders_are_made_at_every_start_for_the_user_the_services_run_as() {
     // Nothing is made that no program uses: these six, where the sound server's socket
     // is (`the_engine_finds_the_sound_server_where_it_listens`), where the box's name
     // for itself is kept (`tests/disk.rs`), which is root's and not the player's, and
-    // RAUC's.
-    assert_eq!(folders_made.len(), 9);
+    // RAUC's, and the three of the way in from afar.
+    assert_eq!(folders_made.len(), 12);
 }
 
 #[test]
@@ -356,7 +376,9 @@ fn each_service_writes_where_it_must_and_nowhere_else() {
     assert_eq!(engine.one("Service", "RestrictAddressFamilies"), "AF_UNIX");
 
     // The agent writes what the engine plays from, its own folder and the one for a new
-    // system; the engine's journal it only reads. It keeps the network: that is its work.
+    // system, and where it says how the box is reached; the engine's journal and the
+    // tunnel's key it only reads. It keeps the network: that is its work.
+    let access = folders.access.as_ref().unwrap();
     assert_eq!(
         paths(&agent, "ReadWritePaths"),
         BTreeSet::from([
@@ -364,6 +386,7 @@ fn each_service_writes_where_it_must_and_nowhere_else() {
             folders.state.as_path(),
             folders.media.as_path(),
             folders.systems.as_deref().unwrap(),
+            access.folder(),
         ])
     );
     assert!(!agent.has("Service", "PrivateNetwork"));
@@ -449,6 +472,7 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
         ![WATCHDOG_DRIVER, SCREEN, NETWORK_FIXED, ENROL_GOOGLE, LISTEN].contains(unit)
             && !NEW_SYSTEM.contains(unit)
             && !INSTALL.contains(unit)
+            && !ACCESS.contains(unit)
             && unit.starts_with("tinbox-")
     });
     assert_eq!(players, [SOUND_SOCKET, SOUND, SESSION, ENGINE, AGENT]);
@@ -469,6 +493,9 @@ fn a_service_that_ends_or_goes_quiet_is_started_again_and_never_given_up_on() {
             NEW_SYSTEM[0],
             NEW_SYSTEM[1],
             INSTALL[0],
+            ACCESS[0],
+            ACCESS[1],
+            ACCESS[2],
             SCREEN,
             ENROL_GOOGLE,
             LISTEN

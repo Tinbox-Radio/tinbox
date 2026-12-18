@@ -740,7 +740,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   refuses the engine, and nothing arrives at the sink.
 - Not there yet: keyboards as they are laid out (an address typed at a box whose disk was
   not built for one Tinbox has its dots on another key on a keyboard that is not a US one),
-  WireGuard and SSH, a fixed address for one of several wired cards (it is every card's),
+  a fixed address for one of several wired cards (it is every card's),
   what the power button does (systemd's own choice today: the box switches off in order and
   stays off), a real card's level and real-time
   priority tried on it, the moment of a new system put off by a programme on air (today it is the cloud's
@@ -750,6 +750,30 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   started), a data partition that is lost for good made new (today the box starts again once
   a minute and says why), the audio on a second disk, and the player in versioned folders
   that the agent updates at a hard cut.
+
+## Into a box from afar
+
+Each box keeps a WireGuard tunnel to the cloud's gate, and its SSH listens on its end of the
+tunnel alone: a station's router lets nothing in, and needs nothing opened.
+
+- Root makes the tunnel's key once (`tinbox-access-key.service`, `usr/lib/tinbox/access key`,
+  `/var/lib/tinbox/tunnel/private`, root's alone; `public` beside it for the agent).
+- The agent (`access.rs`, `--access <folder> --tunnel-key <file>`, both or neither) posts the
+  public half to `POST /box/v1/access` every 5 minutes (a minute after a failure) and writes
+  what it is told to `access/wanted` (`tinbox access 1`, then `address`, `gate <key>
+  <endpoint> <address>`, `ssh <key>` lines), only when it changed. A 404 is a cloud that has
+  no such thing: said once, asked again later.
+- Root applies it (`tinbox-access.path` -> `tinbox-access.service`, `access apply`): every
+  line is checked, and one that is not right changes nothing. The tunnel `tinbox-tunnel` lets
+  in the gate's address alone; the keys go to `/run/tinbox-access/keys/root`; SSH
+  (`tinbox-ssh.service`, the box's own `sshd_config`: root by key only, no forwarding, no
+  password) runs only while there is a tunnel and a key, on `[address]:22`. No tunnel or no
+  word from the agent: the tunnel is closed and SSH stopped. Debian's own `ssh.service` is
+  never started, and the image carries no host key (made at the first start, in
+  `/var/lib/tinbox/ssh`).
+- `tests/access.rs` runs the script with stand-ins for `wg`, `ip`, `systemctl` and `sshd`, and
+  the real `sshd -t` on the config where there is one. Not there yet: tried on a real box
+  through a real gate; who logged in, reported to the cloud.
 
 ## The sound card
 

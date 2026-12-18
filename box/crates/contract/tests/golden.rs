@@ -11,9 +11,10 @@ use std::{fs, path::PathBuf};
 use serde::{Serialize, de::DeserializeOwned};
 use tinbox_contract::BOX_SOURCE;
 use tinbox_contract::box_v1::{
-    AirEnding, AirPart, AudioAnalysis, AudioUnreadableReason, BoxMetric, BulletinFallback,
-    Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, FeedEdition, LiveAsk, LogEntry,
-    LogStart, Manifest, Metric, OutboxAck, OutboxBatch, OutboxEntry, TokenReply, TokenRequest,
+    AccessReply, AccessRequest, AirEnding, AirPart, AudioAnalysis, AudioUnreadableReason,
+    BoxMetric, BulletinFallback, Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest,
+    FeedEdition, LiveAsk, LogEntry, LogStart, Manifest, Metric, OutboxAck, OutboxBatch,
+    OutboxEntry, TokenReply, TokenRequest,
 };
 
 fn fixture(name: &str) -> serde_json::Value {
@@ -194,6 +195,17 @@ fn outbox_ack_round_trips() {
 fn live_ask_round_trips() {
     let a: LiveAsk = round_trip("LiveAsk");
     assert!(a.send);
+}
+
+#[test]
+fn access_round_trips() {
+    let asked: AccessRequest = round_trip("AccessRequest");
+    assert!(asked.tunnel_key.as_str().ends_with('='));
+    let reply: AccessReply = round_trip("AccessReply");
+    let tunnel = reply.tunnel.unwrap();
+    assert_eq!(tunnel.gate.endpoint.as_str(), "203.0.113.7:51820");
+    assert_eq!(tunnel.gate.address.as_str(), "fd5b:1f0e:7a3c::1");
+    assert_eq!(reply.ssh_keys.len(), 1);
 }
 
 #[test]

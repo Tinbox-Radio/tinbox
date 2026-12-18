@@ -46,6 +46,11 @@ const app = createApp({
   listenStream: createListener(),
   boxTokens: await createBoxTokens(config.TINBOX_SECRET_KEY),
   drivers: await loadDrivers(),
+  access: {
+    sshKeys: config.TINBOX_SUPPORT_SSH_KEYS,
+    ...(config.TINBOX_GATE_ENDPOINT === undefined ? {} : { gateEndpoint: config.TINBOX_GATE_ENDPOINT }),
+    ...(config.TINBOX_GATE_TOKEN === undefined ? {} : { gateToken: config.TINBOX_GATE_TOKEN }),
+  },
   onError: (error) => console.error(error),
   ...(config.TINBOX_MEDIA_BUCKET === undefined
     ? {}

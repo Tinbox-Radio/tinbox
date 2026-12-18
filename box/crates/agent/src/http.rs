@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tinbox_contract::{
     BOX_API_PREFIX,
     box_v1::{
-        Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest, LiveAsk, Manifest,
-        OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
+        AccessReply, AccessRequest, Challenge, ChallengeRequest, DayLog, EnrolReply, EnrolRequest,
+        LiveAsk, Manifest, OutboxAck, OutboxBatch, Sha256, TokenReply, TokenRequest,
     },
 };
 
@@ -36,6 +36,8 @@ const REQUEST: Duration = Duration::from_mins(1);
 const LIVE_REQUEST: Duration = Duration::from_secs(10);
 /// The answer to a question about listening is a few bytes.
 const LIVE_ANSWER: usize = 1024;
+/// How a box is reached: a tunnel and fifty keys at most.
+const ACCESS_ANSWER: usize = 256 * 1024;
 
 /// A day's log is refused by the engine over 16 MiB; nothing small is larger.
 const SMALL_ANSWER: usize = 16 * 1024 * 1024;
@@ -323,6 +325,23 @@ impl Cloud for HttpCloud {
         let response = send(request).await?;
         match response.status() {
             StatusCode::OK => json(response, SMALL_ANSWER).await,
+            _ => Err(refusal(response).await),
+        }
+    }
+
+    async fn access(
+        &self,
+        token: &str,
+        request: &AccessRequest,
+    ) -> Result<AccessReply, CloudError> {
+        let request = self
+            .request(Method::POST, "/access")
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .json(request)
+            .timeout(LIVE_REQUEST);
+        let response = send(request).await?;
+        match response.status() {
+            StatusCode::OK => json(response, ACCESS_ANSWER).await,
             _ => Err(refusal(response).await),
         }
     }

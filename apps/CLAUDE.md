@@ -1176,6 +1176,18 @@
   any instance of the API can hand them out) and only while somebody listens. A listener more
   than `LIVE.mostParts` behind starts again at the newest. The watch prunes what is older
   (`pruneLiveParts`). A standby box is never asked.
+- Into a box from afar (`services/access.ts`, `routes/gate.ts`): a box posts its tunnel's
+  public WireGuard key to `POST /box/v1/access` every few minutes and is told its tunnel
+  (its address, the gate's key, endpoint and address) and the SSH keys that may log in
+  (`TINBOX_SUPPORT_SSH_KEYS`); `tunnel: null` while the cloud has no gate
+  (`TINBOX_GATE_ENDPOINT`) or the gate has not said its key yet. A box's address is
+  `fd5b:1f0e:7a3c:0` with 64 bits of the SHA-256 of its id. A key is one box's: given again
+  by another box (a disk enrolled anew), it moves, across organisations too (`withSystem`).
+  The gate posts its own key to `POST /gate/v1/peers` with `Authorization: Bearer
+  <TINBOX_GATE_TOKEN>` (404 without a token in the settings, 401 with another) and is told
+  every enrolled box that has a key, one a line: `<box id> <key> <address> <station>.<box>`.
+  A box taken away drops out at the gate's next ask. Not there yet: who logged in to a box,
+  in the audit trail; keys per person or per organisation (every key reaches every box).
 - Monitoring, for people: `.../stations/:stationId/monitoring` (`routes/monitoring.ts`,
   `services/monitoring.ts`): `GET /` (the station's light: `ok`, `warning`, `error`, or
   `unknown` when nobody has looked for two minutes, with what is open), `GET /alerts` (newest

@@ -176,6 +176,13 @@
       "when": 1797218449262,
       "tag": "0024_live_played_at",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797584279048,
+      "tag": "0025_box_access",
+      "breakpoints": true
     }
   ]
 }

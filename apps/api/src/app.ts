@@ -11,6 +11,7 @@ import { auditRoutes } from "./routes/audit.ts";
 import { boxRoutes } from "./routes/box.ts";
 import { boxesRoutes } from "./routes/boxes.ts";
 import { bulletinRoutes } from "./routes/bulletins.ts";
+import { GATE_API_PREFIX, gateRoutes } from "./routes/gate.ts";
 import { invitationRoutes } from "./routes/invitations.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { logRoutes } from "./routes/log.ts";
@@ -63,6 +64,7 @@ export function contentSecurityPolicy(uploads?: string) {
  *   schedule, breaks, bulletins, playout, boxes, alerts, what it plays now, what it played and
  *   who changed what
  * - `/box/v1/...`: what the playout boxes themselves call (packages/contract)
+ * - `/gate/v1/...`: what the gate calls, the machine boxes keep a tunnel to (services/access.ts)
  * - every other address: the web app's files and its page, where `deps.pages` hands them out
  */
 export function createApp(deps: AppDeps) {
@@ -93,7 +95,8 @@ export function createApp(deps: AppDeps) {
     .route("/api/orgs/:orgId/stations/:stationId/audit", auditRoutes(deps))
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))
     .route("/api/orgs/:orgId", orgRoutes(deps))
-    .route(BOX_API_PREFIX, boxRoutes(deps));
+    .route(BOX_API_PREFIX, boxRoutes(deps))
+    .route(GATE_API_PREFIX, gateRoutes(deps));
 
   // Everything that is not the API's own is the web app's, where the API hands that out: one
   // of its files, or its page for an address that is a screen (the app's router reads it).

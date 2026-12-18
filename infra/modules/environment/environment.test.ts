@@ -84,7 +84,7 @@ describe("what the environment starts the image with", () => {
     expect(everything).not.toMatch(/\n\s*secret_data\s*=/);
     expect(everything).not.toMatch(/\n\s*password\s*=/);
     expect(everything).not.toContain('resource "random_password"');
-    expect([...everything.matchAll(/secret_data_wo\s+=/g)]).toHaveLength(4);
+    expect([...everything.matchAll(/secret_data_wo\s+=/g)]).toHaveLength(5);
     expect([...everything.matchAll(/password_wo\s+=/g)]).toHaveLength(1);
   });
 
@@ -141,5 +141,108 @@ describe("what the environment starts the image with", () => {
       (error: unknown) => error,
     );
     expect(await short).toBeInstanceOf(Error);
+  });
+});
+
+/** The names in a map of the module's locals that is there only with a gate, as `name = var.gate ? tomap({` ... `}) : tomap({})`. */
+function gateNamesIn(source: string, map: string): string[] {
+  const body = new RegExp(`\\n  ${map} = var\\.gate \\? tomap\\(\\{\\n([^}]*)\\n  \\}\\) : tomap\\(\\{\\}\\)`).exec(
+    source,
+  )?.[1];
+  if (body === undefined) throw new Error(`no map ${map}`);
+  return body.split("\n").map((line) => line.trim().split(/\s+/)[0] ?? "");
+}
+
+describe("the gate into boxes", () => {
+  const SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk2b3BmZ2Zhc2RmYXNkZmFzZGZhc2RmYXNkZmFzZGZh support@dune";
+
+  test("the API is told where the gate is, its token and who may log in, under the names it reads", async () => {
+    const run = await file("run.tf");
+    expect(gateNamesIn(run, "gate_settings").toSorted()).toEqual(["TINBOX_GATE_ENDPOINT", "TINBOX_SUPPORT_SSH_KEYS"]);
+    expect(gateNamesIn(run, "gate_secrets")).toEqual(["TINBOX_GATE_TOKEN"]);
+    // Only the API's service has them: the loops and the release do not let a gate in.
+    expect([...run.matchAll(/merge\(local\.app_settings, local\.gate_settings\)/g)]).toHaveLength(1);
+    expect([...run.matchAll(/merge\(local\.app_secrets, local\.gate_secrets\)/g)]).toHaveLength(1);
+    expect(run).toContain('TINBOX_SUPPORT_SSH_KEYS = join("\\n", var.support_ssh_keys)');
+
+    // What the module makes of them is what the API takes: the endpoint from the fixed address
+    // and WireGuard's port, a token of 48 letters and digits, the keys one a line.
+    const gate = await file("gate.tf");
+    expect(gate).toContain(
+      'gate_endpoint = var.gate ? "${google_compute_address.gate[0].address}:${local.gate_port}" : null',
+    );
+    expect(gate).toMatch(/gate_port\s+= 51820\n/);
+    expect(
+      (await file("secrets.tf")).match(
+        /ephemeral "random_password" "gate_token" \{\n {2}length {2}= (\d+)\n {2}special = false\n\}/,
+      )?.[1],
+    ).toBe("48");
+    const config = readConfig({
+      ...EXAMPLE,
+      TINBOX_GATE_ENDPOINT: "34.76.1.2:51820",
+      TINBOX_GATE_TOKEN: PASSWORD.slice(0, 24) + PASSWORD.slice(0, 24),
+      TINBOX_SUPPORT_SSH_KEYS: [SSH_KEY, SSH_KEY.replace("support@dune", "night")].join("\n"),
+    });
+    expect(config.TINBOX_GATE_ENDPOINT).toBe("34.76.1.2:51820");
+    expect(config.TINBOX_SUPPORT_SSH_KEYS).toHaveLength(2);
+    // No keys at all is what a gate starts with: the API takes it, and no box opens its SSH.
+    expect(readConfig({ ...EXAMPLE, TINBOX_SUPPORT_SSH_KEYS: "" }).TINBOX_SUPPORT_SSH_KEYS).toEqual([]);
+  });
+
+  test("the module's rule for a key is the API's", async () => {
+    const variables = await file("variables.tf");
+    const pattern = /can\(regex\("(.*)", key\)\)/.exec(variables)?.[1];
+    expect(pattern).toBeDefined();
+    // An HCL string: each \\ stands for one backslash.
+    const theModules = new RegExp((pattern ?? "").replaceAll("\\\\", "\\"));
+    for (const key of [
+      SSH_KEY,
+      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== x",
+      "ssh-ed25519 AAAA bad",
+      "ssh-dss AAAAB3NzaC1kc3MAAACBAP== old",
+      `${SSH_KEY} more`,
+    ]) {
+      const theApis = (() => {
+        try {
+          return readConfig({ ...EXAMPLE, TINBOX_SUPPORT_SSH_KEYS: key }).TINBOX_SUPPORT_SSH_KEYS.length === 1;
+        } catch {
+          return false;
+        }
+      })();
+      expect({ key, module: theModules.test(key) }).toEqual({ key, module: theApis });
+    }
+  });
+
+  test("the gate is reached by boxes on WireGuard's port and by people through Google's door alone", async () => {
+    const gate = await file("gate.tf");
+    const rules = [...gate.matchAll(/resource "google_compute_firewall" "(\w+)" \{([^]*?)\n\}/g)];
+    expect(rules.map((rule) => rule[1])).toEqual(["gate_tunnels", "gate_people"]);
+    const [tunnels, people] = rules.map((rule) => rule[2] ?? "");
+    expect(tunnels).toContain('protocol = "udp"');
+    expect(tunnels).toContain("ports    = [tostring(local.gate_port)]");
+    expect(people).toContain("source_ranges = local.iap_ranges");
+    expect(people).toContain('ports    = ["22"]');
+    expect(gate).toContain('iap_ranges = ["35.235.240.0/20"]');
+    // People log in as who they are in the project, never by a key in metadata.
+    expect(gate).toContain('enable-oslogin = "TRUE"');
+    // The token reaches the gate by its name only; its value is read from Secret Manager.
+    expect(gate).toContain("tinbox-gate-token = google_secret_manager_secret.gate_token[0].id");
+    const secrets = await file("secrets.tf");
+    expect(secrets).toContain("for_each = var.gate ? toset([local.app_account, local.gate_account]) : toset([])");
+  });
+
+  test("the gate's script lets no box reach another, and takes only what a box line may be", async () => {
+    const script = await file("gate-start.sh");
+    expect(script).toContain("net.ipv4.ip_forward = 0");
+    expect(script).toContain("net.ipv6.conf.all.forwarding = 0");
+    // Each box is let in from its own address alone.
+    expect(script).toContain("AllowedIPs = %s/128");
+    // The tunnel's addresses are the API's.
+    const access = await readFile(join(import.meta.dir, "../../../apps/api/src/services/access.ts"), "utf8");
+    expect(access).toContain("fd5b:1f0e:7a3c");
+    expect(script).toContain("GATE_ADDRESS=fd5b:1f0e:7a3c::1");
+    // The token never stands on a command line.
+    expect(script).toContain("curl -fsS --max-time 20 -K -");
+    expect(script).not.toMatch(/-H "Authorization: Bearer \$token"/);
   });
 });

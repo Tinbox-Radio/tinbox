@@ -22,3 +22,8 @@ output "box" {
   description = "The test environment's own box (machine and zone), once its disk is there."
   value       = module.environment.box
 }
+
+output "gate" {
+  description = "The gate every box keeps a tunnel to (machine, zone, endpoint)."
+  value       = module.environment.gate
+}

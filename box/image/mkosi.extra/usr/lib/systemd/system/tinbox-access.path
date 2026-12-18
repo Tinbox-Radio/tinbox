@@ -1,0 +1,14 @@
+# The agent wrote down how the box is to be reached from afar: root puts it in place
+# (tinbox-access.service, /usr/lib/tinbox/access apply). The agent writes the file only when
+# the cloud's answer changed.
+
+[Unit]
+Description=Tinbox: the agent says how the box is reached from afar
+RequiresMountsFor=/var/lib/tinbox
+
+[Path]
+PathChanged=/var/lib/tinbox/access/wanted
+Unit=tinbox-access.service
+
+[Install]
+WantedBy=multi-user.target

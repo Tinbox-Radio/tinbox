@@ -20,7 +20,15 @@ export type Tx = Parameters<Parameters<Orm["transaction"]>[0]>[0];
  * - `provisioning`: an operator creating an organisation
  * - `systems`: the systems released for boxes, which belong to no organisation
  */
-export type SystemReason = "sign-in" | "box-sign-in" | "fan-out" | "invitation" | "provisioning" | "systems";
+export type SystemReason =
+  | "sign-in"
+  | "box-sign-in"
+  | "box-access"
+  | "gate"
+  | "fan-out"
+  | "invitation"
+  | "provisioning"
+  | "systems";
 
 export interface DbOptions {
   /** Connection string of a login role that is a member of tinbox_app (never the owner or a superuser). */

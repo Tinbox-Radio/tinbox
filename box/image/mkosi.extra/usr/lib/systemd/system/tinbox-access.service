@@ -1,0 +1,35 @@
+# The box's tunnel to Tinbox's gate and who may log in through it, as the agent last wrote
+# it down from the cloud's answer (/usr/lib/tinbox/access apply). At every start of the
+# machine, so a box that cannot reach its cloud keeps the way in it had, and whenever
+# tinbox-access.path sees the agent write.
+
+[Unit]
+Description=Tinbox: the way into the box from afar is put in place
+RequiresMountsFor=/var/lib/tinbox
+After=tinbox-access-key.service systemd-networkd.service
+Wants=tinbox-access-key.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tinbox/access apply
+UMask=0022
+# It makes a network link and sets it (CAP_NET_ADMIN), writes in /run, and starts and stops
+# the box's SSH over the system bus.
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

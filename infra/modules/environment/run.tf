@@ -13,6 +13,15 @@ locals {
     DATABASE_URL      = google_secret_manager_secret.this["database-url"].secret_id
     TINBOX_SECRET_KEY = google_secret_manager_secret.this["secret-key"].secret_id
   }
+  # The way into boxes from afar (gate.tf), when the environment has a gate. Without these the
+  # API offers boxes no tunnel and no SSH.
+  gate_settings = var.gate ? tomap({
+    TINBOX_GATE_ENDPOINT    = local.gate_endpoint
+    TINBOX_SUPPORT_SSH_KEYS = join("\n", var.support_ssh_keys)
+  }) : tomap({})
+  gate_secrets = var.gate ? tomap({
+    TINBOX_GATE_TOKEN = google_secret_manager_secret.gate_token[0].secret_id
+  }) : tomap({})
   release_secrets = {
     DATABASE_OWNER_URL = google_secret_manager_secret.this["database-owner-url"].secret_id
     DATABASE_URL       = google_secret_manager_secret.this["database-url"].secret_id
@@ -58,7 +67,7 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       dynamic "env" {
-        for_each = local.app_settings
+        for_each = merge(local.app_settings, local.gate_settings)
 
         content {
           name  = env.key
@@ -67,7 +76,7 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       dynamic "env" {
-        for_each = local.app_secrets
+        for_each = merge(local.app_secrets, local.gate_secrets)
 
         content {
           name = env.key
@@ -124,6 +133,8 @@ resource "google_cloud_run_v2_service" "app" {
   # A new version starts only if it can read every secret it names.
   depends_on = [
     google_secret_manager_secret_iam_member.app,
+    google_secret_manager_secret_iam_member.gate,
+    google_secret_manager_secret_version.gate_token,
     google_secret_manager_secret_version.auth_secret,
     google_secret_manager_secret_version.database_url,
     google_secret_manager_secret_version.secret_key,

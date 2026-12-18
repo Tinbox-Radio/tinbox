@@ -30,3 +30,25 @@ export const systemRelease = pgTable(
     ...systemOnlyPolicies(),
   ],
 );
+
+/**
+ * The gate: the machine of Tinbox's own that every box keeps a WireGuard tunnel open to, and
+ * through which the people who look after boxes reach them (`/gate/v1`). One row at most, the
+ * key the gate last told; a gate made anew tells a new one, and boxes take it at their next ask.
+ * Like the systems, it belongs to no organisation.
+ */
+export const gate = pgTable(
+  "gate",
+  {
+    /** Always `gate`: there is one. */
+    id: text("id").primaryKey(),
+    publicKey: text("public_key").notNull(),
+    /** The last time the gate asked for its boxes. */
+    seenAt: timestamptz("seen_at").notNull(),
+  },
+  (t) => [
+    check("gate_one", sql`${t.id} = 'gate'`),
+    check("gate_public_key_form", sql`${t.publicKey} ~ '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'`),
+    ...systemOnlyPolicies(),
+  ],
+);

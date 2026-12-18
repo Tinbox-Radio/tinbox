@@ -24,7 +24,7 @@ const YEAR_S = 365 * 24 * 60 * 60;
 const FILE = /\.[a-z0-9]{1,8}$/i;
 
 /** What is the API's own and never a page: an unknown path there stays the API's "not found". */
-const API_FIRST_PARTS: ReadonlySet<string> = new Set(["api", "health", BOX_API_PREFIX.split("/")[1] ?? "box"]);
+const API_FIRST_PARTS: ReadonlySet<string> = new Set(["api", "health", BOX_API_PREFIX.split("/")[1] ?? "box", "gate"]);
 
 /** Whether an address belongs to the web app (a screen or one of its files) and not to the API. */
 export function isPagePath(pathname: string): boolean {

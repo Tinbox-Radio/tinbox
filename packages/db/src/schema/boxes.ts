@@ -80,6 +80,12 @@ export const box = pgTable(
      * listener keeps moving it on; the box sends its sound only while it lies ahead.
      */
     listenUntil: timestamptz("listen_until"),
+    /**
+     * The WireGuard public key of the box's tunnel to the gate, as the box last sent it; empty
+     * for a box that never did. No two boxes hold the same one: a machine made another box
+     * takes its key along, and the box it was loses it.
+     */
+    tunnelKey: text("tunnel_key"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -98,6 +104,10 @@ export const box = pgTable(
       .on(t.orgId, t.stationId)
       .where(sql`${t.role} = 'on_air' and ${t.revokedAt} is null`),
     index("box_station_idx").on(t.orgId, t.stationId),
+    uniqueIndex("box_tunnel_key_key")
+      .on(t.tunnelKey)
+      .where(sql`${t.tunnelKey} is not null`),
+    check("box_tunnel_key_form", sql`${t.tunnelKey} ~ '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'`),
     check("box_name_filled", sql`btrim(${t.name}) <> ''`),
     check("box_code_with_expiry", sql`(${t.enrolCodeHash} is null) = (${t.enrolCodeExpiresAt} is null)`),
     check("box_enrolled_with_key", sql`(${t.enrolledAt} is null) = (${t.publicKey} is null)`),
