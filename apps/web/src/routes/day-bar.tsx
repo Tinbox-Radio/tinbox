@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Badge, Button, Icon } from "@tinbox/ui";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { dayFrom, dayWords, nearWords } from "../lib/schedule-words.ts";
 import { stationRoute } from "./station.tsx";
 
@@ -20,28 +22,29 @@ export function DayBar({
   to: "/o/$org/s/$station/schedule" | "/o/$org/s/$station/log" | "/o/$org/s/$station/ads";
 }) {
   const params = stationRoute.useParams();
-  const near = nearWords(day, today);
+  const lang = useLang();
+  const near = nearWords(day, today, lang);
   const on = (other: string) => ({ day: dayInAddress(other, today) });
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">
-        <Button asChild iconOnly aria-label="The day before">
+        <Button asChild iconOnly aria-label={say(lang, { en: "The day before", nl: "De dag ervoor" })}>
           <Link to={to} params={params} search={on(dayFrom(day, -1))}>
             <Icon name="chevronLeft" />
           </Link>
         </Button>
-        <Button asChild iconOnly aria-label="The day after">
+        <Button asChild iconOnly aria-label={say(lang, { en: "The day after", nl: "De dag erna" })}>
           <Link to={to} params={params} search={on(dayFrom(day, 1))}>
             <Icon name="chevronRight" />
           </Link>
         </Button>
-        <h2 className="m-0 ml-2 text-title">{dayWords(day)}</h2>
+        <h2 className="m-0 ml-2 text-title">{dayWords(day, lang)}</h2>
         {near !== null && <Badge>{near}</Badge>}
       </div>
       {day !== today && (
         <Button asChild>
           <Link to={to} params={params} search={{}}>
-            Today
+            {say(lang, { en: "Today", nl: "Vandaag" })}
           </Link>
         </Button>
       )}

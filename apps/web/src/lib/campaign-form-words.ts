@@ -2,16 +2,18 @@ import type { AdsBook, Campaign, CampaignBody, CampaignRule, StationPlanning } f
 import { dateWords, daysFromTo } from "./campaign-words.ts";
 import type { Asked } from "./clock-form-words.ts";
 import { nameKey } from "./item-form-words.ts";
+import { listed, say, type Lang } from "./language.ts";
 import { counted } from "./words.ts";
 
 /**
  * The words and rules of the form that books a campaign or changes one
  * (`src/routes/ads-campaign-form.tsx`): whose it is, its name, the days it runs, which spots
- * may not share a break with its own, and which of the client's spots it plays. What it asks
- * of a station, its rules, is not in this form: a save sends them back as they were.
+ * may not share an ad break with its own, and which of the advertiser's spots it plays. What it
+ * asks of a station, its airing plans (the API's rules), is not in this form: a save sends them
+ * back as they were.
  */
 
-/** One of the client's spots as the form has it. */
+/** One of the advertiser's spots as the form has it. */
 export interface TypedCampaignSpot {
   itemId: string;
   title: string;
@@ -25,7 +27,7 @@ export interface TypedCampaignSpot {
 }
 
 export interface TypedCampaign {
-  /** The client's id; empty while none is chosen. */
+  /** The advertiser's id; empty while none is chosen. */
   client: string;
   name: string;
   reference: string;
@@ -43,16 +45,21 @@ export const MOST = { name: 200, reference: 60, notes: 4000 } as const;
 /** The largest share a spot may have. */
 export const MOST_SHARE = 100;
 
-const GONE = "A spot that is gone";
+const GONE = { en: "A spot that is gone", nl: "Een spot die er niet meer is" } as const;
 
 type Held = Campaign["spots"][number];
 
 /**
- * The spots the form offers for a client: theirs that are not put away, and whatever the
- * campaign plays already, by title. A client with one spot to choose from has it chosen: a
+ * The spots the form offers for an advertiser: theirs that are not archived, and whatever the
+ * campaign plays already, by title. An advertiser with one spot to choose from has it chosen: a
  * campaign without a spot plays nothing.
  */
-export function spotsFor(clientId: string, held: readonly Held[], book: Pick<AdsBook, "spots">): TypedCampaignSpot[] {
+export function spotsFor(
+  clientId: string,
+  held: readonly Held[],
+  book: Pick<AdsBook, "spots">,
+  lang: Lang = "en",
+): TypedCampaignSpot[] {
   const playing = new Map(held.map((spot) => [spot.itemId, spot]));
   const theirs = book.spots.filter(
     (spot) => playing.has(spot.itemId) || (spot.advertiserId === clientId && !spot.archived),
@@ -60,7 +67,7 @@ export function spotsFor(clientId: string, held: readonly Held[], book: Pick<Ads
   const known = new Set(theirs.map((spot) => spot.itemId));
   const rows = [
     ...theirs.map((spot) => ({ itemId: spot.itemId, title: spot.title })),
-    ...held.filter((spot) => !known.has(spot.itemId)).map((spot) => ({ itemId: spot.itemId, title: GONE })),
+    ...held.filter((spot) => !known.has(spot.itemId)).map((spot) => ({ itemId: spot.itemId, title: say(lang, GONE) })),
   ].toSorted((a, b) => a.title.localeCompare(b.title) || a.itemId.localeCompare(b.itemId));
   const only = held.length === 0 && rows.length === 1;
   return rows.map((row) => {
@@ -75,8 +82,12 @@ export function spotsFor(clientId: string, held: readonly Held[], book: Pick<Ads
   });
 }
 
-/** The form before anything is typed, for a client when one is known. */
-export function blankCampaign(clientId: string | null, book: Pick<AdsBook, "spots" | "advertisers">): TypedCampaign {
+/** The form before anything is typed, for an advertiser when one is known. */
+export function blankCampaign(
+  clientId: string | null,
+  book: Pick<AdsBook, "spots" | "advertisers">,
+  lang: Lang = "en",
+): TypedCampaign {
   const client = book.advertisers.find((one) => one.id === clientId && !one.archived)?.id ?? "";
   return {
     client,
@@ -86,12 +97,16 @@ export function blankCampaign(clientId: string | null, book: Pick<AdsBook, "spot
     to: "",
     apart: { advertiser: true, sector: true, voice: false },
     notes: "",
-    spots: client === "" ? [] : spotsFor(client, [], book),
+    spots: client === "" ? [] : spotsFor(client, [], book, lang),
   };
 }
 
 /** The form as it opens on a campaign. */
-export const typedCampaignOf = (campaign: Campaign, book: Pick<AdsBook, "spots">): TypedCampaign => ({
+export const typedCampaignOf = (
+  campaign: Campaign,
+  book: Pick<AdsBook, "spots">,
+  lang: Lang = "en",
+): TypedCampaign => ({
   client: campaign.advertiserId,
   name: campaign.name,
   reference: campaign.reference ?? "",
@@ -99,14 +114,19 @@ export const typedCampaignOf = (campaign: Campaign, book: Pick<AdsBook, "spots">
   to: campaign.endsOn,
   apart: { ...campaign.separation },
   notes: campaign.notes ?? "",
-  spots: spotsFor(campaign.advertiserId, campaign.spots, book),
+  spots: spotsFor(campaign.advertiserId, campaign.spots, book, lang),
 });
 
-/** Another client: the spots to choose from are theirs. */
-export const withClient = (typed: TypedCampaign, clientId: string, book: Pick<AdsBook, "spots">): TypedCampaign => ({
+/** Another advertiser: the spots to choose from are theirs. */
+export const withClient = (
+  typed: TypedCampaign,
+  clientId: string,
+  book: Pick<AdsBook, "spots">,
+  lang: Lang = "en",
+): TypedCampaign => ({
   ...typed,
   client: clientId,
-  spots: clientId === "" ? [] : spotsFor(clientId, [], book),
+  spots: clientId === "" ? [] : spotsFor(clientId, [], book, lang),
 });
 
 /** The form with one of its spots changed. */
@@ -115,7 +135,7 @@ export const withSpot = (typed: TypedCampaign, itemId: string, next: Partial<Typ
   spots: typed.spots.map((spot) => (spot.itemId === itemId ? { ...spot, ...next } : spot)),
 });
 
-/** The clients a campaign can be booked for: those not put away, by name. */
+/** The advertisers a campaign can be booked for: those not archived, by name. */
 export const clientChoices = (book: Pick<AdsBook, "advertisers">): { id: string; name: string }[] =>
   book.advertisers
     .filter((one) => !one.archived)
@@ -153,18 +173,32 @@ export interface CampaignProblems {
 }
 
 /** What shows to be wrong with the form before anything is sent. */
-export function campaignProblems(typed: TypedCampaign): CampaignProblems {
+export function campaignProblems(typed: TypedCampaign, lang: Lang): CampaignProblems {
   const problems: CampaignProblems = {};
-  if (typed.client === "") problems.client = "Choose the client the campaign is for.";
-  if (nameKey(typed.name) === "") problems.name = "Give the campaign a name.";
+  if (typed.client === "") {
+    problems.client = say(lang, {
+      en: "Choose the advertiser the campaign is for.",
+      nl: "Kies de adverteerder voor wie de campagne is.",
+    });
+  }
+  if (nameKey(typed.name) === "") {
+    problems.name = say(lang, { en: "Give the campaign a name.", nl: "Geef de campagne een naam." });
+  }
   for (const text of ["name", "reference", "notes"] as const) {
-    if (typed[text].trim().length > MOST[text]) problems[text] = `This takes ${MOST[text]} characters at most.`;
+    if (typed[text].trim().length > MOST[text]) {
+      problems[text] = say(lang, {
+        en: `This takes ${MOST[text]} characters at most.`,
+        nl: `Dit is hoogstens ${MOST[text]} tekens lang.`,
+      });
+    }
   }
   const from = isDay(typed.from);
   const to = isDay(typed.to);
-  if (!from) problems.from = "Choose its first day on air.";
-  if (!to) problems.to = "Choose its last day on air.";
-  else if (from && typed.to < typed.from) problems.to = "The last day lies before the first.";
+  if (!from) problems.from = say(lang, { en: "Choose its first day on air.", nl: "Kies de eerste dag op antenne." });
+  if (!to) problems.to = say(lang, { en: "Choose its last day on air.", nl: "Kies de laatste dag op antenne." });
+  else if (from && typed.to < typed.from) {
+    problems.to = say(lang, { en: "The last day lies before the first.", nl: "De laatste dag ligt voor de eerste." });
+  }
 
   // A spot runs on the campaign's days where it has none of its own: its days are judged once
   // the campaign's are in order.
@@ -173,11 +207,19 @@ export function campaignProblems(typed: TypedCampaign): CampaignProblems {
   for (const spot of typed.spots) {
     if (!spot.plays) continue;
     const problem: SpotProblem = {};
-    if (shareOf(spot.share) === null) problem.share = `A share is a whole number from 1 to ${MOST_SHARE}.`;
+    if (shareOf(spot.share) === null) {
+      problem.share = say(lang, {
+        en: `A share is a whole number from 1 to ${MOST_SHARE}.`,
+        nl: `Een aandeel is een geheel getal van 1 tot ${MOST_SHARE}.`,
+      });
+    }
     if ((spot.from !== "" && !isDay(spot.from)) || (spot.to !== "" && !isDay(spot.to))) {
-      problem.days = "Its days are dates, or left empty.";
+      problem.days = say(lang, {
+        en: "Its days are dates, or left empty.",
+        nl: "De dagen zijn datums, of blijven leeg.",
+      });
     } else if (inOrder && (spot.from === "" ? typed.from : spot.from) > (spot.to === "" ? typed.to : spot.to)) {
-      problem.days = "The spot ends before it starts.";
+      problem.days = say(lang, { en: "The spot ends before it starts.", nl: "De spot eindigt voor hij begint." });
     }
     if (Object.keys(problem).length > 0) spots[spot.itemId] = problem;
   }
@@ -189,11 +231,22 @@ export function campaignProblems(typed: TypedCampaign): CampaignProblems {
  * Under the days, once both are chosen: how long the campaign is on air, and that it plays
  * nothing when its last day has passed. Null while a day is missing or they are out of order.
  */
-export function runSaid(typed: Pick<TypedCampaign, "from" | "to">, today: string): string | null {
+export function runSaid(typed: Pick<TypedCampaign, "from" | "to">, today: string, lang: Lang): string | null {
   if (!isDay(typed.from) || !isDay(typed.to) || typed.to < typed.from) return null;
-  const days = counted(daysFromTo(typed.from, typed.to) + 1, "day", "days");
-  if (typed.to < today) return `${days}, all of them past: it plays nothing.`;
-  return typed.from <= today ? `${days} on air, and it has started: it is planned from today on.` : `${days} on air.`;
+  const count = daysFromTo(typed.from, typed.to) + 1;
+  const days = say(lang, { en: counted(count, "day", "days"), nl: counted(count, "dag", "dagen") });
+  if (typed.to < today) {
+    return say(lang, {
+      en: `${days}, all of them past: it plays nothing.`,
+      nl: `${days}, allemaal voorbij: ze speelt niets.`,
+    });
+  }
+  return typed.from <= today
+    ? say(lang, {
+        en: `${days} on air, and it has started: it is planned from today on.`,
+        nl: `${days} op antenne, en ze is gestart: ze wordt ingepland vanaf vandaag.`,
+      })
+    : say(lang, { en: `${days} on air.`, nl: `${days} op antenne.` });
 }
 
 export const hasCampaignProblems = (problems: CampaignProblems): boolean => Object.keys(problems).length > 0;
@@ -204,7 +257,7 @@ const textOf = (typed: string): string | null => {
 };
 
 /**
- * The campaign as it is sent: whole, with the rules it has. Only a form without problems says
+ * The campaign as it is sent: whole, with the airing plans (rules) it has. Only a form without problems says
  * one (`campaignProblems`); a share that cannot be read counts as 1.
  */
 export function campaignBodyOf(typed: TypedCampaign, rules: readonly CampaignRule[], cancelled: boolean): CampaignBody {
@@ -280,50 +333,92 @@ export function sharesOf(typed: Pick<TypedCampaign, "spots">): Map<string, numbe
 }
 
 /** Under the spots: what the choice comes to. */
-export function spotsSaid(typed: Pick<TypedCampaign, "client" | "spots">): string {
-  if (typed.client === "") return "Choose the client first: a campaign plays their spots.";
+export function spotsSaid(typed: Pick<TypedCampaign, "client" | "spots">, lang: Lang): string {
+  if (typed.client === "") {
+    return say(lang, {
+      en: "Choose the advertiser first: a campaign plays their spots.",
+      nl: "Kies eerst de adverteerder: een campagne speelt hun spots.",
+    });
+  }
   if (typed.spots.length === 0) {
-    return "This client has no spot yet. A spot is added on their page; the campaign can be booked now and given its spot later.";
+    return say(lang, {
+      en: "This advertiser has no spot yet. A spot is added on their page; the campaign can be booked now and given its spot later.",
+      nl: "Deze adverteerder heeft nog geen spot. Een spot voeg je toe op hun pagina; je kunt de campagne nu boeken en haar spot later geven.",
+    });
   }
   const playing = typed.spots.filter((spot) => spot.plays).length;
-  if (playing === 0) return "No spot is chosen: the campaign plays nothing until it has one.";
-  if (playing === 1) return "One spot takes all of the campaign's plays.";
-  return `${playing} spots share the campaign's plays by their share: 2 plays twice as often as 1.`;
+  if (playing === 0) {
+    return say(lang, {
+      en: "No spot is chosen: the campaign plays nothing until it has one.",
+      nl: "Geen spot gekozen: de campagne speelt niets tot ze er een heeft.",
+    });
+  }
+  if (playing === 1) {
+    return say(lang, {
+      en: "One spot takes all of the campaign's plays.",
+      nl: "Eén spot krijgt alle uitzendingen van de campagne.",
+    });
+  }
+  return say(lang, {
+    en: `${playing} spots share the campaign's plays by their share: 2 plays twice as often as 1.`,
+    nl: `${playing} spots delen de uitzendingen van de campagne volgens hun aandeel: 2 speelt twee keer zo vaak als 1.`,
+  });
 }
 
 /**
- * What the API says of the spots alone, in words: one of them is not the client's any more.
+ * What the API says of the spots alone, in words: one of them is not the advertiser's any more.
  * Its own message names the item by its id.
  */
-export const SPOT_NOT_THEIRS =
-  "A spot chosen here is not this client's any more. Leave the form and open it again: it then offers their spots as they are now.";
+export const spotNotTheirs = (lang: Lang): string =>
+  say(lang, {
+    en: "A spot chosen here is not this advertiser's any more. Leave the form and open it again: it then offers their spots as they are now.",
+    nl: "Een spot die hier gekozen is, hoort niet meer bij deze adverteerder. Verlaat het formulier en open het opnieuw: dan biedt het hun spots aan zoals ze nu zijn.",
+  });
 
 /** What the button that saves says. */
-export const campaignSaveWords = (isNew: boolean, saving: boolean): string =>
-  isNew ? (saving ? "Booking the campaign…" : "Book the campaign") : saving ? "Saving…" : "Save";
+export const campaignSaveWords = (isNew: boolean, saving: boolean, lang: Lang): string =>
+  isNew
+    ? saving
+      ? say(lang, { en: "The campaign is being booked…", nl: "De campagne wordt geboekt…" })
+      : say(lang, { en: "Book the campaign", nl: "Campagne boeken" })
+    : saving
+      ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+      : say(lang, { en: "Save", nl: "Bewaren" });
 
-/** Said above the buttons of the form that changes a campaign with a rule. */
-export const CAMPAIGN_SAVING =
-  "Saving plans the campaign again from today on, at every station it has a rule at. What aired stays as it was.";
+/** Said above the buttons of the form that changes a campaign with an airing plan. */
+export const campaignSaving = (lang: Lang): string =>
+  say(lang, {
+    en: "Saving plans the campaign again from today on, at every station it has an airing plan at. What aired stays as it was.",
+    nl: "Bewaren plant de campagne opnieuw in vanaf vandaag, op elke zender waar ze een uitzendplan heeft. Wat al uitgezonden is, blijft zoals het was.",
+  });
 
 /** Said above the button that books a campaign. */
-export const CAMPAIGN_BOOKING =
-  "Its page opens next. There it is told what to ask of a station: how often it plays, in which hours and in which breaks.";
+export const campaignBooking = (lang: Lang): string =>
+  say(lang, {
+    en: "Next comes its airing plan: how often it plays at this station, in which hours and in which ad breaks.",
+    nl: "Daarna volgt haar uitzendplan: hoe vaak ze speelt op deze zender, in welke uren en in welke reclameblokken.",
+  });
 
 // ---------- What planning said ----------
 
-const REASONS: Readonly<Record<string, string>> = {
-  no_spot: "because none of its spots runs on that day",
-  no_break: "because the station has no break in the hours it asks for",
-  full: "because the breaks it may play in were full",
+const REASONS: Readonly<Record<string, { en: string; nl: string }>> = {
+  no_spot: { en: "because none of its spots runs on that day", nl: "omdat geen van haar spots die dag loopt" },
+  no_break: {
+    en: "because the station has no ad break in the hours it asks for",
+    nl: "omdat de zender geen reclameblok heeft in de gevraagde uren",
+  },
+  full: {
+    en: "because the ad breaks it may play in were full",
+    nl: "omdat de reclameblokken waarin ze mag spelen vol waren",
+  },
 };
 
 /** A reason the API gives that this page has no words for yet. */
-const SOME_REASON = "for a reason this page does not know";
+const SOME_REASON = { en: "for a reason this page does not know", nl: "om een reden die deze pagina niet kent" };
 
 /**
- * What planning did with the campaign, a line per station it has a rule at: how many plays stand
- * in the breaks from today on, and how many found no place and why. The API tells the plays
+ * What planning did with the campaign, a line per station it has an airing plan at: how many
+ * plays stand in the ad breaks from today on, and how many found no place and why. The API tells the plays
  * without a place day by day, and no more than the first lines of a long list: where the lines
  * do not add up to all of them, the reasons are named without a count. The stations come in the
  * order the organisation lists them, one the reader has no part in last.
@@ -331,6 +426,7 @@ const SOME_REASON = "for a reason this page does not know";
 export function planningWords(
   planning: readonly StationPlanning[],
   stations: readonly { id: string; name: string }[],
+  lang: Lang,
 ): { said: string; short: boolean }[] {
   const place = (stationId: string): number => {
     const index = stations.findIndex((station) => station.id === stationId);
@@ -340,15 +436,23 @@ export function planningWords(
     (a, b) => place(a.stationId) - place(b.stationId) || a.stationId.localeCompare(b.stationId),
   );
   return inOrder.map((at) => {
-    const name = stations.find((station) => station.id === at.stationId)?.name ?? "Another station";
+    const name =
+      stations.find((station) => station.id === at.stationId)?.name ??
+      say(lang, { en: "Another station", nl: "Een andere zender" });
     const stands =
       at.planned === 0
-        ? "nothing of it stands in the breaks from today on"
-        : `${counted(at.planned, "play stands", "plays stand")} in the breaks from today on`;
+        ? say(lang, {
+            en: "nothing of it stands in the ad breaks from today on",
+            nl: "niets ervan staat in de reclameblokken vanaf vandaag",
+          })
+        : say(lang, {
+            en: `${counted(at.planned, "play stands", "plays stand")} in the ad breaks from today on`,
+            nl: `${counted(at.planned, "uitzending staat", "uitzendingen staan")} in de reclameblokken vanaf vandaag`,
+          });
     if (at.unplacedPlays === 0) return { said: `${name}: ${stands}.`, short: false };
     const by = new Map<string, number>();
     for (const line of at.unplaced) {
-      const why = REASONS[line.reason] ?? SOME_REASON;
+      const why = say(lang, REASONS[line.reason] ?? SOME_REASON);
       by.set(why, (by.get(why) ?? 0) + line.count);
     }
     const reasons = [...by].toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -360,10 +464,13 @@ export function planningWords(
         : reasons.length === 1
           ? `, ${most[0]}`
           : told < at.unplacedPlays
-            ? `, many of them ${most[0]}`
+            ? say(lang, { en: `, many of them ${most[0]}`, nl: `, veel ervan ${most[0]}` })
             : `: ${reasons.map(([reason, count]) => `${count} ${reason}`).join(", ")}`;
     return {
-      said: `${name}: ${stands}. ${counted(at.unplacedPlays, "play", "plays")} found no place${why}.`,
+      said: say(lang, {
+        en: `${name}: ${stands}. ${counted(at.unplacedPlays, "play", "plays")} found no place${why}.`,
+        nl: `${name}: ${stands}. ${counted(at.unplacedPlays, "uitzending", "uitzendingen")} vond geen plaats${why}.`,
+      }),
       short: true,
     };
   });
@@ -380,11 +487,11 @@ interface Rights {
 }
 
 /**
- * Why somebody who may change campaigns may not change this one; null when they may. Its rules
- * say what plays at a station, so saving it takes the right to plan the ads at every station it
- * has a rule at.
+ * Why somebody who may change campaigns may not change this one; null when they may. Its airing
+ * plans say what plays at a station, so saving it takes the right to plan the ads at every
+ * station it has an airing plan at.
  */
-export function changeRefused(campaign: Pick<Campaign, "rules">, home: Rights): string | null {
+export function changeRefused(campaign: Pick<Campaign, "rules">, home: Rights, lang: Lang = "en"): string | null {
   const stationIds = [...new Set(campaign.rules.map((rule) => rule.stationId))];
   const missing = stationIds.filter(
     (id) => !home.stations.some((station) => station.id === id && station.permissions.includes(PLAN_ADS)),
@@ -395,41 +502,70 @@ export function changeRefused(campaign: Pick<Campaign, "rules">, home: Rights): 
     return station === undefined ? [] : [station.name];
   });
   const unnamed = missing.length - names.length;
-  const where = [
+  const where = listed(lang, [
     ...names,
     ...(unnamed === 0
       ? []
-      : [unnamed === 1 ? "a station you have no part in" : `${unnamed} stations you have no part in`]),
-  ].join(" and ");
-  return `It plays at ${where}: changing it takes the right to plan the ads there too.`;
+      : [
+          unnamed === 1
+            ? say(lang, { en: "a station you have no part in", nl: "een zender waar je geen deel van uitmaakt" })
+            : say(lang, {
+                en: `${unnamed} stations you have no part in`,
+                nl: `${unnamed} zenders waar je geen deel van uitmaakt`,
+              }),
+        ]),
+  ]);
+  return say(lang, {
+    en: `It plays at ${where}: changing it takes the right to plan the ads there too.`,
+    nl: `Ze speelt op ${where}: om ze te wijzigen moet je daar ook de reclame mogen plannen.`,
+  });
 }
 
 // ---------- Cancelling and removing ----------
 
 /** The button that cancels a campaign, or starts a cancelled one again. */
-export const cancelButton = (campaign: Pick<Campaign, "status">): string =>
-  campaign.status === "cancelled" ? "Start again" : "Cancel campaign";
+export const cancelButton = (campaign: Pick<Campaign, "status">, lang: Lang): string =>
+  campaign.status === "cancelled"
+    ? say(lang, { en: "Start again", nl: "Opnieuw starten" })
+    : say(lang, { en: "Cancel campaign", nl: "Campagne annuleren" });
 
 /** What is asked before a campaign is cancelled or started again. */
-export function cancelWords(campaign: Pick<Campaign, "name" | "status" | "endsOn" | "rules">, today: string): Asked {
+export function cancelWords(
+  campaign: Pick<Campaign, "name" | "status" | "endsOn" | "rules">,
+  today: string,
+  lang: Lang,
+): Asked {
   if (campaign.status === "cancelled") {
+    const last = dateWords(campaign.endsOn, today, lang);
     return {
-      question: `Start "${campaign.name}" again?`,
+      question: say(lang, { en: `Start "${campaign.name}" again?`, nl: `"${campaign.name}" opnieuw starten?` }),
       said:
         campaign.endsOn < today
-          ? `Its last day was ${dateWords(campaign.endsOn, today)}, so it plays nothing more; it only stops counting as cancelled.`
+          ? say(lang, {
+              en: `Its last day was ${last}, so it plays nothing more; it only stops counting as cancelled.`,
+              nl: `Haar laatste dag was ${last}, dus ze speelt niets meer; ze telt alleen niet meer als geannuleerd.`,
+            })
           : campaign.rules.length === 0
-            ? "It counts as booked again. It asks nothing of a station yet, so nothing is planned."
-            : "It is planned again from today on, at every station it has a rule at.",
-      yes: "Start it again",
-      doing: "Starting it again…",
+            ? say(lang, {
+                en: "It counts as booked again. It has no airing plan yet, so nothing is planned.",
+                nl: "Ze telt weer als geboekt. Ze heeft nog geen uitzendplan, dus er wordt niets ingepland.",
+              })
+            : say(lang, {
+                en: "It is planned again from today on, at every station it has an airing plan at.",
+                nl: "Ze wordt opnieuw ingepland vanaf vandaag, op elke zender waar ze een uitzendplan heeft.",
+              }),
+      yes: say(lang, { en: "Start it again", nl: "Opnieuw starten" }),
+      doing: say(lang, { en: "Starting it again…", nl: "Opnieuw starten…" }),
     };
   }
   return {
-    question: `Cancel "${campaign.name}"?`,
-    said: "It plays nothing from now on, at any station, and its places in the breaks to come are given up. What aired stays in the reports. It can be started again.",
-    yes: "Cancel it",
-    doing: "Cancelling it…",
+    question: say(lang, { en: `Cancel "${campaign.name}"?`, nl: `"${campaign.name}" annuleren?` }),
+    said: say(lang, {
+      en: "It plays nothing from now on, at any station, and its places in the ad breaks to come are given up. What aired stays in the reports. It can be started again.",
+      nl: "Ze speelt vanaf nu niets meer, op geen enkele zender, en haar plaatsen in de komende reclameblokken worden vrijgegeven. Wat uitgezonden is, blijft in de rapporten. Je kunt ze opnieuw starten.",
+    }),
+    yes: say(lang, { en: "Cancel it", nl: "Annuleren" }),
+    doing: say(lang, { en: "Cancelling it…", nl: "Annuleren…" }),
   };
 }
 
@@ -441,9 +577,12 @@ export const canRemove = (campaign: Pick<Campaign, "status" | "startsOn">, today
   campaign.status === "planned" || (campaign.status === "cancelled" && campaign.startsOn > today);
 
 /** What is asked before a campaign is removed. */
-export const removeWords = (campaign: Pick<Campaign, "name">): Asked => ({
-  question: `Remove "${campaign.name}"?`,
-  said: "It has not started, so nothing of it aired. It is gone for good, with its rules and its places in the breaks to come.",
-  yes: "Remove it",
-  doing: "Removing it…",
+export const removeWords = (campaign: Pick<Campaign, "name">, lang: Lang): Asked => ({
+  question: say(lang, { en: `Remove "${campaign.name}"?`, nl: `"${campaign.name}" verwijderen?` }),
+  said: say(lang, {
+    en: "It has not started, so nothing of it aired. It is gone for good, with its airing plans and its places in the ad breaks to come.",
+    nl: "Ze is niet gestart, dus er is niets van uitgezonden. Ze verdwijnt voorgoed, met haar uitzendplannen en haar plaatsen in de komende reclameblokken.",
+  }),
+  yes: say(lang, { en: "Remove it", nl: "Verwijderen" }),
+  doing: say(lang, { en: "Removing it…", nl: "Verwijderen…" }),
 });

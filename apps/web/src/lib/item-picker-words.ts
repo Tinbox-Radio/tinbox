@@ -1,7 +1,8 @@
 import type { ItemsAsked, LibraryItem, LibraryItems, NotPlayable } from "../api/library.ts";
+import { say, type Lang } from "./language.ts";
 import { kindWords } from "./library-words.ts";
 import { lengthWords } from "./on-air-words.ts";
-import { NOT_PLAYABLE } from "./words.ts";
+import { notPlayableWords } from "./words.ts";
 
 /**
  * The words of the item picker (`src/routes/item-picker.tsx`): one item of the library, found
@@ -33,24 +34,28 @@ const joined = (parts: readonly (string | null)[]): string | null => {
 /** The line under a found item's title: who performs it, what it is, and why it would not play. */
 export function resultLine(
   item: Pick<LibraryItem, "artists" | "kind" | "archived" | "audio" | "lengthMs">,
+  lang: Lang = "en",
 ): string | null {
   const problem = problemOf(item);
   return joined([
     item.artists.map((artist) => artist.name).join(", "),
-    kindWords(item.kind),
-    problem === null ? null : NOT_PLAYABLE[problem].badge,
+    kindWords(item.kind, lang),
+    problem === null ? null : notPlayableWords(problem, lang).badge,
   ]);
 }
 
 /** The line under the chosen item's title: who performs it, what it is and how long. */
-export function pickedLine(picked: {
-  artists: readonly string[];
-  kind: LibraryItem["kind"] | null;
-  lengthMs: number | null;
-}): string | null {
+export function pickedLine(
+  picked: {
+    artists: readonly string[];
+    kind: LibraryItem["kind"] | null;
+    lengthMs: number | null;
+  },
+  lang: Lang = "en",
+): string | null {
   return joined([
     picked.artists.join(", "),
-    picked.kind === null ? null : kindWords(picked.kind),
+    picked.kind === null ? null : kindWords(picked.kind, lang),
     picked.lengthMs === null ? null : lengthWords(picked.lengthMs),
   ]);
 }
@@ -64,10 +69,21 @@ export function resultsWords(
   asked: string,
   found: Pick<LibraryItems, "total"> | undefined,
   failed: string | null,
+  lang: Lang = "en",
 ): string | null {
-  if (found === undefined) return failed ?? "Searching the library…";
-  if (found.total === 0)
-    return `Nothing in the library matches “${asked}”. An item that is put away is not found here.`;
-  if (found.total > PICKER_SHOWS) return `The first ${PICKER_SHOWS} of ${found.total}: type more to find the others.`;
+  if (found === undefined)
+    return failed ?? say(lang, { en: "Searching the library…", nl: "De bibliotheek doorzoeken…" });
+  if (found.total === 0) {
+    return say(lang, {
+      en: `Nothing in the library matches “${asked}”. An archived item is not found here.`,
+      nl: `Niets in de bibliotheek past bij “${asked}”. Een gearchiveerd item wordt hier niet gevonden.`,
+    });
+  }
+  if (found.total > PICKER_SHOWS) {
+    return say(lang, {
+      en: `The first ${PICKER_SHOWS} of ${found.total}: type more to find the others.`,
+      nl: `De eerste ${PICKER_SHOWS} van ${found.total}: typ meer om de andere te vinden.`,
+    });
+  }
   return null;
 }

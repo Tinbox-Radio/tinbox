@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Campaign, CampaignRule } from "../api/ads.ts";
 import type { BreakType, Clock, ClockElement, Programme } from "../api/programme.ts";
 import {
-  RULE_GONE,
+  ruleGone,
   addRefused,
   aWeekSaid,
   blankRule,
@@ -211,23 +211,23 @@ describe("the hours", () => {
   });
 
   test("every hour or none, and how many are named", () => {
-    expect(hoursSaid(typed())).toBe("4 hours a day.");
-    expect(hoursSaid(withAllHours(typed(), true))).toBe("24 hours a day.");
-    expect(hoursSaid(withAllHours(typed(), false))).toBe("0 hours a day.");
-    expect(hoursSaid(withHour(typed(), 0, 7))).toBe("3 hours a day.");
-    expect(hoursSaid(withHour(withSameHours(typed(), false), 0, 7))).toBe("27 hours of the week.");
-    expect(hoursSaid(withHour(withSameHours(blankRule(), false), 0, 7))).toBe("1 hour of the week.");
+    expect(hoursSaid(typed(), "en")).toBe("4 hours a day.");
+    expect(hoursSaid(withAllHours(typed(), true), "en")).toBe("24 hours a day.");
+    expect(hoursSaid(withAllHours(typed(), false), "en")).toBe("0 hours a day.");
+    expect(hoursSaid(withHour(typed(), 0, 7), "en")).toBe("3 hours a day.");
+    expect(hoursSaid(withHour(withSameHours(typed(), false), 0, 7), "en")).toBe("27 hours of the week.");
+    expect(hoursSaid(withHour(withSameHours(blankRule(), false), 0, 7), "en")).toBe("1 hour of the week.");
   });
 });
 
 describe("what is wrong with a rule", () => {
   test("a rule as it is saved has nothing wrong", () => {
-    expect(ruleProblems(typed())).toEqual({});
+    expect(ruleProblems(typed(), "en")).toEqual({});
     expect(hasRuleProblems({})).toBe(false);
   });
 
   test("a new rule needs plays and hours", () => {
-    const problems = ruleProblems(blankRule());
+    const problems = ruleProblems(blankRule(), "en");
     expect(problems).toEqual({
       plays: "Say how often it plays: no day has a play yet.",
       hours: "Name the hours it may play in.",
@@ -243,31 +243,33 @@ describe("what is wrong with a rule", () => {
     expect(playsOf("2.5")).toBeNull();
     expect(playsOf("-1")).toBeNull();
     expect(playsOf("four")).toBeNull();
-    expect(ruleProblems(typed({ plays: ["4", "", "", "", "", "", ""] }))).toEqual({});
-    expect(ruleProblems(typed({ plays: ["4", "x", "", "", "", "", ""] }))).toEqual({
+    expect(ruleProblems(typed({ plays: ["4", "", "", "", "", "", ""] }), "en")).toEqual({});
+    expect(ruleProblems(typed({ plays: ["4", "x", "", "", "", "", ""] }), "en")).toEqual({
       plays: "Plays a day are whole numbers from 0 to 500.",
     });
   });
 
   test("a day that plays names an hour", () => {
     const own = typedRuleOf({ ...RULE, hours: mask([[7], [], [7], [7], [7], [], [7]]) });
-    expect(ruleProblems(own)).toEqual({ hours: "Tuesday and Saturday play but name no hour." });
-    expect(ruleProblems({ ...own, plays: ["4", "0", "4", "4", "4", "", "2"] })).toEqual({});
-    expect(ruleProblems({ ...own, plays: ["4", "0", "4", "4", "4", "1", "2"] })).toEqual({
+    expect(ruleProblems(own, "en")).toEqual({ hours: "Tuesday and Saturday play but name no hour." });
+    expect(ruleProblems({ ...own, plays: ["4", "0", "4", "4", "4", "", "2"] }, "en")).toEqual({});
+    expect(ruleProblems({ ...own, plays: ["4", "0", "4", "4", "4", "1", "2"] }, "en")).toEqual({
       hours: "Saturday plays but names no hour.",
     });
   });
 
   test("once in every hour needs hours and no plays", () => {
-    expect(ruleProblems({ ...blankRule(), spread: "every_hour" })).toEqual({ hours: "Name the hours it plays in." });
+    expect(ruleProblems({ ...blankRule(), spread: "every_hour" }, "en")).toEqual({
+      hours: "Name the hours it plays in.",
+    });
     const hourly = { ...withHour(blankRule(), 0, 8), spread: "every_hour", plays: ["x", "", "", "", "", "", ""] };
-    expect(ruleProblems(hourly)).toEqual({});
+    expect(ruleProblems(hourly, "en")).toEqual({});
     expect(ruleBodyOf(hourly, "stn_dune").playsPerDay).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
   test("a cycle is two weeks or more, and the week that plays is one of them", () => {
     const cycle = (cycleLength: string, cycleWeek: string) =>
-      ruleProblems(typed({ weeks: "cycle", cycleLength, cycleWeek }));
+      ruleProblems(typed({ weeks: "cycle", cycleLength, cycleWeek }), "en");
     expect(cycle("4", "4")).toEqual({});
     expect(cycle("2", "1")).toEqual({});
     expect(cycle("1", "1")).toEqual({ cycle: "A cycle is 2 to 52 weeks long." });
@@ -276,7 +278,7 @@ describe("what is wrong with a rule", () => {
     expect(cycle("4", "5")).toEqual({ cycle: "The week that plays is one of the cycle's: 1 to 4." });
     expect(cycle("4", "0")).toEqual({ cycle: "The week that plays is one of the cycle's: 1 to 4." });
     // What is typed for a cycle says nothing while the rule runs in every week.
-    expect(ruleProblems(typed({ weeks: "even", cycleLength: "x", cycleWeek: "" }))).toEqual({});
+    expect(ruleProblems(typed({ weeks: "even", cycleLength: "x", cycleWeek: "" }), "en")).toEqual({});
   });
 });
 
@@ -347,64 +349,70 @@ describe("the rule as it is sent", () => {
 
 describe("what the form offers", () => {
   test("the break types Tinbox plans, by name; one the rule names stays with why nothing plays in it", () => {
-    expect(breakChoices(STATION, [])).toEqual([
+    expect(breakChoices(STATION, [], "en")).toEqual([
       { id: "top", name: "After the news", note: null },
       { id: "mid", name: "Mid-hour", note: null },
     ]);
-    expect(breakChoices(STATION, ["net", "old", "gone"])).toEqual([
+    expect(breakChoices(STATION, ["net", "old", "gone"], "en")).toEqual([
       { id: "top", name: "After the news", note: null },
-      { id: "old", name: "Late night", note: "Put away: nothing is planned in it" },
+      { id: "old", name: "Late night", note: "Archived: nothing is planned in it" },
       { id: "mid", name: "Mid-hour", note: null },
       { id: "net", name: "Network", note: "Filled by Network ads: no campaign plays in it" },
       { id: "gone", name: "A break type that is gone", note: null },
     ]);
-    expect(breakChoices({ ...STATION, adSources: {} }, ["net"]).find((one) => one.id === "net")?.note).toBe(
+    expect(breakChoices({ ...STATION, adSources: {} }, ["net"], "en").find((one) => one.id === "net")?.note).toBe(
       "Filled by another planner: no campaign plays in it",
     );
   });
 
   test("places, spreads and weeks, with whatever the rule has that this page does not know", () => {
-    expect(placeChoices("any").map((choice) => choice.value)).toEqual(["any", "first", "second", "last"]);
-    expect(placeChoices("middle").at(-1)).toEqual({ value: "middle", label: "A place this page does not know yet" });
-    expect(spreadChoices("even").map((choice) => choice.label)).toEqual([
+    expect(placeChoices("any", "en").map((choice) => choice.value)).toEqual(["any", "first", "second", "last"]);
+    expect(placeChoices("middle", "en").at(-1)).toEqual({
+      value: "middle",
+      label: "A place this page does not know yet",
+    });
+    expect(spreadChoices("even", "en").map((choice) => choice.label)).toEqual([
       "Spread evenly over its hours",
       "In hours drawn by lot",
       "Once in every hour it names",
     ]);
-    expect(spreadChoices("in_waves").at(-1)).toEqual({ value: "in_waves", label: "A way this page does not know yet" });
+    expect(spreadChoices("in_waves", "en").at(-1)).toEqual({
+      value: "in_waves",
+      label: "A way this page does not know yet",
+    });
     expect(weeksAsked("odd")).toBe("odd");
     expect(weeksAsked("sometimes")).toBe("all");
-    expect(weeksSaid({ weeks: "all" })).toBeNull();
-    expect(weeksSaid({ weeks: "even" })).toBe("By the number of the week in the year.");
-    expect(weeksSaid({ weeks: "cycle" })).toBe("Counted from the week the campaign starts in.");
+    expect(weeksSaid({ weeks: "all" }, "en")).toBeNull();
+    expect(weeksSaid({ weeks: "even" }, "en")).toBe("By the number of the week in the year.");
+    expect(weeksSaid({ weeks: "cycle" }, "en")).toBe("Counted from the week the campaign starts in.");
   });
 
   test("a place is said, and which break types have none like it", () => {
-    expect(placeSaid({ place: "any" })).toBe("Where in the break its spot stands.");
-    expect(placeSaid({ place: "last" })).toBe(
-      "A break has one last place. Where another spot has it, this one stands where there is room, and the break says so.",
+    expect(placeSaid({ place: "any" }, "en")).toBe("Where in the ad break its spot stands.");
+    expect(placeSaid({ place: "last" }, "en")).toBe(
+      "An ad break has one last place. Where another spot has it, this one stands where there is room, and the ad break says so.",
     );
-    expect(placeMissing({ place: "any", breakTypes: [] }, STATION)).toBeNull();
-    expect(placeMissing({ place: "last", breakTypes: [] }, STATION)).toBeNull();
-    expect(placeMissing({ place: "first", breakTypes: [] }, STATION)).toBe(
+    expect(placeMissing({ place: "any", breakTypes: [] }, STATION, "en")).toBeNull();
+    expect(placeMissing({ place: "last", breakTypes: [] }, STATION, "en")).toBeNull();
+    expect(placeMissing({ place: "first", breakTypes: [] }, STATION, "en")).toBe(
       "“Mid-hour” has no first place to ask for: there its spot stands where there is room.",
     );
-    expect(placeMissing({ place: "first", breakTypes: ["top"] }, STATION)).toBeNull();
-    expect(placeMissing({ place: "middle", breakTypes: ["top"] }, STATION)).toBeNull();
+    expect(placeMissing({ place: "first", breakTypes: ["top"] }, STATION, "en")).toBeNull();
+    expect(placeMissing({ place: "middle", breakTypes: ["top"] }, STATION, "en")).toBeNull();
     const narrow = {
       ...STATION,
       breakTypes: { ...STATION.breakTypes, top: type("After the news", { positions: [] }) },
     };
-    expect(placeMissing({ place: "second", breakTypes: ["mid", "top"] }, narrow)).toBe(
+    expect(placeMissing({ place: "second", breakTypes: ["mid", "top"] }, narrow, "en")).toBe(
       "“After the news” and “Mid-hour” have no second place to ask for: there its spot stands where there is room.",
     );
   });
 
   test("what the plays come to in a week", () => {
-    expect(aWeekSaid(typed())).toBe("24 plays a week.");
-    expect(aWeekSaid(typed({ plays: ["1", "", "", "", "", "", ""] }))).toBe("1 play a week.");
-    expect(aWeekSaid(typed({ plays: ["x", "", "", "", "", "", ""] }))).toBeNull();
-    expect(aWeekSaid(typed({ spread: "every_hour" }))).toBe("Once in every hour it names: 28 plays a week.");
+    expect(aWeekSaid(typed(), "en")).toBe("24 plays a week.");
+    expect(aWeekSaid(typed({ plays: ["1", "", "", "", "", "", ""] }), "en")).toBe("1 play a week.");
+    expect(aWeekSaid(typed({ plays: ["x", "", "", "", "", "", ""] }), "en")).toBeNull();
+    expect(aWeekSaid(typed({ spread: "every_hour" }), "en")).toBe("Once in every hour it names: 28 plays a week.");
   });
 });
 
@@ -431,32 +439,32 @@ describe("where the station has a break for it", () => {
   });
 
   test("nothing is said while every hour it names has a break", () => {
-    expect(noBreakSaid(typed(), breakHours(STATION, []))).toBe(
-      "As the week's clocks stand, 3 hours it names have no break it may play in: Sat 07, Sun 07 12.",
+    expect(noBreakSaid(typed(), breakHours(STATION, []), "en")).toBe(
+      "As the week's clocks stand, 3 hours it names have no ad break it may play in: Sat 07, Sun 07 12.",
     );
-    expect(noBreakSaid(withHour(typed(), 0, 7), breakHours(STATION, []))).toBe(
-      "As the week's clocks stand, 1 hour it names has no break it may play in: Sun 12.",
+    expect(noBreakSaid(withHour(typed(), 0, 7), breakHours(STATION, []), "en")).toBe(
+      "As the week's clocks stand, 1 hour it names has no ad break it may play in: Sun 12.",
     );
-    expect(noBreakSaid(withHour(withHour(typed(), 0, 7), 0, 12), breakHours(STATION, []))).toBeNull();
-    expect(noBreakSaid(blankRule(), breakHours(STATION, []))).toBeNull();
+    expect(noBreakSaid(withHour(withHour(typed(), 0, 7), 0, 12), breakHours(STATION, []), "en")).toBeNull();
+    expect(noBreakSaid(blankRule(), breakHours(STATION, []), "en")).toBeNull();
   });
 
   test("the hours without one are named by day, or once when every day lacks the same", () => {
     const has = breakHours(STATION, []);
     const early = typedRuleOf({ ...RULE, hours: everyDay([4, 5, 7]) });
-    expect(noBreakSaid(early, has)).toBe(
-      "As the week's clocks stand, 16 hours it names have no break it may play in: Mon 04 05, Tue 04 05, Wed 04 05, Thu 04 05, Fri 04 05, Sat 04 05 07, Sun 04 05 07.",
+    expect(noBreakSaid(early, has, "en")).toBe(
+      "As the week's clocks stand, 16 hours it names have no ad break it may play in: Mon 04 05, Tue 04 05, Wed 04 05, Thu 04 05, Fri 04 05, Sat 04 05 07, Sun 04 05 07.",
     );
     const night = typedRuleOf({ ...RULE, hours: everyDay([3, 4, 5, 9]) });
-    expect(noBreakSaid(night, has)).toBe(
-      "As the week's clocks stand, 21 hours it names have no break it may play in: 03–05 on every day it plays.",
+    expect(noBreakSaid(night, has, "en")).toBe(
+      "As the week's clocks stand, 21 hours it names have no ad break it may play in: 03–05 on every day it plays.",
     );
     // A day without a play is not looked at.
-    expect(noBreakSaid({ ...early, plays: ["4", "0", "0", "0", "0", "0", "0"] }, has)).toBe(
-      "As the week's clocks stand, 2 hours it names have no break it may play in: 04 05.",
+    expect(noBreakSaid({ ...early, plays: ["4", "0", "0", "0", "0", "0", "0"] }, has, "en")).toBe(
+      "As the week's clocks stand, 2 hours it names have no ad break it may play in: 04 05.",
     );
-    expect(noBreakSaid(typedRuleOf({ ...RULE, hours: everyDay([2, 3]) }), has)).toBe(
-      "As the week's clocks stand, none of the hours it names has a break it may play in: its plays would find no place.",
+    expect(noBreakSaid(typedRuleOf({ ...RULE, hours: everyDay([2, 3]) }), has, "en")).toBe(
+      "As the week's clocks stand, none of the hours it names has an ad break it may play in: its plays would find no place.",
     );
   });
 
@@ -483,24 +491,24 @@ describe("who may, and the words of the buttons", () => {
   test("a rule at a station takes the right to plan its ads", () => {
     expect(addRefused(home, { id: "stn_dune", name: "Radio Dune" })).toBeNull();
     expect(addRefused(home, { id: "stn_polder", name: "Radio Polder" })).toBe(
-      "A rule here takes the right to plan the ads of Radio Polder.",
+      "An airing plan here takes the right to plan the ads of Radio Polder.",
     );
     expect(addRefused(home, { id: "stn_gone", name: "Radio Gone" })).toBe(
-      "A rule here takes the right to plan the ads of Radio Gone.",
+      "An airing plan here takes the right to plan the ads of Radio Gone.",
     );
   });
 
   test("the form's name, its button and the question before a rule goes", () => {
-    expect(ruleFormName(null)).toBe("New rule");
-    expect(ruleFormName(2)).toBe("Change rule 2");
-    expect(ruleSaveWords(true, false)).toBe("Add the rule");
-    expect(ruleSaveWords(true, true)).toBe("Adding the rule…");
-    expect(ruleSaveWords(false, false)).toBe("Save the rule");
-    expect(ruleSaveWords(false, true)).toBe("Saving…");
-    expect(RULE_GONE).toContain("somebody took it away");
-    expect(dropRuleWords(2, "Radio Dune")).toEqual({
-      question: "Take rule 2 away?",
-      said: "Its plays to come leave the breaks of Radio Dune, and the campaign is planned again. What aired stays in the reports.",
+    expect(ruleFormName(null, "en")).toBe("New airing plan");
+    expect(ruleFormName(2, "en")).toBe("Change airing plan 2");
+    expect(ruleSaveWords(true, false, "en")).toBe("Add the airing plan");
+    expect(ruleSaveWords(true, true, "en")).toBe("Adding the airing plan…");
+    expect(ruleSaveWords(false, false, "en")).toBe("Save the airing plan");
+    expect(ruleSaveWords(false, true, "en")).toBe("Saving…");
+    expect(ruleGone("en")).toContain("somebody took it away");
+    expect(dropRuleWords(2, "Radio Dune", "en")).toEqual({
+      question: "Take airing plan 2 away?",
+      said: "Its plays to come leave the ad breaks of Radio Dune, and the campaign is planned again. What aired stays in the reports.",
       yes: "Take it away",
       doing: "Taking it away…",
     });

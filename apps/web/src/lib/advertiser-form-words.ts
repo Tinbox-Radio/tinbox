@@ -2,11 +2,12 @@ import type { Advertiser, AdvertiserBody, AdvertiserChange, Sector } from "../ap
 import type { Standing } from "./advertiser-words.ts";
 import type { Asked } from "./clock-form-words.ts";
 import { nameKey } from "./item-form-words.ts";
+import { say, type Lang } from "./language.ts";
 import { counted } from "./words.ts";
 
 /**
- * The form that makes or changes a client: what was typed, what shows to be wrong with it
- * before anything is sent, and what is sent. A client is the organisation's, so the form is
+ * The form that makes or changes an advertiser (the code's client): what was typed, what shows
+ * to be wrong with it before anything is sent, and what is sent. An advertiser is the organisation's, so the form is
  * the same at every station. Whether a mail address is one, and that a name is taken, the API
  * says.
  */
@@ -44,7 +45,7 @@ export const blankAdvertiser = (): TypedAdvertiser => ({
   notes: "",
 });
 
-/** The form of a client that exists: what is known of them, and nothing where nothing is. */
+/** The form of an advertiser that exists: what is known of them, and nothing where nothing is. */
 export const typedAdvertiserOf = (client: Advertiser): TypedAdvertiser => ({
   name: client.name,
   sector: client.sectorId ?? "",
@@ -61,7 +62,7 @@ export const typedAdvertiserOf = (client: Advertiser): TypedAdvertiser => ({
 
 // ---------- The sector ----------
 
-/** What the form asks for as the client's sector. */
+/** What the form asks for as the advertiser's sector. */
 export type SectorAsked =
   | { kind: "none" }
   /** One the organisation has. */
@@ -85,30 +86,47 @@ export function sectorAsked(
 }
 
 /** What a sector is for, under the field that chooses it. */
-export const SECTOR_HINT =
-  "A line of business, such as bakeries. Where a campaign asks for it, two advertisers of one sector do not share a break.";
+export const sectorHint = (lang: Lang): string =>
+  say(lang, {
+    en: "A line of business, such as bakeries. Where a campaign asks for it, two advertisers of one sector do not share an ad break.",
+    nl: "Een sector, zoals bakkerijen. Waar een campagne erom vraagt, delen twee adverteerders uit één sector geen reclameblok.",
+  });
 
 /** Under the name of a new sector: that the organisation has it already, when it has. */
 export function newSectorHint(
   typed: Pick<TypedAdvertiser, "sector" | "newSector">,
   sectors: readonly Sector[],
+  lang: Lang,
 ): string {
   const asked = sectorAsked(typed, sectors);
   if (typed.sector === NEW_SECTOR && asked.kind === "known") {
     const known = sectors.find((sector) => sector.id === asked.id);
-    if (known !== undefined) return `"${known.name}" is a sector already: the advertiser joins it.`;
+    if (known !== undefined) {
+      return say(lang, {
+        en: `"${known.name}" is a sector already: the advertiser joins it.`,
+        nl: `"${known.name}" is al een sector: de adverteerder komt erbij.`,
+      });
+    }
   }
-  return "It is made with the advertiser, for others to join.";
+  return say(lang, {
+    en: "It is made with the advertiser, for others to join.",
+    nl: "Hij wordt met de adverteerder gemaakt, zodat anderen erbij kunnen.",
+  });
 }
 
 /**
- * The sectors the field offers. One the client is in stays on offer when the list no longer
+ * The sectors the field offers. One the advertiser is in stays on offer when the list no longer
  * has it (somebody removed it while the form was open): the field then still says what is set.
  */
-export function sectorChoices(sectors: readonly Sector[], typed: Pick<TypedAdvertiser, "sector">): Sector[] {
+export function sectorChoices(
+  sectors: readonly Sector[],
+  typed: Pick<TypedAdvertiser, "sector">,
+  lang: Lang = "en",
+): Sector[] {
   const gone =
     typed.sector !== "" && typed.sector !== NEW_SECTOR && !sectors.some((sector) => sector.id === typed.sector);
-  return gone ? [...sectors, { id: typed.sector, name: "A sector that is gone" }] : [...sectors];
+  const name = say(lang, { en: "A sector that is gone", nl: "Een sector die er niet meer is" });
+  return gone ? [...sectors, { id: typed.sector, name }] : [...sectors];
 }
 
 // ---------- What shows to be wrong ----------
@@ -148,19 +166,32 @@ const TEXTS: readonly Text[] = [
 const LOOKS_LIKE_MAIL = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/u;
 
 /** What shows to be wrong with the form before anything is sent. */
-export function advertiserProblems(typed: TypedAdvertiser): AdvertiserProblems {
+export function advertiserProblems(typed: TypedAdvertiser, lang: Lang): AdvertiserProblems {
   const problems: AdvertiserProblems = {};
   for (const text of TEXTS) {
     if (text === "newSector" && typed.sector !== NEW_SECTOR) continue;
-    if (typed[text].trim().length > MOST[text]) problems[text] = `This takes ${MOST[text]} characters at most.`;
+    if (typed[text].trim().length > MOST[text]) {
+      problems[text] = say(lang, {
+        en: `This takes ${MOST[text]} characters at most.`,
+        nl: `Dit is hoogstens ${MOST[text]} tekens lang.`,
+      });
+    }
   }
-  if (nameKey(typed.name) === "") problems.name = "Give the advertiser a name.";
+  if (nameKey(typed.name) === "") {
+    problems.name = say(lang, { en: "Give the advertiser a name.", nl: "Geef de adverteerder een naam." });
+  }
   if (typed.sector === NEW_SECTOR && nameKey(typed.newSector) === "") {
-    problems.newSector = "Give the sector a name, or choose another.";
+    problems.newSector = say(lang, {
+      en: "Give the sector a name, or choose another.",
+      nl: "Geef de sector een naam, of kies een andere.",
+    });
   }
   const email = typed.email.trim();
   if (email !== "" && problems.email === undefined && !LOOKS_LIKE_MAIL.test(email)) {
-    problems.email = "This does not look like a mail address.";
+    problems.email = say(lang, {
+      en: "This does not look like a mail address.",
+      nl: "Dit lijkt geen mailadres.",
+    });
   }
   return problems;
 }
@@ -243,41 +274,62 @@ export function advertiserSavingWords(
   typed: Pick<TypedAdvertiser, "sector" | "newSector">,
   sectors: readonly Sector[],
   standing: Pick<Standing, "live"> | undefined,
+  lang: Lang,
 ): string | null {
   if (was === undefined || standing === undefined || standing.live.length === 0) return null;
   const asked = sectorAsked(typed, sectors);
   const sectorId = asked.kind === "known" ? asked.id : null;
   if (asked.kind !== "new" && sectorId === was.sectorId) return null;
-  return `Another sector plans their ${standing.live.length === 1 ? "campaign" : `${standing.live.length} campaigns`} again at every station: which spots share a break with theirs follows the sector.`;
+  const count = standing.live.length;
+  return say(lang, {
+    en: `Another sector plans their ${count === 1 ? "campaign" : `${count} campaigns`} again at every station: which spots share an ad break with theirs follows the sector.`,
+    nl: `Een andere sector plant ${count === 1 ? "hun campagne" : `hun ${count} campagnes`} opnieuw in op elke zender: welke spots een reclameblok met de hunne delen, volgt de sector.`,
+  });
 }
 
 /** What the button that saves says. */
-export const advertiserSaveWords = (isNew: boolean, saving: boolean): string =>
-  isNew ? (saving ? "Adding the advertiser…" : "Add the advertiser") : saving ? "Saving…" : "Save";
+export const advertiserSaveWords = (isNew: boolean, saving: boolean, lang: Lang): string =>
+  isNew
+    ? saving
+      ? say(lang, { en: "Adding the advertiser…", nl: "Adverteerder toevoegen…" })
+      : say(lang, { en: "Add the advertiser", nl: "Adverteerder toevoegen" })
+    : saving
+      ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+      : say(lang, { en: "Save", nl: "Bewaren" });
 
-// ---------- Putting a client away ----------
+// ---------- Archiving an advertiser ----------
 
-/** What is asked before a client is put away or brought back. */
+/** What is asked before an advertiser is archived or brought back. */
 export function awayAdvertiserWords(
   client: Pick<Advertiser, "name" | "archived">,
   standing: Pick<Standing, "live">,
+  lang: Lang,
 ): Asked {
   if (client.archived) {
     return {
-      question: `Bring "${client.name}" back?`,
-      said: "They stand among the organisation's advertisers again, also while nothing is booked for them.",
-      yes: "Bring them back",
-      doing: "Bringing them back…",
+      question: say(lang, { en: `Bring "${client.name}" back?`, nl: `"${client.name}" terugzetten?` }),
+      said: say(lang, {
+        en: "They stand among the organisation's advertisers again, also while nothing is booked for them.",
+        nl: "Ze staan weer tussen de adverteerders van de organisatie, ook zolang er niets voor hen geboekt is.",
+      }),
+      yes: say(lang, { en: "Bring them back", nl: "Terugzetten" }),
+      doing: say(lang, { en: "Bringing them back…", nl: "Terugzetten…" }),
     };
   }
   const booked = standing.live.length;
   return {
-    question: `Put "${client.name}" away?`,
+    question: say(lang, { en: `Archive "${client.name}"?`, nl: `"${client.name}" archiveren?` }),
     said:
       booked > 0
-        ? `Nothing changes on air: their ${counted(booked, "campaign", "campaigns")} that ${booked === 1 ? "runs or is" : "run or are"} to come ${booked === 1 ? "plays" : "play"} on. They stay among the booked advertisers until then, and after that show only under All.`
-        : "They leave the advertisers with nothing booked and show only under All. What aired for them stays in the reports.",
-    yes: "Put them away",
-    doing: "Putting them away…",
+        ? say(lang, {
+            en: `Nothing changes on air: their ${counted(booked, "campaign", "campaigns")} that ${booked === 1 ? "runs or is" : "run or are"} to come ${booked === 1 ? "plays" : "play"} on. They stay among the booked advertisers until then, and after that show only under All.`,
+            nl: `Op antenne verandert niets: ${booked === 1 ? "hun campagne die loopt of gepland is, speelt" : `hun ${booked} campagnes die lopen of gepland zijn, spelen`} verder. Tot dan blijven ze bij de geboekte adverteerders, daarna zie je ze alleen onder Alle.`,
+          })
+        : say(lang, {
+            en: "They leave the advertisers with nothing booked and show only under All. What aired for them stays in the reports.",
+            nl: "Ze verdwijnen uit de adverteerders zonder campagne en staan alleen nog onder Alle. Wat voor hen uitgezonden is, blijft in de rapporten.",
+          }),
+    yes: say(lang, { en: "Archive them", nl: "Archiveren" }),
+    doing: say(lang, { en: "Archiving them…", nl: "Archiveren…" }),
   };
 }

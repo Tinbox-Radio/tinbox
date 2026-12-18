@@ -80,9 +80,9 @@ describe("how full the breaks are", () => {
         { breakTypeId: "night", name: "Night", maxSpots: null, maxMs: null, ...held(7, 1, 2, null) },
       ],
     });
-    expect(fillTotals(report)).toEqual({
+    expect(fillTotals(report, "en")).toEqual({
       key: "all",
-      name: "All breaks",
+      name: "All ad breaks",
       breaks: 225,
       used: 117,
       spots: 159,
@@ -111,7 +111,7 @@ describe("how full the breaks are", () => {
       ],
     });
     expect(
-      fillDayRows(report, "2026-12-15").map((row) => [row.day, row.name, row.today, row.spots, row.filled]),
+      fillDayRows(report, "2026-12-15", "en").map((row) => [row.day, row.name, row.today, row.spots, row.filled]),
     ).toEqual([
       ["2026-12-14", "Mon 14 Dec", false, 12, "11%"],
       ["2026-12-15", "Tue 15 Dec", true, 16, "22%"],
@@ -156,11 +156,11 @@ describe("how full the breaks are", () => {
   });
 
   test("how many of the breaks hold a spot", () => {
-    expect(usedWords({ breaks: 225, used: 117 })).toBe("117 hold a spot");
-    expect(usedWords({ breaks: 225, used: 1 })).toBe("1 holds a spot");
-    expect(usedWords({ breaks: 225, used: 0 })).toBe("none holds a spot");
-    expect(usedWords({ breaks: 225, used: 225 })).toBe("all hold a spot");
-    expect(usedWords({ breaks: 1, used: 1 })).toBe("it holds a spot");
+    expect(usedWords({ breaks: 225, used: 117 }, "en")).toBe("117 hold a spot");
+    expect(usedWords({ breaks: 225, used: 1 }, "en")).toBe("1 holds a spot");
+    expect(usedWords({ breaks: 225, used: 0 }, "en")).toBe("none holds a spot");
+    expect(usedWords({ breaks: 225, used: 225 }, "en")).toBe("all hold a spot");
+    expect(usedWords({ breaks: 1, used: 1 }, "en")).toBe("it holds a spot");
   });
 });
 
@@ -198,11 +198,11 @@ describe("a month in the address", () => {
   test("a month as a heading, and how it stands to this one", () => {
     expect(monthHeading("2026-12")).toBe("December 2026");
     expect(monthHeading("2027-01")).toBe("January 2027");
-    expect(monthNearWords("2026-12", today)).toBe("This month");
-    expect(monthNearWords("2026-11", today)).toBe("Last month");
-    expect(monthNearWords("2027-01", today)).toBe("Next month");
-    expect(monthNearWords("2026-10", today)).toBeNull();
-    expect(monthNearWords("2025-12", today)).toBeNull();
+    expect(monthNearWords("2026-12", today, "en")).toBe("This month");
+    expect(monthNearWords("2026-11", today, "en")).toBe("Last month");
+    expect(monthNearWords("2027-01", today, "en")).toBe("Next month");
+    expect(monthNearWords("2026-10", today, "en")).toBeNull();
+    expect(monthNearWords("2025-12", today, "en")).toBeNull();
   });
 });
 
@@ -218,18 +218,18 @@ const counts = (planned: number, aired: number, missed: number, unplanned = 0): 
 describe("proof of play", () => {
   test("how much of what was due went on air: what is still to come and what nobody planned is left out", () => {
     expect(airedShare(counts(500, 98, 2))).toBe(0.98);
-    expect(airedWords(counts(500, 98, 2))).toBe("98% of what was due");
+    expect(airedWords(counts(500, 98, 2), "en")).toBe("98% of what was due");
     // Forty plays nobody planned change nothing.
-    expect(airedWords(counts(500, 98, 2, 40))).toBe("98% of what was due");
-    expect(airedWords(counts(120, 120, 0))).toBe("100% of what was due");
-    expect(airedWords(counts(120, 0, 3))).toBe("0% of what was due");
+    expect(airedWords(counts(500, 98, 2, 40), "en")).toBe("98% of what was due");
+    expect(airedWords(counts(120, 120, 0), "en")).toBe("100% of what was due");
+    expect(airedWords(counts(120, 0, 3), "en")).toBe("0% of what was due");
     expect(airedShare(counts(454, 0, 0))).toBeNull();
-    expect(airedWords(counts(454, 0, 0))).toBe("nothing was due yet");
+    expect(airedWords(counts(454, 0, 0), "en")).toBe("nothing was due yet");
   });
 
   test("it is never everything while a spot was missed, and never nothing while one aired", () => {
-    expect(airedWords(counts(2000, 1999, 1))).toBe("99% of what was due");
-    expect(airedWords(counts(2000, 1, 1999))).toBe("1% of what was due");
+    expect(airedWords(counts(2000, 1999, 1), "en")).toBe("99% of what was due");
+    expect(airedWords(counts(2000, 1, 1999), "en")).toBe("1% of what was due");
   });
 
   const report: Pick<Proof, "advertisers"> = {
@@ -273,7 +273,7 @@ describe("proof of play", () => {
   };
 
   test("the table's rows: a client, under it its campaigns, under each its spots", () => {
-    const rows = proofRows(report);
+    const rows = proofRows(report, "en");
     expect(rows.map((row) => [row.level, row.name, row.code, row.advertiserId, row.campaignId])).toEqual([
       ["advertiser", "Crumb and Crust", null, "crumb", null],
       ["campaign", "Fresh every morning", null, "crumb", "morning"],
@@ -293,25 +293,25 @@ describe("proof of play", () => {
     expect(rows[0]?.counts).toEqual(counts(52, 1, 3));
     expect(rows[2]?.counts).toEqual(counts(40, 0, 3));
     expect(rows[8]?.counts).toEqual(counts(1, 0, 0, 2));
-    expect(proofRows({ advertisers: [] })).toEqual([]);
+    expect(proofRows({ advertisers: [] }, "en")).toEqual([]);
   });
 
   test("how far the play log reaches, on the station's clock", () => {
     const now = new Date("2026-12-14T11:11:00Z");
-    expect(logWords({ logUntil: "2026-12-14T11:10:30Z" }, "Europe/Brussels", now)).toBe(
+    expect(logWords({ logUntil: "2026-12-14T11:10:30Z" }, "Europe/Brussels", now, "en")).toBe(
       "What went on air is known up to 12:10. A spot planned after that is still to come.",
     );
-    expect(logWords({ logUntil: "2026-12-11T22:58:10Z" }, "Europe/Brussels", now)).toBe(
+    expect(logWords({ logUntil: "2026-12-11T22:58:10Z" }, "Europe/Brussels", now, "en")).toBe(
       "What went on air is known up to 11 Dec 23:58. A spot planned after that is still to come.",
     );
-    expect(logWords({ logUntil: null }, "Europe/Brussels", now)).toBe(
+    expect(logWords({ logUntil: null }, "Europe/Brussels", now, "en")).toBe(
       "The station's box has not said what it played yet, so nothing counts as aired or missed.",
     );
   });
 
   test("a month without a planned spot and without a play", () => {
-    expect(nothingWords("November 2026", false)).toBe("No spot was planned or on air in November 2026");
-    expect(nothingWords("November 2026", true)).toBe(
+    expect(nothingWords("November 2026", false, "en")).toBe("No spot was planned or on air in November 2026");
+    expect(nothingWords("November 2026", true, "en")).toBe(
       "Nothing of this advertiser was planned or on air in November 2026",
     );
   });

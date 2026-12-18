@@ -6,6 +6,7 @@ import type { NotPlayable } from "../api/library.ts";
 import type { BreakType, Clock, ClockElement, DayTemplate, Programme, Rules } from "../api/programme.ts";
 import { lengthWords, markOf } from "./on-air-words.ts";
 import { dayWords, type Check } from "./schedule-words.ts";
+import { say, type Lang } from "./language.ts";
 import { counted, NOT_PLAYABLE } from "./words.ts";
 
 /**
@@ -46,14 +47,19 @@ function contentOf(element: ClockElement, names: Names): OnAirContent | null {
 }
 
 /** The names of a slot's categories, as one line: "Hits", "Hits or Gold", "Hits, Gold or Recurrent". */
-function categoriesWords(categoryIds: readonly string[], names: Names): string {
+function categoriesWords(categoryIds: readonly string[], names: Names, lang: Lang = "en"): string {
   // By name: the order the ids come in says nothing.
   const known = categoryIds
-    .map((id) => names.categories[id]?.name ?? "a category that is gone")
+    .map(
+      (id) =>
+        names.categories[id]?.name ??
+        say(lang, { en: "a category that is gone", nl: "een categorie die er niet meer is" }),
+    )
     .toSorted((a, b) => a.localeCompare(b, "en"));
   const last = known.at(-1);
-  if (last === undefined) return "no category";
-  return known.length === 1 ? last : `${known.slice(0, -1).join(", ")} or ${last}`;
+  if (last === undefined) return say(lang, { en: "no category", nl: "geen categorie" });
+  const or = say(lang, { en: "or", nl: "of" });
+  return known.length === 1 ? last : `${known.slice(0, -1).join(", ")} ${or} ${last}`;
 }
 
 /** What a place plays, as the title of its row. */
@@ -65,18 +71,25 @@ function titleOf(element: ClockElement, names: Names): string {
 }
 
 /** A place inside a sentence. */
-export function saidOf(element: ClockElement, names: Names): string {
-  if (element.kind === "category") return `the pick from ${categoriesWords(element.categoryIds, names)}`;
+export function saidOf(element: ClockElement, names: Names, lang: Lang = "en"): string {
+  if (element.kind === "category") {
+    const from = categoriesWords(element.categoryIds, names, lang);
+    return say(lang, { en: `the pick from ${from}`, nl: `de keuze uit ${from}` });
+  }
   if (element.kind === "item") {
     const title = names.items[element.itemId]?.title;
-    return title === undefined ? "an item that is gone" : quoted(title);
+    return title === undefined
+      ? say(lang, { en: "an item that is gone", nl: "een item dat er niet meer is" })
+      : quoted(title);
   }
   if (element.kind === "bulletin") {
     const name = names.feeds[element.feedId]?.name;
-    return name === undefined ? "a bulletin" : quoted(name);
+    return name === undefined ? say(lang, { en: "a bulletin", nl: "een bulletin" }) : quoted(name);
   }
   const name = names.breakTypes[element.breakTypeId]?.name;
-  return name === undefined ? "a break" : `the break ${quoted(name)}`;
+  return name === undefined
+    ? say(lang, { en: "an ad break", nl: "een reclameblok" })
+    : say(lang, { en: `the ad break ${quoted(name)}`, nl: `het reclameblok ${quoted(name)}` });
 }
 
 /** The line under the title: who performs it, how much there is to pick from, what kind of thing it is. */
@@ -354,11 +367,18 @@ export function hoursAWeek(clockId: string, programme: Week): number {
 }
 
 /** Where a clock plays, in a few words. */
-export function playsWords(clockId: string, programme: Week): string {
+export function playsWords(clockId: string, programme: Week, lang: Lang = "en"): string {
   const hours = hoursAWeek(clockId, programme);
-  if (hours > 0) return `${counted(hours, "hour", "hours")} a week`;
+  if (hours > 0) {
+    return say(lang, {
+      en: `${counted(hours, "hour", "hours")} a week`,
+      nl: `${counted(hours, "uur", "uren")} per week`,
+    });
+  }
   const inADay = programme.dayTemplates.some((template) => template.hours.includes(clockId));
-  return inADay ? "Not in the week" : "In no day";
+  return inADay
+    ? say(lang, { en: "Not in the week", nl: "Niet in de week" })
+    : say(lang, { en: "In no day", nl: "In geen enkele dag" });
 }
 
 export interface Run {

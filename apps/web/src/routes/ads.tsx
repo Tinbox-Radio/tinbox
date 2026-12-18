@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Breaks } from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { adsBookQuery, breaksDayQuery } from "../app/queries.ts";
 import {
   breakColumns,
@@ -23,6 +24,7 @@ import {
 } from "../lib/ad-words.ts";
 import { campaignsAt, isOver } from "../lib/campaign-words.ts";
 import { clockTime } from "../lib/clock.ts";
+import { say } from "../lib/language.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
 import { addressOf, breakId } from "../lib/placement-words.ts";
 import { dayAsked, dayWords, hourInAddress, todayAt } from "../lib/schedule-words.ts";
@@ -108,17 +110,18 @@ export function AdsPages({ station }: { station: Station }) {
       ? null
       : campaignsAt(book.data.campaigns, station.id).filter((campaign) => !isOver(campaign)).length;
   const clients = book.data === undefined ? null : book.data.advertisers.filter((client) => !client.archived).length;
+  const lang = useLang();
   return (
-    <Tabs aria-label="The pages of Ads">
+    <Tabs aria-label={say(lang, { en: "The pages of Ads", nl: "De pagina's van Reclame" })}>
       <Tab asChild>
         <Link to={ADS} params={params} activeOptions={ANY_BREAK}>
-          Breaks
+          {say(lang, { en: "Ad breaks", nl: "Reclameblokken" })}
         </Link>
       </Tab>
       {sees && (
         <Tab asChild>
           <Link to={CAMPAIGNS} params={params}>
-            Campaigns
+            {say(lang, { en: "Campaigns", nl: "Campagnes" })}
             {live !== null && <Mono className="font-normal text-text-muted">{live}</Mono>}
           </Link>
         </Tab>
@@ -126,24 +129,24 @@ export function AdsPages({ station }: { station: Station }) {
       {sees && (
         <Tab asChild>
           <Link to={ADVERTISERS} params={params}>
-            Advertisers
+            {say(lang, { en: "Advertisers", nl: "Adverteerders" })}
             {clients !== null && <Mono className="font-normal text-text-muted">{clients}</Mono>}
           </Link>
         </Tab>
       )}
       <Tab asChild>
         <Link to={SETUP} params={params}>
-          Break setup
+          {say(lang, { en: "Break setup", nl: "Blokinstellingen" })}
         </Link>
       </Tab>
       <Tab asChild>
         <Link to={SOURCES} params={params}>
-          Sources
+          {say(lang, { en: "Sources", nl: "Bronnen" })}
         </Link>
       </Tab>
       <Tab asChild>
         <Link to={REPORTS} params={params}>
-          Reports
+          {say(lang, { en: "Reports", nl: "Rapporten" })}
         </Link>
       </Tab>
     </Tabs>
@@ -155,6 +158,7 @@ function AdsScreen() {
   const home = useOrgHome();
   const station = useStation();
   const search = adsBreaksRoute.useSearch();
+  const lang = useLang();
   const now = useNow(LOOK_EVERY_MS);
   const today = todayAt(now, station?.timezone ?? "UTC");
   const day = dayAsked(search.day, today);
@@ -166,20 +170,32 @@ function AdsScreen() {
 
   const view = asked.data;
   return (
-    <StationScreen station={station} steps={["Ads"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Ads", nl: "Reclame" })]}>
       <AdsPages station={station} />
       <DayBar day={day} today={today} to={ADS} />
       {view === undefined ? (
         asked.isError ? (
-          <Alert tone="error" title={errorWords(asked.error)} />
+          <Alert tone="error" title={errorWords(asked.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the breaks…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Loading the ad breaks…", nl: "De reclameblokken laden…" })}
+          </p>
         )
       ) : (
         <>
           {asked.isError && (
-            <Alert tone="warning" title="The breaks could not be read just now">
-              What shows here may have changed since. {errorWords(asked.error)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: "The ad breaks could not be loaded just now",
+                nl: "De reclameblokken konden nu niet geladen worden",
+              })}
+            >
+              {say(lang, {
+                en: "What shows here may have changed since.",
+                nl: "Wat hier staat, kan intussen veranderd zijn.",
+              })}{" "}
+              {errorWords(asked.error, lang)}
             </Alert>
           )}
           <Day
@@ -220,13 +236,18 @@ function Day({
 }) {
   const navigate = useNavigate();
   const params = stationRoute.useParams();
-  const columns = breakColumns(view);
-  const rows = breakRows(view, columns);
+  const lang = useLang();
+  const columns = breakColumns(view, lang);
+  const rows = breakRows(view, columns, lang);
   if (rows.length === 0) {
+    const on = dayWords(day, lang);
     return (
       <Panel>
-        <EmptyState title={`No ad breaks on ${dayWords(day)}`}>
-          A break is a place in a clock. The breaks of a day show here once its hours play a clock that has one.
+        <EmptyState title={say(lang, { en: `No ad breaks on ${on}`, nl: `Geen reclameblokken op ${on}` })}>
+          {say(lang, {
+            en: "An ad break is a place in a clock. The ad breaks of a day show here once its hours play a clock that has one.",
+            nl: "Een reclameblok is een plaats in een klok. De reclameblokken van een dag staan hier zodra de uren een klok spelen die er een heeft.",
+          })}
         </EmptyState>
       </Panel>
     );
@@ -235,22 +256,43 @@ function Day({
   const chosen = chosenBreak(rows, columns, askedHour, askedNr);
   return (
     <>
-      <Panel padded={false} aria-label="The day in figures">
+      <Panel padded={false} aria-label={say(lang, { en: "The day in figures", nl: "De dag in cijfers" })}>
         <Stats>
-          <Stat label="Spots" value={stats.spots} note={clientsWords(stats)} />
+          <Stat label="Spots" value={stats.spots} note={clientsWords(stats, lang)} />
           <Stat
-            label="Spot time"
+            label={say(lang, { en: "Spot time", nl: "Spottijd" })}
             value={lengthWords(stats.spotMs)}
-            note={stats.maxMs === null ? null : `of ${lengthWords(stats.maxMs)} at most`}
+            note={
+              stats.maxMs === null
+                ? null
+                : say(lang, {
+                    en: `of ${lengthWords(stats.maxMs)} at most`,
+                    nl: `van hoogstens ${lengthWords(stats.maxMs)}`,
+                  })
+            }
           />
-          <Stat label="Breaks used" value={`${stats.used} / ${stats.breaks}`} note={emptyWords(stats)} />
+          <Stat
+            label={say(lang, { en: "Ad breaks used", nl: "Reclameblokken gebruikt" })}
+            value={`${stats.used} / ${stats.breaks}`}
+            note={emptyWords(stats, lang)}
+          />
           {stats.toCome !== null && (
-            <Stat label="Still to come" value={stats.toCome} note="in hours that have not started" />
+            <Stat
+              label={say(lang, { en: "Still to come", nl: "Nog te komen" })}
+              value={stats.toCome}
+              note={say(lang, { en: "in hours that have not started", nl: "in uren die nog niet begonnen zijn" })}
+            />
           )}
           <Stat
-            label="To look at"
+            label={say(lang, { en: "To look at", nl: "Na te kijken" })}
             value={stats.flagged}
-            note={stats.flagged === 0 ? "every spot stands as asked" : stats.flagged === 1 ? "break" : "breaks"}
+            note={
+              stats.flagged === 0
+                ? say(lang, { en: "every spot stands as asked", nl: "elke spot staat zoals gevraagd" })
+                : stats.flagged === 1
+                  ? say(lang, { en: "ad break", nl: "reclameblok" })
+                  : say(lang, { en: "ad breaks", nl: "reclameblokken" })
+            }
           />
         </Stats>
       </Panel>
@@ -260,7 +302,7 @@ function Day({
           columns={columns}
           chosen={chosen}
           day={dayInAddress(day, today)}
-          heading={dayWords(day)}
+          heading={dayWords(day, lang)}
           timeZone={station.timezone}
           now={now}
         />
@@ -308,6 +350,7 @@ function Grid({
   now: Date;
 }) {
   const at = now.getTime();
+  const lang = useLang();
   const box = useRef<HTMLDivElement>(null);
   const open = chosen?.row.key ?? null;
   // Where the open break shows below the grid and not beside it, the grid is a box that scrolls:
@@ -322,20 +365,23 @@ function Grid({
   }, [open]);
   return (
     <Panel
-      title="Breaks"
+      title={say(lang, { en: "Ad breaks", nl: "Reclameblokken" })}
       actions={
         <Mono className="text-text-muted">{rows.reduce((sum, row) => sum + row.cells.filter(Boolean).length, 0)}</Mono>
       }
       padded={false}
       className="min-w-0"
-      aria-label="Breaks"
+      aria-label={say(lang, { en: "Ad breaks", nl: "Reclameblokken" })}
     >
       {/* Positioned, so that the words for screen readers inside it scroll with it and never widen the page. */}
       <div ref={box} className="relative overflow-x-auto max-xl:max-h-96 max-xl:overflow-y-auto">
-        <Table aria-label={`The ad breaks of ${heading}`} className="min-w-140">
+        <Table
+          aria-label={say(lang, { en: `The ad breaks of ${heading}`, nl: `De reclameblokken van ${heading}` })}
+          className="min-w-140"
+        >
           <thead>
             <tr>
-              <HeadCell>Hour</HeadCell>
+              <HeadCell>{say(lang, { en: "Hour", nl: "Uur" })}</HeadCell>
               {columns.map((column) => (
                 <HeadCell key={column.key}>
                   <span className="flex flex-col py-1">
@@ -358,7 +404,7 @@ function Grid({
                   <Cell className="align-top">
                     <span className="flex items-center gap-2 py-2">
                       <Mono>{time}</Mono>
-                      {live && <Badge>Now</Badge>}
+                      {live && <Badge>{say(lang, { en: "Now", nl: "Nu" })}</Badge>}
                     </span>
                   </Cell>
                   {row.cells.map((cell, index) => {
@@ -403,6 +449,7 @@ function BreakLink({
   chosen: boolean;
 }) {
   const params = stationRoute.useParams();
+  const lang = useLang();
   const [first] = cell.names;
   return (
     <Link
@@ -416,20 +463,23 @@ function BreakLink({
     >
       <span className="flex items-center justify-between gap-2">
         <span className={first === undefined ? "text-text-muted" : "min-w-0 truncate"}>
-          {first ?? (cell.of.waiting ? "Waiting for the file" : "Empty")}
+          {first ??
+            (cell.of.waiting
+              ? say(lang, { en: "Waiting for the file", nl: "Wacht op het bestand" })
+              : say(lang, { en: "Empty", nl: "Leeg" }))}
         </span>
         <span className="flex flex-none items-center gap-2">
           {cell.notes > 0 && (
             <Badge tone="warning">
               {cell.notes}
-              <span className="sr-only"> to look at</span>
+              <span className="sr-only">{say(lang, { en: " to look at", nl: " na te kijken" })}</span>
             </Badge>
           )}
           <Mono className="text-label text-text-muted">{cell.count}</Mono>
         </span>
       </span>
       {cell.of.spots.slice(1).map((spot, index) => (
-        // A client can stand twice in a break, so a line goes by its spot.
+        // An advertiser can stand twice in an ad break, so a line goes by its spot.
         <span key={spot.id} className="min-w-0 truncate">
           {cell.names[index + 1]}
         </span>

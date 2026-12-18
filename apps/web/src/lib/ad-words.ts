@@ -1,8 +1,9 @@
 import type { AdBreak, Breaks, PlacedSpot } from "../api/ads.ts";
 import { clockTime, wallClock } from "./clock.ts";
+import { listed, say, type Lang, type Said } from "./language.ts";
 import { lengthWords } from "./on-air-words.ts";
 import type { Check } from "./schedule-words.ts";
-import { counted, NOT_PLAYABLE } from "./words.ts";
+import { counted, notPlayableWords } from "./words.ts";
 
 /**
  * What the Ads screen says about a day's breaks. The API plans the spots and says which of them
@@ -38,12 +39,12 @@ export function clientOf(spot: Pick<PlacedSpot, "itemId" | "campaignId">, names:
 }
 
 /** A spot's own title, as the library has it. */
-export const spotTitle = (spot: Pick<PlacedSpot, "itemId">, names: Names): string =>
-  names.items[spot.itemId]?.title ?? "A spot that is gone";
+export const spotTitle = (spot: Pick<PlacedSpot, "itemId">, names: Names, lang: Lang): string =>
+  names.items[spot.itemId]?.title ?? say(lang, { en: "A spot that is gone", nl: "Een spot die weg is" });
 
 /** What a spot goes by where there is room for one name: its client, else its own title. */
-export const spotName = (spot: Pick<PlacedSpot, "itemId" | "campaignId">, names: Names): string =>
-  clientOf(spot, names)?.name ?? spotTitle(spot, names);
+export const spotName = (spot: Pick<PlacedSpot, "itemId" | "campaignId">, names: Names, lang: Lang): string =>
+  clientOf(spot, names)?.name ?? spotTitle(spot, names, lang);
 
 // ---------- A break ----------
 
@@ -51,50 +52,110 @@ export const spotName = (spot: Pick<PlacedSpot, "itemId" | "campaignId">, names:
 export const spotMs = (of: Pick<AdBreak, "spots">): number =>
   of.spots.reduce((sum, spot) => sum + (spot.durationMs ?? 0), 0);
 
-const WISHES: Readonly<Record<string, { badge: string; said: string }>> = {
-  position: { badge: "Not at its place", said: "is not at the place in the break its campaign asks for" },
-  spread: { badge: "Not spread as asked", said: "is not spread over the day the way its campaign asks" },
-  voice_separation: { badge: "Same voice twice", said: "shares the break with a spot of the same voice" },
-  sector_separation: { badge: "Same sector twice", said: "shares the break with a spot of the same sector" },
-  advertiser_separation: { badge: "Same client twice", said: "shares the break with another spot of its client" },
+const WISHES: Readonly<Record<string, { badge: Said; said: Said }>> = {
+  position: {
+    badge: { en: "Not at its place", nl: "Niet op zijn plaats" },
+    said: {
+      en: "is not at the place in the ad break its campaign asks for",
+      nl: "staat niet op de plaats in het reclameblok die de campagne vraagt",
+    },
+  },
+  spread: {
+    badge: { en: "Not spread as asked", nl: "Niet gespreid zoals gevraagd" },
+    said: {
+      en: "is not spread over the day the way its campaign asks",
+      nl: "is niet over de dag gespreid zoals de campagne vraagt",
+    },
+  },
+  voice_separation: {
+    badge: { en: "Same voice twice", nl: "Twee keer dezelfde stem" },
+    said: {
+      en: "shares the ad break with a spot of the same voice",
+      nl: "staat in hetzelfde reclameblok als een spot met dezelfde stem",
+    },
+  },
+  sector_separation: {
+    badge: { en: "Same sector twice", nl: "Twee keer dezelfde sector" },
+    said: {
+      en: "shares the ad break with a spot of the same sector",
+      nl: "staat in hetzelfde reclameblok als een spot uit dezelfde sector",
+    },
+  },
+  advertiser_separation: {
+    badge: { en: "Same advertiser twice", nl: "Twee keer dezelfde adverteerder" },
+    said: {
+      en: "shares the ad break with another spot of its advertiser",
+      nl: "staat in hetzelfde reclameblok als een andere spot van dezelfde adverteerder",
+    },
+  },
 };
 /** A wish the planner learned to give up before this page learned its name. */
-const SOME_WISH = { badge: "A wish given up", said: "gave up a wish of its campaign to get a place" };
+const SOME_WISH = {
+  badge: { en: "A wish given up", nl: "Een wens opgegeven" },
+  said: {
+    en: "gave up a wish of its campaign to get a place",
+    nl: "gaf een wens van de campagne op om een plaats te krijgen",
+  },
+};
 
-const wishOf = (name: string): { badge: string; said: string } => WISHES[name] ?? SOME_WISH;
+const wishOf = (name: string, lang: Lang): { badge: string; said: string } => {
+  const wish = WISHES[name] ?? SOME_WISH;
+  return { badge: say(lang, wish.badge), said: say(lang, wish.said) };
+};
 
 /** What there is to look at in a break, in sentences. An empty list is a break as it was asked for. */
-export function breakNotes(of: AdBreak, names: Names): string[] {
+export function breakNotes(of: AdBreak, names: Names, lang: Lang): string[] {
   const notes: string[] = [];
   if (of.waiting) {
     const source = of.sourceId === null ? undefined : names.sources[of.sourceId];
+    const who = source?.name;
     notes.push(
-      `The file of ${source?.name ?? "its ad source"} for this day has not arrived: the break is planned with the length it usually has.`,
+      say(lang, {
+        en: `The file of ${who ?? "its ad source"} for this day has not arrived: the ad break is planned with the length it usually has.`,
+        nl: `Het bestand van ${who ?? "de reclamebron"} voor deze dag is niet binnen: het reclameblok wordt gepland met zijn gewone lengte.`,
+      }),
     );
   }
   for (const spot of of.spots) {
-    const name = spotName(spot, names);
+    const name = spotName(spot, names, lang);
     const problem = names.problems[spot.itemId];
-    if (problem !== undefined) notes.push(`${name} will not play: ${NOT_PLAYABLE[problem].said}.`);
-    for (const wish of spot.dropped) notes.push(`${name} ${wishOf(wish).said}.`);
+    if (problem !== undefined) {
+      const why = notPlayableWords(problem, lang).said;
+      notes.push(say(lang, { en: `${name} will not play: ${why}.`, nl: `${name} zal niet spelen: ${why}.` }));
+    }
+    for (const wish of spot.dropped) notes.push(`${name} ${wishOf(wish, lang).said}.`);
   }
   if (of.maxSpots !== null && of.spots.length > of.maxSpots) {
+    const more = of.spots.length - of.maxSpots;
     notes.push(
-      `It holds ${counted(of.spots.length, "spot", "spots")}, ${of.spots.length - of.maxSpots} more than its type allows.`,
+      say(lang, {
+        en: `It holds ${counted(of.spots.length, "spot", "spots")}, ${more} more than its type allows.`,
+        nl: `Het bevat ${counted(of.spots.length, "spot", "spots")}, ${more} meer dan zijn bloktype toelaat.`,
+      }),
     );
   }
   const taken = spotMs(of);
   if (of.maxMs !== null && taken > of.maxMs) {
-    notes.push(`Its spots take ${lengthWords(taken)}, ${lengthWords(taken - of.maxMs)} more than its type allows.`);
+    const over = lengthWords(taken - of.maxMs);
+    notes.push(
+      say(lang, {
+        en: `Its spots take ${lengthWords(taken)}, ${over} more than its type allows.`,
+        nl: `De spots duren ${lengthWords(taken)}, ${over} meer dan zijn bloktype toelaat.`,
+      }),
+    );
   }
   return notes;
 }
 
 /** How full a break is: "2 of 3 spots · 0:59 of 2:00", "2 spots · 0:59" where its type sets no limit. */
-export function filledWords(of: AdBreak): string {
+export function filledWords(of: AdBreak, lang: Lang): string {
+  const ofWord = say(lang, { en: "of", nl: "van" });
   const count =
-    of.maxSpots === null ? counted(of.spots.length, "spot", "spots") : `${of.spots.length} of ${of.maxSpots} spots`;
-  const time = of.maxMs === null ? lengthWords(spotMs(of)) : `${lengthWords(spotMs(of))} of ${lengthWords(of.maxMs)}`;
+    of.maxSpots === null
+      ? counted(of.spots.length, "spot", "spots")
+      : `${of.spots.length} ${ofWord} ${of.maxSpots} spots`;
+  const time =
+    of.maxMs === null ? lengthWords(spotMs(of)) : `${lengthWords(spotMs(of))} ${ofWord} ${lengthWords(of.maxMs)}`;
   return `${count} · ${time}`;
 }
 
@@ -102,29 +163,46 @@ export function filledWords(of: AdBreak): string {
  * What still fits in a break that Tinbox plans and that has not started: "2 places and 1:21
  * free", "Full". Null where nothing can be added, or where the type sets no limit to say it by.
  */
-export function roomWords(of: AdBreak): string | null {
+export function roomWords(of: AdBreak, lang: Lang): string | null {
   if (of.started || of.sourceId !== null) return null;
   const places = of.maxSpots === null ? null : Math.max(0, of.maxSpots - of.spots.length);
   const time = of.maxMs === null ? null : Math.max(0, of.maxMs - spotMs(of));
   if (places === null && time === null) return null;
-  if (places === 0 || time === 0) return "Full";
+  if (places === 0 || time === 0) return say(lang, { en: "Full", nl: "Vol" });
   const said = [
-    ...(places === null ? [] : [counted(places, "place", "places")]),
+    ...(places === null
+      ? []
+      : [say(lang, { en: counted(places, "place", "places"), nl: counted(places, "plaats", "plaatsen") })]),
     ...(time === null ? [] : [lengthWords(time)]),
   ];
-  return `${said.join(" and ")} free`;
+  return say(lang, { en: `${listed(lang, said)} free`, nl: `${listed(lang, said)} vrij` });
 }
 
 /** Where a break stands: on air or over, planned at a time, waiting, or not scheduled yet. */
-export function standingWords(of: AdBreak, timeZone: string): string {
-  if (of.started) return of.spots.length === 0 ? "Over: it was empty and did not play" : "On air or over";
+export function standingWords(of: AdBreak, timeZone: string, lang: Lang): string {
+  if (of.started) {
+    return of.spots.length === 0
+      ? say(lang, { en: "Over: it was empty and did not play", nl: "Voorbij: het was leeg en speelde niet" })
+      : say(lang, { en: "On air or over", nl: "Op antenne of voorbij" });
+  }
   if (!of.scheduled) {
     return of.spots.length === 0
-      ? "Empty: it will not play"
-      : "The hour has no schedule yet: the break plays where the hour's clock puts it";
+      ? say(lang, { en: "Empty: it will not play", nl: "Leeg: het zal niet spelen" })
+      : say(lang, {
+          en: "The hour has no schedule yet: the ad break plays where the hour's clock puts it",
+          nl: "Het uur heeft nog geen planning: het reclameblok speelt waar de klok van het uur het zet",
+        });
   }
-  if (of.plannedAt !== null) return `Planned at ${wallClock(new Date(of.plannedAt), timeZone).time}`;
-  return of.spots.length === 0 ? "Empty: it does not play" : "In reserve: it plays only when the hour runs short";
+  if (of.plannedAt !== null) {
+    const time = wallClock(new Date(of.plannedAt), timeZone, lang).time;
+    return say(lang, { en: `Planned at ${time}`, nl: `Gepland om ${time}` });
+  }
+  return of.spots.length === 0
+    ? say(lang, { en: "Empty: it does not play", nl: "Leeg: het speelt niet" })
+    : say(lang, {
+        en: "In reserve: it plays only when the hour runs short",
+        nl: "In reserve: het speelt alleen als het uur te kort komt",
+      });
 }
 
 export interface SpotLine {
@@ -141,27 +219,34 @@ export interface SpotLine {
 }
 
 /** The spots of a break in the order they play, each with whose it is and what stands out about it. */
-export function spotLines(of: AdBreak, names: Names, timeZone: string): SpotLine[] {
+export function spotLines(of: AdBreak, names: Names, timeZone: string, lang: Lang): SpotLine[] {
   return of.spots.map((spot, index) => {
     const client = clientOf(spot, names);
     const campaign = spot.campaignId === null ? undefined : names.campaigns[spot.campaignId];
     const checks: Check[] = [];
-    if (spot.origin === "manual") checks.push({ word: "Placed by hand", tone: "neutral" });
+    if (spot.origin === "manual") {
+      checks.push({ word: say(lang, { en: "Placed by hand", nl: "Met de hand geplaatst" }), tone: "neutral" });
+    }
     if (spot.origin === "source") {
       const source = spot.sourceId === null ? undefined : names.sources[spot.sourceId];
-      checks.push({ word: `From ${source?.name ?? "another planner"}`, tone: "neutral" });
+      const who = source?.name;
+      checks.push({
+        word: say(lang, { en: `From ${who ?? "another planner"}`, nl: `Van ${who ?? "een andere planner"}` }),
+        tone: "neutral",
+      });
     }
-    if (spot.locked) checks.push({ word: "Locked", tone: "neutral" });
+    if (spot.locked) checks.push({ word: say(lang, { en: "Locked", nl: "Vastgezet" }), tone: "neutral" });
     if (spot.standsFor !== null && spot.standsFor !== spot.hourStartsAt) {
-      checks.push({ word: `Moved from ${clockTime(new Date(spot.standsFor), timeZone)}`, tone: "neutral" });
+      const from = clockTime(new Date(spot.standsFor), timeZone);
+      checks.push({ word: say(lang, { en: `Moved from ${from}`, nl: `Verplaatst van ${from}` }), tone: "neutral" });
     }
-    for (const wish of spot.dropped) checks.push({ word: wishOf(wish).badge, tone: "warning" });
+    for (const wish of spot.dropped) checks.push({ word: wishOf(wish, lang).badge, tone: "warning" });
     const problem = names.problems[spot.itemId];
-    if (problem !== undefined) checks.push({ word: NOT_PLAYABLE[problem].badge, tone: "warning" });
+    if (problem !== undefined) checks.push({ word: notPlayableWords(problem, lang).badge, tone: "warning" });
     return {
       id: spot.id,
       place: index + 1,
-      title: spotTitle(spot, names),
+      title: spotTitle(spot, names, lang),
       code: names.items[spot.itemId]?.code ?? null,
       client: client?.name ?? null,
       sector: client?.sector ?? null,
@@ -186,12 +271,12 @@ export interface BreakColumn {
 
 const columnKey = (of: Pick<AdBreak, "breakTypeId" | "ordinal">): string => `${of.breakTypeId}:${of.ordinal}`;
 
-function limitWords(of: Pick<AdBreak, "maxSpots" | "maxMs">): string | null {
+function limitWords(of: Pick<AdBreak, "maxSpots" | "maxMs">, lang: Lang): string | null {
   const said = [
     ...(of.maxSpots === null ? [] : [counted(of.maxSpots, "spot", "spots")]),
     ...(of.maxMs === null ? [] : [lengthWords(of.maxMs)]),
   ];
-  return said.length === 0 ? null : `Up to ${said.join(", ")}`;
+  return said.length === 0 ? null : say(lang, { en: `Up to ${said.join(", ")}`, nl: `Tot ${said.join(", ")}` });
 }
 
 /** The breaks of an hour in the order they play, by the instant the hour starts. */
@@ -223,7 +308,7 @@ export function shownBreaks(view: Breaks): Breaks {
  * The columns of the day: every break an hour of the day has, from the one that plays earliest
  * in its hours to the one that plays latest. A type with several breaks an hour numbers them.
  */
-export function breakColumns(view: Pick<Breaks, "breaks" | "breakTypes">): BreakColumn[] {
+export function breakColumns(view: Pick<Breaks, "breaks" | "breakTypes">, lang: Lang): BreakColumn[] {
   const several = new Set(view.breaks.filter((one) => one.ordinal > 0).map((one) => one.breakTypeId));
   const found = new Map<string, { column: BreakColumn; places: number; hours: number; first: number }>();
   for (const hour of byHour(view.breaks).values()) {
@@ -235,14 +320,14 @@ export function breakColumns(view: Pick<Breaks, "breaks" | "breakTypes">): Break
         seen.hours += 1;
         continue;
       }
-      const name = view.breakTypes[one.breakTypeId]?.name ?? "A break";
+      const name = view.breakTypes[one.breakTypeId]?.name ?? say(lang, { en: "An ad break", nl: "Een reclameblok" });
       found.set(key, {
         column: {
           key,
           breakTypeId: one.breakTypeId,
           ordinal: one.ordinal,
           title: several.has(one.breakTypeId) ? `${name} ${one.ordinal + 1}` : name,
-          limits: limitWords(one),
+          limits: limitWords(one, lang),
         },
         places: place,
         hours: 1,
@@ -279,7 +364,7 @@ export interface BreakRow {
 }
 
 /** The hours of the day that have a break, each with its breaks under the day's columns. */
-export function breakRows(view: Breaks, columns: readonly BreakColumn[]): BreakRow[] {
+export function breakRows(view: Breaks, columns: readonly BreakColumn[], lang: Lang): BreakRow[] {
   const seen = new Set<number>();
   const rows: BreakRow[] = [];
   for (const [startsAt, hour] of byHour(view.breaks)) {
@@ -292,9 +377,9 @@ export function breakRows(view: Breaks, columns: readonly BreakColumn[]): BreakR
       cells.set(columnKey(one), {
         nr: index + 1,
         of: one,
-        names: one.spots.map((spot) => spotName(spot, view)),
+        names: one.spots.map((spot) => spotName(spot, view, lang)),
         count: one.maxSpots === null ? String(one.spots.length) : `${one.spots.length}/${one.maxSpots}`,
-        notes: breakNotes(one, view).length,
+        notes: breakNotes(one, view, lang).length,
       });
     }
     rows.push({
@@ -367,6 +452,8 @@ export interface DayStats {
 }
 
 export function dayStats(view: Breaks, seesClients: boolean): DayStats {
+  // Whether a break has something to look at does not depend on the words it is said in.
+  const lang: Lang = "en";
   const clients = new Set<string>();
   let spots = 0;
   let own = 0;
@@ -381,7 +468,7 @@ export function dayStats(view: Breaks, seesClients: boolean): DayStats {
     maxMs = maxMs === null || one.maxMs === null ? null : maxMs + one.maxMs;
     if (one.started) started += 1;
     else toCome += one.spots.length;
-    if (breakNotes(one, view).length > 0) flagged += 1;
+    if (breakNotes(one, view, lang).length > 0) flagged += 1;
     for (const spot of one.spots) {
       const client = clientOf(spot, view);
       if (client === null) own += 1;
@@ -401,14 +488,22 @@ export function dayStats(view: Breaks, seesClients: boolean): DayStats {
   };
 }
 
-/** Whose spots these are, under the day's number of spots: "4 clients and 2 of the station's own". */
-export function clientsWords(stats: Pick<DayStats, "clients" | "ownSpots" | "spots">): string | null {
+/** Whose spots these are, under the day's number of spots: "4 advertisers and 2 of the station's own". */
+export function clientsWords(stats: Pick<DayStats, "clients" | "ownSpots" | "spots">, lang: Lang): string | null {
   if (stats.clients === null || stats.spots === 0) return null;
-  const clients = counted(stats.clients, "client", "clients");
+  const clients = say(lang, {
+    en: counted(stats.clients, "advertiser", "advertisers"),
+    nl: counted(stats.clients, "adverteerder", "adverteerders"),
+  });
   if (stats.ownSpots === null || stats.ownSpots === 0) return clients;
-  return stats.clients === 0 ? "all the station's own" : `${clients} and ${stats.ownSpots} of the station's own`;
+  const own = stats.ownSpots;
+  return stats.clients === 0
+    ? say(lang, { en: "all the station's own", nl: "allemaal van de zender zelf" })
+    : say(lang, { en: `${clients} and ${own} of the station's own`, nl: `${clients} en ${own} van de zender zelf` });
 }
 
-/** The breaks without a spot, under the number of breaks used: "5 empty", "none empty". */
-export const emptyWords = (stats: Pick<DayStats, "breaks" | "used">): string =>
-  stats.breaks === stats.used ? "none empty" : `${stats.breaks - stats.used} empty`;
+/** The ad breaks without a spot, under the number of ad breaks used: "5 empty", "none empty". */
+export const emptyWords = (stats: Pick<DayStats, "breaks" | "used">, lang: Lang): string =>
+  stats.breaks === stats.used
+    ? say(lang, { en: "none empty", nl: "geen leeg" })
+    : say(lang, { en: `${stats.breaks - stats.used} empty`, nl: `${stats.breaks - stats.used} leeg` });

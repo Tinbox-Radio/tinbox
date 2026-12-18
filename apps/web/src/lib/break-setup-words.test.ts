@@ -183,11 +183,13 @@ describe("where the breaks lie in a clock", () => {
     const odd = clock("c", "Odd", [ads("top"), named("signal"), ads("gone"), ads("top")]);
     expect(clockBreaks(odd, STATION).map((one) => [one.name, one.offsetMs, one.when])).toEqual([
       ["After the news", 0, "At the top of the hour"],
-      ["A break that is gone", null, "After “Time signal”"],
-      ["After the news", 74 * SECOND, "After a break"],
+      ["An ad break that is gone", null, "After “Time signal”"],
+      ["After the news", 74 * SECOND, "After an ad break"],
     ]);
     // It is a break of the hour all the same: its spots give it its length.
-    expect(clockSetups({ ...STATION, clocks: [odd] }).withBreaks.map((one) => one.words)).toEqual(["3 breaks an hour"]);
+    expect(clockSetups({ ...STATION, clocks: [odd] }, "en").withBreaks.map((one) => one.words)).toEqual([
+      "3 ad breaks an hour",
+    ]);
   });
 
   test("a break that a fixed start leaves no room for waits in reserve, and is not counted", () => {
@@ -203,8 +205,8 @@ describe("where the breaks lie in a clock", () => {
     ]);
     const week = breaksAWeek({ ...STATION, clocks: [full], dayTemplates: [], week: [] });
     expect(week.size).toBe(0);
-    const { withBreaks } = clockSetups({ ...STATION, clocks: [full] });
-    expect(withBreaks.map((one) => one.words)).toEqual(["1 break an hour"]);
+    const { withBreaks } = clockSetups({ ...STATION, clocks: [full] }, "en");
+    expect(withBreaks.map((one) => one.words)).toEqual(["1 ad break an hour"]);
   });
 });
 
@@ -230,17 +232,17 @@ describe("breaks a day", () => {
   });
 
   test("in words: one number when every day has as many, else the least and the most", () => {
-    expect(perDayWords([24, 24, 24, 24, 24, 24, 24])).toBe("24");
-    expect(perDayWords([24, 24, 24, 24, 24, 12, 12])).toBe("12 to 24");
-    expect(perDayWords([3, 0, 0, 0, 0, 0, 0])).toBe("0 to 3");
-    expect(perDayWords([0, 0, 0, 0, 0, 0, 0])).toBe("None");
-    expect(perDayWords([])).toBe("None");
+    expect(perDayWords([24, 24, 24, 24, 24, 24, 24], "en")).toBe("24");
+    expect(perDayWords([24, 24, 24, 24, 24, 12, 12], "en")).toBe("12 to 24");
+    expect(perDayWords([3, 0, 0, 0, 0, 0, 0], "en")).toBe("0 to 3");
+    expect(perDayWords([0, 0, 0, 0, 0, 0, 0], "en")).toBe("None");
+    expect(perDayWords([], "en")).toBe("None");
   });
 });
 
 describe("the break types", () => {
   test("a row tells what a break may hold, its tunes, what a rule may ask for and how often it plays", () => {
-    const rows = typeRows(STATION, null, "dune");
+    const rows = typeRows(STATION, null, "dune", "en");
     // The ones in use by name, then the ones put away.
     expect(rows.map((row) => row.name)).toEqual(["After the news", "Mid-hour", "Network", "Late night"]);
     expect(rows[0]).toEqual({
@@ -263,7 +265,7 @@ describe("the break types", () => {
   });
 
   test("a type another planner fills says so, one in no clock and one put away carry a badge", () => {
-    const rows = typeRows(STATION, null, "dune");
+    const rows = typeRows(STATION, null, "dune", "en");
     expect(rows[2]).toMatchObject({
       name: "Network",
       detail: "Filled by Network ads",
@@ -277,26 +279,26 @@ describe("the break types", () => {
     expect(rows[3]).toMatchObject({
       name: "Late night",
       archived: true,
-      checks: [{ word: "Put away", tone: "neutral" }],
+      checks: [{ word: "Archived", tone: "neutral" }],
     });
     // A source that is gone is still said to fill it.
-    const lost = typeRows({ ...STATION, adSources: {} }, null, "dune");
+    const lost = typeRows({ ...STATION, adSources: {} }, null, "dune", "en");
     expect(lost[2]?.detail).toBe("Filled by a source that is gone");
   });
 
   test("a type that only a clock put away has, counts as in no clock; one the week still plays does not", () => {
     const onlyOld = { ...STATION, clocks: [NIGHT, OLD] };
-    expect(typeRows(onlyOld, null, "dune")[0]?.checks).toEqual([{ word: "In no clock", tone: "warning" }]);
+    expect(typeRows(onlyOld, null, "dune", "en")[0]?.checks).toEqual([{ word: "In no clock", tone: "warning" }]);
     const stillPlayed = {
       ...onlyOld,
       dayTemplates: [{ id: "weekday", name: "Weekday", hours: Array.from({ length: 24 }, () => "old") }],
     };
-    expect(typeRows(stillPlayed, null, "dune")[0]).toMatchObject({ checks: [], perDay: "0 to 24", aWeek: 120 });
+    expect(typeRows(stillPlayed, null, "dune", "en")[0]).toMatchObject({ checks: [], perDay: "0 to 24", aWeek: 120 });
   });
 
   test("a place this page does not know yet is still a place", () => {
-    expect(placesWords({ positions: ["first", "middle", "third"] })).toEqual(["Any", "First", "Another place"]);
-    expect(placesWords({ positions: [] })).toEqual(["Any"]);
+    expect(placesWords({ positions: ["first", "middle", "third"] }, "en")).toEqual(["Any", "First", "Another place"]);
+    expect(placesWords({ positions: [] }, "en")).toEqual(["Any"]);
   });
 
   test("campaigns are counted for who sees what is booked: by the rules they have at this station", () => {
@@ -311,8 +313,8 @@ describe("the break types", () => {
       campaign("asks nothing yet", []),
       campaign("is to come", [rule({ breakTypeIds: ["mid"] })], "planned"),
     ];
-    const rows = typeRows(STATION, book, "dune");
-    // "Any break" is every break Tinbox plans: not one another planner fills, not one put away.
+    const rows = typeRows(STATION, book, "dune", "en");
+    // "Any ad break" is every break Tinbox plans: not one another planner fills, not one put away.
     expect(rows.map((row) => [row.name, row.campaigns])).toEqual([
       ["After the news", 3],
       ["Mid-hour", 3],
@@ -325,10 +327,10 @@ describe("the break types", () => {
 
 describe("the clocks", () => {
   test("the clocks in use that have a break, each with its hour as a strip; the others by name", () => {
-    const { withBreaks, without } = clockSetups(STATION);
+    const { withBreaks, without } = clockSetups(STATION, "en");
     // A clock that is put away and plays in no day is left out.
     expect(withBreaks.map((one) => [one.name, one.plays, one.words, one.breaks.length])).toEqual([
-      ["Daytime", "144 hours a week", "4 breaks an hour", 4],
+      ["Daytime", "144 hours a week", "4 ad breaks an hour", 4],
     ]);
     expect(without).toEqual(["Night"]);
     const spots = withBreaks[0]?.parts.filter((part) => part.type === "ads") ?? [];
@@ -336,11 +338,14 @@ describe("the clocks", () => {
   });
 
   test("a clock put away that the week still plays is listed", () => {
-    const { withBreaks } = clockSetups({
-      ...STATION,
-      week: ["old-day", null, null, null, null, null, null],
-      dayTemplates: [{ id: "old-day", name: "Old day", hours: Array.from({ length: 24 }, () => "old") }],
-    });
+    const { withBreaks } = clockSetups(
+      {
+        ...STATION,
+        week: ["old-day", null, null, null, null, null, null],
+        dayTemplates: [{ id: "old-day", name: "Old day", hours: Array.from({ length: 24 }, () => "old") }],
+      },
+      "en",
+    );
     expect(withBreaks.map((one) => [one.name, one.archived, one.plays])).toEqual([
       ["Daytime", false, "In no day"],
       ["Old breakfast", true, "24 hours a week"],
@@ -348,21 +353,21 @@ describe("the clocks", () => {
   });
 
   test("the clocks without a break, in a sentence", () => {
-    expect(withoutWords([])).toBeNull();
-    expect(withoutWords(["Night"])).toBe("The clock Night has no break: its hours play without ads.");
-    expect(withoutWords(["Night", "Sunday morning", "Mass"])).toBe(
-      "3 clocks have no break, so their hours play without ads: Night, Sunday morning and Mass.",
+    expect(withoutWords([], "en")).toBeNull();
+    expect(withoutWords(["Night"], "en")).toBe("The clock Night has no ad break: its hours play without ads.");
+    expect(withoutWords(["Night", "Sunday morning", "Mass"], "en")).toBe(
+      "3 clocks have no ad break, so their hours play without ads: Night, Sunday morning and Mass.",
     );
   });
 });
 
 describe("where spots come from", () => {
   test("Tinbox's planner first, then the other planners by name, each with the types it fills", () => {
-    expect(sourceRows(STATION)).toEqual([
+    expect(sourceRows(STATION, "en")).toEqual([
       {
         id: null,
         name: "Tinbox planner",
-        how: "Places the campaigns by their rules",
+        how: "Places the campaigns by their airing plans",
         types: ["After the news", "Mid-hour"],
         fills: "Fills After the news and Mid-hour",
       },
@@ -384,11 +389,11 @@ describe("where spots come from", () => {
   });
 
   test("a station without break types still has its planner", () => {
-    expect(sourceRows({ breakTypes: {}, adSources: {} })).toEqual([
+    expect(sourceRows({ breakTypes: {}, adSources: {} }, "en")).toEqual([
       {
         id: null,
         name: "Tinbox planner",
-        how: "Places the campaigns by their rules",
+        how: "Places the campaigns by their airing plans",
         types: [],
         fills: "Fills no break type",
       },
@@ -398,7 +403,7 @@ describe("where spots come from", () => {
 
 describe("the figures and what to look at", () => {
   test("the figures count the types in use, the breaks of a day and the clocks that have one", () => {
-    expect(setupStats(STATION)).toEqual({
+    expect(setupStats(STATION, "en")).toEqual({
       types: 3,
       putAway: 1,
       perDay: "48 to 96",
@@ -406,7 +411,7 @@ describe("the figures and what to look at", () => {
       clocksWith: 1,
       clocks: 2,
     });
-    expect(setupStats({ ...STATION, clocks: [], breakTypes: {} })).toEqual({
+    expect(setupStats({ ...STATION, clocks: [], breakTypes: {} }, "en")).toEqual({
       types: 0,
       putAway: 0,
       perDay: "None",
@@ -417,17 +422,17 @@ describe("the figures and what to look at", () => {
   });
 
   test("a type nothing plays in and a tune that will not play are said; a type put away is left alone", () => {
-    expect(setupNotes(STATION, null, "dune")).toEqual([
-      "No clock has the break “Network”, so nothing plays in it.",
-      "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
+    expect(setupNotes(STATION, null, "dune", "en")).toEqual([
+      "No clock has the break type “Network”, so nothing plays in it.",
+      "“Ads close” closes the break type “Network” but will not play: no audio is stored for it.",
     ]);
   });
 
   test("a type only in clocks no day plays, and one put away that the week still has", () => {
     const spare = clock("spare", "Spare", [ads("net"), ads("late"), slot()]);
-    expect(setupNotes({ ...STATION, clocks: [DAY, spare] }, null, "dune")).toEqual([
-      "The break “Network” is only in clocks that no day of the week plays.",
-      "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
+    expect(setupNotes({ ...STATION, clocks: [DAY, spare] }, null, "dune", "en")).toEqual([
+      "The break type “Network” is only in clocks that no day of the week plays.",
+      "“Ads close” closes the break type “Network” but will not play: no audio is stored for it.",
     ]);
     const played = {
       ...STATION,
@@ -442,9 +447,9 @@ describe("the figures and what to look at", () => {
         },
       ],
     };
-    expect(setupNotes(played, null, "dune")).toEqual([
-      "The break “Late night” is put away, but the week still has 1 break of it: no campaign is planned there.",
-      "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
+    expect(setupNotes(played, null, "dune", "en")).toEqual([
+      "The break type “Late night” is archived, but the week still has 1 ad break of it: no campaign is planned there.",
+      "“Ads close” closes the break type “Network” but will not play: no audio is stored for it.",
     ]);
   });
 
@@ -457,8 +462,8 @@ describe("the figures and what to look at", () => {
         }),
       },
     };
-    expect(setupNotes(broken, null, "dune")).toEqual([
-      "“Ads open” opens the break “After the news” but will not play: its file cannot be played.",
+    expect(setupNotes(broken, null, "dune", "en")).toEqual([
+      "“Ads open” opens the break type “After the news” but will not play: its file cannot be played.",
     ]);
   });
 
@@ -469,11 +474,11 @@ describe("the figures and what to look at", () => {
       campaign("names the old one", [rule({ breakTypeIds: ["late"] })]),
       campaign("any break", [rule()]),
     ];
-    expect(setupNotes(STATION, book, "dune")).toEqual([
-      "1 campaign asks for the break “Late night”, which is put away: Tinbox plans nothing there.",
-      "No clock has the break “Network”, so nothing plays in it.",
-      "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
-      "2 campaigns ask for the break “Network”, which Network ads fills: Tinbox plans nothing there.",
+    expect(setupNotes(STATION, book, "dune", "en")).toEqual([
+      "1 campaign asks for the break type “Late night”, which is archived: Tinbox plans nothing there.",
+      "No clock has the break type “Network”, so nothing plays in it.",
+      "“Ads close” closes the break type “Network” but will not play: no audio is stored for it.",
+      "2 campaigns ask for the break type “Network”, which Network ads fills: Tinbox plans nothing there.",
     ]);
   });
 });

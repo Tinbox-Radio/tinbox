@@ -170,37 +170,39 @@ describe("what shows to be wrong", () => {
   const good = { ...typedCampaignOf(SPRING, BOOK) };
 
   test("a form that says a whole campaign has no problem", () => {
-    expect(campaignProblems(good)).toEqual({});
+    expect(campaignProblems(good, "en")).toEqual({});
     expect(hasCampaignProblems({})).toBe(false);
   });
 
   test("a client, a name and both days are needed", () => {
-    expect(campaignProblems(blankCampaign(null, BOOK))).toEqual({
-      client: "Choose the client the campaign is for.",
+    expect(campaignProblems(blankCampaign(null, BOOK), "en")).toEqual({
+      client: "Choose the advertiser the campaign is for.",
       name: "Give the campaign a name.",
       from: "Choose its first day on air.",
       to: "Choose its last day on air.",
     });
-    expect(campaignProblems({ ...good, name: " \u0301 " }).name).toBe("Give the campaign a name.");
-    expect(hasCampaignProblems(campaignProblems({ ...good, name: "" }))).toBe(true);
+    expect(campaignProblems({ ...good, name: " \u0301 " }, "en").name).toBe("Give the campaign a name.");
+    expect(hasCampaignProblems(campaignProblems({ ...good, name: "" }, "en"))).toBe(true);
   });
 
   test("the last day is not before the first; one day is a campaign", () => {
     // Said once, of the campaign: its spots, which run on its days, are not each told the same.
-    expect(campaignProblems({ ...good, to: "2027-01-03" })).toEqual({ to: "The last day lies before the first." });
+    expect(campaignProblems({ ...good, to: "2027-01-03" }, "en")).toEqual({
+      to: "The last day lies before the first.",
+    });
     const oneDay = { ...good, to: "2027-01-04", spots: [] };
-    expect(campaignProblems(oneDay)).toEqual({});
-    expect(campaignProblems({ ...good, from: "4 January" }).from).toBe("Choose its first day on air.");
+    expect(campaignProblems(oneDay, "en")).toEqual({});
+    expect(campaignProblems({ ...good, from: "4 January" }, "en").from).toBe("Choose its first day on air.");
   });
 
   test("texts keep to what the API takes", () => {
-    expect(campaignProblems({ ...good, reference: "x".repeat(MOST.reference + 1) }).reference).toBe(
+    expect(campaignProblems({ ...good, reference: "x".repeat(MOST.reference + 1) }, "en").reference).toBe(
       "This takes 60 characters at most.",
     );
-    expect(campaignProblems({ ...good, notes: "x".repeat(MOST.notes + 1) }).notes).toBe(
+    expect(campaignProblems({ ...good, notes: "x".repeat(MOST.notes + 1) }, "en").notes).toBe(
       "This takes 4000 characters at most.",
     );
-    expect(campaignProblems({ ...good, name: "x".repeat(MOST.name + 1) }).name).toBe(
+    expect(campaignProblems({ ...good, name: "x".repeat(MOST.name + 1) }, "en").name).toBe(
       "This takes 200 characters at most.",
     );
   });
@@ -209,39 +211,39 @@ describe("what shows to be wrong", () => {
     expect(shareOf("1")).toBe(1);
     expect(shareOf(" 100 ")).toBe(100);
     for (const typed of ["0", "101", "1.5", "", "two", "-1"]) expect(shareOf(typed)).toBeNull();
-    expect(campaignProblems(withSpot(good, "itm_frames", { share: "0" })).spots).toEqual({
+    expect(campaignProblems(withSpot(good, "itm_frames", { share: "0" }), "en").spots).toEqual({
       itm_frames: { share: "A share is a whole number from 1 to 100." },
     });
     // What does not play is not judged.
-    expect(campaignProblems(withSpot(good, "itm_frames", { share: "0", plays: false }))).toEqual({});
+    expect(campaignProblems(withSpot(good, "itm_frames", { share: "0", plays: false }), "en")).toEqual({});
   });
 
   test("a spot's own days are in order, counted with the campaign's where it has none", () => {
-    expect(campaignProblems(withSpot(good, "itm_two", { from: "2027-02-01", to: "2027-01-20" })).spots).toEqual({
+    expect(campaignProblems(withSpot(good, "itm_two", { from: "2027-02-01", to: "2027-01-20" }), "en").spots).toEqual({
       itm_two: { days: "The spot ends before it starts." },
     });
     // It starts after the campaign has ended.
-    expect(campaignProblems(withSpot(good, "itm_two", { from: "2027-03-05", to: "" })).spots).toEqual({
+    expect(campaignProblems(withSpot(good, "itm_two", { from: "2027-03-05", to: "" }), "en").spots).toEqual({
       itm_two: { days: "The spot ends before it starts." },
     });
     // Both can be wrong at once.
-    expect(campaignProblems(withSpot(good, "itm_two", { from: "soon", share: "" })).spots).toEqual({
+    expect(campaignProblems(withSpot(good, "itm_two", { from: "soon", share: "" }), "en").spots).toEqual({
       itm_two: { share: "A share is a whole number from 1 to 100.", days: "Its days are dates, or left empty." },
     });
-    expect(campaignProblems(withSpot(good, "itm_two", { from: "", to: "2027-01-04" }))).toEqual({});
+    expect(campaignProblems(withSpot(good, "itm_two", { from: "", to: "2027-01-04" }), "en")).toEqual({});
   });
 
   test("the days say how long it is on air, and that days gone by play nothing", () => {
-    expect(runSaid({ from: "2027-01-04", to: "2027-03-04" }, "2026-12-14")).toBe("60 days on air.");
-    expect(runSaid({ from: "2027-01-04", to: "2027-01-04" }, "2026-12-14")).toBe("1 day on air.");
-    expect(runSaid({ from: "2026-12-01", to: "2026-12-31" }, "2026-12-14")).toBe(
+    expect(runSaid({ from: "2027-01-04", to: "2027-03-04" }, "2026-12-14", "en")).toBe("60 days on air.");
+    expect(runSaid({ from: "2027-01-04", to: "2027-01-04" }, "2026-12-14", "en")).toBe("1 day on air.");
+    expect(runSaid({ from: "2026-12-01", to: "2026-12-31" }, "2026-12-14", "en")).toBe(
       "31 days on air, and it has started: it is planned from today on.",
     );
-    expect(runSaid({ from: "2026-11-01", to: "2026-11-30" }, "2026-12-14")).toBe(
+    expect(runSaid({ from: "2026-11-01", to: "2026-11-30" }, "2026-12-14", "en")).toBe(
       "30 days, all of them past: it plays nothing.",
     );
-    expect(runSaid({ from: "2027-01-04", to: "" }, "2026-12-14")).toBeNull();
-    expect(runSaid({ from: "2027-01-04", to: "2027-01-03" }, "2026-12-14")).toBeNull();
+    expect(runSaid({ from: "2027-01-04", to: "" }, "2026-12-14", "en")).toBeNull();
+    expect(runSaid({ from: "2027-01-04", to: "2027-01-03" }, "2026-12-14", "en")).toBeNull();
   });
 });
 
@@ -304,22 +306,28 @@ describe("what is sent", () => {
     expect([...sharesOf(withSpot(typed, "itm_two", { plays: false }))]).toEqual([["itm_frames", 100]]);
     // While a share cannot be read nothing is said.
     expect(sharesOf(withSpot(typed, "itm_two", { share: "" })).size).toBe(0);
-    expect(spotsSaid(typed)).toBe("2 spots share the campaign's plays by their share: 2 plays twice as often as 1.");
-    expect(spotsSaid(withSpot(typed, "itm_two", { plays: false }))).toBe("One spot takes all of the campaign's plays.");
-    expect(spotsSaid({ client: OPTICIAN.id, spots: typed.spots.map((one) => ({ ...one, plays: false })) })).toBe(
+    expect(spotsSaid(typed, "en")).toBe(
+      "2 spots share the campaign's plays by their share: 2 plays twice as often as 1.",
+    );
+    expect(spotsSaid(withSpot(typed, "itm_two", { plays: false }), "en")).toBe(
+      "One spot takes all of the campaign's plays.",
+    );
+    expect(spotsSaid({ client: OPTICIAN.id, spots: typed.spots.map((one) => ({ ...one, plays: false })) }, "en")).toBe(
       "No spot is chosen: the campaign plays nothing until it has one.",
     );
-    expect(spotsSaid({ client: OPTICIAN.id, spots: [] })).toBe(
-      "This client has no spot yet. A spot is added on their page; the campaign can be booked now and given its spot later.",
+    expect(spotsSaid({ client: OPTICIAN.id, spots: [] }, "en")).toBe(
+      "This advertiser has no spot yet. A spot is added on their page; the campaign can be booked now and given its spot later.",
     );
-    expect(spotsSaid({ client: "", spots: [] })).toBe("Choose the client first: a campaign plays their spots.");
+    expect(spotsSaid({ client: "", spots: [] }, "en")).toBe(
+      "Choose the advertiser first: a campaign plays their spots.",
+    );
   });
 
   test("the button says what it does", () => {
-    expect(campaignSaveWords(true, false)).toBe("Book the campaign");
-    expect(campaignSaveWords(true, true)).toBe("Booking the campaign…");
-    expect(campaignSaveWords(false, false)).toBe("Save");
-    expect(campaignSaveWords(false, true)).toBe("Saving…");
+    expect(campaignSaveWords(true, false, "en")).toBe("Book the campaign");
+    expect(campaignSaveWords(true, true, "en")).toBe("The campaign is being booked…");
+    expect(campaignSaveWords(false, false, "en")).toBe("Save");
+    expect(campaignSaveWords(false, true, "en")).toBe("Saving…");
   });
 });
 
@@ -356,15 +364,16 @@ describe("what planning said", () => {
           },
         ],
         stations,
+        "en",
       ),
     ).toEqual([
-      { said: "Radio Dune: 46 plays stand in the breaks from today on.", short: false },
+      { said: "Radio Dune: 46 plays stand in the ad breaks from today on.", short: false },
       {
-        said: "Radio Polder: 1 play stands in the breaks from today on. 5 plays found no place: 3 because the breaks it may play in were full, 1 because the station has no break in the hours it asks for, 1 for a reason this page does not know.",
+        said: "Radio Polder: 1 play stands in the ad breaks from today on. 5 plays found no place: 3 because the ad breaks it may play in were full, 1 because the station has no ad break in the hours it asks for, 1 for a reason this page does not know.",
         short: true,
       },
       {
-        said: "Another station: nothing of it stands in the breaks from today on. 2 plays found no place, because none of its spots runs on that day.",
+        said: "Another station: nothing of it stands in the ad breaks from today on. 2 plays found no place, because none of its spots runs on that day.",
         short: true,
       },
     ]);
@@ -383,14 +392,15 @@ describe("what planning said", () => {
           },
         ],
         stations,
+        "en",
       ),
     ).toEqual([
       {
-        said: "Radio Dune: 10 plays stand in the breaks from today on. 300 plays found no place, many of them because the breaks it may play in were full.",
+        said: "Radio Dune: 10 plays stand in the ad breaks from today on. 300 plays found no place, many of them because the ad breaks it may play in were full.",
         short: true,
       },
     ]);
-    expect(planningWords([], stations)).toEqual([]);
+    expect(planningWords([], stations, "en")).toEqual([]);
   });
 });
 
@@ -418,24 +428,24 @@ describe("who may change it, and cancelling and removing", () => {
   });
 
   test("a campaign is cancelled, and started again", () => {
-    expect(cancelButton(SPRING)).toBe("Cancel campaign");
-    expect(cancelWords(SPRING, "2026-12-14")).toEqual({
+    expect(cancelButton(SPRING, "en")).toBe("Cancel campaign");
+    expect(cancelWords(SPRING, "2026-12-14", "en")).toEqual({
       question: 'Cancel "Spring collection"?',
-      said: "It plays nothing from now on, at any station, and its places in the breaks to come are given up. What aired stays in the reports. It can be started again.",
+      said: "It plays nothing from now on, at any station, and its places in the ad breaks to come are given up. What aired stays in the reports. It can be started again.",
       yes: "Cancel it",
       doing: "Cancelling it…",
     });
     const cancelled = { ...SPRING, status: "cancelled" as const };
-    expect(cancelButton(cancelled)).toBe("Start again");
-    expect(cancelWords(cancelled, "2026-12-14")).toMatchObject({
+    expect(cancelButton(cancelled, "en")).toBe("Start again");
+    expect(cancelWords(cancelled, "2026-12-14", "en")).toMatchObject({
       question: 'Start "Spring collection" again?',
-      said: "It is planned again from today on, at every station it has a rule at.",
+      said: "It is planned again from today on, at every station it has an airing plan at.",
       yes: "Start it again",
     });
-    expect(cancelWords({ ...cancelled, rules: [] }, "2026-12-14").said).toBe(
-      "It counts as booked again. It asks nothing of a station yet, so nothing is planned.",
+    expect(cancelWords({ ...cancelled, rules: [] }, "2026-12-14", "en").said).toBe(
+      "It counts as booked again. It has no airing plan yet, so nothing is planned.",
     );
-    expect(cancelWords(cancelled, "2027-03-05").said).toBe(
+    expect(cancelWords(cancelled, "2027-03-05", "en").said).toBe(
       "Its last day was 4 Mar, so it plays nothing more; it only stops counting as cancelled.",
     );
   });
@@ -448,6 +458,6 @@ describe("who may change it, and cancelling and removing", () => {
     for (const status of ["running", "finished"] as const) {
       expect(canRemove({ status, startsOn: "2026-12-01" }, today)).toBe(false);
     }
-    expect(removeWords(SPRING)).toMatchObject({ question: 'Remove "Spring collection"?', yes: "Remove it" });
+    expect(removeWords(SPRING, "en")).toMatchObject({ question: 'Remove "Spring collection"?', yes: "Remove it" });
   });
 });

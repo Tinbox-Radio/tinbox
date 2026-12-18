@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AdsBook, Advertiser, Campaign, Spot } from "../api/ads.ts";
 import {
-  CLIENT_SHOW_WORDS,
+  clientShowWords,
   clientLine,
   clientPlays,
   clientRows,
@@ -175,11 +175,23 @@ describe("how a client stands", () => {
   });
 
   test("the state, in a campaign's words", () => {
-    expect(clientState(of("bakery").standing, TODAY)).toEqual({ word: "Running", tone: "ok", ends: "Ends in 17 days" });
-    expect(clientState(of("bikes").standing, TODAY)).toEqual({ word: "Running", tone: "ok", ends: null });
-    expect(clientState(of("lens").standing, TODAY)).toEqual({ word: "Starts 4 Jan 2027", tone: "neutral", ends: null });
-    expect(clientState(of("cafe").standing, TODAY)).toEqual({ word: "Nothing booked", tone: "neutral", ends: null });
-    expect(clientState(of("flowers").standing, TODAY).word).toBe("Nothing booked");
+    expect(clientState(of("bakery").standing, TODAY, "en")).toEqual({
+      word: "Running",
+      tone: "ok",
+      ends: "Ends in 17 days",
+    });
+    expect(clientState(of("bikes").standing, TODAY, "en")).toEqual({ word: "Running", tone: "ok", ends: null });
+    expect(clientState(of("lens").standing, TODAY, "en")).toEqual({
+      word: "Starts 4 Jan 2027",
+      tone: "neutral",
+      ends: null,
+    });
+    expect(clientState(of("cafe").standing, TODAY, "en")).toEqual({
+      word: "Nothing booked",
+      tone: "neutral",
+      ends: null,
+    });
+    expect(clientState(of("flowers").standing, TODAY, "en").word).toBe("Nothing booked");
   });
 });
 
@@ -188,7 +200,7 @@ describe("the list", () => {
     expect(clientShowAsked(undefined)).toBe("booked");
     expect(clientShowAsked("idle")).toBe("idle");
     expect(clientShowAsked("everything")).toBe("booked");
-    expect(CLIENT_SHOW_WORDS.idle).toBe("Nothing booked");
+    expect(clientShowWords("idle", "en")).toBe("Nothing booked");
   });
 
   test("each choice with how many it holds, in an order that reads well", () => {
@@ -236,7 +248,7 @@ describe("the list", () => {
     expect(clientToLookAt(of("lens").standing, names)).toBe(1);
     expect(clientToLookAt(of("bakery").standing, names)).toBe(0);
 
-    const rows = clientRows(clients, "all", { today: TODAY, names, plays });
+    const rows = clientRows(clients, "all", { today: TODAY, names, plays }, "en");
     expect(rows.map((row) => [row.name, row.plays, row.until, row.state.word])).toEqual([
       ["Crumb and Crust", 14, "31 Dec", "Running"],
       ["Wheelhouse Cycles", 7, "31 Mar 2027", "Running"],
@@ -269,7 +281,7 @@ describe("the list", () => {
     expect(rows[4]).toMatchObject({ lead: null, sector: "Shops", contact: { name: "Ada Vos" } });
     expect(rows[5]).toMatchObject({ archived: true, sector: null });
     // It runs, and has no play at this station this week: that is a nought.
-    expect(clientRows(clients, "ending", { today: TODAY, names, plays: new Map() })[0]?.plays).toBe(0);
+    expect(clientRows(clients, "ending", { today: TODAY, names, plays: new Map() }, "en")[0]?.plays).toBe(0);
   });
 
   test("the figures above it", () => {
@@ -290,22 +302,22 @@ describe("the list", () => {
 
 describe("one client", () => {
   test("the line under its name", () => {
-    expect(clientLine("Shops", of("bikes").standing, 1)).toBe("Shops · 1 running · 1 to come · 1 over · 1 spot");
-    expect(clientLine(null, of("flowers").standing, 0)).toBe("No campaign yet · 0 spots");
-    expect(clientLine("Food", of("cafe").standing, 2)).toBe("Food · 2 over · 2 spots");
+    expect(clientLine("Shops", of("bikes").standing, 1, "en")).toBe("Shops · 1 running · 1 to come · 1 over · 1 spot");
+    expect(clientLine(null, of("flowers").standing, 0, "en")).toBe("No campaign yet · 0 spots");
+    expect(clientLine("Food", of("cafe").standing, 2, "en")).toBe("Food · 2 over · 2 spots");
   });
 
   test("its spots: what a campaign plays first, what is put away last", () => {
-    const rows = clientSpotRows("bakery", book, of("bakery").standing);
+    const rows = clientSpotRows("bakery", book, of("bakery").standing, "en");
     expect(rows.map((row) => [row.title, row.used, row.problem])).toEqual([
       ["Fresh loaf", "In 1 campaign", null],
       ["Easter loaf", "In no campaign", "No audio"],
-      ["Autumn loaf", "In no campaign", "Put away"],
+      ["Autumn loaf", "In no campaign", "Archived"],
     ]);
     expect(rows[1]).toMatchObject({ voice: "Mila", lengthMs: null, inUse: false });
     // A campaign that is over does not count as playing a spot.
-    expect(clientSpotRows("cafe", book, of("cafe").standing)).toEqual([]);
-    expect(clientSpotRows("bikes", book, of("bikes").standing)[0]).toMatchObject({
+    expect(clientSpotRows("cafe", book, of("cafe").standing, "en")).toEqual([]);
+    expect(clientSpotRows("bikes", book, of("bikes").standing, "en")[0]).toMatchObject({
       code: "CP7",
       used: "In 2 campaigns",
       inUse: true,
