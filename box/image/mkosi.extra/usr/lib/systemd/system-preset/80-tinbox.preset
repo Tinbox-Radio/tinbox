@@ -30,6 +30,16 @@ enable tinbox-system-back.service
 # A new system the agent fetched and asked for is installed by root (the agent may not).
 enable tinbox-system-install.path
 
+# The way in from afar: a tunnel to Tinbox's gate, made from the key root makes once and
+# what the agent writes down from the cloud's answer. Its SSH runs only when that says so
+# (tinbox-access starts it), never Debian's own, which would listen on every network.
+enable tinbox-access-key.service
+enable tinbox-access.service
+enable tinbox-access.path
+disable ssh.service
+disable ssh.socket
+disable ssh@.service
+
 # The box's own screen, where a PC asks who logs in. That prompt is left off: nobody logs
 # in at a box. (It cannot be masked for the first screen alone: applying these lines takes
 # such a mask away again. No other screen starts one either, logind.conf.d/50-tinbox.conf.)

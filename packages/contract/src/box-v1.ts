@@ -342,6 +342,81 @@ export const LiveAsk = z
       "GET /box/v1/live, and the answer to each part of POST /box/v1/live: whether someone listens to the box now, so that it should send what it plays. A part is the box's output as MP3, as it comes from the encoder, in the request's body (audio/mpeg); parts are sent in order and a part that is lost is not sent again. A part says when its first byte came from the encoder, which is when that sound played, in the header x-tinbox-played-at (RFC 3339 UTC, by the box's clock); a part without it is taken to have played as it came in.",
   });
 
+/**
+ * Reaching a box from afar. A box sits behind the station's router, so nobody can call it: it
+ * keeps a WireGuard tunnel open to Tinbox's gate instead, and the people who look after boxes
+ * reach its SSH through the gate, with a key the cloud lists. The box made the tunnel's key
+ * itself and sends only its public half; the private half never leaves the box.
+ */
+export const TunnelKey = z
+  .string()
+  .regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/)
+  .meta({
+    id: "TunnelKey",
+    description: "A WireGuard public key: 32 bytes in standard base64, as `wg pubkey` prints it.",
+  });
+
+export const TunnelAddress = z
+  .string()
+  .max(39)
+  .regex(/^f[cd][0-9a-f]{2}(:[0-9a-f]{0,4}){2,7}$/)
+  .meta({
+    id: "TunnelAddress",
+    description: "An IPv6 address of the tunnel's own (a unique local address, fc00::/7), in lowercase.",
+  });
+
+export const GateEndpoint = z
+  .string()
+  .max(21)
+  .regex(
+    /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}:[1-9][0-9]{0,4}$/,
+  )
+  .meta({ id: "GateEndpoint", description: "Where the gate takes WireGuard: an IPv4 address and a UDP port." });
+
+export const SshKey = z
+  .string()
+  .max(1600)
+  .regex(
+    /^(ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{16,1400}={0,2}( [A-Za-z0-9@._+-]{1,100})?$/,
+  )
+  .meta({
+    id: "SshKey",
+    description:
+      "A public key that may log in to the box's SSH, as one line of an authorized_keys file: its type, its base64 and a name of letters, digits and @._+- at most, without options.",
+  });
+
+export const AccessRequest = z.strictObject({ tunnelKey: TunnelKey }).meta({
+  id: "AccessRequest",
+  description:
+    "POST /box/v1/access: the public key of the box's tunnel. A box asks every few minutes and whenever its key is new; the answer is how the box is to be reached now.",
+});
+
+export const Tunnel = z
+  .strictObject({
+    address: TunnelAddress,
+    gate: z.strictObject({
+      publicKey: TunnelKey,
+      endpoint: GateEndpoint,
+      address: TunnelAddress,
+    }),
+  })
+  .meta({
+    id: "Tunnel",
+    description:
+      "The box's tunnel: its own address in it, and the gate at its other end. Only the gate's address is reached through it; the box keeps the tunnel open itself, from behind any router.",
+  });
+
+export const AccessReply = z
+  .strictObject({
+    tunnel: Tunnel.nullable(),
+    sshKeys: z.array(SshKey).max(50),
+  })
+  .meta({
+    id: "AccessReply",
+    description:
+      "How the box is reached from afar. tunnel is null when the cloud has no gate (yet), or its gate has not told its key: the box then closes the tunnel it had. sshKeys may log in to the box's SSH, which listens only on the tunnel's address; with none, or without a tunnel, SSH does not run.",
+  });
+
 /** The header of a live part that says when its sound played (see `LiveAsk`); the agent's `PLAYED_AT_HEADER`. */
 export const LIVE_PLAYED_AT_HEADER = "x-tinbox-played-at";
 
@@ -368,6 +443,9 @@ export type OutboxId = z.infer<typeof OutboxId>;
 export type OutboxBatch = z.infer<typeof OutboxBatch>;
 export type OutboxAck = z.infer<typeof OutboxAck>;
 export type LiveAsk = z.infer<typeof LiveAsk>;
+export type AccessRequest = z.infer<typeof AccessRequest>;
+export type AccessReply = z.infer<typeof AccessReply>;
+export type Tunnel = z.infer<typeof Tunnel>;
 
 /** The bytes a box signs to sign in (see `Challenge`). */
 export const signInMessage = (boxId: string, nonce: string): Uint8Array =>
@@ -385,4 +463,6 @@ export const boxV1Messages = {
   OutboxBatch,
   OutboxAck,
   LiveAsk,
+  AccessRequest,
+  AccessReply,
 } as const;

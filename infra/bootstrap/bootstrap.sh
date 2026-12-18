@@ -10,8 +10,9 @@
 # What it makes:
 #   - the APIs the environment uses, switched on
 #   - a bucket for OpenTofu's state (a few kilobytes)
-#   - three service accounts, none with a key: the one GitHub deploys as, the one the API and
-#     the loops run as, the one a release's database step runs as
+#   - four service accounts, none with a key: the one GitHub deploys as, the one the API and
+#     the loops run as, the one a release's database step runs as, the one the gate into boxes
+#     runs as (it has no role in the project: it reads its own token, which the deployment says)
 #   - a workload identity provider that takes only runs of Tinbox-Radio/tinbox on its main branch,
 #     so GitHub holds no key of this project
 # It makes no database, no service and nothing that runs: those are the deployment's
@@ -32,6 +33,7 @@ PROVIDER=tinbox
 DEPLOYER_ID=tinbox-deployer
 APP_ID=tinbox-app
 RELEASE_ID=tinbox-release
+GATE_ID=tinbox-gate
 STATE_BUCKET="${PROJECT_ID}-tofu-state"
 
 APIS=(
@@ -40,6 +42,8 @@ APIS=(
   compute.googleapis.com
   iam.googleapis.com
   iamcredentials.googleapis.com
+  # Google's door into the gate's SSH (modules/environment/gate.tf), for people.
+  iap.googleapis.com
   run.googleapis.com
   secretmanager.googleapis.com
   sqladmin.googleapis.com
@@ -124,13 +128,15 @@ esac
 say "The APIs the environment uses (a minute or two the first time)"
 gcloud services enable "${APIS[@]}" --project "$PROJECT_ID"
 
-say "Three service accounts, none with a key"
+say "Four service accounts, none with a key"
 ensure_account "$DEPLOYER_ID" "Tinbox: what GitHub deploys as"
 ensure_account "$APP_ID" "Tinbox: the API and the loops"
 ensure_account "$RELEASE_ID" "Tinbox: a release's database step"
+ensure_account "$GATE_ID" "Tinbox: the gate into boxes"
 DEPLOYER=$(account_of "$DEPLOYER_ID")
 APP=$(account_of "$APP_ID")
 RELEASE=$(account_of "$RELEASE_ID")
+GATE=$(account_of "$GATE_ID")
 
 say "What each may do"
 for role in "${DEPLOYER_ROLES[@]}"; do
@@ -140,9 +146,10 @@ done
 # and which bucket each reads is the deployment's to say, on those resources alone.
 grant_in_project "$APP" roles/cloudsql.client
 grant_in_project "$RELEASE" roles/cloudsql.client
-# The deployer may start things as those two, and as nobody else.
+# The deployer may start things as those two and the gate, and as nobody else.
 grant_on_account "$APP" "serviceAccount:${DEPLOYER}" roles/iam.serviceAccountUser
 grant_on_account "$RELEASE" "serviceAccount:${DEPLOYER}" roles/iam.serviceAccountUser
+grant_on_account "$GATE" "serviceAccount:${DEPLOYER}" roles/iam.serviceAccountUser
 
 say "A bucket for OpenTofu's state"
 if gcloud storage buckets describe "gs://${STATE_BUCKET}" --project "$PROJECT_ID" >/dev/null 2>&1; then

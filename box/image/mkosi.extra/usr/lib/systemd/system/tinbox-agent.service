@@ -23,14 +23,17 @@ Group=tinbox
 # while someone listens to it from afar (--live-sound).
 Environment=PIPEWIRE_RUNTIME_DIR=/run/tinbox-sound
 Environment=XDG_RUNTIME_DIR=/run/tinbox-sound
-# The same three folders as the engine's unit, the agent's own, and where it fetches a new
-# system to and asks root to install it (tinbox-system-install.path).
+# The same three folders as the engine's unit, the agent's own, where it writes down how the
+# box is reached from afar for root (tinbox-access.path, with the tunnel's key root made),
+# and where it fetches a new system to and asks root to install it (tinbox-system-install.path).
 ExecStart=/usr/lib/tinbox/tinbox-agent run \
     --data /var/lib/tinbox/agent \
     --state /var/lib/tinbox/state \
     --media /var/lib/tinbox/media \
     --journal /var/lib/tinbox/journal \
     --live-sound /usr/lib/tinbox/live-sound \
+    --access /var/lib/tinbox/access \
+    --tunnel-key /var/lib/tinbox/tunnel/public \
     --systems /var/lib/tinbox/systems
 
 Restart=always
@@ -48,11 +51,12 @@ MemoryHigh=768M
 MemoryMax=1G
 LimitCORE=0
 
-# The agent writes the folders the engine plays from, its own and the one for new systems;
+# The agent writes the folders the engine plays from, its own, the one for new systems and
+# the one where it says how the box is reached;
 # the engine's journal and what root tried last it only reads. It needs the network (the cloud, the station's devices) and how the
 # machine is doing (/proc, /sys), and nothing else of the system.
 ProtectSystem=strict
-ReadWritePaths=-/var/lib/tinbox/agent -/var/lib/tinbox/state -/var/lib/tinbox/media -/var/lib/tinbox/systems
+ReadWritePaths=-/var/lib/tinbox/agent -/var/lib/tinbox/state -/var/lib/tinbox/media -/var/lib/tinbox/systems -/var/lib/tinbox/access
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 ProtectHome=yes
 PrivateTmp=yes

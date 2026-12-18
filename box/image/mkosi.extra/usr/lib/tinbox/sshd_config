@@ -1,0 +1,40 @@
+# The box's SSH (tinbox-ssh.service, /usr/lib/tinbox/access): all it reads. It listens only
+# on the box's address in the tunnel to Tinbox's gate (`-o ListenAddress=`, given at its
+# start), so only the gate reaches it, and lets in root with a key the cloud lists and
+# nothing else: no password, no other user, no forwarding.
+
+HostKey /var/lib/tinbox/ssh/ssh_host_ed25519_key
+AuthorizedKeysFile /run/tinbox-access/keys/%u
+AuthorizedPrincipalsFile none
+AllowUsers root
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+HostbasedAuthentication no
+PermitEmptyPasswords no
+UsePAM no
+StrictModes yes
+
+AllowAgentForwarding no
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+GatewayPorts no
+PermitTunnel no
+X11Forwarding no
+PermitUserEnvironment no
+PermitUserRC no
+
+# A line that went quiet is closed within a minute and a half.
+ClientAliveInterval 30
+ClientAliveCountMax 3
+LoginGraceTime 30
+MaxAuthTries 3
+MaxStartups 4:50:10
+MaxSessions 4
+
+PrintMotd no
+Banner none
+LogLevel INFO
+PidFile none
+Subsystem sftp internal-sftp

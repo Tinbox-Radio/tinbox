@@ -93,3 +93,42 @@ resource "google_secret_manager_secret_iam_member" "release" {
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${local.release_account}"
 }
+
+# The token the gate signs in to its Tinbox with (gate.tf). Read by the API, which holds what the
+# gate sends against it, and by the gate's own service account; by nothing else.
+ephemeral "random_password" "gate_token" {
+  length  = 48
+  special = false
+}
+
+resource "google_secret_manager_secret" "gate_token" {
+  count = var.gate ? 1 : 0
+
+  project   = var.project_id
+  secret_id = "${var.name}-gate-token"
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+}
+
+resource "google_secret_manager_secret_version" "gate_token" {
+  count = var.gate ? 1 : 0
+
+  secret                 = google_secret_manager_secret.gate_token[0].id
+  secret_data_wo         = ephemeral.random_password.gate_token.result
+  secret_data_wo_version = tostring(var.keys_version)
+}
+
+resource "google_secret_manager_secret_iam_member" "gate" {
+  for_each = var.gate ? toset([local.app_account, local.gate_account]) : toset([])
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.gate_token[0].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${each.key}"
+}

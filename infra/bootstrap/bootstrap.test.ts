@@ -120,6 +120,7 @@ function printedSettings(run: Run): unknown {
 const DEPLOYER = `tinbox-deployer@${PROJECT}.iam.gserviceaccount.com`;
 const APP = `tinbox-app@${PROJECT}.iam.gserviceaccount.com`;
 const RELEASE = `tinbox-release@${PROJECT}.iam.gserviceaccount.com`;
+const GATE = `tinbox-gate@${PROJECT}.iam.gserviceaccount.com`;
 const POOL = `projects/${NUMBER}/locations/global/workloadIdentityPools/github`;
 
 describe("in a new project", () => {
@@ -132,6 +133,7 @@ describe("in a new project", () => {
       "tinbox-deployer",
       "tinbox-app",
       "tinbox-release",
+      "tinbox-gate",
     ]);
     const bucket = given(run, "storage", "buckets", "create")[0];
     expect(bucket?.[3]).toBe(`gs://${PROJECT}-tofu-state`);
@@ -187,9 +189,17 @@ describe("in a new project", () => {
       [
         `${APP} <- serviceAccount:${DEPLOYER} roles/iam.serviceAccountUser`,
         `${RELEASE} <- serviceAccount:${DEPLOYER} roles/iam.serviceAccountUser`,
+        // The gate (modules/environment/gate.tf) runs as an account that has no role in the
+        // project at all: it may read its own token, which the deployment says on that secret.
+        `${GATE} <- serviceAccount:${DEPLOYER} roles/iam.serviceAccountUser`,
         `${DEPLOYER} <- principalSet://iam.googleapis.com/${POOL}/attribute.repository_id/1492069402 roles/iam.workloadIdentityUser`,
       ].toSorted(),
     );
+  });
+
+  test("Google's door into machines is switched on, for people to reach the gate through", async () => {
+    const run = await bootstrap(PROJECT);
+    expect(given(run, "services", "enable")[0]).toContain("iap.googleapis.com");
   });
 
   test("GitHub is let in for this repository's main branch alone", async () => {

@@ -3,6 +3,7 @@ import type { Db } from "@tinbox/db";
 import type { DirectUploads } from "@tinbox/media";
 import type { StreamListener } from "@tinbox/monitoring/probe";
 import type { Auth } from "./auth.ts";
+import type { AccessSettings } from "./services/access.ts";
 import type { BoxTokens } from "./box-auth.ts";
 import type { Drivers } from "./drivers.ts";
 import type { Mailer } from "./mailer.ts";
@@ -36,6 +37,8 @@ export interface AppDeps {
   boxTokens: BoxTokens;
   /** The device models Tinbox can read, from the `drivers/` folder. */
   drivers: Drivers;
+  /** The gate boxes keep a tunnel to, and who may log in to a box through it. */
+  access: AccessSettings;
   /** Told about every error that becomes a 500. */
   onError: (error: unknown) => void;
   /**

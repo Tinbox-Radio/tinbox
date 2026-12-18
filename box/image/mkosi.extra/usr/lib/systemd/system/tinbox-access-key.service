@@ -1,0 +1,26 @@
+# The key of the box's tunnel to Tinbox's gate, made once by root (/usr/lib/tinbox/access
+# key): the private half stays in /var/lib/tinbox/tunnel, the public half is for the agent to
+# send to the cloud. Before the agent, so that it finds the key at its first ask.
+
+[Unit]
+Description=Tinbox: the key of the tunnel the box is reached through
+RequiresMountsFor=/var/lib/tinbox
+Before=tinbox-agent.service
+ConditionPathExists=!/var/lib/tinbox/tunnel/private
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/tinbox/access key
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tinbox
+PrivateNetwork=yes
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

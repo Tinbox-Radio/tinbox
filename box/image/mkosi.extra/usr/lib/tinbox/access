@@ -1,0 +1,238 @@
+#!/bin/sh
+# The way into a box from afar, as root puts it in place. A box sits behind the station's
+# router, so nobody can call it: it keeps a WireGuard tunnel open to Tinbox's gate instead,
+# and its SSH listens only in that tunnel, for the keys the cloud lists. Nothing on the
+# station's own network can reach the box's SSH, and the gate passes nothing on from one
+# box to another.
+#
+#   access key     makes the tunnel's key once (tinbox-access-key.service, before the
+#                  agent): the private half stays in root's folder, the public half is for
+#                  the agent to send to the cloud
+#   access apply   puts in place what the agent wrote down from the cloud's answer
+#                  (tinbox-access.service, started by tinbox-access.path when the file
+#                  changes, and at every start of the machine)
+#   access sshd    the box's SSH, on the tunnel's address alone (tinbox-ssh.service, which
+#                  `apply` starts, starts again for a new address, and stops)
+#
+# What the agent writes (/var/lib/tinbox/access/wanted, box/crates/agent/src/access.rs) is
+# a few lines of words: `tinbox access 1`, then `address <the box's>`, `gate <its key>
+# <address:port> <its address>` and `ssh <a public key>` for every key that may log in. The
+# header alone means no tunnel and no SSH. The agent talks to the internet, so every word is
+# held to the form the cloud's contract gives it before anything is done with it, and a file
+# with one line that is not right changes nothing at all: the box keeps the way in it had.
+#
+# TINBOX_ACCESS_ROOT and TINBOX_SSHD are for the tests (box/crates/agent/tests/access.rs), which also put
+# stand-ins for wg, ip, systemctl and ssh-keygen first on PATH.
+set -u
+
+root=${TINBOX_ACCESS_ROOT:-}
+tunnel=$root/var/lib/tinbox/tunnel
+wanted=$root/var/lib/tinbox/access/wanted
+hostkeys=$root/var/lib/tinbox/ssh
+run=$root/run/tinbox-access
+link=tinbox-tunnel
+
+say() {
+    printf 'tinbox-access: %s\n' "$1"
+}
+
+# A WireGuard key as `wg pubkey` prints it: 43 of base64 and `=`.
+is_key() {
+    [ "${#1}" = 44 ] || return 1
+    case $1 in
+    *[!A-Za-z0-9+/=]* | *=*=) return 1 ;;
+    *=) return 0 ;;
+    esac
+    return 1
+}
+# An address of the tunnels: IPv6, a unique local one (fc00::/7), in small letters.
+is_address() {
+    [ "${#1}" -le 39 ] || return 1
+    case $1 in
+    *[!0-9a-f:]*) return 1 ;;
+    fc[0-9a-f][0-9a-f]:* | fd[0-9a-f][0-9a-f]:*) return 0 ;;
+    esac
+    return 1
+}
+# Where the gate takes WireGuard: four numbers and a port.
+is_endpoint() {
+    [ "${#1}" -le 21 ] || return 1
+    case $1 in
+    *[!0-9.:]* | *:*:*) return 1 ;;
+    *.*.*.*:[1-9]*) return 0 ;;
+    esac
+    return 1
+}
+# A public key as one line of authorized_keys without options: its type, its base64 and
+# perhaps a name of letters, digits and @._+-.
+is_ssh_key() {
+    case $1 in
+    ssh-ed25519 | sk-ssh-ed25519@openssh.com | ecdsa-sha2-nistp256 | ecdsa-sha2-nistp384) ;;
+    ecdsa-sha2-nistp521 | sk-ecdsa-sha2-nistp256@openssh.com | ssh-rsa) ;;
+    *) return 1 ;;
+    esac
+    [ "${#2}" -ge 16 ] && [ "${#2}" -le 1402 ] || return 1
+    case $2 in
+    *[!A-Za-z0-9+/=]*) return 1 ;;
+    esac
+    [ "${#3}" -le 100 ] || return 1
+    case ${3:-x} in
+    *[!A-Za-z0-9@._+-]*) return 1 ;;
+    esac
+    return 0
+}
+
+make_key() {
+    if [ -s "$tunnel/private" ] && [ -s "$tunnel/public" ]; then
+        exit 0
+    fi
+    mkdir -p "$tunnel" && chmod 0755 "$tunnel" || exit 1
+    if ! { (umask 077 && wg genkey >"$tunnel/private.new") &&
+        wg pubkey <"$tunnel/private.new" >"$tunnel/public.new" &&
+        chmod 0644 "$tunnel/public.new" &&
+        mv "$tunnel/private.new" "$tunnel/private" &&
+        mv "$tunnel/public.new" "$tunnel/public"; }; then
+        say "the tunnel's key could not be made"
+        exit 1
+    fi
+    say "the tunnel has a key of its own"
+}
+
+# No tunnel and no SSH.
+close() {
+    systemctl stop tinbox-ssh.service
+    if ip link show dev "$link" >/dev/null 2>&1; then
+        ip link delete dev "$link"
+        say "$1: the tunnel is closed"
+    fi
+    rm -rf "$run"
+}
+
+apply() {
+    if [ ! -e "$wanted" ] && [ ! -L "$wanted" ]; then
+        close "nothing is asked for"
+        exit 0
+    fi
+    # A file of its own and of a size the agent writes; nothing is read through a link.
+    text=""
+    if [ -f "$wanted" ] && [ ! -L "$wanted" ]; then
+        text=$(head -c 131072 "$wanted") || text=""
+    fi
+    address=""
+    gate_key=""
+    endpoint=""
+    gate=""
+    keys=""
+    first=yes
+    bad=""
+    newline='
+'
+    while IFS= read -r line; do
+        if [ "$first" = yes ]; then
+            first=no
+            [ "$line" = "tinbox access 1" ] || bad="its first line"
+            continue
+        fi
+        set -f
+        # shellcheck disable=SC2086 # split into its words on purpose; no word is a pattern (set -f)
+        set -- $line
+        set +f
+        case "${1:-}:$#" in
+        address:2)
+            is_address "$2" && [ -z "$address" ] || bad="an address"
+            address=$2
+            ;;
+        gate:4)
+            is_key "$2" && is_endpoint "$3" && is_address "$4" && [ -z "$gate_key" ] || bad="the gate"
+            gate_key=$2 endpoint=$3 gate=$4
+            ;;
+        ssh:3 | ssh:4)
+            is_ssh_key "$2" "$3" "${4:-}" || bad="a key"
+            shift
+            keys="$keys$*$newline"
+            ;;
+        *) bad="a line" ;;
+        esac
+    done <<EOF
+$text
+EOF
+    [ "$first" = no ] || bad="its first line"
+    if [ -n "$bad" ]; then
+        say "what the agent wrote is not right ($bad): nothing is changed"
+        exit 0
+    fi
+    if [ -z "$address" ] || [ -z "$gate_key" ]; then
+        close "the cloud asks for no tunnel"
+        exit 0
+    fi
+    [ -s "$tunnel/private" ] || {
+        say "the tunnel has no key: nothing is changed"
+        exit 0
+    }
+
+    # The tunnel: one peer, the gate, and only the gate's address through it. The box calls
+    # out from behind any router and keeps the line open.
+    ip link show dev "$link" >/dev/null 2>&1 || ip link add dev "$link" type wireguard || {
+        say "the tunnel could not be made"
+        exit 1
+    }
+    for peer in $(wg show "$link" peers); do
+        [ "$peer" = "$gate_key" ] || wg set "$link" peer "$peer" remove
+    done
+    wg set "$link" private-key "$tunnel/private" \
+        peer "$gate_key" endpoint "$endpoint" allowed-ips "$gate/128" persistent-keepalive 25 || {
+        say "the tunnel could not be set"
+        exit 1
+    }
+    for had in $(ip -6 -o address show dev "$link" scope global | awk '{ print $4 }'); do
+        [ "$had" = "$address/128" ] || ip -6 address delete "$had" dev "$link"
+    done
+    if ! { ip -6 address replace "$address/128" dev "$link" nodad &&
+        ip link set dev "$link" up &&
+        ip -6 route replace "$gate/128" dev "$link"; }; then
+        say "the tunnel's address could not be set"
+        exit 1
+    fi
+
+    # Who may log in, and where SSH listens.
+    mkdir -p "$run/keys" && chmod 0755 "$run" "$run/keys" || exit 1
+    printf '%s' "$keys" >"$run/keys/root.new" && chmod 0600 "$run/keys/root.new" &&
+        mv "$run/keys/root.new" "$run/keys/root" || exit 1
+    if [ -z "$keys" ]; then
+        systemctl stop tinbox-ssh.service
+        rm -f "$run/listen"
+        say "a tunnel as $address to $endpoint; no key may log in, so SSH does not run"
+        exit 0
+    fi
+    if [ "$(cat "$run/listen" 2>/dev/null)" = "$address" ]; then
+        systemctl start tinbox-ssh.service
+    else
+        printf '%s\n' "$address" >"$run/listen" && systemctl restart tinbox-ssh.service
+    fi
+    say "a tunnel as $address to $endpoint; SSH listens there"
+}
+
+sshd() {
+    address=$(cat "$run/listen" 2>/dev/null) || address=""
+    is_address "$address" || {
+        say "SSH has no address to listen on"
+        exit 1
+    }
+    # The box's own host key, on its data partition: the same box keeps the same key over
+    # new systems. Every box has its own; the system partition holds none.
+    if [ ! -s "$hostkeys/ssh_host_ed25519_key" ]; then
+        mkdir -p "$hostkeys" && chmod 0700 "$hostkeys" &&
+            ssh-keygen -q -t ed25519 -N '' -C '' -f "$hostkeys/ssh_host_ed25519_key" || exit 1
+    fi
+    exec "${TINBOX_SSHD:-/usr/sbin/sshd}" -D -e -f /usr/lib/tinbox/sshd_config -o "ListenAddress=[$address]:22"
+}
+
+case ${1:-} in
+key) make_key ;;
+apply) apply ;;
+sshd) sshd ;;
+*)
+    say "say key, apply or sshd"
+    exit 2
+    ;;
+esac

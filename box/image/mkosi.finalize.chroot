@@ -60,6 +60,10 @@ if [ -n "${OUTPUTDIR:-}" ]; then
     cp "$esp/BOOTX64.EFI" "$boot/vmlinuz" "$boot/initrd.img" "$OUTPUTDIR/stick/"
 fi
 
+# Debian's SSH made host keys for itself when it was installed: they would be the same on
+# every box. A box's SSH has its own, made on its data partition (usr/lib/tinbox/access).
+rm -f /etc/ssh/ssh_host_*
+
 # What this system is made of, where it can be read on a running box (/var/lib/dpkg is
 # under the data partition there).
 dpkg-query --show --showformat '${Package} ${Version}\n' >/usr/lib/tinbox/packages

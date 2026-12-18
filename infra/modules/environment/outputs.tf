@@ -35,3 +35,12 @@ output "box" {
     zone    = google_compute_instance.box[0].zone
   }, null)
 }
+
+output "gate" {
+  description = "The gate, once it is made: its machine, zone and the address boxes send their tunnel to; null without one."
+  value = try({
+    machine  = google_compute_instance.gate[0].name
+    zone     = google_compute_instance.gate[0].zone
+    endpoint = local.gate_endpoint
+  }, null)
+}

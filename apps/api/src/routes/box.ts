@@ -1,9 +1,11 @@
 import {
+  AccessRequest,
   ChallengeRequest,
   EnrolRequest,
   LIVE_PLAYED_AT_HEADER,
   OutboxBatch,
   TokenRequest,
+  type AccessReply,
   type Challenge,
   type DayLog,
   type EnrolReply,
@@ -22,6 +24,7 @@ import { isPublicKey } from "../box-auth.ts";
 import type { AppDeps } from "../deps.ts";
 import { invalid, jsonBody, notFound, refused, unauthenticated } from "../http.ts";
 import { boxOfToken, enrolBox, fileOf, manifestOf, signInBox, takeOutbox, type BoxCaller } from "../services/boxes.ts";
+import { giveAccess } from "../services/access.ts";
 import { LIVE, liveAsked, takeLivePart } from "../services/live.ts";
 import { storedDay } from "../services/playout.ts";
 
@@ -203,6 +206,19 @@ export const boxRoutes = (deps: AppDeps) => {
         const send = await takeLivePart(deps.db, c.get("box"), sound, playedAt, deps.now());
         return c.json({ send } satisfies LiveAsk);
       })
+
+      // How the box is reached from afar: it says its tunnel's key, the answer is its tunnel and
+      // who may log in to it (services/access.ts).
+      .post(
+        "/access",
+        requireBox,
+        bodyLimit({ maxSize: SMALL_BODY, onError: tooLarge }),
+        jsonBody(AccessRequest),
+        async (c) => {
+          const reply = await giveAccess(deps.db, c.get("box"), c.req.valid("json"), deps.access);
+          return c.json(reply satisfies AccessReply);
+        },
+      )
   );
 };
 

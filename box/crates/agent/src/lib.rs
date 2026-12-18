@@ -20,6 +20,7 @@
 //! - [`live`]: what the box plays, sent to the cloud while someone listens to it from afar.
 //! - [`cli`]: the commands.
 
+pub mod access;
 pub mod backoff;
 pub mod cli;
 pub mod cloud;

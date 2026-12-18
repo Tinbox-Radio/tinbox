@@ -25,6 +25,7 @@ import { createApp, type App } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { createBoxTokens } from "./box-auth.ts";
 import { loadDrivers } from "./drivers.ts";
+import type { AccessSettings } from "./services/access.ts";
 import { memoryMailer, type Mail } from "./mailer.ts";
 import { provisionOrg } from "./services/provision.ts";
 import type { WatchDeps } from "./watch.ts";
@@ -200,6 +201,8 @@ export interface TestAppOptions {
    * Storage that writes where the media store is (`bucket`).
    */
   directUploads?: boolean;
+  /** The gate and the keys that log in to boxes; none of either when not said. */
+  access?: AccessSettings;
 }
 
 export async function createTestApp(settings: TestAppOptions = {}): Promise<TestApp> {
@@ -240,6 +243,7 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
     listenStream,
     boxTokens: await createBoxTokens(TEST_SECRET_KEY),
     drivers,
+    access: settings.access ?? { sshKeys: [] },
     onError: (error: unknown) => {
       errors.push(error);
     },
