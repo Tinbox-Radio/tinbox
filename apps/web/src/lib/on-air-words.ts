@@ -166,7 +166,7 @@ export function kindWords(current: Pick<OnAirNow, "content" | "category" | "of">
 export function titleWords(thing: Pick<OnAirRow, "title" | "kind">, lang: Lang = "en"): string {
   if (thing.title !== null) return thing.title;
   if (thing.kind === "emergency")
-    return say(lang, { en: "A clip of the emergency list", nl: "Een fragment van de noodlijst" });
+    return say(lang, { en: "A clip of the emergency list", nl: "Een item van de noodlijst" });
   return thing.kind === "item"
     ? say(lang, {
         en: "An item that is no longer in the library",

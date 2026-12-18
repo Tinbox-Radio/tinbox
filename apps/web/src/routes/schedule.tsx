@@ -41,15 +41,17 @@ import {
   type ScheduleHour,
 } from "../api/schedule.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { scheduleDayQuery, stationKey } from "../app/queries.ts";
 import { clockTime, wallClock } from "../lib/clock.ts";
 import {
-  AGAIN_SAYING,
-  CHANGING_NOTE,
+  againSaying,
+  changingNote,
   entryActsOf,
   entrySaid,
   lockWord,
-  SWAP_SAYING,
+  swapSaying,
   swapItemOf,
   swapLengthNote,
   swapNotes,
@@ -60,7 +62,7 @@ import {
   type SwapItem,
 } from "../lib/entry-change-words.ts";
 import {
-  ADD_SAYING,
+  addSaying,
   addNotes,
   addOf,
   addProblems,
@@ -99,7 +101,7 @@ import {
   type PlanRow,
 } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
-import { isPicked, WHY_NOTE, whyTitle, whyWords, type Picked, type WhyOther } from "../lib/why-words.ts";
+import { isPicked, whyNote, whyTitle, whyWords, type Picked, type WhyOther } from "../lib/why-words.ts";
 import { counted, errorWords, issueWords } from "../lib/words.ts";
 import { DayBar, dayInAddress } from "./day-bar.tsx";
 import { ItemPicker } from "./item-picker.tsx";
@@ -141,6 +143,7 @@ const EDIT = "programming.edit";
 const LOOK_EVERY_MS = 30_000;
 
 function ScheduleScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -156,19 +159,30 @@ function ScheduleScreen() {
 
   const view = asked.data;
   return (
-    <StationScreen station={station} steps={["Schedule"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Schedule", nl: "Planning" })]}>
       <DayBar day={day} today={today} to={SCHEDULE} />
       {view === undefined ? (
         asked.isError ? (
-          <Alert tone="error" title={errorWords(asked.error)} />
+          <Alert tone="error" title={errorWords(asked.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the schedule…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the schedule…", nl: "De planning wordt gelezen…" })}
+          </p>
         )
       ) : (
         <>
           {asked.isError && (
-            <Alert tone="warning" title="The schedule could not be read just now">
-              What shows here may have changed since. {errorWords(asked.error)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: say(lang, {
+                  en: "The schedule could not be read just now",
+                  nl: "De planning kon net niet gelezen worden",
+                }),
+                nl: "De planning kon net niet gelezen worden",
+              })}
+            >
+              What shows here may have changed since. {errorWords(asked.error, lang)}
             </Alert>
           )}
           {view.hours.length === 0 ? (
@@ -220,6 +234,7 @@ function useEntryChange(station: Station) {
 
 /** A day without a schedule, and the way to give it one. */
 function NoPlan({ station, day, today }: { station: Station; day: string; today: string }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const generate = useChange(station, () => generateDay(api, home.org.id, station.id, day));
@@ -227,24 +242,38 @@ function NoPlan({ station, day, today }: { station: Station; day: string; today:
   const may = station.permissions.includes(EDIT);
   return (
     <>
-      {generate.isError && <Alert tone="error" title={errorWords(generate.error)} />}
+      {generate.isError && <Alert tone="error" title={errorWords(generate.error, lang)} />}
       <Panel>
         <EmptyState
-          title={`Nothing is planned for ${dayWords(day)}`}
+          title={say(lang, {
+            en: `Nothing is planned for ${dayWords(day)}`,
+            nl: `Niets gepland voor ${dayWords(day, lang)}`,
+          })}
           action={
             !over &&
             may && (
               <Button variant="primary" disabled={generate.isPending} onClick={() => generate.mutate()}>
-                {generate.isPending ? "Generating…" : "Generate this day"}
+                {generate.isPending
+                  ? say(lang, { en: "Generating…", nl: "Genereren…" })
+                  : say(lang, { en: "Generate this day", nl: "Deze dag genereren" })}
               </Button>
             )
           }
         >
           {over
-            ? "This day is over, and no schedule was made for it."
+            ? say(lang, {
+                en: "This day is over, and no schedule was made for it.",
+                nl: "Deze dag is voorbij, en er werd geen planning voor gemaakt.",
+              })
             : may
-              ? "Generating gives every hour the clock the station's week names for it, and fills it by the station's rules."
-              : "Somebody who programmes the station can generate it."}
+              ? say(lang, {
+                  en: "Generating gives every hour the clock the station's week names for it, and fills it by the station's rules.",
+                  nl: "Genereren geeft elk uur de klok die de week van de zender ervoor noemt, en vult het volgens de regels van de zender.",
+                })
+              : say(lang, {
+                  en: "Somebody who programmes the station can generate it.",
+                  nl: "Iemand die de zender programmeert, kan ze genereren.",
+                })}
         </EmptyState>
       </Panel>
     </>
@@ -266,10 +295,11 @@ function Day({
   asked: string | undefined;
   now: Date;
 }) {
+  const lang = useLang();
   const keyed = keyedHours(view.hours);
   const chosen = chosenHour(keyed, asked, now.getTime());
-  const notes = new Map(view.hours.map((hour) => [hour.id, hourNotes(hour, view, station.timezone)]));
-  const summary = daySummary(view.hours, (hour) => notes.get(hour.id)?.length ?? 0, station.timezone, now);
+  const notes = new Map(view.hours.map((hour) => [hour.id, hourNotes(hour, view, station.timezone, lang)]));
+  const summary = daySummary(view.hours, (hour) => notes.get(hour.id)?.length ?? 0, station.timezone, now, lang);
   return (
     <>
       <p className="m-0 text-label font-normal text-text-muted">{summary.join(" · ")}</p>
@@ -318,6 +348,7 @@ function Hours({
   timeZone: string;
   now: Date;
 }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const list = useRef<HTMLDivElement>(null);
   // On a narrow screen the list is a few rows high and scrolls: the hour that is open is brought
@@ -330,13 +361,13 @@ function Hours({
   }, [chosen]);
   return (
     <Panel
-      title="Hours"
+      title={say(lang, { en: "Hours", nl: "Uren" })}
       actions={<Mono className="text-text-muted">{hours.length}</Mono>}
       padded={false}
       className="min-w-0"
     >
       <div ref={list} className="relative max-lg:max-h-47 max-lg:overflow-y-auto">
-        <nav aria-label="Hours of the day">
+        <nav aria-label={say(lang, { en: "Hours of the day", nl: "Uren van de dag" })}>
           <ChoiceList>
             {hours.map(({ key, hour }) => {
               const toLook = notes.get(hour.id)?.length ?? 0;
@@ -345,12 +376,14 @@ function Hours({
                 <Choice key={hour.id} asChild chosen={key === chosen}>
                   <Link to={SCHEDULE} params={params} search={{ day, hour: hourInAddress(key) }} data-hour={key}>
                     <Mono>{clockTime(new Date(hour.startsAt), timeZone)}</Mono>
-                    <span className="min-w-0 flex-1 truncate font-normal">{clockWords(hour, view) ?? "No clock"}</span>
-                    {standing === "on_air" && <Badge>Now</Badge>}
+                    <span className="min-w-0 flex-1 truncate font-normal">
+                      {clockWords(hour, view) ?? say(lang, { en: "No clock", nl: "Geen klok" })}
+                    </span>
+                    {standing === "on_air" && <Badge>{say(lang, { en: "Now", nl: "Nu" })}</Badge>}
                     {toLook > 0 && (
                       <Badge tone="warning">
                         {toLook}
-                        <span className="sr-only"> to look at</span>
+                        <span className="sr-only">{say(lang, { en: " to look at", nl: " na te kijken" })}</span>
                       </Badge>
                     )}
                     <HourBar compact className="w-13 flex-none" parts={hourParts(hour, view)} />
@@ -407,6 +440,7 @@ function Hour({
   inLog: { day: string | undefined; hour: number | string };
   now: Date;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const params = stationRoute.useParams();
@@ -427,9 +461,14 @@ function Hour({
   const span = hourSpanWords(hour, timeZone);
   const standing = hourStanding(hour, now.getTime());
   const stats = hourStats(hour, view);
-  const rows = planRows(hour, view);
+  const rows = planRows(hour, view, lang);
   const clock = clockWords(hour, view);
-  const about = [clock === null ? "No clock" : `Clock ${clock}`, longDayWords(hour.day)];
+  const about = [
+    clock === null
+      ? say(lang, { en: "No clock", nl: "Geen klok" })
+      : say(lang, { en: `Clock ${clock}`, nl: `Klok ${clock}` }),
+    longDayWords(hour.day, lang),
+  ];
   const may = station.permissions.includes(EDIT) && standing === "ahead";
   // An hour that went on air while a question or a form was open takes it along, and so does
   // an entry that somebody else took out of the hour meanwhile.
@@ -453,12 +492,12 @@ function Hour({
           <span className="flex flex-wrap justify-end gap-2">
             {!adding && (
               <Button size="sm" disabled={busy} onClick={() => start({ what: "add" })}>
-                Add item
+                {say(lang, { en: "Add item", nl: "Item toevoegen" })}
               </Button>
             )}
             {!asking && (
               <Button size="sm" disabled={busy} onClick={() => start({ what: "again" })}>
-                Regenerate hour
+                {say(lang, { en: "Regenerate hour", nl: "Uur opnieuw genereren" })}
               </Button>
             )}
           </span>
@@ -466,12 +505,12 @@ function Hour({
       }
       padded={false}
       className="min-w-0"
-      aria-label={`The hour ${span}`}
+      aria-label={say(lang, { en: `The hour ${span}`, nl: `Het uur ${span}` })}
     >
       {asking && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
           <p className="m-0">
-            Regenerate {span}? {AGAIN_SAYING}
+            {say(lang, { en: `Regenerate ${span}?`, nl: `${span} opnieuw genereren?` })} {againSaying(lang)}
           </p>
           <div className="flex gap-2">
             <Button
@@ -480,10 +519,12 @@ function Hour({
               disabled={again.isPending}
               onClick={() => again.mutate(undefined, { onSettled: () => setOpen(null) })}
             >
-              {again.isPending ? "Regenerating…" : "Regenerate"}
+              {again.isPending
+                ? say(lang, { en: "Regenerating…", nl: "Opnieuw genereren…" })
+                : say(lang, { en: "Regenerate", nl: "Opnieuw genereren" })}
             </Button>
             <Button size="sm" disabled={again.isPending} onClick={() => setOpen(null)}>
-              Keep it as it is
+              {say(lang, { en: "Keep it as it is", nl: "Laat het zoals het is" })}
             </Button>
           </div>
         </div>
@@ -495,50 +536,77 @@ function Hour({
       )}
       {again.isError && (
         <div className="border-b border-line p-4">
-          <Alert tone="error" title={errorWords(again.error)} />
+          <Alert tone="error" title={errorWords(again.error, lang)} />
         </div>
       )}
       {hold.isError && (
         <div className="border-b border-line p-4">
-          <Alert tone="error" title={issueWords(hold.error, "") ?? errorWords(hold.error)} />
+          <Alert tone="error" title={issueWords(hold.error, "") ?? errorWords(hold.error, lang)} />
         </div>
       )}
       {standing !== "ahead" && (
         <p className="m-0 border-b border-line p-4 text-text-secondary">
           {standing === "on_air" ? (
             <>
-              This hour is on air and stays as it is planned.{" "}
+              {say(lang, {
+                en: "This hour is on air and stays as it is planned.",
+                nl: "Dit uur is op antenne en blijft zoals het gepland is.",
+              })}{" "}
               <Link to="/o/$org/s/$station/on-air" params={params}>
-                On air
+                {say(lang, { en: "On air", nl: "Op antenne" })}
               </Link>{" "}
-              shows what the box plays of it.
+              {say(lang, { en: "shows what the box plays of it.", nl: "toont wat de box ervan speelt." })}
             </>
           ) : (
             <>
-              This hour is over. This is how it was planned, not what was played:{" "}
+              {say(lang, {
+                en: "This hour is over. This is how it was planned, not what was played:",
+                nl: "Dit uur is voorbij. Zo was het gepland, niet wat gespeeld werd:",
+              })}{" "}
               <Link to="/o/$org/s/$station/log" params={params} search={inLog}>
-                the log
+                {say(lang, { en: "the log", nl: "het logboek" })}
               </Link>{" "}
-              has that.
+              {say(lang, { en: "has that.", nl: "heeft dat." })}
             </>
           )}
         </p>
       )}
       <Stats className="border-b border-line">
-        <Stat label="Filled" value={lengthWords(stats.filledMs)} note={filledWords(stats)} />
-        <Stat label="Music" value={lengthWords(stats.music.ms)} note={counted(stats.music.count, "song", "songs")} />
         <Stat
-          label="Breaks"
-          value={lengthWords(stats.breaks.ms)}
-          note={counted(stats.breaks.count, "break", "breaks")}
+          label={say(lang, { en: "Filled", nl: "Gevuld" })}
+          value={lengthWords(stats.filledMs)}
+          note={filledWords(stats, lang)}
         />
         <Stat
-          label="Bulletins"
+          label={say(lang, { en: "Music", nl: "Muziek" })}
+          value={lengthWords(stats.music.ms)}
+          note={say(lang, {
+            en: counted(stats.music.count, "song", "songs"),
+            nl: counted(stats.music.count, "nummer", "nummers"),
+          })}
+        />
+        <Stat
+          label={say(lang, { en: "Ad breaks", nl: "Reclameblokken" })}
+          value={lengthWords(stats.breaks.ms)}
+          note={say(lang, {
+            en: counted(stats.breaks.count, "ad break", "ad breaks"),
+            nl: counted(stats.breaks.count, "reclameblok", "reclameblokken"),
+          })}
+        />
+        <Stat
+          label={say(lang, { en: "Bulletins", nl: "Bulletins" })}
           value={lengthWords(stats.bulletins.ms)}
-          note={counted(stats.bulletins.count, "bulletin", "bulletins")}
+          note={say(lang, {
+            en: counted(stats.bulletins.count, "bulletin", "bulletins"),
+            nl: counted(stats.bulletins.count, "bulletin", "bulletins"),
+          })}
         />
         {stats.picks.count > 0 && (
-          <Stat label="Rule checks" value={`${stats.picks.met} / ${stats.picks.count}`} note="passed" />
+          <Stat
+            label={say(lang, { en: "Rule checks", nl: "Regelcontroles" })}
+            value={`${stats.picks.met} / ${stats.picks.count}`}
+            note={say(lang, { en: "passed", nl: "geslaagd" })}
+          />
         )}
       </Stats>
       <div className="border-b border-line px-4 pt-4 pb-3">
@@ -549,8 +617,18 @@ function Hour({
       </div>
       {notes.length > 0 && (
         <div className="border-b border-line p-4">
-          <Alert tone="warning" quiet title={`${counted(notes.length, "thing", "things")} to look at in this hour`}>
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label="To look at in this hour">
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: `${counted(notes.length, "thing", "things")} to look at in this hour`,
+              nl: `${counted(notes.length, "punt", "punten")} na te kijken in dit uur`,
+            })}
+          >
+            <ul
+              className="m-0 flex list-disc flex-col gap-1 pl-4"
+              aria-label={say(lang, { en: "To look at in this hour", nl: "Na te kijken in dit uur" })}
+            >
               {notes.map((note) => (
                 <li key={note}>{note}</li>
               ))}
@@ -559,26 +637,29 @@ function Hour({
         </div>
       )}
       {rows.length === 0 ? (
-        <EmptyState title="Nothing is planned in this hour">
-          A box with nothing planned plays its emergency list, so the station is not silent.
+        <EmptyState title={say(lang, { en: "Nothing is planned in this hour", nl: "In dit uur is niets gepland" })}>
+          {say(lang, {
+            en: "A box with nothing planned plays its emergency list, so the station is not silent.",
+            nl: "Een box zonder planning speelt zijn noodlijst, zodat de zender niet stil valt.",
+          })}
         </EmptyState>
       ) : (
         <>
           <div className="@container relative overflow-x-auto">
-            <Table aria-label={`The plan of ${span}`}>
+            <Table aria-label={say(lang, { en: `The plan of ${span}`, nl: `De planning van ${span}` })}>
               <thead>
                 <tr>
-                  <HeadCell>Start</HeadCell>
-                  <HeadCell>Title</HeadCell>
-                  <HeadCell className={WIDE}>Artist</HeadCell>
-                  <HeadCell className={WIDEST}>Category</HeadCell>
+                  <HeadCell>{say(lang, { en: "Start", nl: "Start" })}</HeadCell>
+                  <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
+                  <HeadCell className={WIDE}>{say(lang, { en: "Artist", nl: "Artiest" })}</HeadCell>
+                  <HeadCell className={WIDEST}>{say(lang, { en: "Category", nl: "Categorie" })}</HeadCell>
                   <HeadCell align="right" className={ROOMY}>
-                    Length
+                    {say(lang, { en: "Length", nl: "Duur" })}
                   </HeadCell>
-                  <HeadCell>Checks</HeadCell>
+                  <HeadCell>{say(lang, { en: "Checks", nl: "Controles" })}</HeadCell>
                   {may && (
                     <HeadCell className={WIDE}>
-                      <span className="sr-only">Change</span>
+                      <span className="sr-only">{say(lang, { en: "Change", nl: "Wijzigen" })}</span>
                     </HeadCell>
                   )}
                 </tr>
@@ -586,7 +667,7 @@ function Hour({
               <tbody>
                 {rows.map((row) => {
                   const entry = entries.get(row.id);
-                  const said = entrySaid(row, rows, timeZone);
+                  const said = entrySaid(row, rows, timeZone, lang);
                   const mine = held !== null && held.id === row.id ? heldFor : null;
                   const why = asked !== null && asked.id === row.id ? asked : null;
                   return (
@@ -646,9 +727,9 @@ function Hour({
                                 />
                               ) : (
                                 <div className="flex max-w-170 flex-col gap-3 p-4">
-                                  {out.isError && <Alert tone="error" title={errorWords(out.error)} />}
+                                  {out.isError && <Alert tone="error" title={errorWords(out.error, lang)} />}
                                   <Ask
-                                    asked={takeOutAsked(said, held, hour)}
+                                    asked={takeOutAsked(said, held, hour, lang)}
                                     busy={out.isPending}
                                     onYes={() => out.mutate(held.id, { onSuccess: () => setOpen(null) })}
                                     onNo={() => start(null)}
@@ -681,12 +762,16 @@ function Hour({
             </Table>
           </div>
           {may && (
-            <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">{CHANGING_NOTE}</p>
+            <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
+              {changingNote(lang)}
+            </p>
           )}
           {stats.reserve > 0 && (
             <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
-              {counted(stats.reserve, "entry stands", "entries stand")} in reserve: the box plays from them only when
-              the hour runs short.
+              {say(lang, {
+                en: `${counted(stats.reserve, "entry stands", "entries stand")} in reserve: the box plays from them only when the hour runs short.`,
+                nl: `${counted(stats.reserve, "onderdeel staat", "onderdelen staan")} in reserve: de box speelt ze alleen als het uur te kort is.`,
+              })}
             </p>
           )}
         </>
@@ -732,6 +817,7 @@ function PlanLine({
   /** For a pick of the generator: the button that says why it is there. */
   why?: EntryWhy | undefined;
 }) {
+  const lang = useLang();
   const mark = markOf(row.content);
   const swapping = open === "swap";
   const chosen = open !== null || why?.open === true;
@@ -768,10 +854,10 @@ function PlanLine({
               size="sm"
               variant="ghost"
               aria-expanded={why.open}
-              aria-label={`Why ${why.said}`}
+              aria-label={say(lang, { en: `Why ${why.said}`, nl: `Waarom ${why.said}` })}
               onClick={why.onToggle}
             >
-              Why
+              {say(lang, { en: "Why", nl: "Waarom" })}
             </Button>
           )}
         </span>
@@ -790,6 +876,7 @@ function PlanLine({
  * whose replacing form is open has no button to open it.
  */
 function EntryButtons({ does, swapping, className }: { does: EntryDoes; swapping: boolean; className: string }) {
+  const lang = useLang();
   const { acts } = does;
   const lock = acts.lock;
   const replace = acts.replace && !swapping;
@@ -798,21 +885,33 @@ function EntryButtons({ does, swapping, className }: { does: EntryDoes; swapping
   return (
     <span className={`flex gap-2 ${className}`}>
       {replace && (
-        <Button size="sm" disabled={does.busy} aria-label={`Replace ${does.said}`} onClick={does.onSwap}>
-          Replace
+        <Button
+          size="sm"
+          disabled={does.busy}
+          aria-label={say(lang, { en: `Replace ${does.said}`, nl: `${does.said} vervangen` })}
+          onClick={does.onSwap}
+        >
+          {say(lang, { en: "Replace", nl: "Vervangen" })}
         </Button>
       )}
       {more && (
         <Menu>
           <MenuTrigger asChild>
-            <Button size="sm" disabled={does.busy} aria-label={`More for ${does.said}`}>
-              More
+            <Button
+              size="sm"
+              disabled={does.busy}
+              aria-label={say(lang, { en: `More for ${does.said}`, nl: `Meer voor ${does.said}` })}
+            >
+              {say(lang, { en: "More", nl: "Meer" })}
             </Button>
           </MenuTrigger>
-          <MenuContent align="end" aria-label={`More for ${does.said}`}>
-            {acts.move && <MenuItem onSelect={does.onMove}>Move</MenuItem>}
-            {lock !== null && <MenuItem onSelect={() => does.onLock(lock === "lock")}>{lockWord(lock)}</MenuItem>}
-            {acts.out && <MenuItem onSelect={does.onOut}>Take out</MenuItem>}
+          <MenuContent
+            align="end"
+            aria-label={say(lang, { en: `More for ${does.said}`, nl: `Meer voor ${does.said}` })}
+          >
+            {acts.move && <MenuItem onSelect={does.onMove}>{say(lang, { en: "Move", nl: "Verplaatsen" })}</MenuItem>}
+            {lock !== null && <MenuItem onSelect={() => does.onLock(lock === "lock")}>{lockWord(lock, lang)}</MenuItem>}
+            {acts.out && <MenuItem onSelect={does.onOut}>{say(lang, { en: "Take out", nl: "Weghalen" })}</MenuItem>}
           </MenuContent>
         </Menu>
       )}
@@ -838,17 +937,21 @@ function WhyPick({
   said: string;
   onClose: () => void;
 }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
-  const words = whyWords(entry, view, timeZone);
+  const words = whyWords(entry, view, timeZone, lang);
   return (
-    <section className="flex max-w-170 flex-col gap-4 p-4" aria-label={`Why ${said}`}>
+    <section
+      className="flex max-w-170 flex-col gap-4 p-4"
+      aria-label={say(lang, { en: `Why ${said}`, nl: `Waarom ${said}` })}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 className="m-0 text-body font-semibold">{whyTitle(entry, view)}</h3>
+          <h3 className="m-0 text-body font-semibold">{whyTitle(entry, view, lang)}</h3>
           <p className="m-0 wrap-anywhere text-text-secondary">{words.said}</p>
         </div>
         <Button size="sm" onClick={onClose}>
-          Close
+          {say(lang, { en: "Close", nl: "Sluiten" })}
         </Button>
       </div>
       <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
@@ -861,26 +964,33 @@ function WhyPick({
       </dl>
       {words.passedOver.length > 0 && (
         <WhyOthers
-          title="Passed over"
-          note="These had rested longer. A rule stopped each of them."
+          title={say(lang, { en: "Passed over", nl: "Overgeslagen" })}
+          note={say(lang, {
+            en: "These had rested longer. A rule stopped each of them.",
+            nl: "Die hadden langer gerust. Een regel hield elk ervan tegen.",
+          })}
           others={words.passedOver}
           more={words.passedOverMore}
         />
       )}
       {words.nextInLine.length > 0 && (
         <WhyOthers
-          title="Next in line"
-          note="These would have played otherwise."
+          title={say(lang, { en: "Next in line", nl: "Volgende in de rij" })}
+          note={say(lang, { en: "These would have played otherwise.", nl: "Die hadden anders gespeeld." })}
           others={words.nextInLine}
           more={null}
         />
       )}
       <p className="m-0 text-label font-normal text-text-muted">
-        {WHY_NOTE} What the generator goes by is on the{" "}
+        {whyNote(lang)}{" "}
+        {say(lang, {
+          en: "What the generator goes by is on the",
+          nl: "Waar de generator zich aan houdt, staat op de pagina",
+        })}{" "}
         <Link to="/o/$org/s/$station/rules" params={params}>
-          Rules
-        </Link>{" "}
-        page.
+          {say(lang, { en: "Rules", nl: "Regels" })}
+        </Link>
+        {say(lang, { en: " page.", nl: "." })}
       </p>
     </section>
   );
@@ -931,11 +1041,12 @@ function AddEntry({
   rows: PlaceRows;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const add = useSent(station, (body: EntryAdd) => addEntry(api, home.org.id, station.id, hour.id, body));
   const timeZone = station.timezone;
-  const places = placeChoices(hour, rows, timeZone);
+  const places = placeChoices(hour, rows, timeZone, lang);
   const [typed, setTyped] = useState<TypedAdd>(() => blankAdd(places));
   const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -943,9 +1054,9 @@ function AddEntry({
   useEffect(() => {
     form.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
   }, []);
-  const problems = addProblems(typed, places);
-  const notes = addNotes(typed, hour, timeZone);
-  const comes = addSaid(typed, hour, timeZone);
+  const problems = addProblems(typed, places, lang);
+  const notes = addNotes(typed, hour, timeZone, lang);
+  const comes = addSaid(typed, hour, timeZone, lang);
   const span = hourSpanWords(hour, timeZone);
   const set = (next: TypedAdd) => {
     // What the API said to the last try is about that try.
@@ -966,13 +1077,21 @@ function AddEntry({
       className="flex max-w-170 flex-col gap-4 p-4"
       onSubmit={submit}
       noValidate
-      aria-label={`Add an item to ${span}`}
+      aria-label={say(lang, { en: `Add an item to ${span}`, nl: `Een item toevoegen aan ${span}` })}
     >
-      <p className="m-0 font-semibold">Add an item to {span}</p>
+      <p className="m-0 font-semibold">
+        {say(lang, {
+          en: say(lang, { en: `Add an item to ${span}`, nl: `Een item toevoegen aan ${span}` }),
+          nl: `Een item toevoegen aan ${span}`,
+        })}
+      </p>
       <div className="flex flex-col gap-2">
         <ItemPicker
-          label="Item"
-          hint="Type a few letters of its title, an artist or its code. Any item of the library can be added."
+          label={say(lang, { en: "Item", nl: "Item" })}
+          hint={say(lang, {
+            en: "Type a few letters of its title, an artist or its code. Any item of the library can be added.",
+            nl: "Typ een paar letters van de titel, een artiest of de code. Elk item van de bibliotheek kan toegevoegd worden.",
+          })}
           picked={
             item === null
               ? null
@@ -992,13 +1111,16 @@ function AddEntry({
         {/* An hour with one place has nothing to choose. */}
         {places.length > 1 && (
           <SelectField
-            label="Comes after"
-            hint="The entry of this hour it follows. What stands after it starts later, up to the next fixed start."
+            label={say(lang, { en: "Comes after", nl: "Komt na" })}
+            hint={say(lang, {
+              en: "The entry of this hour it follows. What stands after it starts later, up to the next fixed start.",
+              nl: "Het onderdeel van dit uur dat het volgt. Wat erna staat, begint later, tot aan de volgende vaste start.",
+            })}
             error={tried || typed.place !== "" ? problems.place : undefined}
             value={typed.place}
             onChange={(event) => set({ ...typed, place: event.target.value })}
           >
-            <option value="">Choose an entry</option>
+            <option value="">{say(lang, { en: "Choose an entry", nl: "Kies een onderdeel" })}</option>
             {places.map((place) => (
               <option key={place.value} value={place.value}>
                 {place.label}
@@ -1011,16 +1133,16 @@ function AddEntry({
       {add.isError && (
         <Alert
           tone="error"
-          title={issueWords(add.error, "itemId") ?? issueWords(add.error, "after") ?? errorWords(add.error)}
+          title={issueWords(add.error, "itemId") ?? issueWords(add.error, "after") ?? errorWords(add.error, lang)}
         />
       )}
-      <p className="m-0 text-label text-text-muted">{ADD_SAYING}</p>
+      <p className="m-0 text-label text-text-muted">{addSaying(lang)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={add.isPending || add.isSuccess}>
-          {addWords(add.isPending)}
+          {addWords(add.isPending, lang)}
         </Button>
         <Button disabled={add.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
@@ -1043,13 +1165,14 @@ function MoveEntry({
   said: string;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const change = useEntryChange(station);
   const timeZone = station.timezone;
-  const places = placeChoices(hour, rows, timeZone, entry.id);
+  const places = placeChoices(hour, rows, timeZone, lang, entry.id);
   // It opens on the place the entry has: nothing moves until another is chosen.
   const [place, setPlace] = useState(() => standsAfter(hour, entry.id));
-  const problem = moveProblem(place, places);
-  const comes = moveSaid(place, entry, hour, timeZone);
+  const problem = moveProblem(place, places, lang);
+  const comes = moveSaid(place, entry, hour, timeZone, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (problem !== null) return;
@@ -1059,12 +1182,22 @@ function MoveEntry({
     else change.mutate({ id: entry.id, change: body }, { onSuccess: onDone });
   };
   return (
-    <form className="flex max-w-170 flex-col gap-4 p-4" onSubmit={submit} noValidate aria-label={`Move ${said}`}>
-      <p className="m-0 font-semibold">Move {said}</p>
+    <form
+      className="flex max-w-170 flex-col gap-4 p-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Move ${said}`, nl: `${said} verplaatsen` })}
+    >
+      <p className="m-0 font-semibold">
+        {say(lang, { en: say(lang, { en: `Move ${said}`, nl: `${said} verplaatsen` }), nl: `${said} verplaatsen` })}
+      </p>
       <div className="flex flex-col gap-2">
         <SelectField
-          label="Comes after"
-          hint="The entry of this hour it follows. An entry with a fixed start keeps its time, whatever stands before it."
+          label={say(lang, { en: "Comes after", nl: "Komt na" })}
+          hint={say(lang, {
+            en: "The entry of this hour it follows. An entry with a fixed start keeps its time, whatever stands before it.",
+            nl: "Het onderdeel van dit uur dat het volgt. Een onderdeel met een vaste start houdt zijn tijd, wat er ook voor staat.",
+          })}
           error={problem ?? undefined}
           value={place}
           onChange={(event) => {
@@ -1084,16 +1217,16 @@ function MoveEntry({
       {change.isError && (
         <Alert
           tone="error"
-          title={issueWords(change.error, "after") ?? issueWords(change.error, "") ?? errorWords(change.error)}
+          title={issueWords(change.error, "after") ?? issueWords(change.error, "") ?? errorWords(change.error, lang)}
         />
       )}
-      <p className="m-0 text-label text-text-muted">{moveSaying(entry)}</p>
+      <p className="m-0 text-label text-text-muted">{moveSaying(entry, lang)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={change.isPending || change.isSuccess}>
-          {moveWords(change.isPending)}
+          {moveWords(change.isPending, lang)}
         </Button>
         <Button disabled={change.isPending} onClick={onDone}>
-          Leave it where it is
+          {say(lang, { en: "Leave it where it is", nl: "Laat het waar het staat" })}
         </Button>
       </div>
     </form>
@@ -1114,6 +1247,7 @@ function SwapEntry({
   said: string;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const change = useEntryChange(station);
   const [item, setItem] = useState<SwapItem | null>(null);
   const [tried, setTried] = useState(false);
@@ -1123,9 +1257,9 @@ function SwapEntry({
   useEffect(() => {
     form.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
   }, []);
-  const problem = swapProblem(item, entry);
-  const notes = swapNotes(item, entry, hour, station.timezone);
-  const length = swapLengthNote(item, entry);
+  const problem = swapProblem(item, entry, lang);
+  const notes = swapNotes(item, entry, hour, station.timezone, lang);
+  const length = swapLengthNote(item, entry, lang);
   const pick = (found: LibraryItem) => {
     // What the API said to the last try is about that try.
     if (change.isError) change.reset();
@@ -1144,13 +1278,18 @@ function SwapEntry({
       className="flex max-w-170 flex-col gap-4 p-4"
       onSubmit={submit}
       noValidate
-      aria-label={`Replace ${said}`}
+      aria-label={say(lang, { en: `Replace ${said}`, nl: `${said} vervangen` })}
     >
-      <p className="m-0 font-semibold">Replace {said}</p>
+      <p className="m-0 font-semibold">
+        {say(lang, { en: say(lang, { en: `Replace ${said}`, nl: `${said} vervangen` }), nl: `${said} vervangen` })}
+      </p>
       <div className="flex flex-col gap-2">
         <ItemPicker
-          label="Item"
-          hint="Type a few letters of its title, an artist or its code. Any item of the library can stand here."
+          label={say(lang, { en: "Item", nl: "Item" })}
+          hint={say(lang, {
+            en: "Type a few letters of its title, an artist or its code. Any item of the library can stand here.",
+            nl: "Typ een paar letters van de titel, een artiest of de code. Elk item van de bibliotheek kan hier staan.",
+          })}
           picked={
             item === null
               ? null
@@ -1170,16 +1309,16 @@ function SwapEntry({
       {change.isError && (
         <Alert
           tone="error"
-          title={issueWords(change.error, "itemId") ?? issueWords(change.error, "") ?? errorWords(change.error)}
+          title={issueWords(change.error, "itemId") ?? issueWords(change.error, "") ?? errorWords(change.error, lang)}
         />
       )}
-      <p className="m-0 text-label text-text-muted">{SWAP_SAYING}</p>
+      <p className="m-0 text-label text-text-muted">{swapSaying(lang)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={change.isPending || change.isSuccess}>
-          {swapWords(change.isPending)}
+          {swapWords(change.isPending, lang)}
         </Button>
         <Button disabled={change.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>

@@ -5,6 +5,7 @@ import type { Asked } from "./clock-form-words.ts";
 import { choiceNotes, planProblem, type SwapItem } from "./entry-change-words.ts";
 import { lengthWords } from "./on-air-words.ts";
 import type { PlanRow } from "./schedule-words.ts";
+import { say, type Lang } from "./language.ts";
 import { counted } from "./words.ts";
 
 /**
@@ -49,23 +50,32 @@ export function placeChoices(
   hour: Pick<ScheduleHour, "entries">,
   rows: readonly Pick<PlanRow, "id" | "title" | "startsAt">[],
   timeZone: string,
+  lang: Lang,
   moving: string | null = null,
 ): PlaceChoice[] {
   const stands = moving === null ? null : standsAfter(hour, moving);
-  const here = (value: string): string => (value === stands ? " · where it stands now" : "");
+  const here = (value: string): string =>
+    value === stands ? say(lang, { en: " · where it stands now", nl: " · waar het nu staat" }) : "";
   const others = hour.entries.filter((entry) => entry.id !== moving);
   const said = new Map(rows.map((row) => [row.id, row]));
   const choices: PlaceChoice[] = [];
   const opens = others[0];
   if (opens === undefined || opens.start.kind === "follow" || opens.start.offsetMs > 0 || stands === FIRST) {
-    choices.push({ value: FIRST, label: `Nothing: first in the hour${here(FIRST)}` });
+    choices.push({
+      value: FIRST,
+      label: say(lang, { en: "Nothing: first in the hour", nl: "Niets: eerst in het uur" }) + here(FIRST),
+    });
   }
   for (const entry of others) {
     const row = said.get(entry.id);
     if (row === undefined) continue;
     // Without a start it waits in reserve, or has nothing to play: a break nobody booked.
     const when =
-      row.startsAt !== null ? toTheSecond(row.startsAt, timeZone) : entry.durationMs > 0 ? "in reserve" : "empty";
+      row.startsAt !== null
+        ? toTheSecond(row.startsAt, timeZone)
+        : entry.durationMs > 0
+          ? say(lang, { en: "in reserve", nl: "in reserve" })
+          : say(lang, { en: "empty", nl: "leeg" });
     choices.push({ value: entry.id, label: `${row.title} (${when})${here(entry.id)}` });
   }
   return choices;
@@ -153,13 +163,23 @@ export function outOutcome(hour: Hour, entryId: string): Pick<PlaceOutcome, "toR
 }
 
 /** What the others get of it, in words. */
-function othersSaid(outcome: Pick<PlaceOutcome, "toReserve" | "fromReserve">): string[] {
+function othersSaid(outcome: Pick<PlaceOutcome, "toReserve" | "fromReserve">, lang: Lang): string[] {
   const said: string[] = [];
   if (outcome.toReserve > 0) {
-    said.push(`${counted(outcome.toReserve, "entry that plays now", "entries that play now")} would stand in reserve.`);
+    said.push(
+      say(lang, {
+        en: `${counted(outcome.toReserve, "entry that plays now", "entries that play now")} would stand in reserve.`,
+        nl: `${counted(outcome.toReserve, "onderdeel dat nu speelt", "onderdelen die nu spelen")} zou${outcome.toReserve === 1 ? "" : "den"} in reserve staan.`,
+      }),
+    );
   }
   if (outcome.fromReserve > 0) {
-    said.push(`${counted(outcome.fromReserve, "entry", "entries")} in reserve would play.`);
+    said.push(
+      say(lang, {
+        en: `${counted(outcome.fromReserve, "entry", "entries")} in reserve would play.`,
+        nl: `${counted(outcome.fromReserve, "onderdeel", "onderdelen")} in reserve zou${outcome.fromReserve === 1 ? "" : "den"} spelen.`,
+      }),
+    );
   }
   return said;
 }
@@ -170,21 +190,33 @@ export function outcomeWords(
   lengthMs: number,
   hour: Pick<ScheduleHour, "startsAt">,
   timeZone: string,
+  lang: Lang,
 ): string[] {
   const said: string[] = [];
   if (outcome.offsetMs === null || outcome.airMs === null) {
-    said.push("It would stand in reserve there: the box plays it only when the hour runs short.");
+    said.push(
+      say(lang, {
+        en: "It would stand in reserve there: the box plays it only when the hour runs short.",
+        nl: "Het zou daar in reserve staan: de box speelt het alleen als het uur te kort is.",
+      }),
+    );
   } else {
     const starts = Date.parse(hour.startsAt) + outcome.offsetMs;
     const at = toTheSecond(starts, timeZone);
+    const cut = toTheSecond(starts + outcome.airMs, timeZone);
+    const plays = lengthWords(outcome.airMs);
+    const all = lengthWords(lengthMs);
     // Less than a second is not worth a word: a length is said to the second.
     said.push(
       lengthMs - outcome.airMs < 1000
-        ? `It would start at ${at}.`
-        : `It would start at ${at} and be cut at ${toTheSecond(starts + outcome.airMs, timeZone)}, after ${lengthWords(outcome.airMs)} of its ${lengthWords(lengthMs)}.`,
+        ? say(lang, { en: `It would start at ${at}.`, nl: `Het zou om ${at} beginnen.` })
+        : say(lang, {
+            en: `It would start at ${at} and be cut at ${cut}, after ${plays} of its ${all}.`,
+            nl: `Het zou om ${at} beginnen en om ${cut} afgebroken worden, na ${plays} van zijn ${all}.`,
+          }),
     );
   }
-  return [...said, ...othersSaid(outcome)];
+  return [...said, ...othersSaid(outcome, lang)];
 }
 
 // ---------- An item added to an hour ----------
@@ -207,60 +239,74 @@ export interface AddProblems {
 }
 
 /** What is wrong with the form, as far as the page can tell. */
-export function addProblems(typed: TypedAdd, places: readonly PlaceChoice[]): AddProblems {
+export function addProblems(typed: TypedAdd, places: readonly PlaceChoice[], lang: Lang): AddProblems {
   const problems: AddProblems = {};
-  const item = typed.item === null ? "Choose the item to add." : planProblem(typed.item);
+  const item =
+    typed.item === null
+      ? say(lang, { en: "Choose the item to add.", nl: "Kies het item om toe te voegen." })
+      : planProblem(typed.item, lang);
   if (item !== null) problems.item = item;
-  if (typed.place === "") problems.place = "Choose what it comes after.";
+  if (typed.place === "")
+    problems.place = say(lang, { en: "Choose what it comes after.", nl: "Kies waar het na komt." });
   else if (!places.some((place) => place.value === typed.place)) {
-    problems.place = "That entry is not in the hour any more: choose another place.";
+    problems.place = say(lang, GONE_PLACE);
   }
   return problems;
 }
+
+const GONE_PLACE = {
+  en: "That entry is not in the hour any more: choose another place.",
+  nl: "Dat onderdeel staat niet meer in het uur: kies een andere plaats.",
+} as const;
 
 /** What to look at about an item that can be added, before it is. */
 export function addNotes(
   typed: TypedAdd,
   hour: Pick<ScheduleHour, "startsAt" | "entries">,
   timeZone: string,
+  lang: Lang,
 ): string[] {
-  return typed.item === null || planProblem(typed.item) !== null ? [] : choiceNotes(typed.item, hour, timeZone);
+  return typed.item === null || planProblem(typed.item, lang) !== null
+    ? []
+    : choiceNotes(typed.item, hour, timeZone, lang);
 }
 
 /** What adding it there comes to, once both are chosen; nothing until then. */
-export function addSaid(typed: TypedAdd, hour: Hour, timeZone: string): string[] {
+export function addSaid(typed: TypedAdd, hour: Hour, timeZone: string, lang: Lang): string[] {
   if (typed.item === null || typed.item.lengthMs === null || typed.place === "") return [];
-  if (planProblem(typed.item) !== null) return [];
+  if (planProblem(typed.item, lang) !== null) return [];
   const outcome = addOutcome(hour, typed.item.lengthMs, typed.place);
-  return outcome === null ? [] : outcomeWords(outcome, typed.item.lengthMs, hour, timeZone);
+  return outcome === null ? [] : outcomeWords(outcome, typed.item.lengthMs, hour, timeZone, lang);
 }
 
 /** What is sent; null while something is wrong. */
 export function addOf(typed: TypedAdd, places: readonly PlaceChoice[]): EntryAdd | null {
-  if (typed.item === null || Object.keys(addProblems(typed, places)).length > 0) return null;
+  if (typed.item === null || Object.keys(addProblems(typed, places, "en")).length > 0) return null;
   return { itemId: typed.item.id, after: afterOf(typed.place) };
 }
 
 /** Beside the button: what adding an item does besides. */
-export const ADD_SAYING =
-  "It is locked: it stays when the hour is generated again, until somebody unlocks it. The hour is laid out again around it.";
+export const addSaying = (lang: Lang): string =>
+  say(lang, {
+    en: "It is locked: it stays when the hour is generated again, until somebody unlocks it. The hour is laid out again around it.",
+    nl: "Het wordt vastgezet: het blijft als het uur opnieuw gegenereerd wordt, tot iemand het losmaakt. Het uur wordt er opnieuw rond geschikt.",
+  });
 
-export const addWords = (pending: boolean): string => (pending ? "Adding it…" : "Add it");
+export const addWords = (pending: boolean, lang: Lang): string =>
+  pending ? say(lang, { en: "Adding it…", nl: "Toevoegen…" }) : say(lang, { en: "Add it", nl: "Toevoegen" });
 
 // ---------- An entry moved ----------
 
 /** What is wrong with the place chosen for an entry that moves; null when it can go there. */
-export function moveProblem(place: string, places: readonly PlaceChoice[]): string | null {
-  return places.some((one) => one.value === place)
-    ? null
-    : "That entry is not in the hour any more: choose another place.";
+export function moveProblem(place: string, places: readonly PlaceChoice[], lang: Lang): string | null {
+  return places.some((one) => one.value === place) ? null : say(lang, GONE_PLACE);
 }
 
 /** What moving it there comes to; nothing for the place it has. */
-export function moveSaid(place: string, entry: ScheduleEntry, hour: Hour, timeZone: string): string[] {
+export function moveSaid(place: string, entry: ScheduleEntry, hour: Hour, timeZone: string, lang: Lang): string[] {
   if (place === standsAfter(hour, entry.id)) return [];
   const outcome = moveOutcome(hour, entry, place);
-  return outcome === null ? [] : outcomeWords(outcome, entry.durationMs, hour, timeZone);
+  return outcome === null ? [] : outcomeWords(outcome, entry.durationMs, hour, timeZone, lang);
 }
 
 /** What is sent; null for the place it has, which changes nothing, and for a place that is gone. */
@@ -270,39 +316,56 @@ export function moveOf(
   hour: Pick<ScheduleHour, "entries">,
   places: readonly PlaceChoice[],
 ): EntryChange | null {
-  if (moveProblem(place, places) !== null || place === standsAfter(hour, entry.id)) return null;
+  if (moveProblem(place, places, "en") !== null || place === standsAfter(hour, entry.id)) return null;
   return { after: afterOf(place) };
 }
 
 /** Beside the button: what a move does and does not do. */
-export const MOVE_SAYING =
-  "Only its place changes, and the hour is laid out again. When the hour is generated again, it goes back to the place the clock has for it.";
+const MOVE_SAYING = {
+  en: "Only its place changes, and the hour is laid out again. When the hour is generated again, it goes back to the place the clock has for it.",
+  nl: "Alleen zijn plaats verandert, en het uur wordt opnieuw geschikt. Als het uur opnieuw gegenereerd wordt, gaat het terug naar de plaats die de klok ervoor heeft.",
+} as const;
 
 /** The same, for an entry a person added: it has no place in the clock to go back to. */
-export const MOVE_ADDED_SAYING =
-  "Only its place changes, and the hour is laid out again. A person added it, so the clock has no place for it to go back to: when the hour is generated again it stays where it stands, as long as it is locked.";
+const MOVE_ADDED_SAYING = {
+  en: "Only its place changes, and the hour is laid out again. A person added it, so the clock has no place for it to go back to: when the hour is generated again it stays where it stands, as long as it is locked.",
+  nl: "Alleen zijn plaats verandert, en het uur wordt opnieuw geschikt. Iemand voegde het toe, dus de klok heeft geen plaats om naar terug te gaan: als het uur opnieuw gegenereerd wordt, blijft het staan waar het staat, zolang het vastgezet is.",
+} as const;
 
-export const moveSaying = (entry: Pick<ScheduleEntry, "element">): string =>
-  entry.element === null ? MOVE_ADDED_SAYING : MOVE_SAYING;
+export const moveSaying = (entry: Pick<ScheduleEntry, "element">, lang: Lang): string =>
+  say(lang, entry.element === null ? MOVE_ADDED_SAYING : MOVE_SAYING);
 
-export const moveWords = (pending: boolean): string => (pending ? "Moving it…" : "Move it");
+export const moveWords = (pending: boolean, lang: Lang): string =>
+  pending ? say(lang, { en: "Moving it…", nl: "Verplaatsen…" }) : say(lang, { en: "Move it", nl: "Verplaatsen" });
 
 // ---------- An entry taken out ----------
 
 /** What is asked before an item is taken out of an hour. */
-export function takeOutAsked(name: string, entry: ScheduleEntry, hour: Hour): Asked {
+export function takeOutAsked(name: string, entry: ScheduleEntry, hour: Hour, lang: Lang): Asked {
   const back =
     entry.element === null
-      ? "A person added it to the hour, so nothing brings it back."
-      : "Its place in the clock stays empty until the hour is generated again.";
+      ? say(lang, {
+          en: "A person added it to the hour, so nothing brings it back.",
+          nl: "Iemand voegde het toe aan het uur, dus niets brengt het terug.",
+        })
+      : say(lang, {
+          en: "Its place in the clock stays empty until the hour is generated again.",
+          nl: "Zijn plaats in de klok blijft leeg tot het uur opnieuw gegenereerd wordt.",
+        });
   const follows =
     entry.offsetMs === null
-      ? "It stands in reserve, so nothing else moves."
-      : "What follows it moves up, to the next fixed start.";
+      ? say(lang, {
+          en: "It stands in reserve, so nothing else moves.",
+          nl: "Het staat in reserve, dus niets anders verschuift.",
+        })
+      : say(lang, {
+          en: "What follows it moves up, to the next fixed start.",
+          nl: "Wat erna komt, schuift op, tot aan de volgende vaste start.",
+        });
   return {
-    question: `Take ${name} out of this hour?`,
-    said: [back, follows, ...othersSaid(outOutcome(hour, entry.id))].join(" "),
-    yes: "Take it out",
-    doing: "Taking it out…",
+    question: say(lang, { en: `Take ${name} out of this hour?`, nl: `${name} uit dit uur halen?` }),
+    said: [back, follows, ...othersSaid(outOutcome(hour, entry.id), lang)].join(" "),
+    yes: say(lang, { en: "Take it out", nl: "Eruit halen" }),
+    doing: say(lang, { en: "Taking it out…", nl: "Eruit halen…" }),
   };
 }

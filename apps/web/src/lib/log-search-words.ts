@@ -4,7 +4,7 @@ import { clockTime, knownZone, wallClock } from "./clock.ts";
 import { PAGE_SIZE, countWords } from "./library-words.ts";
 import { logPlaces, type LogPlace } from "./log-words.ts";
 import { dayFrom, dayWords } from "./schedule-words.ts";
-import { listed } from "./words.ts";
+import { listed, type Lang } from "./language.ts";
 
 /**
  * What the Log's Search page says: every time a title, an artist or a bulletin aired at the
@@ -73,14 +73,16 @@ const inPeriod = (days: SearchPeriod | null): string =>
   days === null ? "" : days === 365 ? " in the last year" : ` in the last ${days} days`;
 
 /** An item as a sentence names it: "Paper Boats by Juno Hale and The Low Tides". */
-export const itemSaid = (item: { title: string; artists: readonly string[] }): string =>
-  item.artists.length === 0 ? item.title : `${item.title} by ${listed(item.artists)}`;
+export const itemSaid = (item: { title: string; artists: readonly string[] }, lang: Lang = "en"): string =>
+  item.artists.length === 0
+    ? item.title
+    : `${item.title} ${lang === "nl" ? "van" : "by"} ${listed(lang, item.artists)}`;
 
 /** A moment on the station's clock, with its year: "Tue 8 Dec 2026 at 09:03". */
-export function momentWords(at: string, timeZone: string): string {
+export function momentWords(at: string, timeZone: string, lang: Lang = "en"): string {
   const zone = knownZone(timeZone);
   const moment = Date.parse(at);
-  return `${dayWords(wallTime(moment, zone).day)} at ${clockTime(new Date(moment), zone)}`;
+  return `${dayWords(wallTime(moment, zone).day, lang)} ${lang === "nl" ? "om" : "at"} ${clockTime(new Date(moment), zone)}`;
 }
 
 /** What was found, in a heading and a sentence: how often it aired, and from when to when. */

@@ -391,9 +391,9 @@ describe("the rows of an hour", () => {
 
   test("an item that was put away after the hour was made is said to play no more", () => {
     const away: Names = { ...names, problems: { item_wall: "archived" } };
-    expect(planRows(planned(), away)[4]?.checks[0]).toEqual({ word: "Put away", tone: "warning" });
+    expect(planRows(planned(), away)[4]?.checks[0]).toEqual({ word: "Archived", tone: "warning" });
     expect(hourNotes(planned(), away, ZONE)[0]).toBe(
-      "“Harbour Wall” at 14:07:53 will not play: it is put away in the library. The box goes on with what follows.",
+      "“Harbour Wall” at 14:07:53 will not play: it is archived in the library. The box goes on with what follows.",
     );
   });
 
@@ -418,7 +418,7 @@ describe("the rows of an hour", () => {
     });
     expect(rows.slice(1).map((row) => [row.title, row.content, row.category])).toEqual([
       ["A feed that is gone", null, null],
-      ["A break that is gone", "spot", "Ads"],
+      ["An ad break that is gone", "spot", "Ads"],
       ["An item that is no longer in the library", null, null],
     ]);
   });
@@ -435,21 +435,21 @@ describe("an hour's figures", () => {
     // Planned to five seconds past the ident at ten past.
     expect(stats.filledMs).toBe(10 * MINUTE + 5 * SECOND);
     expect(stats.openMs).toBe(HOUR - 10 * MINUTE - 5 * SECOND);
-    expect(filledWords(stats)).toBe("49:55 open");
+    expect(filledWords(stats, "en")).toBe("49:55 open");
   });
 
   test("an hour that is full says so, and one that runs over says how far", () => {
     const songs = Array.from({ length: 15 }, (_, index) => entry({ offsetMs: index * 4 * MINUTE }));
     const full = hourStats(hour({ entries: songs }), names);
     expect(full).toMatchObject({ filledMs: HOUR, openMs: 0, overMs: 0, music: { ms: HOUR, count: 15 } });
-    expect(filledWords(full)).toBe("the whole hour");
+    expect(filledWords(full, "en")).toBe("the whole hour");
 
     const long = [...songs.slice(0, 14), entry({ offsetMs: 56 * MINUTE, durationMs: 6 * MINUTE })];
     const over = hourStats(hour({ entries: long, endsWith: "overrun", carryOutMs: 2 * MINUTE }), names);
     expect(over).toMatchObject({ filledMs: HOUR, openMs: 0, overMs: 2 * MINUTE });
     // All of the last song is music, also the part that plays in the next hour.
     expect(over.music).toEqual({ ms: HOUR + 2 * MINUTE, count: 15 });
-    expect(filledWords(over)).toBe("runs 2:00 over");
+    expect(filledWords(over, "en")).toBe("runs 2:00 over");
   });
 
   test("what runs in from the hour before fills the start of the hour", () => {
@@ -599,7 +599,7 @@ describe("what to look at in an hour", () => {
     );
     expect(notes).toEqual([
       "Place 7 of the clock found nothing to play: no item in its categories can be planned.",
-      "“Glass Kites” has no place in this hour: it cannot be planned as it is (no audio, no length, or put away).",
+      "“Glass Kites” has no place in this hour: it cannot be planned as it is (no audio, no length, or archived).",
       "Place 12 of the clock names an item that is no longer in the library.",
     ]);
   });
@@ -618,16 +618,16 @@ describe("a day at a glance", () => {
       hour({ id: "c" }),
     ];
     const now = new Date(at("13:20:00"));
-    expect(daySummary(hours, (one) => (one.id === "b" ? 2 : 0), ZONE, now)).toEqual([
+    expect(daySummary(hours, (one) => (one.id === "b" ? 2 : 0), ZONE, now, "en")).toEqual([
       "3 hours",
       "1 hour to look at",
       "planned 09:12",
     ]);
-    expect(daySummary(hours.slice(0, 1), () => 0, ZONE, now)).toEqual([
+    expect(daySummary(hours.slice(0, 1), () => 0, ZONE, now, "en")).toEqual([
       "1 hour",
       "nothing to look at",
       "planned 7 Dec 23:10",
     ]);
-    expect(daySummary([], () => 0, ZONE, now)).toEqual([]);
+    expect(daySummary([], () => 0, ZONE, now, "en")).toEqual([]);
   });
 });

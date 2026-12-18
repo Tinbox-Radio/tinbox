@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ScheduleEntry, ScheduleHour, Why } from "../api/schedule.ts";
 import {
-  AGAIN_SAYING,
+  againSaying,
   entryActsOf,
   entrySaid,
   lockWord,
@@ -80,8 +80,8 @@ describe("what may be done to an entry", () => {
     expect(entryActsOf(entry({ locked: true }), 3)).toMatchObject({ replace: true, lock: "unlock" });
     expect(entryActsOf(entry({ origin: "manual", locked: true, why: null }), 3)).toMatchObject({ lock: "unlock" });
     expect(entryActsOf(entry({ origin: "manual", locked: false, why: null }), 3)).toMatchObject({ lock: "lock" });
-    expect(lockWord("lock")).toBe("Lock");
-    expect(lockWord("unlock")).toBe("Unlock");
+    expect(lockWord("lock", "en")).toBe("Lock");
+    expect(lockWord("unlock", "en")).toBe("Unlock");
   });
 
   test("an item the clock names has no lock: it comes back with every generating", () => {
@@ -116,7 +116,7 @@ describe("what an entry goes by on its buttons", () => {
   const said = (id: string): string => {
     const row = rows.find((one) => one.id === id);
     if (row === undefined) throw new Error("no such row");
-    return entrySaid(row, rows, ZONE);
+    return entrySaid(row, rows, ZONE, "en");
   };
 
   test("its title, when no other entry of the hour has it", () => {
@@ -159,44 +159,44 @@ describe("another item in an entry's place", () => {
   });
 
   test("nothing is sent before an item is chosen", () => {
-    expect(swapProblem(null, entry())).toBe("Choose the item that plays here.");
+    expect(swapProblem(null, entry(), "en")).toBe("Choose the item that plays here.");
     expect(swapOf(null, entry())).toBeNull();
-    expect(swapNotes(null, entry(), hourOf([entry()]), ZONE)).toEqual([]);
+    expect(swapNotes(null, entry(), hourOf([entry()]), ZONE, "en")).toEqual([]);
   });
 
   test("the item that stands there already is not put there again", () => {
     const same = kites({ id: "item_tide", title: "Low Tide" });
-    expect(swapProblem(same, entry())).toBe("This is the item that stands here already.");
+    expect(swapProblem(same, entry(), "en")).toBe("This is the item that stands here already.");
     expect(swapOf(same, entry())).toBeNull();
   });
 
   test("an hour is planned with lengths: an item without one, or with a file that cannot play, has no place in it", () => {
-    expect(swapProblem(kites({ lengthMs: null, problem: "no_length" }), entry())).toBe(
+    expect(swapProblem(kites({ lengthMs: null, problem: "no_length" }), entry(), "en")).toBe(
       "Nothing says how long it is, so it cannot be planned: it needs its audio or its cue points first.",
     );
-    expect(swapProblem(kites({ lengthMs: null, problem: "no_audio" }), entry())).toBe(
+    expect(swapProblem(kites({ lengthMs: null, problem: "no_audio" }), entry(), "en")).toBe(
       "Nothing says how long it is, so it cannot be planned: it needs its audio or its cue points first.",
     );
-    expect(swapProblem(kites({ problem: "bad_file" }), entry())).toBe(
+    expect(swapProblem(kites({ problem: "bad_file" }), entry(), "en")).toBe(
       "Its file cannot be played, so it cannot be planned.",
     );
-    expect(swapProblem(kites({ problem: "archived" }), entry())).toBe(
-      "It is put away in the library, so it cannot be planned.",
+    expect(swapProblem(kites({ problem: "archived" }), entry(), "en")).toBe(
+      "It is archived in the library, so it cannot be planned.",
     );
     expect(swapOf(kites({ problem: "bad_file" }), entry())).toBeNull();
     // What cannot be sent has nothing more to say.
-    expect(swapNotes(kites({ problem: "bad_file" }), entry(), hourOf([entry()]), ZONE)).toEqual([]);
+    expect(swapNotes(kites({ problem: "bad_file" }), entry(), hourOf([entry()]), ZONE, "en")).toEqual([]);
   });
 
   test("an item that can be planned is sent by its id alone: the API locks it", () => {
-    expect(swapProblem(kites(), entry())).toBeNull();
+    expect(swapProblem(kites(), entry(), "en")).toBeNull();
     expect(swapOf(kites(), entry())).toEqual({ itemId: "item_kites" });
   });
 
   test("an item whose audio is not stored yet may be planned, and says it will not play as it is", () => {
     const silent = kites({ problem: "no_audio", lengthMs: 4 * MINUTE });
-    expect(swapProblem(silent, entry())).toBeNull();
-    expect(swapNotes(silent, entry(), hourOf([entry()]), ZONE)).toEqual([
+    expect(swapProblem(silent, entry(), "en")).toBeNull();
+    expect(swapNotes(silent, entry(), hourOf([entry()]), ZONE, "en")).toEqual([
       "It will not play as it is: no audio is stored for it. It keeps its place in the hour until it can.",
     ]);
   });
@@ -206,36 +206,36 @@ describe("another item in an entry's place", () => {
     const later = entry({ id: "entry_2", itemId: "item_kites", offsetMs: 28 * MINUTE + 8 * SECOND });
     const waiting = entry({ id: "entry_3", itemId: "item_kites", offsetMs: null, reserve: true });
     const same = kites();
-    expect(swapNotes(same, first, hourOf([first, later]), ZONE)).toEqual([
+    expect(swapNotes(same, first, hourOf([first, later]), ZONE, "en")).toEqual([
       "It plays in this hour already, at 14:28:08.",
     ]);
-    expect(swapNotes(same, first, hourOf([first, waiting]), ZONE)).toEqual([
+    expect(swapNotes(same, first, hourOf([first, waiting]), ZONE, "en")).toEqual([
       "It stands in this hour already, in reserve.",
     ]);
     // A break or a bulletin is no item, whatever its id fields say.
     const other = entry({ id: "entry_4", kind: "break", itemId: null, breakTypeId: "break_news" });
-    expect(swapNotes(same, first, hourOf([first, other]), ZONE)).toEqual([]);
+    expect(swapNotes(same, first, hourOf([first, other]), ZONE, "en")).toEqual([]);
   });
 
   test("another length says what it does to what follows", () => {
     const here = entry({ durationMs: 4 * MINUTE });
-    expect(swapLengthNote(kites({ lengthMs: 3 * MINUTE + 20 * SECOND }), here)).toBe(
+    expect(swapLengthNote(kites({ lengthMs: 3 * MINUTE + 20 * SECOND }), here, "en")).toBe(
       "It is 0:40 shorter than what stands here: what follows it starts that much earlier, up to the next fixed start.",
     );
-    expect(swapLengthNote(kites({ lengthMs: 5 * MINUTE + 5 * SECOND }), here)).toBe(
+    expect(swapLengthNote(kites({ lengthMs: 5 * MINUTE + 5 * SECOND }), here, "en")).toBe(
       "It is 1:05 longer than what stands here: what follows it starts that much later, up to the next fixed start.",
     );
     // Less than a second is not worth a word.
-    expect(swapLengthNote(kites({ lengthMs: 4 * MINUTE + 400 }), here)).toBeNull();
+    expect(swapLengthNote(kites({ lengthMs: 4 * MINUTE + 400 }), here, "en")).toBeNull();
     // What stands in reserve moves nothing, and neither does what cannot be sent.
-    expect(swapLengthNote(kites(), entry({ offsetMs: null, reserve: true }))).toBeNull();
-    expect(swapLengthNote(kites({ problem: "bad_file" }), here)).toBeNull();
-    expect(swapLengthNote(null, here)).toBeNull();
+    expect(swapLengthNote(kites(), entry({ offsetMs: null, reserve: true }), "en")).toBeNull();
+    expect(swapLengthNote(kites({ problem: "bad_file" }), here, "en")).toBeNull();
+    expect(swapLengthNote(null, here, "en")).toBeNull();
   });
 
   test("the words around the buttons", () => {
-    expect(swapWords(false)).toBe("Put it there");
-    expect(swapWords(true)).toBe("Putting it there…");
-    expect(AGAIN_SAYING).toContain("What is locked stays.");
+    expect(swapWords(false, "en")).toBe("Put it there");
+    expect(swapWords(true, "en")).toBe("Putting it there…");
+    expect(againSaying("en")).toContain("What is locked stays.");
   });
 });
