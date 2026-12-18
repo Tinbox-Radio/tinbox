@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createRoute } from "@tanstack/react-router";
 import { Alert, Badge, Button, Cell, CheckField, FormField, HeadCell, Panel, Row, Table } from "@tinbox/ui";
@@ -6,16 +8,16 @@ import { saveRules, type Rules } from "../api/programme.ts";
 import { useApi } from "../app/context.tsx";
 import { programmeQuery } from "../app/queries.ts";
 import { byAnother } from "../lib/clock-form-words.ts";
-import { ALWAYS, ruleRows } from "../lib/clock-words.ts";
+import { alwaysWords, ruleRows } from "../lib/clock-words.ts";
 import {
   hasRulesProblems,
   isRulesChanged,
-  RULES_SAVING,
+  rulesSaving,
   rulesOf,
   rulesProblems,
   separationHint,
   shownRules,
-  SPREAD_HINT,
+  spreadHint,
   typedRulesOf,
   type TypedRules,
 } from "../lib/rules-form-words.ts";
@@ -43,6 +45,7 @@ export const rulesRoute = createRoute({
 });
 
 function RulesScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -52,18 +55,33 @@ function RulesScreen() {
   const programme = asked.data;
   const may = station.permissions.includes(EDIT_CLOCKS);
   return (
-    <StationScreen station={station} steps={["Rules"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Rules", nl: "Regels" })]}>
       {programme === undefined ? (
         asked.isError ? (
-          <Alert tone="error" title={errorWords(asked.error)} />
+          <Alert tone="error" title={errorWords(asked.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the rules…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the rules…", nl: "De regels worden gelezen…" })}
+          </p>
         )
       ) : (
         <>
           {asked.isError && (
-            <Alert tone="warning" title="The rules could not be read just now">
-              What shows here may have changed since. {errorWords(asked.error)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: say(lang, {
+                  en: "The rules could not be read just now",
+                  nl: "De regels konden net niet gelezen worden",
+                }),
+                nl: "De regels konden net niet gelezen worden",
+              })}
+            >
+              {say(lang, {
+                en: "What shows here may have changed since.",
+                nl: "Wat hier staat, is misschien intussen veranderd.",
+              })}{" "}
+              {errorWords(asked.error, lang)}
             </Alert>
           )}
           {may && open ? (
@@ -80,18 +98,27 @@ function RulesScreen() {
               actions={
                 may ? (
                   <Button size="sm" onClick={() => setOpen(true)}>
-                    Change the rules
+                    {say(lang, {
+                      en: say(lang, { en: "Change the rules", nl: "Regels wijzigen" }),
+                      nl: "Regels wijzigen",
+                    })}
                   </Button>
                 ) : undefined
               }
             />
           )}
-          <Panel title="Always so" aria-label="Always so">
+          <Panel
+            title={say(lang, { en: say(lang, { en: "Always so", nl: "Altijd zo" }), nl: "Altijd zo" })}
+            aria-label={say(lang, { en: say(lang, { en: "Always so", nl: "Altijd zo" }), nl: "Altijd zo" })}
+          >
             <ul
               className="m-0 flex list-disc flex-col gap-2 pl-4 text-text-secondary"
-              aria-label="What the generator always does"
+              aria-label={say(lang, {
+                en: say(lang, { en: "What the generator always does", nl: "Wat de planner altijd doet" }),
+                nl: "Wat de planner altijd doet",
+              })}
             >
-              {ALWAYS.map((line) => (
+              {alwaysWords(lang).map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
@@ -116,20 +143,32 @@ function RulesPanel({
   /** What stands above the table: the form that changes the rules. */
   children?: ReactNode;
 }) {
+  const lang = useLang();
   return (
-    <Panel title="Rotation rules" actions={actions} padded={false} className="min-w-0" aria-label="Rotation rules">
+    <Panel
+      title={say(lang, { en: say(lang, { en: "Rotation rules", nl: "Rotatieregels" }), nl: "Rotatieregels" })}
+      actions={actions}
+      padded={false}
+      className="min-w-0"
+      aria-label={say(lang, { en: say(lang, { en: "Rotation rules", nl: "Rotatieregels" }), nl: "Rotatieregels" })}
+    >
       {children}
       <div className="overflow-x-auto">
-        <Table aria-label={`The rules ${stationName} picks its songs by`}>
+        <Table
+          aria-label={say(lang, {
+            en: `The rules ${stationName} picks its songs by`,
+            nl: `De regels waarmee ${stationName} zijn nummers kiest`,
+          })}
+        >
           <thead>
             <tr>
-              <HeadCell>Rule</HeadCell>
-              <HeadCell>Set to</HeadCell>
-              <HeadCell>What it does</HeadCell>
+              <HeadCell>{say(lang, { en: "Rule", nl: "Regel" })}</HeadCell>
+              <HeadCell>{say(lang, { en: "Set to", nl: "Ingesteld op" })}</HeadCell>
+              <HeadCell>{say(lang, { en: "What it does", nl: "Wat ze doet" })}</HeadCell>
             </tr>
           </thead>
           <tbody>
-            {ruleRows(rules).map((rule) => (
+            {ruleRows(rules, lang).map((rule) => (
               <Row key={rule.name}>
                 <Cell>{rule.name}</Cell>
                 <Cell>
@@ -183,6 +222,7 @@ function RulesEditor({
   onChange: (typed: TypedRules) => void;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(stationId);
@@ -196,11 +236,11 @@ function RulesEditor({
       onDone();
     },
   });
-  const problems = tried ? rulesProblems(typed) : {};
+  const problems = tried ? rulesProblems(typed, lang) : {};
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const said = rulesOf(typed);
-    if (said === null || hasRulesProblems(rulesProblems(typed))) setTried(true);
+    if (said === null || hasRulesProblems(rulesProblems(typed, lang))) setTried(true);
     else if (isRulesChanged(was, typed)) save.mutate(said);
     else onDone();
   };
@@ -214,57 +254,97 @@ function RulesEditor({
       className="flex flex-col gap-3 border-b border-line p-4"
       onSubmit={submit}
       noValidate
-      aria-label="Change the rules"
+      aria-label={say(lang, {
+        en: say(lang, { en: "Change the rules", nl: "Regels wijzigen" }),
+        nl: "Regels wijzigen",
+      })}
     >
       <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <FormField
-          label="Same artist, minutes apart"
+          label={say(lang, {
+            en: say(lang, { en: "Same artist, minutes apart", nl: "Zelfde artiest, minuten ertussen" }),
+            nl: "Zelfde artiest, minuten ertussen",
+          })}
           inputMode="numeric"
           autoComplete="off"
           value={typed.artist}
-          hint={separationHint(typed.artist)}
+          hint={separationHint(typed.artist, lang)}
           error={problems.artist}
           onChange={(event) => change({ ...typed, artist: event.target.value })}
         />
         <FormField
-          label="Same title, minutes apart"
+          label={say(lang, {
+            en: say(lang, { en: "Same title, minutes apart", nl: "Zelfde titel, minuten ertussen" }),
+            nl: "Zelfde titel, minuten ertussen",
+          })}
           inputMode="numeric"
           autoComplete="off"
           value={typed.title}
-          hint={separationHint(typed.title)}
+          hint={separationHint(typed.title, lang)}
           error={problems.title}
           onChange={(event) => change({ ...typed, title: event.target.value })}
         />
         <FormField
-          label="Rotation spread, percent"
+          label={say(lang, {
+            en: say(lang, { en: "Rotation spread, percent", nl: "Spreiding van de rotatie, procent" }),
+            nl: "Spreiding van de rotatie, procent",
+          })}
           inputMode="numeric"
           autoComplete="off"
           value={typed.spread}
-          hint={SPREAD_HINT}
+          hint={spreadHint(lang)}
           error={problems.spread}
           onChange={(event) => change({ ...typed, spread: event.target.value })}
         />
         <CheckField
           className="sm:mt-6"
-          label="Keep the day parts"
-          hint="A song plays only in the hours its day part allows."
+          label={say(lang, {
+            en: say(lang, { en: "Keep the day parts", nl: "Dagdelen naleven" }),
+            nl: "Dagdelen naleven",
+          })}
+          hint={say(lang, {
+            en: say(lang, {
+              en: "A song plays only in the hours its day part allows.",
+              nl: "Een nummer speelt alleen in de uren die zijn dagdeel toelaat.",
+            }),
+            nl: "Een nummer speelt alleen in de uren die zijn dagdeel toelaat.",
+          })}
           checked={typed.dayParts}
           onChange={(event) => change({ ...typed, dayParts: event.target.checked })}
         />
       </div>
       {since && (
-        <Alert tone="warning" quiet title="The rules were changed by somebody else since this form opened">
-          Saving puts what stands here in their place.
+        <Alert
+          tone="warning"
+          quiet
+          title={say(lang, {
+            en: say(lang, {
+              en: "The rules were changed by somebody else since this form opened",
+              nl: "Iemand anders wijzigde de regels sinds dit formulier openging",
+            }),
+            nl: "Iemand anders wijzigde de regels sinds dit formulier openging",
+          })}
+        >
+          {say(lang, {
+            en: "Saving puts what stands here in their place.",
+            nl: "Bewaren zet wat hier staat in de plaats.",
+          })}
         </Alert>
       )}
-      {save.isError && <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error)} />}
-      <p className="m-0 text-label text-text-muted">The table shows the rules as they would be. {RULES_SAVING}</p>
+      {save.isError && <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error, lang)} />}
+      <p className="m-0 text-label text-text-muted">
+        {say(lang, {
+          en: "The table shows the rules as they would be.",
+          nl: "De tabel toont de regels zoals ze zouden zijn.",
+        })}{" "}
+        {rulesSaving(lang)}
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-          {save.isPending ? "Saving…" : "Save"}
+          {save.isPending ? say(lang, { en: "Saving…", nl: "Bewaren…" }) : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button disabled={save.isPending} onClick={onDone}>
-          Leave them as they are
+          {say(lang, { en: "Leave them as they are", nl: "Laat ze zoals ze zijn" })}
         </Button>
       </div>
     </form>

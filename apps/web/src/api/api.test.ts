@@ -1989,7 +1989,7 @@ describe("the web app and the API", () => {
     expect(mine.elements).toEqual(saved.elements);
     expect(playsWords(mine.id, after)).toBe("In no day");
     expect(clockAwayWords(mine, after)).toMatchObject({
-      question: 'Put "Sunday morning" away?',
+      question: 'Archive "Sunday morning"?',
       said: "No day of the week plays it. Hours that were planned with it keep their plan.",
     });
     expect(clockAwayWords(daytime, after).said).toStartWith("The week still plays it in 144 hours:");

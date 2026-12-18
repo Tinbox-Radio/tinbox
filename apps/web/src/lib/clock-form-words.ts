@@ -4,6 +4,7 @@ import type { LibraryItem } from "../api/library.ts";
 import type { Clock, ClockBody, ClockElement, Pool, Programme } from "../api/programme.ts";
 import { clockRows, hoursAWeek, pastTheHour, type ClockRow, type Names } from "./clock-words.ts";
 import { problemOf } from "./item-picker-words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 import { counted, issueWords } from "./words.ts";
 
 /**
@@ -144,11 +145,14 @@ export function elementOf(place: TypedPlace): ClockElement | null {
   return place.breakTypeId === null ? null : { kind: "break", breakTypeId: place.breakTypeId, start };
 }
 
-const NOTHING_CHOSEN: Readonly<Record<PlaceKind, string>> = {
-  category: "Choose at least one category to pick from.",
-  item: "Choose the item that plays here.",
-  bulletin: "Choose the feed whose bulletin plays here.",
-  break: "Choose the kind of break.",
+const NOTHING_CHOSEN: Readonly<Record<PlaceKind, Said>> = {
+  category: { en: "Choose at least one category to pick from.", nl: "Kies minstens één categorie om uit te kiezen." },
+  item: { en: "Choose the item that plays here.", nl: "Kies het item dat hier speelt." },
+  bulletin: {
+    en: "Choose the feed whose bulletin plays here.",
+    nl: "Kies de rubriek waarvan het bulletin hier speelt.",
+  },
+  break: { en: "Choose the break type.", nl: "Kies het bloktype." },
 };
 
 export interface PlaceProblems {
@@ -167,7 +171,8 @@ export interface ClockProblems {
 }
 
 /** What shows to be wrong with the form before anything is sent. */
-export function clockProblems(typed: TypedClock): ClockProblems {
+export function clockProblems(typed: TypedClock, lang: Lang = "en"): ClockProblems {
+  const s = (said: Said): string => say(lang, said);
   const byPlace: Record<string, PlaceProblems> = {};
   // A fixed or soft start takes over from what is listed before it, so they come in the order of their times.
   let latest: number | null = null;
@@ -178,16 +183,27 @@ export function clockProblems(typed: TypedClock): ClockProblems {
         ? place.categoryIds.length > 0
         : (place.kind === "item" ? place.itemId : place.kind === "bulletin" ? place.feedId : place.breakTypeId) !==
           null;
-    if (!chosen) problems.what = NOTHING_CHOSEN[place.kind];
+    if (!chosen) problems.what = s(NOTHING_CHOSEN[place.kind]);
     else if (place.kind === "category" && place.categoryIds.length > MAX_SLOT_CATEGORIES) {
-      problems.what = `A slot picks from ${MAX_SLOT_CATEGORIES} categories at most.`;
+      problems.what = s({
+        en: `A slot picks from ${MAX_SLOT_CATEGORIES} categories at most.`,
+        nl: `Een keuzeplaats kiest uit hoogstens ${MAX_SLOT_CATEGORIES} categorieën.`,
+      });
     }
     if (place.starts !== "follow") {
       const offsetMs = atOf(place.at);
-      if (offsetMs === null) problems.at = "Write a place in the hour, such as 30:00.";
+      if (offsetMs === null)
+        problems.at = s({
+          en: "Write a place in the hour, such as 30:00.",
+          nl: "Schrijf een plaats in het uur, zoals 30:00.",
+        });
       else {
         if (latest !== null && offsetMs <= latest) {
-          problems.at = `This must be later than ${pastTheHour(latest)}, the start that is set before it.`;
+          const before = pastTheHour(latest);
+          problems.at = s({
+            en: `This must be later than ${before}, the start that is set before it.`,
+            nl: `Dit moet later zijn dan ${before}, de start die ervoor staat.`,
+          });
         }
         latest = Math.max(latest ?? 0, offsetMs);
       }
@@ -195,8 +211,15 @@ export function clockProblems(typed: TypedClock): ClockProblems {
     if (problems.what !== undefined || problems.at !== undefined) byPlace[place.key] = problems;
   }
   return {
-    ...(typed.name.trim() === "" ? { name: "Give the clock a name." } : {}),
-    ...(typed.places.length > MAX_PLACES ? { places: `A clock has ${MAX_PLACES} places at most.` } : {}),
+    ...(typed.name.trim() === "" ? { name: s({ en: "Give the clock a name.", nl: "Geef de klok een naam." }) } : {}),
+    ...(typed.places.length > MAX_PLACES
+      ? {
+          places: s({
+            en: `A clock has ${MAX_PLACES} places at most.`,
+            nl: `Een klok heeft hoogstens ${MAX_PLACES} plaatsen.`,
+          }),
+        }
+      : {}),
     byPlace,
   };
 }
@@ -292,7 +315,7 @@ export interface Sketch {
  * picks from (its pool is still asked for): it would count as a slot with nothing to pick. The
  * others keep the number they have in the form, so that "place 3" is the form's third.
  */
-export function sketchOf(typed: TypedClock, names: Names): Sketch {
+export function sketchOf(typed: TypedClock, names: Names, lang: Lang = "en"): Sketch {
   const complete = typed.places.flatMap((place, index) => {
     const element = elementOf(place);
     if (element === null) return [];
@@ -300,7 +323,10 @@ export function sketchOf(typed: TypedClock, names: Names): Sketch {
     return [{ key: place.key, number: index + 1, element }];
   });
   const clock = { elements: complete.map((place) => place.element) };
-  const rows = clockRows(clock, names).map((row, index) => ({ ...row, place: complete[index]?.number ?? row.place }));
+  const rows = clockRows(clock, names, lang).map((row, index) => ({
+    ...row,
+    place: complete[index]?.number ?? row.place,
+  }));
   return {
     clock,
     rows,
@@ -311,11 +337,24 @@ export function sketchOf(typed: TypedClock, names: Names): Sketch {
 // ---------- The words of the form ----------
 
 /** What a place of each kind is called, and what adds one. */
+const KINDS: Readonly<Record<PlaceKind, { word: Said; add: Said }>> = {
+  category: { word: { en: "Slot", nl: "Keuzeplaats" }, add: { en: "A slot", nl: "Een keuzeplaats" } },
+  item: { word: { en: "Item", nl: "Item" }, add: { en: "An item", nl: "Een item" } },
+  bulletin: { word: { en: "Bulletin", nl: "Bulletin" }, add: { en: "A bulletin", nl: "Een bulletin" } },
+  break: { word: { en: "Ad break", nl: "Reclameblok" }, add: { en: "An ad break", nl: "Een reclameblok" } },
+};
+
+/** What a place of a kind is called, and what adds one, in the reader's language. */
+export const kindWords = (kind: PlaceKind, lang: Lang = "en"): { word: string; add: string } => ({
+  word: say(lang, KINDS[kind].word),
+  add: say(lang, KINDS[kind].add),
+});
+
 export const KIND_WORDS: Readonly<Record<PlaceKind, { word: string; add: string }>> = {
-  category: { word: "Slot", add: "A slot" },
-  item: { word: "Item", add: "An item" },
-  bulletin: { word: "Bulletin", add: "A bulletin" },
-  break: { word: "Break", add: "A break" },
+  category: kindWords("category"),
+  item: kindWords("item"),
+  bulletin: kindWords("bulletin"),
+  break: kindWords("break"),
 };
 
 /** The kinds in the order they are offered. */
@@ -328,15 +367,28 @@ export const STARTS_CHOICES: readonly { value: Starts; word: string }[] = [
   { value: "soft", word: "At a soft time" },
 ];
 
+/** The same choices in the reader's language. */
+export const startsChoices = (lang: Lang): { value: Starts; word: string }[] => [
+  { value: "follow", word: say(lang, { en: "After the place before it", nl: "Na de plaats ervoor" }) },
+  { value: "fixed", word: say(lang, { en: "At a fixed time", nl: "Op een vast tijdstip" }) },
+  { value: "soft", word: say(lang, { en: "At a soft time", nl: "Op een zacht tijdstip" }) },
+];
+
 export const startsOf = (value: string): Starts | null =>
   STARTS_CHOICES.find((choice) => choice.value === value)?.value ?? null;
 
 /** What a time means, under its field. */
-export const atHint = (starts: Starts): string | undefined =>
+export const atHint = (starts: Starts, lang: Lang = "en"): string | undefined =>
   starts === "fixed"
-    ? "Past the hour, to the second: what still plays then is cut."
+    ? say(lang, {
+        en: "Past the hour, to the second: what still plays then is cut.",
+        nl: "Na het uur, op de seconde: wat dan nog speelt, wordt afgebroken.",
+      })
     : starts === "soft"
-      ? "Past the hour: what plays then plays out first."
+      ? say(lang, {
+          en: "Past the hour: what plays then plays out first.",
+          nl: "Na het uur: wat dan speelt, speelt eerst uit.",
+        })
       : undefined;
 
 export interface NamedChoice {
@@ -352,10 +404,12 @@ export function choicesOf(
   things: Readonly<Record<string, { name: string; archived: boolean }>>,
   chosen: string | null,
   gone: string,
+  lang: Lang = "en",
 ): NamedChoice[] {
+  const archived = say(lang, { en: "archived", nl: "gearchiveerd" });
   const choices = Object.entries(things)
     .filter(([id, thing]) => !thing.archived || id === chosen)
-    .map(([id, thing]) => ({ id, name: thing.archived ? `${thing.name} (put away)` : thing.name }))
+    .map(([id, thing]) => ({ id, name: thing.archived ? `${thing.name} (${archived})` : thing.name }))
     .toSorted((a, b) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id));
   return chosen !== null && !(chosen in things) ? [{ id: chosen, name: gone }, ...choices] : choices;
 }
@@ -380,17 +434,25 @@ export function nothingToChoose(
   kind: PlaceKind,
   programme: Pick<Programme, "feeds" | "breakTypes">,
   categories: number,
+  lang: Lang = "en",
 ): string | null {
   if (kind === "category") {
-    return categories === 0 ? "The library has no categories yet: a slot picks from the items of one." : null;
+    return categories === 0
+      ? say(lang, {
+          en: "The library has no categories yet: a slot picks from the items of one.",
+          nl: "De bibliotheek heeft nog geen categorieën: een keuzeplaats kiest uit de items van een categorie.",
+        })
+      : null;
   }
   if (kind === "bulletin") {
-    return Object.values(programme.feeds).some((feed) => !feed.archived) ? null : "This station has no feeds yet.";
+    return Object.values(programme.feeds).some((feed) => !feed.archived)
+      ? null
+      : say(lang, { en: "This station has no feeds yet.", nl: "Deze zender heeft nog geen rubrieken." });
   }
   if (kind === "break") {
     return Object.values(programme.breakTypes).some((type) => !type.archived)
       ? null
-      : "This station has no kinds of break yet.";
+      : say(lang, { en: "This station has no break types yet.", nl: "Deze zender heeft nog geen bloktypes." });
   }
   return null;
 }
@@ -406,11 +468,21 @@ export const nameRefused = (error: unknown): string | undefined =>
  * What saving a clock that exists does to the hours, said beside the button: a plan that is
  * made stays as it is, and only what is generated afterwards follows the clock.
  */
-export function savingWords(clock: Pick<Clock, "id">, programme: Pick<Programme, "week" | "dayTemplates">): string {
+export function savingWords(
+  clock: Pick<Clock, "id">,
+  programme: Pick<Programme, "week" | "dayTemplates">,
+  lang: Lang = "en",
+): string {
   const hours = hoursAWeek(clock.id, programme);
   return hours > 0
-    ? `The week plays this clock in ${counted(hours, "hour", "hours")}. Hours that are planned already keep their plan; what is generated from now on follows the clock as it is saved.`
-    : "No day of the week plays this clock, so no hour changes with it.";
+    ? say(lang, {
+        en: `The week plays this clock in ${counted(hours, "hour", "hours")}. Hours that are planned already keep their plan; what is generated from now on follows the clock as it is saved.`,
+        nl: `De week speelt deze klok in ${counted(hours, "uur", "uren")}. Uren die al gepland zijn, houden hun planning; wat vanaf nu gegenereerd wordt, volgt de klok zoals ze bewaard is.`,
+      })
+    : say(lang, {
+        en: "No day of the week plays this clock, so no hour changes with it.",
+        nl: "Geen dag van de week speelt deze klok, dus geen enkel uur verandert mee.",
+      });
 }
 
 /**
@@ -422,8 +494,14 @@ export const byAnother = (saving: "idle" | "pending" | "success" | "error"): boo
   saving === "idle" || saving === "error";
 
 /** What the button that saves says. */
-export const saveWords = (isNew: boolean, saving: boolean): string =>
-  isNew ? (saving ? "Making the clock…" : "Make the clock") : saving ? "Saving…" : "Save";
+export const saveWords = (isNew: boolean, saving: boolean, lang: Lang = "en"): string =>
+  isNew
+    ? saving
+      ? say(lang, { en: "Making the clock…", nl: "De klok wordt gemaakt…" })
+      : say(lang, { en: "Make the clock", nl: "Klok maken" })
+    : saving
+      ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+      : say(lang, { en: "Save", nl: "Bewaren" });
 
 // ---------- Putting a clock away ----------
 
@@ -438,23 +516,34 @@ export interface Asked {
 export function awayWords(
   clock: Pick<Clock, "id" | "name" | "archived">,
   programme: Pick<Programme, "week" | "dayTemplates">,
+  lang: Lang = "en",
 ): Asked {
+  const s = (said: Said): string => say(lang, said);
   if (clock.archived) {
     return {
-      question: `Bring "${clock.name}" back?`,
-      said: "It stands among the station's clocks again, for a day to name.",
-      yes: "Bring it back",
-      doing: "Bringing it back…",
+      question: s({ en: `Bring "${clock.name}" back?`, nl: `"${clock.name}" terugzetten?` }),
+      said: s({
+        en: "It stands among the station's clocks again, for a day to name.",
+        nl: "Ze staat weer bij de klokken van de zender, zodat een dag ze kan noemen.",
+      }),
+      yes: s({ en: "Bring it back", nl: "Terugzetten" }),
+      doing: s({ en: "Bringing it back…", nl: "Terugzetten…" }),
     };
   }
   const hours = hoursAWeek(clock.id, programme);
   return {
-    question: `Put "${clock.name}" away?`,
+    question: s({ en: `Archive "${clock.name}"?`, nl: `"${clock.name}" archiveren?` }),
     said:
       hours > 0
-        ? `The week still plays it in ${counted(hours, "hour", "hours")}: those are generated with it until their days name another clock. Hours that are planned keep their plan.`
-        : "No day of the week plays it. Hours that were planned with it keep their plan.",
-    yes: "Put it away",
-    doing: "Putting it away…",
+        ? s({
+            en: `The week still plays it in ${counted(hours, "hour", "hours")}: those are generated with it until their days name another clock. Hours that are planned keep their plan.`,
+            nl: `De week speelt ze nog in ${counted(hours, "uur", "uren")}: die worden ermee gegenereerd tot hun dagen een andere klok noemen. Uren die gepland zijn, houden hun planning.`,
+          })
+        : s({
+            en: "No day of the week plays it. Hours that were planned with it keep their plan.",
+            nl: "Geen dag van de week speelt ze. Uren die ermee gepland werden, houden hun planning.",
+          }),
+    yes: s({ en: "Archive it", nl: "Archiveren" }),
+    doing: s({ en: "Archiving…", nl: "Archiveren…" }),
   };
 }

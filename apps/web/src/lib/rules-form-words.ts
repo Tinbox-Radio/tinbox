@@ -1,5 +1,6 @@
 import type { Rules } from "../api/programme.ts";
 import { minutesWords } from "./clock-words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 
 /**
  * The words and rules of the form that changes a station's rotation rules. Nothing here reads
@@ -46,15 +47,21 @@ export interface RulesProblems {
   spread?: string;
 }
 
-const NOT_MINUTES = "Give whole minutes, from 0 to 10,080 (a week). 0 switches the rule off.";
-const NOT_PERCENT = "Give a whole number from 0 to 50. 0 always plays the song that has rested longest.";
+const NOT_MINUTES: Said = {
+  en: "Give whole minutes, from 0 to 10,080 (a week). 0 switches the rule off.",
+  nl: "Geef hele minuten, van 0 tot 10.080 (een week). 0 zet de regel uit.",
+};
+const NOT_PERCENT: Said = {
+  en: "Give a whole number from 0 to 50. 0 always plays the song that has rested longest.",
+  nl: "Geef een heel getal van 0 tot 50. 0 speelt altijd het nummer dat het langst gerust heeft.",
+};
 
 /** What keeps the rules from being saved, said at the field it is about. */
-export function rulesProblems(typed: TypedRules): RulesProblems {
+export function rulesProblems(typed: TypedRules, lang: Lang = "en"): RulesProblems {
   return {
-    ...(minutesOf(typed.artist) === null ? { artist: NOT_MINUTES } : {}),
-    ...(minutesOf(typed.title) === null ? { title: NOT_MINUTES } : {}),
-    ...(percentOf(typed.spread) === null ? { spread: NOT_PERCENT } : {}),
+    ...(minutesOf(typed.artist) === null ? { artist: say(lang, NOT_MINUTES) } : {}),
+    ...(minutesOf(typed.title) === null ? { title: say(lang, NOT_MINUTES) } : {}),
+    ...(percentOf(typed.spread) === null ? { spread: say(lang, NOT_PERCENT) } : {}),
   };
 }
 
@@ -101,15 +108,25 @@ export function isRulesChanged(set: Rules, typed: TypedRules): boolean {
 }
 
 /** Under a separation: what the minutes come to, so that 120 reads as two hours. */
-export function separationHint(text: string): string {
+export function separationHint(text: string, lang: Lang = "en"): string {
   const minutes = minutesOf(text);
-  if (minutes === null) return "In minutes. 0 switches the rule off.";
-  return minutes === 0 ? "Off." : `${minutesWords(minutes)}. 0 switches the rule off.`;
+  const off = say(lang, { en: "0 switches the rule off.", nl: "0 zet de regel uit." });
+  if (minutes === null) return `${say(lang, { en: "In minutes.", nl: "In minuten." })} ${off}`;
+  return minutes === 0 ? say(lang, { en: "Off.", nl: "Uit." }) : `${minutesWords(minutes, lang)}. ${off}`;
 }
 
 /** Under the rotation's spread. */
-export const SPREAD_HINT = "In percent, at most 50. 0 always plays the song that has rested longest.";
+export const spreadHint = (lang: Lang): string =>
+  say(lang, {
+    en: "In percent, at most 50. 0 always plays the song that has rested longest.",
+    nl: "In procent, hoogstens 50. 0 speelt altijd het nummer dat het langst gerust heeft.",
+  });
+export const SPREAD_HINT = spreadHint("en");
 
 /** What saving the rules does to the hours, said beside the button. */
-export const RULES_SAVING =
-  "Hours that are planned already keep their songs; what is generated from now on is picked by the rules as they are saved.";
+export const rulesSaving = (lang: Lang): string =>
+  say(lang, {
+    en: "Hours that are planned already keep their songs; what is generated from now on is picked by the rules as they are saved.",
+    nl: "Uren die al gepland zijn, houden hun nummers; wat vanaf nu gegenereerd wordt, wordt gekozen volgens de regels zoals ze bewaard zijn.",
+  });
+export const RULES_SAVING = rulesSaving("en");

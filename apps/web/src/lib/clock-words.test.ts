@@ -201,9 +201,9 @@ describe("a clock laid out in the hour", () => {
       NAMES,
     );
     expect(rows.map((row) => [row.title, row.checks.map((check) => check.word)])).toEqual([
-      ["Traffic", ["Put away"]],
+      ["Traffic", ["Archived"]],
       ["A feed that is gone", ["No length"]],
-      ["A break that is gone", ["No length"]],
+      ["A break type that is gone", ["No length"]],
       ["Pick from a category that is gone", ["Nothing to pick"]],
     ]);
   });
