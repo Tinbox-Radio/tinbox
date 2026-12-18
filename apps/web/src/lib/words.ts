@@ -146,12 +146,3 @@ export const notPlayableWords = (reason: NotPlayable, lang: Lang): { badge: stri
   badge: say(lang, NOT_PLAYABLE_SAID[reason].badge),
   said: say(lang, NOT_PLAYABLE_SAID[reason].said),
 });
-
-/** The words of the screens that speak English alone still; `notPlayableWords` replaces it screen by screen. */
-export const NOT_PLAYABLE: Readonly<Record<NotPlayable, { badge: string; said: string }>> = {
-  archived: { badge: "Put away", said: "it is put away in the library" },
-  no_audio: { badge: "No audio", said: "no audio is stored for it" },
-  bad_file: { badge: "Bad file", said: "its file cannot be played" },
-  no_length: { badge: "No length", said: "its cue points leave nothing to play" },
-  unknown_item: { badge: "Item gone", said: "it is no longer in the library" },
-};
