@@ -2754,7 +2754,9 @@ test("live: the mini player plays what the box on air plays, keeps playing from 
     else await route.continue();
   });
   const beforeHiccups = await heardFor(page);
-  await expect.poll(() => hiccups).toBeGreaterThan(4);
+  // An ask every second after the one before has been played in: five can take more than the
+  // five seconds a poll waits on a busy machine (this failed now and then, in CI too).
+  await expect.poll(() => hiccups, { timeout: 15_000 }).toBeGreaterThan(4);
   await page.unroute("**/live/parts**");
   await expect.poll(() => heardFor(page)).toBeGreaterThan(beforeHiccups + 3);
   await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
@@ -6216,7 +6218,7 @@ test("settings: the organisation's people: somebody is invited and joins, is giv
   await expect(whatSheIs.getByRole("radio", { name: "Member" })).toHaveAttribute("aria-checked", "true");
   await expect(roleTick(ines, "Roles of Ines at Radio Dune", "Bulletin editor")).toBeChecked();
   await expect(roleTick(ines, "Roles of Ines at Radio Polder", "Viewer")).not.toBeChecked();
-  await expect(ines).toContainText("Sends in bulletins and has their sources read.");
+  await expect(ines).toContainText("Uploads bulletins and has their sources fetched.");
   await roleTick(ines, "Roles of Ines at Radio Dune", "Bulletin editor").uncheck();
   await expect(ines).toContainText("Without a role at a station, Ines sees none of the stations.");
   await roleTick(ines, "Roles of Ines at Radio Dune", "Admin").check();
