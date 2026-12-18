@@ -65,7 +65,7 @@ export function entrySaid(
   if (!rows.some((other) => other.id !== row.id && other.title === row.title)) return row.title;
   if (row.startsAt !== null) return `${row.title} of ${toTheSecond(row.startsAt, timeZone)}`;
   const place = rows.findIndex((other) => other.id === row.id) + 1;
-  return `${row.title}, ${placeWord(place).toLowerCase()} in the hour`;
+  return `${row.title}, ${placeWord(place, "en").toLowerCase()} in the hour`;
 }
 
 // ---------- Another item in an entry's place ----------

@@ -2681,7 +2681,7 @@ describe("the web app and the API", () => {
     // A station whose hours play no clock has no breaks.
     const bare = await readBreaks(owner, scene.orgId, polder.id, todayAt(app.now(), polder.timezone));
     expect(bare.breaks).toEqual([]);
-    expect(breakRows(bare, breakColumns(bare))).toEqual([]);
+    expect(breakRows(bare, breakColumns(bare, "en"), "en")).toEqual([]);
 
     programme ??= await addProgramme(app, scene);
     const { day } = await addAds(app, scene, programme);
@@ -2689,12 +2689,12 @@ describe("the web app and the API", () => {
 
     // The day after tomorrow has no schedule: its hours take their breaks from the clock, two each.
     const view = await readBreaks(owner, scene.orgId, dune.id, day);
-    const columns = breakColumns(view);
+    const columns = breakColumns(view, "en");
     expect(columns.map((column) => [column.title, column.limits])).toEqual([
       ["After the news", "Up to 3 spots, 1:30"],
       ["After the ident", "Up to 4 spots, 2:00"],
     ]);
-    const rows = breakRows(view, columns);
+    const rows = breakRows(view, columns, "en");
     expect(rows.map((row) => row.key)).toEqual(Array.from({ length: 24 }, (_, hour) => String(hour)));
     expect(rows.every((row) => !row.started && row.cells.every((cell) => cell !== null))).toBe(true);
     const cell = (hour: number, column: number) => {
@@ -2728,20 +2728,20 @@ describe("the web app and the API", () => {
       toCome: null,
       flagged: 4,
     });
-    expect(clientsWords(stats)).toBe("5 clients and 1 of the station's own");
-    expect(emptyWords(stats)).toBe("27 empty");
+    expect(clientsWords(stats, "en")).toBe("5 advertisers and 1 of the station's own");
+    expect(emptyWords(stats, "en")).toBe("27 empty");
 
     // Nothing in the address: the first break with spots opens. The day has no schedule yet.
     const first = chosenBreak(rows, columns, undefined, undefined);
     if (first === null) throw new Error("no break opens");
     expect(breakHeading(first, zone)).toBe("07:00 · After the news");
     expect(first.cell.of).toMatchObject({ scheduled: false, plannedAt: null, started: false });
-    expect(standingWords(first.cell.of, zone)).toBe(
-      "The hour has no schedule yet: the break plays where the hour's clock puts it",
+    expect(standingWords(first.cell.of, zone, "en")).toBe(
+      "The hour has no schedule yet: the ad break plays where the hour's clock puts it",
     );
-    expect(filledWords(first.cell.of)).toBe("1 of 3 spots · 0:20 of 1:30");
-    expect(roomWords(first.cell.of)).toBe("2 places and 1:10 free");
-    expect(spotLines(first.cell.of, view, zone)).toEqual([
+    expect(filledWords(first.cell.of, "en")).toBe("1 of 3 spots · 0:20 of 1:30");
+    expect(roomWords(first.cell.of, "en")).toBe("2 places and 1:10 free");
+    expect(spotLines(first.cell.of, view, zone, "en")).toEqual([
       {
         id: expect.any(String),
         place: 1,
@@ -2766,10 +2766,10 @@ describe("the web app and the API", () => {
     // Two bike shops in one break: the one booked last gave up its wish to stand apart.
     const noon = chosenBreak(rows, columns, "12", 1);
     if (noon === null) throw new Error("no break at noon");
-    expect(breakNotes(noon.cell.of, view)).toEqual([
-      "Spoke and Saddle shares the break with a spot of the same sector.",
+    expect(breakNotes(noon.cell.of, view, "en")).toEqual([
+      "Spoke and Saddle shares the ad break with a spot of the same sector.",
     ]);
-    const saddle = spotLines(noon.cell.of, view, zone).find((line) => line.client === "Spoke and Saddle");
+    const saddle = spotLines(noon.cell.of, view, zone, "en").find((line) => line.client === "Spoke and Saddle");
     expect(saddle).toMatchObject({ title: "Winter service", sector: "Bike shops", campaign: "Winter service" });
     expect(saddle?.checks).toEqual([{ word: "Same sector twice", tone: "warning" }]);
 
@@ -2778,58 +2778,58 @@ describe("the web app and the API", () => {
     if (four === null) throw new Error("no second break at four");
     expect(breakHeading(four, zone)).toBe("16:00 · After the ident");
     expect(Object.values(view.problems)).toEqual(["no_audio"]);
-    expect(breakNotes(four.cell.of, view)).toEqual(["Clearview Opticians will not play: no audio is stored for it."]);
-    const optician = spotLines(four.cell.of, view, zone).find((line) => line.title === "Two for one");
+    expect(breakNotes(four.cell.of, view, "en")).toEqual(["Clearview Opticians will not play: no audio is stored for it."]);
+    const optician = spotLines(four.cell.of, view, zone, "en").find((line) => line.title === "Two for one");
     expect(optician).toMatchObject({ client: "Clearview Opticians", sector: null, lengthMs: 35 * second });
     expect(optician?.checks).toEqual([{ word: "No audio", tone: "warning" }]);
 
     // The station's own promo, put there by hand and locked: it is nobody's.
     const ten = chosenBreak(rows, columns, "10", 2);
     if (ten === null) throw new Error("no second break at ten");
-    const promo = spotLines(ten.cell.of, view, zone).find((line) => line.title === "Radio Dune in your pocket");
+    const promo = spotLines(ten.cell.of, view, zone, "en").find((line) => line.title === "Radio Dune in your pocket");
     expect(promo).toMatchObject({ client: null, sector: null, campaign: null, code: null, lengthMs: 10 * second });
     expect(promo?.checks).toEqual([
       { word: "Placed by hand", tone: "neutral" },
       { word: "Locked", tone: "neutral" },
     ]);
-    expect(filledWords(ten.cell.of)).toBe("2 of 4 spots · 0:25 of 2:00");
+    expect(filledWords(ten.cell.of, "en")).toBe("2 of 4 spots · 0:25 of 2:00");
 
     // A break nobody booked: it will not play. An address that names no break opens the first.
     const three = chosenBreak(rows, columns, "3", 1);
     expect(three?.cell.of.spots).toEqual([]);
-    expect(three && standingWords(three.cell.of, zone)).toBe("Empty: it will not play");
+    expect(three && standingWords(three.cell.of, zone, "en")).toBe("Empty: it will not play");
     expect(chosenBreak(rows, columns, "77", 9)).toEqual(first);
 
     // Who has no part in the ads reads the same breaks, with the spots by their own titles.
     const plain = await readBreaks(viewer, scene.orgId, dune.id, day);
     expect([plain.campaigns, plain.advertisers, plain.sectors]).toEqual([{}, {}, {}]);
-    const plainRows = breakRows(plain, breakColumns(plain));
+    const plainRows = breakRows(plain, breakColumns(plain, "en"), "en");
     expect(plainRows[12]?.cells[0]?.names.toSorted()).toEqual(["Bike shop open day", "Winter service"]);
     expect(plainRows[12]?.cells[0]?.notes).toBe(1);
     expect(dayStats(plain, false)).toMatchObject({ spots: 28, clients: null, ownSpots: null, flagged: 4 });
-    expect(clientsWords(dayStats(plain, false))).toBeNull();
-    const plainNoon = chosenBreak(plainRows, breakColumns(plain), "12", 1);
+    expect(clientsWords(dayStats(plain, false), "en")).toBeNull();
+    const plainNoon = chosenBreak(plainRows, breakColumns(plain, "en"), "12", 1);
     if (plainNoon === null) throw new Error("no break at noon");
-    expect(breakNotes(plainNoon.cell.of, plain)).toEqual([
-      "Winter service shares the break with a spot of the same sector.",
+    expect(breakNotes(plainNoon.cell.of, plain, "en")).toEqual([
+      "Winter service shares the ad break with a spot of the same sector.",
     ]);
-    expect(spotLines(plainNoon.cell.of, plain, zone).map((line) => [line.client, line.campaign])).toEqual([
+    expect(spotLines(plainNoon.cell.of, plain, zone, "en").map((line) => [line.client, line.campaign])).toEqual([
       [null, null],
       [null, null],
     ]);
 
     // Tomorrow was generated before the second break came into the clock: it keeps the breaks it has.
     const tomorrow = await readBreaks(owner, scene.orgId, dune.id, dayFrom(today, 1));
-    const stored = breakColumns(tomorrow);
+    const stored = breakColumns(tomorrow, "en");
     expect(stored.map((column) => column.title)).toEqual(["After the news"]);
-    const storedRows = breakRows(tomorrow, stored);
+    const storedRows = breakRows(tomorrow, stored, "en");
     expect(storedRows).toHaveLength(24);
     const eight = chosenBreak(storedRows, stored, "8", 1);
     if (eight === null) throw new Error("tomorrow has no break at eight");
     expect(eight.cell.names.toSorted()).toEqual(["Crumb and Crust", "Wheelhouse Cycles"]);
     expect(eight.cell.of).toMatchObject({ scheduled: true, started: false });
     // The schedule gives it a time, and the hour's entry is as long as its tune and its spots.
-    expect(standingWords(eight.cell.of, zone)).toMatch(/^Planned at 08:0\d:\d\d$/);
+    expect(standingWords(eight.cell.of, zone, "en")).toMatch(/^Planned at 08:0\d:\d\d$/);
     expect(eight.cell.of.lengthMs).toBe(48 * second);
     expect(dayStats(tomorrow, true)).toMatchObject({ breaks: 24, toCome: null, clients: 3, ownSpots: 0 });
 
@@ -2838,16 +2838,16 @@ describe("the web app and the API", () => {
     const told = await readBreaks(owner, scene.orgId, dune.id, today);
     expect(told.breaks.some((one) => one.started && !one.scheduled)).toBe(true);
     const now = shownBreaks(told);
-    const nowColumns = breakColumns(now);
+    const nowColumns = breakColumns(now, "en");
     expect(nowColumns.map((column) => column.title)).toEqual(["After the news"]);
-    const nowRows = breakRows(now, nowColumns);
+    const nowRows = breakRows(now, nowColumns, "en");
     expect(nowRows.every((row) => row.cells[0]?.of.scheduled === true)).toBe(true);
     const running = nowRows.findLast((row) => row.started);
     const next = chosenBreak(nowRows, nowColumns, undefined, undefined);
     if (running === undefined || next === null) throw new Error("today has no hour on air");
     expect(running.cells[0]?.names.toSorted()).toEqual(["Crumb and Crust", "Wheelhouse Cycles"]);
-    expect(running.cells[0] && standingWords(running.cells[0].of, zone)).toBe("On air or over");
-    expect(running.cells[0] && roomWords(running.cells[0].of)).toBeNull();
+    expect(running.cells[0] && standingWords(running.cells[0].of, zone, "en")).toBe("On air or over");
+    expect(running.cells[0] && roomWords(running.cells[0].of, "en")).toBeNull();
     expect(next.row.started).toBe(false);
     expect(Date.parse(next.row.startsAt)).toBe(Date.parse(running.startsAt) + 60 * minute);
     expect(next.cell.names).toEqual(["Wheelhouse Cycles"]);
@@ -3794,8 +3794,8 @@ describe("the web app and the API", () => {
     const book = await readAdsBook(owner, scene.orgId);
     const read = async () => {
       const view = await readBreaks(owner, scene.orgId, dune.id, day);
-      const columns = breakColumns(view);
-      const rows = breakRows(view, columns);
+      const columns = breakColumns(view, "en");
+      const rows = breakRows(view, columns, "en");
       const at = (hour: number, column: number) => {
         const found = rows[hour]?.cells[column];
         if (found === undefined || found === null) throw new Error(`hour ${hour} has no break ${column}`);
@@ -3821,7 +3821,7 @@ describe("the web app and the API", () => {
 
     // A song is found by the search too: the form says it does not go in a break, and so does the API.
     const wrong = { ...blankPlacement(), item: placedItemOf(song) };
-    expect(placementProblem(wrong, six)).toBe("Only a spot or a promo of the library goes in a break. This is a song.");
+    expect(placementProblem(wrong, six, "en")).toBe("Only a spot or a promo of the library goes in an ad break. This is a song.");
     const body = newPlacementOf(wrong, six);
     if (body === null) throw new Error("a chosen item makes a body");
     const refused = await failure(placeSpot(owner, scene.orgId, dune.id, body));
@@ -3830,7 +3830,7 @@ describe("the web app and the API", () => {
     // The station's own promo is nobody's campaign: it goes in the empty break, and is locked there.
     expect(campaignsFor(pocket.id, day, dune.id, book)).toEqual([]);
     const own = withItem(blankPlacement(), placedItemOf(pocket), []);
-    expect(placementProblem(own, six)).toBeNull();
+    expect(placementProblem(own, six, "en")).toBeNull();
     const ownBody = newPlacementOf(own, six);
     if (ownBody === null) throw new Error("a chosen item makes a body");
     const promo = await placeSpot(owner, scene.orgId, dune.id, ownBody);
@@ -3852,7 +3852,7 @@ describe("the web app and the API", () => {
     ]);
     let now = await read();
     const names = (hour: number, column: number): string[] => now.at(hour, column).names;
-    expect(placeChoices(names(6, 0))).toEqual([
+    expect(placeChoices(names(6, 0), "en")).toEqual([
       { value: "0", label: "First, before Radio Dune in your pocket" },
       { value: LAST, label: "Last, after Radio Dune in your pocket" },
     ]);
@@ -3866,7 +3866,7 @@ describe("the web app and the API", () => {
     // The spot put first stands first, and the one that stood there after it.
     expect(names(6, 0)).toEqual(["Crumb and Crust", "Radio Dune in your pocket"]);
     expect(
-      spotLines(now.at(6, 0).of, now.view, zone).map((line) => [line.campaign, line.checks.map((check) => check.word)]),
+      spotLines(now.at(6, 0).of, now.view, zone, "en").map((line) => [line.campaign, line.checks.map((check) => check.word)]),
     ).toEqual([
       ["Fresh every morning", ["Placed by hand", "Locked"]],
       [null, ["Placed by hand", "Locked"]],
@@ -3890,13 +3890,13 @@ describe("the web app and the API", () => {
     expect(names(6, 0)).toEqual(["Radio Dune in your pocket", "Crumb and Crust"]);
 
     // Moved to another break of the day, it goes last there, and the page can follow it.
-    const targets = moveTargets(now.at(6, 0).of, now.view, now.columns, zone);
+    const targets = moveTargets(now.at(6, 0).of, now.view, now.columns, zone, "en");
     const labelOf = (of: Parameters<typeof breakKeyOf>[0]) =>
       targets.find((target) => target.value === breakKeyOf(of))?.label;
     expect(labelOf(six)).toBe("06:00 · After the news · where it stands");
     expect(labelOf(evening)).toBe("19:00 · After the news · 0 of 3 spots");
     const there = { to: breakKeyOf(evening), place: LAST };
-    expect(moveProblem(there, promo, now.at(6, 0).of, targets)).toBeNull();
+    expect(moveProblem(there, promo, now.at(6, 0).of, targets, "en")).toBeNull();
     const across = moveOf(there, promo, now.at(6, 0).of, evening);
     if (across === null) throw new Error("another break is a move");
     expect(await changePlacement(owner, scene.orgId, dune.id, promo.id, across)).toMatchObject({
@@ -3917,7 +3917,7 @@ describe("the web app and the API", () => {
     if (locked === null) throw new Error("a locked play stays");
     expect(locked).toMatchObject({ locked: true, hourStartsAt: seven.hourStartsAt, standsFor: null });
     expect(spotActs(locked, seven, now.view).lock).toBe("unlock");
-    expect(unlockAsked(locked, "Crumb and Crust", zone)).toBeNull();
+    expect(unlockAsked(locked, "Crumb and Crust", zone, "en")).toBeNull();
     expect(await changePlacement(owner, scene.orgId, dune.id, planned.id, { locked: false })).toMatchObject({
       id: planned.id,
       locked: false,
@@ -3926,7 +3926,7 @@ describe("the web app and the API", () => {
     expect([kept.status, kept.code]).toEqual([409, "planned_by_campaign"]);
 
     // Moved to another hour it still is the play of the hour it was planned in: seven gets no other.
-    expect(moveSaying(planned, evening, zone)).toBe(
+    expect(moveSaying(planned, evening, zone, "en")).toBe(
       "It stays where you put it when the ads are planned again, and still counts as its campaign's play of 07:00: that hour gets no other in its place.",
     );
     const late = moveOf({ to: breakKeyOf(evening), place: "0" }, planned, seven, now.at(19, 0).of);
@@ -3941,12 +3941,12 @@ describe("the web app and the API", () => {
     });
     now = await read();
     expect([names(7, 0), names(19, 0)]).toEqual([[], ["Crumb and Crust", "Radio Dune in your pocket"]]);
-    expect(spotLines(now.at(19, 0).of, now.view, zone)[0]?.checks.map((check) => check.word)).toEqual([
+    expect(spotLines(now.at(19, 0).of, now.view, zone, "en")[0]?.checks.map((check) => check.word)).toEqual([
       "Locked",
       "Moved from 07:00",
     ]);
     // Letting it go is asked first, because the planner then puts it back.
-    expect(unlockAsked(moved, "Crumb and Crust", zone)).toMatchObject({
+    expect(unlockAsked(moved, "Crumb and Crust", zone, "en")).toMatchObject({
       question: "Unlock Crumb and Crust?",
       said: "This play was moved here from 07:00. Unlocked, it is the planner's again, which puts it back in the hour its campaign asks for.",
     });

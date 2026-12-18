@@ -12,19 +12,19 @@ import { say, type Lang, type Said } from "./language.ts";
 /** How many items a page of the list holds. */
 export const PAGE_SIZE = 50;
 
-const KINDS: Readonly<Record<ItemKind, { one: string; many: string; mark: ContentType | null }>> = {
-  song: { one: "Song", many: "Songs", mark: "music" },
-  jingle: { one: "Jingle", many: "Jingles", mark: "jingles" },
-  spot: { one: "Spot", many: "Spots", mark: "ads" },
-  promo: { one: "Promo", many: "Promos", mark: "jingles" },
-  other: { one: "Other", many: "Other", mark: null },
+const KINDS: Readonly<Record<ItemKind, { one: Said; many: Said; mark: ContentType | null }>> = {
+  song: { one: { en: "Song", nl: "Nummer" }, many: { en: "Songs", nl: "Nummers" }, mark: "music" },
+  jingle: { one: { en: "Jingle", nl: "Jingle" }, many: { en: "Jingles", nl: "Jingles" }, mark: "jingles" },
+  spot: { one: { en: "Spot", nl: "Spot" }, many: { en: "Spots", nl: "Spots" }, mark: "ads" },
+  promo: { one: { en: "Promo", nl: "Promo" }, many: { en: "Promos", nl: "Promo's" }, mark: "jingles" },
+  other: { one: { en: "Other", nl: "Ander" }, many: { en: "Other", nl: "Andere" }, mark: null },
 };
 
 /** The kinds in the order the screen offers them. */
 export const KIND_ORDER: readonly ItemKind[] = ["song", "jingle", "spot", "promo", "other"];
 
-export const kindWords = (kind: ItemKind): string => KINDS[kind].one;
-export const kindsWords = (kind: ItemKind): string => KINDS[kind].many;
+export const kindWords = (kind: ItemKind, lang: Lang = "en"): string => say(lang, KINDS[kind].one);
+export const kindsWords = (kind: ItemKind, lang: Lang = "en"): string => say(lang, KINDS[kind].many);
 /** The colour mark of a kind, as the schedule and the hour bar use it. */
 export const kindMark = (kind: ItemKind): ContentType | null => KINDS[kind].mark;
 

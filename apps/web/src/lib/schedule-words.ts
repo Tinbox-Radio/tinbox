@@ -3,6 +3,7 @@ import type { HourPart } from "@tinbox/ui";
 import type { OnAirContent } from "../api/on-air.ts";
 import type { Rule, Schedule, ScheduleEntry, ScheduleHour } from "../api/schedule.ts";
 import { knownZone, wallClock, whenWords } from "./clock.ts";
+import { LOCALES, say, type Lang } from "./language.ts";
 import { contentWords, hourWords, lengthWords, markOf } from "./on-air-words.ts";
 import { counted, NOT_PLAYABLE, type LevelWords } from "./words.ts";
 
@@ -26,8 +27,8 @@ export function dayFrom(day: string, days: number): string {
   return isDay(moved) ? moved : day;
 }
 
-function dayParts(day: string, long: boolean): Record<string, string> {
-  const format = new Intl.DateTimeFormat("en-GB", {
+function dayParts(day: string, long: boolean, lang: Lang): Record<string, string> {
+  const format = new Intl.DateTimeFormat(LOCALES[lang], {
     timeZone: "UTC",
     weekday: long ? "long" : "short",
     day: "numeric",
@@ -41,22 +42,22 @@ function dayParts(day: string, long: boolean): Record<string, string> {
 }
 
 /** A day as a heading: "Tue 8 Dec 2026". */
-export function dayWords(day: string): string {
-  const parts = dayParts(day, false);
+export function dayWords(day: string, lang: Lang = "en"): string {
+  const parts = dayParts(day, false, lang);
   return `${parts["weekday"] ?? ""} ${parts["day"] ?? ""} ${parts["month"] ?? ""} ${parts["year"] ?? ""}`;
 }
 
 /** A day in full, beside an hour: "Tuesday 8 December". */
-export function longDayWords(day: string): string {
-  const parts = dayParts(day, true);
+export function longDayWords(day: string, lang: Lang = "en"): string {
+  const parts = dayParts(day, true, lang);
   return `${parts["weekday"] ?? ""} ${parts["day"] ?? ""} ${parts["month"] ?? ""}`;
 }
 
 /** How a day stands to today, in a word; null for any other day. */
-export function nearWords(day: string, today: string): string | null {
-  if (day === today) return "Today";
-  if (day === dayFrom(today, 1)) return "Tomorrow";
-  return day === dayFrom(today, -1) ? "Yesterday" : null;
+export function nearWords(day: string, today: string, lang: Lang = "en"): string | null {
+  if (day === today) return say(lang, { en: "Today", nl: "Vandaag" });
+  if (day === dayFrom(today, 1)) return say(lang, { en: "Tomorrow", nl: "Morgen" });
+  return day === dayFrom(today, -1) ? say(lang, { en: "Yesterday", nl: "Gisteren" }) : null;
 }
 
 // ---------- Hours ----------
@@ -395,7 +396,7 @@ export function hourNotes(hour: ScheduleHour, names: Names, timeZone: string): s
     }
   }
 
-  const say = (words: string): void => {
+  const note = (words: string): void => {
     notes.push(sentence(words));
   };
   const placed = placedOf(hour);
@@ -404,27 +405,27 @@ export function hourNotes(hour: ScheduleHour, names: Names, timeZone: string): s
     const title = saidOf(entry, names);
     const problem = problemOf(entry, names);
     if (problem !== null) {
-      say(`${title} at ${at(offsetMs)} will not play: ${PROBLEMS[problem].said}. The box goes on with what follows.`);
+      note(`${title} at ${at(offsetMs)} will not play: ${PROBLEMS[problem].said}. The box goes on with what follows.`);
     }
     if (entry.start.kind === "fixed" && offsetMs > plannedTo) {
-      say(`${lengthWords(offsetMs - plannedTo)} is open before ${title} at ${at(offsetMs)}.`);
+      note(`${lengthWords(offsetMs - plannedTo)} is open before ${title} at ${at(offsetMs)}.`);
     }
     if (entry.start.kind === "soft" && offsetMs < entry.start.offsetMs) {
-      say(
+      note(
         `${title} starts ${lengthWords(entry.start.offsetMs - offsetMs)} before its time, at ${at(offsetMs)}: everything before it has played by then.`,
       );
     }
     const broken = brokenOf(entry, hour);
     if (broken.length > 0) {
       const said = broken.map((rule) => RULES_SAID[rule]).join(" and ");
-      say(`${title} at ${at(offsetMs)} ${said}. Nothing else in its categories did better.`);
+      note(`${title} at ${at(offsetMs)} ${said}. Nothing else in its categories did better.`);
     }
     // Cut short is how an hour keeps time; losing most of itself is worth a look.
     if (airMs * 2 < entry.durationMs) {
       const next = placed[index + 1];
       const by =
         next === undefined ? "the next hour cuts it" : `${saidOf(next.entry, names)} cuts it at ${at(next.offsetMs)}`;
-      say(
+      note(
         `${title} at ${at(offsetMs)} plays only ${lengthWords(airMs)} of its ${lengthWords(entry.durationMs)}: ${by}.`,
       );
     }

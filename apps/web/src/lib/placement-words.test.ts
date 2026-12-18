@@ -3,7 +3,7 @@ import type { AdBreak, AdsBook, Campaign, PlacedSpot } from "../api/ads.ts";
 import { breakColumns, breakRows, type SpotLine } from "./ad-words.ts";
 import {
   LAST,
-  NO_CAMPAIGN,
+  noCampaign,
   actsOf,
   addressOf,
   blankPlacement,
@@ -177,17 +177,17 @@ describe("what may be done to a spot", () => {
       line(2, null, "Flowers for mum"),
       line(3, "Crumb and Crust", "Harvest loaf"),
     ];
-    expect(lines.map((one) => spotSaid(one, lines))).toEqual([
-      "Crumb and Crust, first in the break",
+    expect(lines.map((one) => spotSaid(one, lines, "en"))).toEqual([
+      "Crumb and Crust, first in the ad break",
       "Flowers for mum",
-      "Crumb and Crust, 3rd in the break",
+      "Crumb and Crust, 3rd in the ad break",
     ]);
   });
 });
 
 describe("a place in a break", () => {
   test("places are said as people count them", () => {
-    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101].map(placeWord)).toEqual([
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101].map((place) => placeWord(place, "en"))).toEqual([
       "First",
       "2nd",
       "3rd",
@@ -203,21 +203,21 @@ describe("a place in a break", () => {
   });
 
   test("a spot goes before each of the others, or last", () => {
-    expect(placeChoices(["Crumb and Crust", "Café Luna"])).toEqual([
+    expect(placeChoices(["Crumb and Crust", "Café Luna"], "en")).toEqual([
       { value: "0", label: "First, before Crumb and Crust" },
       { value: "1", label: "2nd, before Café Luna" },
       { value: LAST, label: "Last, after Café Luna" },
     ]);
-    expect(placeChoices([])).toEqual([{ value: LAST, label: "The only spot of the break" }]);
+    expect(placeChoices([], "en")).toEqual([{ value: LAST, label: "The only spot of the ad break" }]);
   });
 
   test("the place it has is said to be the one", () => {
-    expect(placeChoices(["Crumb and Crust", "Café Luna"], "1").map((choice) => choice.label)).toEqual([
+    expect(placeChoices(["Crumb and Crust", "Café Luna"], "en", "1").map((choice) => choice.label)).toEqual([
       "First, before Crumb and Crust",
       "2nd, before Café Luna (where it stands)",
       "Last, after Café Luna",
     ]);
-    expect(placeChoices(["Crumb and Crust"], LAST).at(-1)?.label).toBe("Last, after Crumb and Crust (where it stands)");
+    expect(placeChoices(["Crumb and Crust"], "en", LAST).at(-1)?.label).toBe("Last, after Crumb and Crust (where it stands)");
   });
 });
 
@@ -283,7 +283,7 @@ describe("a spot added by hand", () => {
     const one = [{ value: "cmp_fresh", label: "Fresh every morning" }];
     const two = [...one, { value: "cmp_harvest", label: "Harvest loaf" }];
     expect(withItem(blankPlacement(), item(), one).campaign).toBe("cmp_fresh");
-    expect(withItem(blankPlacement(), item(), two).campaign).toBe(NO_CAMPAIGN.value);
+    expect(withItem(blankPlacement(), item(), two).campaign).toBe(noCampaign("en").value);
     expect(withItem({ ...blankPlacement(), campaign: "cmp_old", place: "1" }, item(), [])).toEqual({
       item: item(),
       campaign: "",
@@ -307,26 +307,26 @@ describe("a spot added by hand", () => {
       lengthMs: null,
       problem: "no_audio",
     });
-    expect(playNote(placedItemOf(found))).toBe(
-      "It will not play as it is: no audio is stored for it. It keeps its place in the break until it can.",
+    expect(playNote(placedItemOf(found), "en")).toBe(
+      "It will not play as it is: no audio is stored for it. It keeps its place in the ad break until it can.",
     );
-    expect(playNote(item())).toBeNull();
-    expect(playNote(null)).toBeNull();
+    expect(playNote(item(), "en")).toBeNull();
+    expect(playNote(null, "en")).toBeNull();
   });
 
   test("what keeps it out shows before it is sent: no spot, another kind, more time than is left", () => {
     const here = breakAt(NINE, 9, { spots: [spot({ durationMs: 40_000 }), spot({ durationMs: 40_000 })] });
-    expect(placementProblem(blankPlacement(), here)).toBe("Choose the spot it plays.");
-    expect(placementProblem({ ...blankPlacement(), item: item({ kind: "song" }) }, here)).toBe(
-      "Only a spot or a promo of the library goes in a break. This is a song.",
+    expect(placementProblem(blankPlacement(), here, "en")).toBe("Choose the spot it plays.");
+    expect(placementProblem({ ...blankPlacement(), item: item({ kind: "song" }) }, here, "en")).toBe(
+      "Only a spot or a promo of the library goes in an ad break. This is a song.",
     );
-    expect(placementProblem({ ...blankPlacement(), item: item({ lengthMs: 15_000 }) }, here)).toBe(
-      "This spot takes 0:15 and the break has 0:10 left.",
+    expect(placementProblem({ ...blankPlacement(), item: item({ lengthMs: 15_000 }) }, here, "en")).toBe(
+      "This spot takes 0:15 and the ad break has 0:10 left.",
     );
-    expect(placementProblem({ ...blankPlacement(), item: item({ lengthMs: 10_000 }) }, here)).toBeNull();
+    expect(placementProblem({ ...blankPlacement(), item: item({ lengthMs: 10_000 }) }, here, "en")).toBeNull();
     // A length that is not known is the API's to judge, and so is a break without a limit.
-    expect(placementProblem({ ...blankPlacement(), item: item({ lengthMs: null }) }, here)).toBeNull();
-    expect(placementProblem({ ...blankPlacement(), item: item() }, { ...here, maxMs: null })).toBeNull();
+    expect(placementProblem({ ...blankPlacement(), item: item({ lengthMs: null }) }, here, "en")).toBeNull();
+    expect(placementProblem({ ...blankPlacement(), item: item() }, { ...here, maxMs: null }, "en")).toBeNull();
   });
 
   test("it is sent with its break, its campaign and its place; last is the API's own choice", () => {
@@ -366,8 +366,8 @@ describe("a spot moved", () => {
   const over = breakAt("2026-12-16T07:00:00.000Z", 8, { started: true });
   const fed = breakAt(ELEVEN, 11, { breakTypeId: "net", sourceId: "src_1", maxSpots: null, maxMs: null });
   const view = { breaks: [over, here, empty, mid, full, fed], breakTypes: TYPES };
-  const columns = breakColumns(view);
-  const targets = moveTargets(here, view, columns, ZONE);
+  const columns = breakColumns(view, "en");
+  const targets = moveTargets(here, view, columns, ZONE, "en");
 
   test("the form opens on the spot where it stands", () => {
     expect(typedMoveOf(first, here)).toEqual({ to: breakId(here), place: "0" });
@@ -386,7 +386,7 @@ describe("a spot moved", () => {
 
   test("a break without a number of places says how many spots it holds", () => {
     const open = breakAt(TEN, 10, { maxSpots: null, spots: [spot()] });
-    const shown = moveTargets(here, { breaks: [here, open] }, columns, ZONE);
+    const shown = moveTargets(here, { breaks: [here, open] }, columns, ZONE, "en");
     expect(shown.at(-1)?.label).toBe("10:00 · After the news · 1 spot");
   });
 
@@ -397,14 +397,14 @@ describe("a spot moved", () => {
 
   test("what keeps it from going there shows before it is sent", () => {
     const tight = breakAt(TEN, 10, { maxMs: 40_000, spots: [spot({ durationMs: 20_000 })] });
-    const shown = moveTargets(here, { breaks: [here, tight] }, columns, ZONE);
-    expect(moveProblem({ to: breakId(tight), place: LAST }, second, here, shown)).toBe(
-      "This spot takes 0:30 and that break has 0:20 left.",
+    const shown = moveTargets(here, { breaks: [here, tight] }, columns, ZONE, "en");
+    expect(moveProblem({ to: breakId(tight), place: LAST }, second, here, shown, "en")).toBe(
+      "This spot takes 0:30 and that ad break has 0:20 left.",
     );
-    expect(moveProblem({ to: breakId(tight), place: LAST }, first, here, shown)).toBeNull();
-    expect(moveProblem({ to: "nowhere", place: LAST }, first, here, shown)).toBe("Choose the break it goes to.");
+    expect(moveProblem({ to: breakId(tight), place: LAST }, first, here, shown, "en")).toBeNull();
+    expect(moveProblem({ to: "nowhere", place: LAST }, first, here, shown, "en")).toBe("Choose the ad break it goes to.");
     // Its own break has room for it whatever its length: it stands there.
-    expect(moveProblem({ to: breakId(here), place: "0" }, second, { ...here, maxMs: 10_000 }, shown)).toBeNull();
+    expect(moveProblem({ to: breakId(here), place: "0" }, second, { ...here, maxMs: 10_000 }, shown, "en")).toBeNull();
   });
 
   test("within its break only its place is sent, counted among the others; where it stands sends nothing", () => {
@@ -431,22 +431,22 @@ describe("a spot moved", () => {
 
   test("a move says what it does besides moving", () => {
     const held = "It stays where you put it when the ads are planned again";
-    expect(moveSaying(first, here, ZONE)).toBe(`${held}.`);
-    expect(moveSaying(first, null, ZONE)).toBe(`${held}.`);
-    expect(moveSaying(first, mid, ZONE)).toBe(
+    expect(moveSaying(first, here, ZONE, "en")).toBe(`${held}.`);
+    expect(moveSaying(first, null, ZONE, "en")).toBe(`${held}.`);
+    expect(moveSaying(first, mid, ZONE, "en")).toBe(
       `${held}, and still counts as its campaign's play of 09:00: that hour gets no other in its place.`,
     );
     // A play that was moved before still is the play of the hour it was planned in.
     const moved = spot({ hourStartsAt: TEN, standsFor: NINE, locked: true });
-    expect(moveSaying(moved, full, ZONE)).toContain("its campaign's play of 09:00");
-    expect(moveSaying(moved, here, ZONE)).toBe(`${held}.`);
+    expect(moveSaying(moved, full, ZONE, "en")).toContain("its campaign's play of 09:00");
+    expect(moveSaying(moved, here, ZONE, "en")).toBe(`${held}.`);
     // A spot a person placed is nobody's planned play.
-    expect(moveSaying(spot({ origin: "manual", ruleId: null }), mid, ZONE)).toBe(`${held}.`);
+    expect(moveSaying(spot({ origin: "manual", ruleId: null }), mid, ZONE, "en")).toBe(`${held}.`);
   });
 
   test("a break is found in the day's grid by its hour and which break of the hour it is", () => {
     const shown = { ...view, sources: {}, items: {}, problems: {}, campaigns: {}, advertisers: {}, sectors: {} };
-    const rows = breakRows(shown, columns);
+    const rows = breakRows(shown, columns, "en");
     expect(addressOf(here, rows)).toEqual({ hour: "9", nr: 1 });
     expect(addressOf(mid, rows)).toEqual({ hour: "10", nr: 2 });
     expect(addressOf(breakAt("2026-12-17T09:00:00.000Z", 10), rows)).toBeNull();
@@ -455,12 +455,12 @@ describe("a spot moved", () => {
 
 describe("locked, let go, taken out", () => {
   test("a play that stands in its own hour is let go without a question", () => {
-    expect(unlockAsked(spot({ locked: true }), "Crumb and Crust", ZONE)).toBeNull();
-    expect(unlockAsked(spot({ locked: true, standsFor: NINE }), "Crumb and Crust", ZONE)).toBeNull();
+    expect(unlockAsked(spot({ locked: true }), "Crumb and Crust", ZONE, "en")).toBeNull();
+    expect(unlockAsked(spot({ locked: true, standsFor: NINE }), "Crumb and Crust", ZONE, "en")).toBeNull();
   });
 
   test("a play that was moved from another hour is asked about: the planner puts it back", () => {
-    expect(unlockAsked(spot({ hourStartsAt: TEN, standsFor: NINE, locked: true }), "Crumb and Crust", ZONE)).toEqual({
+    expect(unlockAsked(spot({ hourStartsAt: TEN, standsFor: NINE, locked: true }), "Crumb and Crust", ZONE, "en")).toEqual({
       question: "Unlock Crumb and Crust?",
       said: "This play was moved here from 09:00. Unlocked, it is the planner's again, which puts it back in the hour its campaign asks for.",
       yes: "Unlock it",
@@ -469,8 +469,8 @@ describe("locked, let go, taken out", () => {
   });
 
   test("taking a spot out is asked first", () => {
-    expect(takeOutAsked("Radio Dune in your pocket")).toMatchObject({
-      question: "Take Radio Dune in your pocket out of this break?",
+    expect(takeOutAsked("Radio Dune in your pocket", "en")).toMatchObject({
+      question: "Take Radio Dune in your pocket out of this ad break?",
       yes: "Take it out",
     });
   });

@@ -6,8 +6,9 @@ import { clockTime } from "./clock.ts";
 import { problemOf } from "./item-picker-words.ts";
 import { kindWords } from "./library-words.ts";
 import { lengthWords } from "./on-air-words.ts";
+import { say, type Lang } from "./language.ts";
 import type { Choice } from "./rule-form-words.ts";
-import { counted, NOT_PLAYABLE } from "./words.ts";
+import { counted, notPlayableWords } from "./words.ts";
 
 /**
  * The words and rules of the spots a person places in a break (`src/routes/ads-break.tsx`): a
@@ -56,8 +57,9 @@ export function actsOf(
   return { move, lock: spot.locked ? "unlock" : "lock", out: false };
 }
 
-/** "First", "2nd", "3rd", "11th", "21st": a place in a break, from 1. */
-export function placeWord(place: number): string {
+/** "First", "2nd", "3rd", "11th", "21st" / "Eerste", "2de", "8ste": a place in a break, from 1. */
+export function placeWord(place: number, lang: Lang): string {
+  if (lang === "nl") return place === 1 ? "Eerste" : `${place}${place === 8 || place >= 20 ? "ste" : "de"}`;
   if (place === 1) return "First";
   const tens = place % 100;
   if (tens >= 11 && tens <= 13) return `${place}th`;
@@ -69,15 +71,24 @@ export function placeWord(place: number): string {
  * What a spot goes by on its buttons: what its line shows first, and its place where another
  * line of the break shows the same (a client with two spots in one break).
  */
-export function spotSaid(line: Pick<SpotLine, "client" | "title" | "place">, lines: readonly SpotLine[]): string {
+export function spotSaid(
+  line: Pick<SpotLine, "client" | "title" | "place">,
+  lines: readonly SpotLine[],
+  lang: Lang,
+): string {
   const name = line.client ?? line.title;
   const twice = lines.filter((other) => (other.client ?? other.title) === name).length > 1;
-  return twice ? `${name}, ${placeWord(line.place).toLowerCase()} in the break` : name;
+  if (!twice) return name;
+  const place = placeWord(line.place, lang).toLowerCase();
+  return say(lang, { en: `${name}, ${place} in the ad break`, nl: `${name}, ${place} in het reclameblok` });
 }
 
 /** Under the spots, for who may change them: what stays where it is, and what does not. */
-export const PLACING_NOTE =
-  "A spot that is placed, moved or locked stays where it is when the ads are planned again. A campaign's own plays are added and taken away in the campaign.";
+export const placingNote = (lang: Lang): string =>
+  say(lang, {
+    en: "A spot that is placed, moved or locked stays where it is when the ads are planned again. A campaign's own plays are added and taken away in the campaign.",
+    nl: "Een spot die geplaatst, verplaatst of vastgezet is, blijft staan als de reclame opnieuw gepland wordt. De uitzendingen van een campagne zelf voeg je toe en haal je weg in de campagne.",
+  });
 
 // ---------- A place in a break ----------
 
@@ -89,16 +100,24 @@ export const LAST = "last";
  * they play: before each of them, or last. `stands` is the place it has now, when it stands in
  * this break already; that choice says so.
  */
-export function placeChoices(others: readonly string[], stands: string | null = null): Choice[] {
-  const here = (value: string): string => (value === stands ? " (where it stands)" : "");
+export function placeChoices(others: readonly string[], lang: Lang, stands: string | null = null): Choice[] {
+  const here = (value: string): string =>
+    value === stands ? say(lang, { en: " (where it stands)", nl: " (waar hij nu staat)" }) : "";
   const choices = others.map((name, index): Choice => {
     const value = String(index);
-    return { value, label: `${placeWord(index + 1)}, before ${name}${here(value)}` };
+    const place = placeWord(index + 1, lang);
+    return {
+      value,
+      label: say(lang, { en: `${place}, before ${name}${here(value)}`, nl: `${place}, voor ${name}${here(value)}` }),
+    };
   });
   const last = others.at(-1);
   choices.push({
     value: LAST,
-    label: last === undefined ? "The only spot of the break" : `Last, after ${last}${here(LAST)}`,
+    label:
+      last === undefined
+        ? say(lang, { en: "The only spot of the ad break", nl: "De enige spot van het reclameblok" })
+        : say(lang, { en: `Last, after ${last}${here(LAST)}`, nl: `Laatste, na ${last}${here(LAST)}` }),
   });
   return choices;
 }
@@ -162,11 +181,14 @@ export function campaignsFor(itemId: string, day: string, stationId: string, boo
     .toSorted((a, b) => a.label.localeCompare(b.label));
 }
 
-export const NO_CAMPAIGN: Choice = { value: "", label: "No campaign" };
+export const noCampaign = (lang: Lang): Choice => ({ value: "", label: say(lang, { en: "No campaign", nl: "Geen campagne" }) });
 
 /** What choosing a campaign means, under the field. */
-export const CAMPAIGN_HINT =
-  "With a campaign, the play shows among that campaign's plays and in its proof of play. It comes on top of what the campaign's rules ask for.";
+export const campaignHint = (lang: Lang): string =>
+  say(lang, {
+    en: "With a campaign, the play shows among that campaign's plays and in its proof of play. It comes on top of what the campaign's airing plan asks for.",
+    nl: "Met een campagne staat de uitzending bij de uitzendingen van die campagne en in haar uitzendbewijs. Ze komt bovenop wat het uitzendplan van de campagne vraagt.",
+  });
 
 /** The form with another item chosen: it plays for the campaign that has it, when that is one alone. */
 export function withItem(typed: TypedPlacement, item: PlacedItem, choices: readonly Choice[]): TypedPlacement {
@@ -177,34 +199,64 @@ export function withItem(typed: TypedPlacement, item: PlacedItem, choices: reado
 /** The kinds of item that go in a break: a promo is the station advertising itself. */
 const SOLD: ReadonlySet<ItemKind> = new Set<ItemKind>(["spot", "promo"]);
 
-const kindSaid = (kind: ItemKind): string => (kind === "other" ? "neither" : `a ${kindWords(kind).toLowerCase()}`);
+const kindSaid = (kind: ItemKind, lang: Lang): string =>
+  kind === "other"
+    ? say(lang, { en: "neither", nl: "geen van beide" })
+    : say(lang, { en: `a ${kindWords(kind, lang).toLowerCase()}`, nl: `een ${kindWords(kind, lang).toLowerCase()}` });
 
 /** What a break has left for one more spot by its time; null where its type sets no limit. */
 const timeLeft = (of: Pick<AdBreak, "maxMs" | "spots">): number | null =>
   of.maxMs === null ? null : Math.max(0, of.maxMs - spotMs(of));
 
 /** Why a spot of this length does not go in a break; null when it does, or its length is not known. */
-function tooLong(lengthMs: number | null, of: Pick<AdBreak, "maxMs" | "spots">, which: string): string | null {
+function tooLong(
+  lengthMs: number | null,
+  of: Pick<AdBreak, "maxMs" | "spots">,
+  which: "this" | "that",
+  lang: Lang,
+): string | null {
   const left = timeLeft(of);
   if (left === null || lengthMs === null || lengthMs <= left) return null;
-  return `This spot takes ${lengthWords(lengthMs)} and ${which} has ${lengthWords(left)} left.`;
+  const takes = lengthWords(lengthMs);
+  const rest = lengthWords(left);
+  return which === "this"
+    ? say(lang, {
+        en: `This spot takes ${takes} and the ad break has ${rest} left.`,
+        nl: `Deze spot duurt ${takes} en het reclameblok heeft nog ${rest}.`,
+      })
+    : say(lang, {
+        en: `This spot takes ${takes} and that ad break has ${rest} left.`,
+        nl: `Deze spot duurt ${takes} en dat reclameblok heeft nog ${rest}.`,
+      });
 }
 
 /** What keeps a spot from being added to a break; null when nothing shows. */
-export function placementProblem(typed: TypedPlacement, of: Pick<AdBreak, "maxMs" | "spots">): string | null {
+export function placementProblem(
+  typed: TypedPlacement,
+  of: Pick<AdBreak, "maxMs" | "spots">,
+  lang: Lang,
+): string | null {
   const { item } = typed;
-  if (item === null) return "Choose the spot it plays.";
+  if (item === null) return say(lang, { en: "Choose the spot it plays.", nl: "Kies de spot die speelt." });
   if (!SOLD.has(item.kind)) {
-    return `Only a spot or a promo of the library goes in a break. This is ${kindSaid(item.kind)}.`;
+    const is = kindSaid(item.kind, lang);
+    return say(lang, {
+      en: `Only a spot or a promo of the library goes in an ad break. This is ${is}.`,
+      nl: `Alleen een spot of een promo uit de bibliotheek kan in een reclameblok. Dit is ${is}.`,
+    });
   }
-  return tooLong(item.lengthMs, of, "the break");
+  return tooLong(item.lengthMs, of, "this", lang);
 }
 
 /** A spot that would not go on air as it is still goes in the break: the form says what then happens. */
-export const playNote = (item: PlacedItem | null): string | null =>
-  item === null || item.problem === null
-    ? null
-    : `It will not play as it is: ${NOT_PLAYABLE[item.problem].said}. It keeps its place in the break until it can.`;
+export function playNote(item: PlacedItem | null, lang: Lang): string | null {
+  if (item === null || item.problem === null) return null;
+  const why = notPlayableWords(item.problem, lang).said;
+  return say(lang, {
+    en: `It will not play as it is: ${why}. It keeps its place in the ad break until it can.`,
+    nl: `Zo zal hij niet spelen: ${why}. Hij houdt zijn plaats in het reclameblok tot het wel kan.`,
+  });
+}
 
 /** The spot as it is sent; null while none is chosen. */
 export function newPlacementOf(typed: TypedPlacement, of: BreakAt): NewPlacement | null {
@@ -220,10 +272,16 @@ export function newPlacementOf(typed: TypedPlacement, of: BreakAt): NewPlacement
 }
 
 /** Beside the button that adds a spot. */
-export const ADD_SAYING =
-  "A spot placed by hand stays in this break when the ads are planned again, and the hour is laid out around it.";
+export const addSaying = (lang: Lang): string =>
+  say(lang, {
+    en: "A spot placed by hand stays in this ad break when the ads are planned again, and the hour is laid out around it.",
+    nl: "Een spot die met de hand geplaatst is, blijft in dit reclameblok als de reclame opnieuw gepland wordt, en het uur wordt eromheen geschikt.",
+  });
 
-export const addWords = (saving: boolean): string => (saving ? "Adding the spot…" : "Add the spot");
+export const addWords = (saving: boolean, lang: Lang): string =>
+  saving
+    ? say(lang, { en: "Adding the spot…", nl: "De spot toevoegen…" })
+    : say(lang, { en: "Add the spot", nl: "De spot toevoegen" });
 
 // ---------- A spot moved ----------
 
@@ -264,6 +322,7 @@ export function moveTargets(
   view: Pick<Breaks, "breaks">,
   columns: readonly BreakColumn[],
   timeZone: string,
+  lang: Lang,
 ): MoveTarget[] {
   const own = breakId(from);
   return view.breaks
@@ -271,11 +330,19 @@ export function moveTargets(
     .map((of): MoveTarget => {
       const column = columns.find((one) => one.breakTypeId === of.breakTypeId && one.ordinal === of.ordinal);
       const held =
-        of.maxSpots === null ? counted(of.spots.length, "spot", "spots") : `${of.spots.length} of ${of.maxSpots} spots`;
-      const said = `${clockTime(new Date(of.hourStartsAt), timeZone)} · ${column?.title ?? "A break"}`;
+        of.maxSpots === null
+          ? counted(of.spots.length, "spot", "spots")
+          : say(lang, {
+              en: `${of.spots.length} of ${of.maxSpots} spots`,
+              nl: `${of.spots.length} van ${of.maxSpots} spots`,
+            });
+      const said = `${clockTime(new Date(of.hourStartsAt), timeZone)} · ${column?.title ?? say(lang, { en: "An ad break", nl: "Een reclameblok" })}`;
       return {
         value: breakId(of),
-        label: breakId(of) === own ? `${said} · where it stands` : `${said} · ${held}`,
+        label:
+          breakId(of) === own
+            ? say(lang, { en: `${said} · where it stands`, nl: `${said} · waar hij nu staat` })
+            : `${said} · ${held}`,
         of,
       };
     });
@@ -287,11 +354,14 @@ export function moveProblem(
   spot: Pick<PlacedSpot, "durationMs">,
   from: AdBreak,
   targets: readonly MoveTarget[],
+  lang: Lang,
 ): string | null {
   const target = targets.find((one) => one.value === typed.to);
-  if (target === undefined) return "Choose the break it goes to.";
+  if (target === undefined) {
+    return say(lang, { en: "Choose the ad break it goes to.", nl: "Kies het reclameblok waar hij naartoe gaat." });
+  }
   if (target.value === breakId(from)) return null;
-  return tooLong(spot.durationMs, target.of, "that break");
+  return tooLong(spot.durationMs, target.of, "that", lang);
 }
 
 /**
@@ -324,15 +394,24 @@ export function moveSaying(
   spot: Pick<PlacedSpot, "origin" | "hourStartsAt" | "standsFor">,
   target: Pick<AdBreak, "hourStartsAt"> | null,
   timeZone: string,
+  lang: Lang,
 ): string {
-  const held = "It stays where you put it when the ads are planned again";
+  const held = say(lang, {
+    en: "It stays where you put it when the ads are planned again",
+    nl: "Hij blijft waar je hem zet als de reclame opnieuw gepland wordt",
+  });
   if (spot.origin !== "planner" || target === null) return `${held}.`;
   const plannedFor = spot.standsFor ?? spot.hourStartsAt;
   if (target.hourStartsAt === plannedFor) return `${held}.`;
-  return `${held}, and still counts as its campaign's play of ${clockTime(new Date(plannedFor), timeZone)}: that hour gets no other in its place.`;
+  const at = clockTime(new Date(plannedFor), timeZone);
+  return say(lang, {
+    en: `${held}, and still counts as its campaign's play of ${at}: that hour gets no other in its place.`,
+    nl: `${held}, en telt nog als de uitzending van ${at} van zijn campagne: dat uur krijgt er geen andere in de plaats.`,
+  });
 }
 
-export const moveWords = (saving: boolean): string => (saving ? "Moving…" : "Move it");
+export const moveWords = (saving: boolean, lang: Lang): string =>
+  saving ? say(lang, { en: "Moving…", nl: "Verplaatsen…" }) : say(lang, { en: "Move it", nl: "Verplaatsen" });
 
 /** Where a break stands in the day's grid, as the address names it; null for a break the day does not show. */
 export function addressOf(of: BreakAt, rows: readonly BreakRow[]): { hour: string; nr: number } | null {
@@ -346,7 +425,8 @@ export function addressOf(of: BreakAt, rows: readonly BreakRow[]): { hour: strin
 
 // ---------- Locked, let go, taken out ----------
 
-export const lockWords = (act: "lock" | "unlock"): string => (act === "lock" ? "Lock" : "Unlock");
+export const lockWords = (act: "lock" | "unlock", lang: Lang): string =>
+  act === "lock" ? say(lang, { en: "Lock", nl: "Vastzetten" }) : say(lang, { en: "Unlock", nl: "Losmaken" });
 
 /**
  * What is asked before a play is let go that a person moved to another hour: the planner then
@@ -357,20 +437,28 @@ export function unlockAsked(
   spot: Pick<PlacedSpot, "hourStartsAt" | "standsFor">,
   name: string,
   timeZone: string,
+  lang: Lang,
 ): Asked | null {
   if (spot.standsFor === null || spot.standsFor === spot.hourStartsAt) return null;
+  const from = clockTime(new Date(spot.standsFor), timeZone);
   return {
-    question: `Unlock ${name}?`,
-    said: `This play was moved here from ${clockTime(new Date(spot.standsFor), timeZone)}. Unlocked, it is the planner's again, which puts it back in the hour its campaign asks for.`,
-    yes: "Unlock it",
-    doing: "Unlocking…",
+    question: say(lang, { en: `Unlock ${name}?`, nl: `${name} losmaken?` }),
+    said: say(lang, {
+      en: `This play was moved here from ${from}. Unlocked, it is the planner's again, which puts it back in the hour its campaign asks for.`,
+      nl: `Deze uitzending is hierheen verplaatst van ${from}. Losgemaakt is ze weer van de planner, die ze terugzet in het uur dat de campagne vraagt.`,
+    }),
+    yes: say(lang, { en: "Unlock it", nl: "Losmaken" }),
+    doing: say(lang, { en: "Unlocking…", nl: "Losmaken…" }),
   };
 }
 
 /** What is asked before a spot that was placed by hand is taken out. */
-export const takeOutAsked = (name: string): Asked => ({
-  question: `Take ${name} out of this break?`,
-  said: "It was placed by hand, so nothing puts it back. The break gets shorter and its hour is laid out again.",
-  yes: "Take it out",
-  doing: "Taking it out…",
+export const takeOutAsked = (name: string, lang: Lang): Asked => ({
+  question: say(lang, { en: `Take ${name} out of this ad break?`, nl: `${name} uit dit reclameblok halen?` }),
+  said: say(lang, {
+    en: "It was placed by hand, so nothing puts it back. The ad break gets shorter and its hour is laid out again.",
+    nl: "Hij is met de hand geplaatst, dus niets zet hem terug. Het reclameblok wordt korter en het uur wordt opnieuw geschikt.",
+  }),
+  yes: say(lang, { en: "Take it out", nl: "Eruit halen" }),
+  doing: say(lang, { en: "Taking it out…", nl: "Eruit halen…" }),
 });

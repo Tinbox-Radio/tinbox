@@ -3,8 +3,10 @@ import { Button, Choice, ChoiceList, ContentMark, FormField, Mono } from "@tinbo
 import { useState } from "react";
 import type { ItemKind, LibraryItem } from "../api/library.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { itemsQuery } from "../app/queries.ts";
 import { PICKER_SHOWS, pickerAsked, pickedLine, resultLine, resultsWords } from "../lib/item-picker-words.ts";
+import { say } from "../lib/language.ts";
 import { kindMark } from "../lib/library-words.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
 import { useTyped } from "../lib/use-typed.ts";
@@ -29,7 +31,7 @@ export interface Picked {
  */
 export function ItemPicker({
   label,
-  hint = "Type a few letters of its title, an artist or its code.",
+  hint,
   picked,
   error,
   onPick,
@@ -46,6 +48,7 @@ export function ItemPicker({
 }) {
   const api = useApi();
   const home = useOrgHome();
+  const lang = useLang();
   /** The search is open: always while nothing is chosen, and when another is asked for. */
   const [another, setAnother] = useState(false);
   const [asked, setAsked] = useState("");
@@ -55,7 +58,7 @@ export function ItemPicker({
 
   if (!searching) {
     const mark = picked.kind === null ? null : kindMark(picked.kind);
-    const line = pickedLine(picked);
+    const line = pickedLine(picked, lang);
     return (
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-label font-medium text-text-secondary">{label}</span>
@@ -68,7 +71,7 @@ export function ItemPicker({
             </span>
           </span>
           <Button size="sm" onClick={() => setAnother(true)}>
-            Choose another
+            {say(lang, { en: "Choose another", nl: "Een ander kiezen" })}
           </Button>
         </div>
         {error !== undefined && (
@@ -80,7 +83,8 @@ export function ItemPicker({
     );
   }
 
-  const said = asked === "" ? null : resultsWords(asked, found.data, found.isError ? errorWords(found.error) : null);
+  const said =
+    asked === "" ? null : resultsWords(asked, found.data, found.isError ? errorWords(found.error, lang) : null, lang);
   const pick = (item: LibraryItem) => {
     onPick(item);
     setAnother(false);
@@ -92,9 +96,15 @@ export function ItemPicker({
     <div className="flex min-w-0 flex-col gap-2">
       <FormField
         type="search"
-        label={picked === null ? label : `${label}: choose another`}
-        placeholder="Search title, artist or code"
-        hint={hint}
+        label={picked === null ? label : say(lang, { en: `${label}: choose another`, nl: `${label}: een ander kiezen` })}
+        placeholder={say(lang, { en: "Search title, artist or code", nl: "Zoek op titel, artiest of code" })}
+        hint={
+          hint ??
+          say(lang, {
+            en: "Type a few letters of its title, an artist or its code.",
+            nl: "Typ een paar letters van de titel, een artiest of de code.",
+          })
+        }
         error={error}
         maxLength={100}
         autoComplete="off"
@@ -112,10 +122,10 @@ export function ItemPicker({
       />
       {shown.length > 0 && (
         <div className="overflow-hidden rounded-control border border-line bg-surface">
-          <ChoiceList aria-label={`${label}: what the search found`}>
+          <ChoiceList aria-label={say(lang, { en: `${label}: what the search found`, nl: `${label}: wat de zoekopdracht vond` })}>
             {shown.map((item) => {
               const mark = kindMark(item.kind);
-              const line = resultLine(item);
+              const line = resultLine(item, lang);
               return (
                 <Choice key={item.id} asChild>
                   <button type="button" className="w-full cursor-pointer py-2 text-left" onClick={() => pick(item)}>
@@ -136,7 +146,7 @@ export function ItemPicker({
       {picked !== null && (
         <div>
           <Button size="sm" onClick={() => setAnother(false)}>
-            Keep “{picked.title}”
+            {say(lang, { en: `Keep “${picked.title}”`, nl: `“${picked.title}” houden` })}
           </Button>
         </div>
       )}

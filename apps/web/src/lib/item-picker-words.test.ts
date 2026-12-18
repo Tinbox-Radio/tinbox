@@ -74,7 +74,7 @@ describe("the item picker", () => {
     expect(resultsWords("tide", undefined, null)).toBe("Searching the library…");
     expect(resultsWords("tide", undefined, "The library could not be read.")).toBe("The library could not be read.");
     expect(resultsWords("tide", { total: 0 }, null)).toBe(
-      "Nothing in the library matches “tide”. An item that is put away is not found here.",
+      "Nothing in the library matches “tide”. An archived item is not found here.",
     );
     expect(resultsWords("tide", { total: 3 }, null)).toBeNull();
     expect(resultsWords("tide", { total: PICKER_SHOWS }, null)).toBeNull();

@@ -111,52 +111,52 @@ describe("whose spot it is", () => {
 
   test("a promo of the station is nobody's, and goes by its title", () => {
     expect(clientOf(spot("promo"), names)).toBeNull();
-    expect(spotName(spot("promo"), names)).toBe("Listen on the beach");
+    expect(spotName(spot("promo"), names, "en")).toBe("Listen on the beach");
   });
 
   test("who may not see clients reads the spot's own title", () => {
-    expect(spotName(spot("lens", { campaignId: "winter" }), names)).toBe("Clearview Opticians");
-    expect(spotName(spot("lens", { campaignId: "winter" }), unnamed)).toBe("Clearview winter");
-    expect(spotName(spot("gone"), names)).toBe("A spot that is gone");
+    expect(spotName(spot("lens", { campaignId: "winter" }), names, "en")).toBe("Clearview Opticians");
+    expect(spotName(spot("lens", { campaignId: "winter" }), unnamed, "en")).toBe("Clearview winter");
+    expect(spotName(spot("gone"), names, "en")).toBe("A spot that is gone");
   });
 });
 
 describe("one break", () => {
   test("how full it is, with and without a limit", () => {
     const two = [spot("lens", { durationMs: 39_000 }), spot("bike", { durationMs: 20_000 })];
-    expect(filledWords(aBreak(8, "top", 0, { spots: two }))).toBe("2 of 3 spots · 0:59 of 2:00");
-    expect(filledWords(aBreak(8, "mid", 0, { spots: two }))).toBe("2 spots · 0:59");
-    expect(filledWords(aBreak(8, "mid", 0))).toBe("0 spots · 0:00");
+    expect(filledWords(aBreak(8, "top", 0, { spots: two }), "en")).toBe("2 of 3 spots · 0:59 of 2:00");
+    expect(filledWords(aBreak(8, "mid", 0, { spots: two }), "en")).toBe("2 spots · 0:59");
+    expect(filledWords(aBreak(8, "mid", 0), "en")).toBe("0 spots · 0:00");
   });
 
   test("what still fits, only where something can still be added", () => {
     const one = [spot("lens", { durationMs: 39_000 })];
-    expect(roomWords(aBreak(8, "top", 0, { spots: one }))).toBe("2 places and 1:21 free");
-    expect(roomWords(aBreak(8, "top", 0, { spots: [spot("lens"), spot("bike"), spot("promo")] }))).toBe("Full");
-    expect(roomWords(aBreak(8, "top", 0, { spots: [spot("lens", { durationMs: 120_000 })] }))).toBe("Full");
-    expect(roomWords(aBreak(8, "top", 0, { maxMs: null, spots: one }))).toBe("2 places free");
+    expect(roomWords(aBreak(8, "top", 0, { spots: one }), "en")).toBe("2 places and 1:21 free");
+    expect(roomWords(aBreak(8, "top", 0, { spots: [spot("lens"), spot("bike"), spot("promo")] }), "en")).toBe("Full");
+    expect(roomWords(aBreak(8, "top", 0, { spots: [spot("lens", { durationMs: 120_000 })] }), "en")).toBe("Full");
+    expect(roomWords(aBreak(8, "top", 0, { maxMs: null, spots: one }), "en")).toBe("2 places free");
     // No limit, an hour that has started, a break another planner fills: nothing to say.
-    expect(roomWords(aBreak(8, "mid", 0, { spots: one }))).toBeNull();
-    expect(roomWords(aBreak(8, "top", 0, { started: true }))).toBeNull();
-    expect(roomWords(aBreak(8, "top", 0, { sourceId: "src" }))).toBeNull();
+    expect(roomWords(aBreak(8, "mid", 0, { spots: one }), "en")).toBeNull();
+    expect(roomWords(aBreak(8, "top", 0, { started: true }), "en")).toBeNull();
+    expect(roomWords(aBreak(8, "top", 0, { sourceId: "src" }), "en")).toBeNull();
   });
 
   test("where it stands", () => {
     const held = [spot("lens")];
-    expect(standingWords(aBreak(8, "top", 0, { started: true, spots: held }), ZONE)).toBe("On air or over");
-    expect(standingWords(aBreak(8, "top", 0, { started: true }), ZONE)).toBe("Over: it was empty and did not play");
+    expect(standingWords(aBreak(8, "top", 0, { started: true, spots: held }), ZONE, "en")).toBe("On air or over");
+    expect(standingWords(aBreak(8, "top", 0, { started: true }), ZONE, "en")).toBe("Over: it was empty and did not play");
     const at = new Date(Date.parse(hourAt(8)) + 190_000).toISOString();
-    expect(standingWords(aBreak(8, "top", 0, { scheduled: true, plannedAt: at, spots: held }), ZONE)).toBe(
+    expect(standingWords(aBreak(8, "top", 0, { scheduled: true, plannedAt: at, spots: held }), ZONE, "en")).toBe(
       "Planned at 08:03:10",
     );
-    expect(standingWords(aBreak(8, "top", 0, { scheduled: true }), ZONE)).toBe("Empty: it does not play");
-    expect(standingWords(aBreak(8, "top", 0, { scheduled: true, spots: held }), ZONE)).toBe(
+    expect(standingWords(aBreak(8, "top", 0, { scheduled: true }), ZONE, "en")).toBe("Empty: it does not play");
+    expect(standingWords(aBreak(8, "top", 0, { scheduled: true, spots: held }), ZONE, "en")).toBe(
       "In reserve: it plays only when the hour runs short",
     );
-    expect(standingWords(aBreak(8, "top", 0, { spots: held }), ZONE)).toBe(
-      "The hour has no schedule yet: the break plays where the hour's clock puts it",
+    expect(standingWords(aBreak(8, "top", 0, { spots: held }), ZONE, "en")).toBe(
+      "The hour has no schedule yet: the ad break plays where the hour's clock puts it",
     );
-    expect(standingWords(aBreak(8, "top", 0), ZONE)).toBe("Empty: it will not play");
+    expect(standingWords(aBreak(8, "top", 0), ZONE, "en")).toBe("Empty: it will not play");
   });
 
   test("its spots in order, each with whose it is and what stands out", () => {
@@ -167,7 +167,7 @@ describe("one break", () => {
         spot("late", { origin: "source", sourceId: "src", durationMs: null }),
       ],
     });
-    expect(spotLines(of, names, ZONE)).toEqual([
+    expect(spotLines(of, names, ZONE, "en")).toEqual([
       {
         id: expect.any(String),
         place: 1,
@@ -214,11 +214,11 @@ describe("one break", () => {
     ]);
     // A spot that stayed in its own hour was not moved, and a wish this page never heard of is still one.
     const plain = aBreak(8, "top", 0, { spots: [spot("bike", { standsFor: hourAt(8), dropped: ["weather"] })] });
-    expect(spotLines(plain, names, ZONE)[0]?.checks).toEqual([{ word: "A wish given up", tone: "warning" }]);
+    expect(spotLines(plain, names, ZONE, "en")[0]?.checks).toEqual([{ word: "A wish given up", tone: "warning" }]);
   });
 
   test("what there is to look at in it, in sentences", () => {
-    expect(breakNotes(aBreak(8, "top", 0, { spots: [spot("lens"), spot("bike")] }), names)).toEqual([]);
+    expect(breakNotes(aBreak(8, "top", 0, { spots: [spot("lens"), spot("bike")] }), names, "en")).toEqual([]);
     const of = aBreak(8, "top", 0, {
       sourceId: "src",
       waiting: true,
@@ -230,9 +230,9 @@ describe("one break", () => {
         spot("bike", { durationMs: 40_000, dropped: ["somethingNew"] }),
       ],
     });
-    expect(breakNotes(of, names)).toEqual([
-      "The file of Network sales for this day has not arrived: the break is planned with the length it usually has.",
-      "Clearview Opticians shares the break with a spot of the same sector.",
+    expect(breakNotes(of, names, "en")).toEqual([
+      "The file of Network sales for this day has not arrived: the ad break is planned with the length it usually has.",
+      "Clearview Opticians shares the ad break with a spot of the same sector.",
       "Harbour Fish will not play: no audio is stored for it.",
       "Wheelhouse Cycles gave up a wish of its campaign to get a place.",
       "It holds 3 spots, 1 more than its type allows.",
@@ -255,8 +255,8 @@ describe("the day as a grid", () => {
       aBreak(8, "mid", 1),
     ],
   };
-  const columns = breakColumns(view);
-  const rows = breakRows(view, columns);
+  const columns = breakColumns(view, "en");
+  const rows = breakRows(view, columns, "en");
 
   test("a column per break an hour can have, where it usually plays, numbered when its type comes twice", () => {
     expect(columns).toEqual([
@@ -264,10 +264,10 @@ describe("the day as a grid", () => {
       { key: "mid:0", breakTypeId: "mid", ordinal: 0, title: "Mid-hour 1", limits: null },
       { key: "mid:1", breakTypeId: "mid", ordinal: 1, title: "Mid-hour 2", limits: null },
     ]);
-    const once = breakColumns({ breakTypes: names.breakTypes, breaks: [aBreak(8, "mid", 0, { maxSpots: 4 })] });
+    const once = breakColumns({ breakTypes: names.breakTypes, breaks: [aBreak(8, "mid", 0, { maxSpots: 4 })] }, "en");
     expect(once.map((column) => [column.title, column.limits])).toEqual([["Mid-hour", "Up to 4 spots"]]);
-    const unknown = breakColumns({ breakTypes: {}, breaks: [aBreak(8, "gone", 0, { maxMs: 90_000 })] });
-    expect(unknown.map((column) => [column.title, column.limits])).toEqual([["A break", "Up to 1:30"]]);
+    const unknown = breakColumns({ breakTypes: {}, breaks: [aBreak(8, "gone", 0, { maxMs: 90_000 })] }, "en");
+    expect(unknown.map((column) => [column.title, column.limits])).toEqual([["An ad break", "Up to 1:30"]]);
   });
 
   test("a row per hour with a break, each break under its column", () => {
@@ -294,7 +294,7 @@ describe("the day as a grid", () => {
         aBreak(2, "mid", 0, { hourStartsAt: "2026-10-25T01:00:00.000Z", day: "2026-10-25" }),
       ],
     };
-    expect(breakRows(night, breakColumns(night)).map((row) => row.key)).toEqual(["2", "2b"]);
+    expect(breakRows(night, breakColumns(night, "en"), "en").map((row) => row.key)).toEqual(["2", "2b"]);
   });
 
   test("which break opens: the one asked for, else the next with spots, else the first with spots, else the first", () => {
@@ -343,7 +343,7 @@ describe("the day as a grid", () => {
       [8, "top"],
       [8, "mid"],
     ]);
-    expect(breakRows(shown, breakColumns(shown)).map((row) => row.key)).toEqual(["6", "7", "8"]);
+    expect(breakRows(shown, breakColumns(shown, "en"), "en").map((row) => row.key)).toEqual(["6", "7", "8"]);
     // A day with nothing to leave out is the day as it was told.
     expect(shownBreaks(view)).toBe(view);
   });
@@ -368,12 +368,12 @@ describe("the day as a grid", () => {
   });
 
   test("the words under the figures", () => {
-    expect(clientsWords({ spots: 5, clients: 3, ownSpots: 1 })).toBe("3 clients and 1 of the station's own");
-    expect(clientsWords({ spots: 4, clients: 1, ownSpots: 0 })).toBe("1 client");
-    expect(clientsWords({ spots: 2, clients: 0, ownSpots: 2 })).toBe("all the station's own");
-    expect(clientsWords({ spots: 5, clients: null, ownSpots: null })).toBeNull();
-    expect(clientsWords({ spots: 0, clients: 0, ownSpots: 0 })).toBeNull();
-    expect(emptyWords({ breaks: 39, used: 34 })).toBe("5 empty");
-    expect(emptyWords({ breaks: 3, used: 3 })).toBe("none empty");
+    expect(clientsWords({ spots: 5, clients: 3, ownSpots: 1 }, "en")).toBe("3 advertisers and 1 of the station's own");
+    expect(clientsWords({ spots: 4, clients: 1, ownSpots: 0 }, "en")).toBe("1 advertiser");
+    expect(clientsWords({ spots: 2, clients: 0, ownSpots: 2 }, "en")).toBe("all the station's own");
+    expect(clientsWords({ spots: 5, clients: null, ownSpots: null }, "en")).toBeNull();
+    expect(clientsWords({ spots: 0, clients: 0, ownSpots: 0 }, "en")).toBeNull();
+    expect(emptyWords({ breaks: 39, used: 34 }, "en")).toBe("5 empty");
+    expect(emptyWords({ breaks: 3, used: 3 }, "en")).toBe("none empty");
   });
 });

@@ -13,6 +13,7 @@ import {
 } from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { adsBookQuery } from "../app/queries.ts";
 import {
   breakHeading,
@@ -27,16 +28,15 @@ import {
   type SpotLine,
 } from "../lib/ad-words.ts";
 import { PLAN_ADS } from "../lib/campaign-form-words.ts";
+import { say } from "../lib/language.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
 import {
-  ADD_SAYING,
-  CAMPAIGN_HINT,
-  NO_CAMPAIGN,
-  PLACING_NOTE,
   actsOf,
+  addSaying,
   addWords,
   blankPlacement,
   breakId,
+  campaignHint,
   campaignsFor,
   hasPlace,
   isOpen,
@@ -47,9 +47,11 @@ import {
   moveTargets,
   moveWords,
   newPlacementOf,
+  noCampaign,
   placeChoices,
   placedItemOf,
   placementProblem,
+  placingNote,
   playNote,
   spotSaid,
   takeOutAsked,
@@ -106,6 +108,7 @@ export function OneBreak({
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(station.id);
+  const lang = useLang();
   const [open, setOpen] = useState<Open>(null);
   const change = useMutation({
     mutationFn: async (asked: { id: string; locked: boolean } | { id: string; out: true }): Promise<void> => {
@@ -127,16 +130,16 @@ export function OneBreak({
   const type = view.breakTypes[of.breakTypeId];
   const opens = type?.opensWith ?? null;
   const closes = type?.closesWith ?? null;
-  const lines = spotLines(of, view, station.timezone);
-  const notes = breakNotes(of, view);
-  const free = roomWords(of);
+  const lines = spotLines(of, view, station.timezone, lang);
+  const notes = breakNotes(of, view, lang);
+  const free = roomWords(of, lang);
   const source = of.sourceId === null ? undefined : view.sources[of.sourceId];
   const may = station.permissions.includes(PLAN_ADS) && isOpen(of);
   // A spot that went while its form or its question was open has neither any more.
   const held = may && open !== null && "id" in open ? of.spots.find((spot) => spot.id === open.id) : undefined;
   const heldSaid = (spot: PlacedSpot): string => {
     const line = lines.find((one) => one.id === spot.id);
-    return line === undefined ? spotName(spot, view) : spotSaid(line, lines);
+    return line === undefined ? spotName(spot, view, lang) : spotSaid(line, lines, lang);
   };
   const adding = may && open?.what === "add";
   const moving = open?.what === "move" ? held : undefined;
@@ -144,9 +147,9 @@ export function OneBreak({
   const takingOut = open?.what === "out" ? held : undefined;
   const asked =
     unlocking !== undefined
-      ? unlockAsked(unlocking, heldSaid(unlocking), station.timezone)
+      ? unlockAsked(unlocking, heldSaid(unlocking), station.timezone, lang)
       : takingOut !== undefined
-        ? takeOutAsked(heldSaid(takingOut))
+        ? takeOutAsked(heldSaid(takingOut), lang)
         : null;
   const does = (spot: PlacedSpot, said: string): SpotDoes => ({
     acts: actsOf(spot, of, view),
@@ -155,7 +158,7 @@ export function OneBreak({
     onMove: () => start({ what: "move", id: spot.id }),
     onLock: () => {
       // A play that stands in its own hour is locked and let go without a question.
-      if (spot.locked && unlockAsked(spot, said, station.timezone) !== null) {
+      if (spot.locked && unlockAsked(spot, said, station.timezone, lang) !== null) {
         start({ what: "unlock", id: spot.id });
         return;
       }
@@ -169,34 +172,51 @@ export function OneBreak({
       title={heading}
       actions={
         of.sourceId !== null ? (
-          <Badge>{`Filled by ${source?.name ?? "an ad source"}`}</Badge>
+          <Badge>
+            {say(lang, {
+              en: `Filled by ${source?.name ?? "an ad source"}`,
+              nl: `Gevuld door ${source?.name ?? "een reclamebron"}`,
+            })}
+          </Badge>
         ) : may && hasPlace(of) && !adding && moving === undefined ? (
           <Button size="sm" onClick={() => start({ what: "add" })}>
-            Add a spot
+            {say(lang, { en: "Add a spot", nl: "Een spot toevoegen" })}
           </Button>
         ) : undefined
       }
       padded={false}
       className="min-w-0"
-      aria-label={`The break of ${heading}`}
+      aria-label={say(lang, { en: `The ad break of ${heading}`, nl: `Het reclameblok van ${heading}` })}
     >
       <div className="flex flex-col gap-1 border-b border-line px-4 py-3">
-        <span>{standingWords(of, station.timezone)}</span>
+        <span>{standingWords(of, station.timezone, lang)}</span>
         <span className="text-text-secondary">
-          {filledWords(of)}
+          {filledWords(of, lang)}
           {free !== null && <> · {free}</>}
         </span>
         {of.lengthMs > 0 && (
           <span className="text-label font-normal text-text-muted">
-            On air for {lengthWords(of.lengthMs)}
-            {opens !== null || closes !== null ? ", with the tunes around its spots" : ""}
+            {say(lang, { en: "On air for", nl: "Op antenne gedurende" })} {lengthWords(of.lengthMs)}
+            {opens !== null || closes !== null
+              ? say(lang, { en: ", with the tunes around its spots", nl: ", met de tunes rond de spots" })
+              : ""}
           </span>
         )}
       </div>
       {notes.length > 0 && (
         <div className="border-b border-line p-4">
-          <Alert tone="warning" quiet title={`${counted(notes.length, "thing", "things")} to look at in this break`}>
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label="To look at in this break">
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: `${counted(notes.length, "thing", "things")} to look at in this ad break`,
+              nl: `${counted(notes.length, "punt", "punten")} na te kijken in dit reclameblok`,
+            })}
+          >
+            <ul
+              className="m-0 flex list-disc flex-col gap-1 pl-4"
+              aria-label={say(lang, { en: "To look at in this ad break", nl: "Na te kijken in dit reclameblok" })}
+            >
               {notes.map((note) => (
                 <li key={note}>{note}</li>
               ))}
@@ -243,27 +263,38 @@ export function OneBreak({
           )}
           {change.isError && (
             <div className="border-b border-line p-4">
-              <Alert tone="error" title={errorWords(change.error)} />
+              <Alert tone="error" title={errorWords(change.error, lang)} />
             </div>
           )}
           {lines.length === 0 ? (
             <p className="m-0 px-4 py-6 text-text-muted">
               {of.waiting
-                ? "Its spots come with the file of the day."
-                : "No spot stands in this break, so it does not play: the music goes on."}
+                ? say(lang, {
+                    en: "Its spots come with the file of the day.",
+                    nl: "De spots komen met het bestand van de dag.",
+                  })
+                : say(lang, {
+                    en: "No spot stands in this ad break, so it does not play: the music goes on.",
+                    nl: "Er staat geen spot in dit reclameblok, dus het speelt niet: de muziek gaat door.",
+                  })}
             </p>
           ) : (
             <>
               <div className="relative overflow-x-auto">
-                <Table aria-label={`The spots of ${heading}`}>
+                <Table aria-label={say(lang, { en: `The spots of ${heading}`, nl: `De spots van ${heading}` })}>
                   <thead>
                     <tr>
-                      <HeadCell>What plays</HeadCell>
-                      <HeadCell align="right">Length</HeadCell>
+                      <HeadCell>{say(lang, { en: "What plays", nl: "Wat speelt" })}</HeadCell>
+                      <HeadCell align="right">{say(lang, { en: "Length", nl: "Lengte" })}</HeadCell>
                     </tr>
                   </thead>
                   <tbody>
-                    {opens !== null && <Tune said="Opens the break" tune={opens} />}
+                    {opens !== null && (
+                      <Tune
+                        said={say(lang, { en: "Opens the ad break", nl: "Opent het reclameblok" })}
+                        tune={opens}
+                      />
+                    )}
                     {lines.map((line, index) => {
                       const spot = of.spots[index];
                       return (
@@ -271,15 +302,20 @@ export function OneBreak({
                           key={line.id}
                           line={line}
                           seesClients={seesClients}
-                          {...(may && spot !== undefined ? { does: does(spot, spotSaid(line, lines)) } : {})}
+                          {...(may && spot !== undefined ? { does: does(spot, spotSaid(line, lines, lang)) } : {})}
                         />
                       );
                     })}
-                    {closes !== null && <Tune said="Closes the break" tune={closes} />}
+                    {closes !== null && (
+                      <Tune
+                        said={say(lang, { en: "Closes the ad break", nl: "Sluit het reclameblok" })}
+                        tune={closes}
+                      />
+                    )}
                   </tbody>
                 </Table>
               </div>
-              {may && <p className="m-0 border-t border-line p-4 text-label text-text-muted">{PLACING_NOTE}</p>}
+              {may && <p className="m-0 border-t border-line p-4 text-label text-text-muted">{placingNote(lang)}</p>}
             </>
           )}
         </>
@@ -319,6 +355,7 @@ function SpotRow({ line, seesClients, does }: { line: SpotLine; seesClients: boo
     ...(line.campaign === null ? [] : [line.campaign]),
   ];
   const acts = does?.acts;
+  const lang = useLang();
   return (
     <Row>
       <Cell>
@@ -330,7 +367,9 @@ function SpotRow({ line, seesClients, does }: { line: SpotLine; seesClients: boo
               <span>{line.client ?? line.title}</span>
               {line.sector !== null && <span className="font-normal text-text-muted"> · {line.sector}</span>}
               {seesClients && line.client === null && (
-                <span className="font-normal text-text-muted"> · the station's own</span>
+                <span className="font-normal text-text-muted">
+                  {say(lang, { en: " · the station's own", nl: " · van de zender zelf" })}
+                </span>
               )}
             </span>
             {below.length > 0 && (
@@ -348,23 +387,36 @@ function SpotRow({ line, seesClients, does }: { line: SpotLine; seesClients: boo
             {does !== undefined && acts !== undefined && (acts.move || acts.lock !== null || acts.out) && (
               <span className="flex flex-wrap gap-2 pt-1.5">
                 {acts.move && (
-                  <Button size="sm" disabled={does.busy} aria-label={`Move ${does.said}`} onClick={does.onMove}>
-                    Move
+                  <Button
+                    size="sm"
+                    disabled={does.busy}
+                    aria-label={say(lang, { en: `Move ${does.said}`, nl: `${does.said} verplaatsen` })}
+                    onClick={does.onMove}
+                  >
+                    {say(lang, { en: "Move", nl: "Verplaatsen" })}
                   </Button>
                 )}
                 {acts.lock !== null && (
                   <Button
                     size="sm"
                     disabled={does.busy}
-                    aria-label={`${lockWords(acts.lock)} ${does.said}`}
+                    aria-label={say(lang, {
+                      en: `${lockWords(acts.lock, lang)} ${does.said}`,
+                      nl: `${does.said} ${lockWords(acts.lock, lang).toLowerCase()}`,
+                    })}
                     onClick={does.onLock}
                   >
-                    {lockWords(acts.lock)}
+                    {lockWords(acts.lock, lang)}
                   </Button>
                 )}
                 {acts.out && (
-                  <Button size="sm" disabled={does.busy} aria-label={`Take ${does.said} out`} onClick={does.onOut}>
-                    Take out
+                  <Button
+                    size="sm"
+                    disabled={does.busy}
+                    aria-label={say(lang, { en: `Take ${does.said} out`, nl: `${does.said} eruit halen` })}
+                    onClick={does.onOut}
+                  >
+                    {say(lang, { en: "Take out", nl: "Eruit halen" })}
                   </Button>
                 )}
               </span>
@@ -398,7 +450,8 @@ function AddSpot({
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(station.id);
-  // Which campaigns play a spot is in the book, which is read only by who may see the clients.
+  const lang = useLang();
+  // Which campaigns play a spot is in the book, which is read only by who may see the advertisers.
   const book = useQuery({ ...adsBookQuery(api, home.org.id), enabled: seesClients }).data;
   const [typed, setTyped] = useState<TypedPlacement>(blankPlacement);
   const [tried, setTried] = useState(false);
@@ -411,9 +464,12 @@ function AddSpot({
   });
   const campaignsOf = (itemId: string) => (book === undefined ? [] : campaignsFor(itemId, of.day, station.id, book));
   const campaigns = typed.item === null ? [] : campaignsOf(typed.item.id);
-  const problem = placementProblem(typed, of);
-  const note = playNote(typed.item);
-  const places = placeChoices(of.spots.map((spot) => spotName(spot, view)));
+  const problem = placementProblem(typed, of, lang);
+  const note = playNote(typed.item, lang);
+  const places = placeChoices(
+    of.spots.map((spot) => spotName(spot, view, lang)),
+    lang,
+  );
   const set = (next: TypedPlacement) => {
     // What the API said to the last try is about that try.
     if (save.isError) save.reset();
@@ -427,12 +483,20 @@ function AddSpot({
     save.mutate(body);
   };
   return (
-    <form className="flex flex-col gap-4 p-4" onSubmit={submit} noValidate aria-label={`Add a spot to ${heading}`}>
-      <p className="m-0 font-semibold">Add a spot</p>
+    <form
+      className="flex flex-col gap-4 p-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Add a spot to ${heading}`, nl: `Een spot toevoegen aan ${heading}` })}
+    >
+      <p className="m-0 font-semibold">{say(lang, { en: "Add a spot", nl: "Een spot toevoegen" })}</p>
       <div className="flex flex-col gap-2">
         <ItemPicker
           label="Spot"
-          hint="Type a few letters of its title or its code. Only a spot or a promo of the library goes in a break."
+          hint={say(lang, {
+            en: "Type a few letters of its title or its code. Only a spot or a promo of the library goes in an ad break.",
+            nl: "Typ een paar letters van de titel of de code. Alleen een spot of een promo uit de bibliotheek kan in een reclameblok.",
+          })}
           picked={
             typed.item === null
               ? null
@@ -446,12 +510,12 @@ function AddSpot({
       </div>
       {campaigns.length > 0 && (
         <SelectField
-          label="Plays for"
-          hint={CAMPAIGN_HINT}
+          label={say(lang, { en: "Plays for", nl: "Speelt voor" })}
+          hint={campaignHint(lang)}
           value={typed.campaign}
           onChange={(event) => set({ ...typed, campaign: event.target.value })}
         >
-          {[NO_CAMPAIGN, ...campaigns].map((choice) => (
+          {[noCampaign(lang), ...campaigns].map((choice) => (
             <option key={choice.value} value={choice.value}>
               {choice.label}
             </option>
@@ -460,7 +524,7 @@ function AddSpot({
       )}
       {places.length > 1 && (
         <SelectField
-          label="Place in the break"
+          label={say(lang, { en: "Place in the ad break", nl: "Plaats in het reclameblok" })}
           value={typed.place}
           onChange={(event) => set({ ...typed, place: event.target.value })}
         >
@@ -471,14 +535,14 @@ function AddSpot({
           ))}
         </SelectField>
       )}
-      {save.isError && <Alert tone="error" title={errorWords(save.error)} />}
-      <p className="m-0 text-label text-text-muted">{ADD_SAYING}</p>
+      {save.isError && <Alert tone="error" title={errorWords(save.error, lang)} />}
+      <p className="m-0 text-label text-text-muted">{addSaying(lang)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-          {addWords(save.isPending)}
+          {addWords(save.isPending, lang)}
         </Button>
         <Button disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
@@ -507,6 +571,7 @@ function MoveSpot({
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(station.id);
+  const lang = useLang();
   const [typed, setTyped] = useState(() => typedMoveOf(spot, of));
   const [tried, setTried] = useState(false);
   const save = useMutation({
@@ -517,12 +582,12 @@ function MoveSpot({
       onDone(asked.to ?? undefined);
     },
   });
-  const targets = moveTargets(of, view, columns, station.timezone);
+  const targets = moveTargets(of, view, columns, station.timezone, lang);
   const target = targets.find((one) => one.value === typed.to)?.of ?? null;
   const same = target !== null && breakId(target) === breakId(of);
-  const others = (target?.spots ?? []).filter((one) => one.id !== spot.id).map((one) => spotName(one, view));
-  const places = placeChoices(others, same ? typedMoveOf(spot, of).place : null);
-  const problem = moveProblem(typed, spot, of, targets);
+  const others = (target?.spots ?? []).filter((one) => one.id !== spot.id).map((one) => spotName(one, view, lang));
+  const places = placeChoices(others, lang, same ? typedMoveOf(spot, of).place : null);
+  const problem = moveProblem(typed, spot, of, targets, lang);
   const set = (next: typeof typed) => {
     if (save.isError) save.reset();
     setTyped(next);
@@ -537,12 +602,20 @@ function MoveSpot({
     else save.mutate({ change, to: same ? null : target });
   };
   return (
-    <form className="flex flex-col gap-4 p-4" onSubmit={submit} noValidate aria-label={`Move ${said}`}>
-      <p className="m-0 font-semibold">Move {said}</p>
+    <form
+      className="flex flex-col gap-4 p-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Move ${said}`, nl: `${said} verplaatsen` })}
+    >
+      <p className="m-0 font-semibold">{say(lang, { en: `Move ${said}`, nl: `${said} verplaatsen` })}</p>
       {targets.length > 1 && (
         <SelectField
-          label="Break"
-          hint="The breaks of this day whose hour has not started and that have a place free."
+          label={say(lang, { en: "Ad break", nl: "Reclameblok" })}
+          hint={say(lang, {
+            en: "The ad breaks of this day whose hour has not started and that have a place free.",
+            nl: "De reclameblokken van deze dag waarvan het uur nog niet begonnen is en die nog een plaats vrij hebben.",
+          })}
           error={tried || !same ? (problem ?? undefined) : undefined}
           value={typed.to}
           onChange={(event) => set(withTarget(event.target.value, spot, of))}
@@ -556,7 +629,7 @@ function MoveSpot({
       )}
       {places.length > 1 && (
         <SelectField
-          label="Place in the break"
+          label={say(lang, { en: "Place in the ad break", nl: "Plaats in het reclameblok" })}
           value={typed.place}
           onChange={(event) => set({ ...typed, place: event.target.value })}
         >
@@ -567,14 +640,14 @@ function MoveSpot({
           ))}
         </SelectField>
       )}
-      {save.isError && <Alert tone="error" title={errorWords(save.error)} />}
-      <p className="m-0 text-label text-text-muted">{moveSaying(spot, target, station.timezone)}</p>
+      {save.isError && <Alert tone="error" title={errorWords(save.error, lang)} />}
+      <p className="m-0 text-label text-text-muted">{moveSaying(spot, target, station.timezone, lang)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-          {moveWords(save.isPending)}
+          {moveWords(save.isPending, lang)}
         </Button>
         <Button disabled={save.isPending} onClick={() => onDone()}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
