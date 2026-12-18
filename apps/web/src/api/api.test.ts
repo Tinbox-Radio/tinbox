@@ -1669,7 +1669,7 @@ describe("the web app and the API", () => {
     const ask = async (search: Parameters<typeof askedOf>[0]): Promise<string[]> =>
       (await readItems(viewer, scene.orgId, itemsAsked(askedOf(search)))).items.map((item) => item.title);
     expect(await ask({ q: "lantern" })).toEqual(["Lantern Row"]);
-    expect(awayWords(plain).yes).toBe("Put it away");
+    expect(awayWords(plain).yes).toBe("Archive it");
     const away = await changeItem(...at, made.id, { archived: true });
     expect(away.archived).toBe(true);
     expect(awayWords(away).yes).toBe("Bring it back");
@@ -1686,7 +1686,7 @@ describe("the web app and the API", () => {
       sendItemAudio(as, scene.orgId, made.id, new Blob([text]), "lantern row één.mp3", how);
     const bare = await readItem(...at, made.id);
     expect([sendWords(bare), asksForCues(bare), cuesWords(bare)]).toEqual([
-      "Send a file in",
+      "Upload a file",
       false,
       "Tinbox measures where its audio starts and ends, and those become its cue points.",
     ]);

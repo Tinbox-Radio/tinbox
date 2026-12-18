@@ -169,7 +169,7 @@ describe("a form for a library item", () => {
   });
 
   test("asks before an item is put away, and before it is brought back", () => {
-    expect(awayWords(item())).toMatchObject({ question: 'Put "Harbour Wall" away?', yes: "Put it away" });
+    expect(awayWords(item())).toMatchObject({ question: 'Archive "Harbour Wall"?', yes: "Archive it" });
     expect(awayWords(item()).said).toContain("It keeps its file and can be brought back.");
     expect(awayWords(item({ archived: true }))).toMatchObject({
       question: 'Bring "Harbour Wall" back?',

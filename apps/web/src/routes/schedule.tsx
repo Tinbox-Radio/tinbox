@@ -182,7 +182,11 @@ function ScheduleScreen() {
                 nl: "De planning kon net niet gelezen worden",
               })}
             >
-              What shows here may have changed since. {errorWords(asked.error, lang)}
+              {say(lang, {
+                en: "What shows here may have changed since.",
+                nl: "Wat hier staat, is misschien intussen veranderd.",
+              })}{" "}
+              {errorWords(asked.error, lang)}
             </Alert>
           )}
           {view.hours.length === 0 ? (

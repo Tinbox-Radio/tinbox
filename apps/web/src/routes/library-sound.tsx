@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -19,7 +21,7 @@ import { useApi } from "../app/context.tsx";
 import { waveformQuery } from "../app/queries.ts";
 import { cueRows, cueSourceWords, cuesPastFileWords, cueWords, kindMark } from "../lib/library-words.ts";
 import {
-  CUE_NAMES,
+  cueName,
   cueMarks,
   cuesMoved,
   detailAround,
@@ -56,6 +58,7 @@ export function CuePoints({
   onChange: (() => void) | null;
   form: ReactNode;
 }) {
+  const lang = useLang();
   const api = useApi();
   const audio = item.audio;
   const fileId = audio?.durationMs === null || audio === null ? null : audio.id;
@@ -85,20 +88,31 @@ export function CuePoints({
 
   const change =
     onChange === null ? undefined : (
-      <Button size="sm" aria-label="Change the cue points" onClick={onChange}>
-        Change
+      <Button
+        size="sm"
+        aria-label={say(lang, {
+          en: say(lang, { en: "Change the cue points", nl: "Cuepunten wijzigen" }),
+          nl: "Cuepunten wijzigen",
+        })}
+        onClick={onChange}
+      >
+        {say(lang, { en: "Change", nl: "Wijzigen" })}
       </Button>
     );
   if (form !== null) {
     return (
-      <Panel title="Cue points" aria-label="Cue points" padded={false}>
+      <Panel
+        title={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+        aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+        padded={false}
+      >
         {form}
       </Panel>
     );
   }
 
   const fileMs = audio?.durationMs ?? null;
-  const differs = cuesMoved(stored, moved);
+  const differs = cuesMoved(stored, moved, lang);
   const listen = (key: CueKey) => {
     const atMs = moved[key];
     if (atMs !== null) player.play(listenFrom(key, atMs));
@@ -109,7 +123,7 @@ export function CuePoints({
         name={item.title}
         levels={levels}
         reading={wave.isPending}
-        failed={wave.isError ? errorWords(wave.error) : null}
+        failed={wave.isError ? errorWords(wave.error, lang) : null}
         fileMs={fileMs}
         type={kindMark(item.kind)}
         cues={moved}
@@ -129,9 +143,13 @@ export function CuePoints({
   const keep =
     differs.length === 0 ? null : (
       <output className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
-        <span className="min-w-0 flex-1 text-text-secondary">Moved: {movedWords(differs)}.</span>
+        <span className="min-w-0 flex-1 text-text-secondary">
+          {say(lang, { en: "Moved:", nl: "Verplaatst:" })} {movedWords(differs, lang)}.
+        </span>
         <Button size="sm" variant="primary" disabled={save.isPending} onClick={() => save.mutate(moved)}>
-          {save.isPending ? "Saving…" : "Save the cue points"}
+          {save.isPending
+            ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+            : say(lang, { en: "Save the cue points", nl: "Cuepunten bewaren" })}
         </Button>
         <Button
           size="sm"
@@ -141,29 +159,53 @@ export function CuePoints({
             setMoved(stored);
           }}
         >
-          Put them back
+          {say(lang, { en: "Put them back", nl: "Zet ze terug" })}
         </Button>
       </output>
     );
 
   if (item.cues === null) {
     return (
-      <Panel title="Cue points" aria-label="Cue points" actions={change} padded={false}>
+      <Panel
+        title={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+        aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+        actions={change}
+        padded={false}
+      >
         {sound}
-        <EmptyState title="No cue points">
-          {item.audio === null ? "They come with the audio." : "The file plays from its first second to its last."}
+        <EmptyState
+          title={say(lang, { en: say(lang, { en: "No cue points", nl: "Geen cuepunten" }), nl: "Geen cuepunten" })}
+        >
+          {item.audio === null
+            ? say(lang, { en: "They come with the audio.", nl: "Ze komen met de audio." })
+            : say(lang, {
+                en: "The file plays from its first second to its last.",
+                nl: "Het bestand speelt van de eerste tot de laatste seconde.",
+              })}
         </EmptyState>
       </Panel>
     );
   }
-  const source = cueSourceWords(item.cues);
-  const past = cuesPastFileWords(item);
-  const rows = cueRows({ ...item.cues, ...moved });
+  const source = cueSourceWords(item.cues, lang);
+  const past = cuesPastFileWords(item, lang);
+  const rows = cueRows({ ...item.cues, ...moved }, lang);
   return (
-    <Panel title="Cue points" aria-label="Cue points" actions={change} padded={false}>
+    <Panel
+      title={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+      aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+      actions={change}
+      padded={false}
+    >
       {past !== null && (
         <div className="border-b border-line p-4">
-          <Alert tone="warning" quiet title="These do not fit the file">
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: say(lang, { en: "These do not fit the file", nl: "Deze passen niet bij het bestand" }),
+              nl: "Deze passen niet bij het bestand",
+            })}
+          >
             {past}
           </Alert>
         </div>
@@ -172,19 +214,23 @@ export function CuePoints({
       {keep}
       {save.isError && (
         <div className="border-t border-line p-4">
-          <Alert tone="error" title={errorWords(save.error)} />
+          <Alert tone="error" title={errorWords(save.error, lang)} />
         </div>
       )}
       <div className="overflow-x-auto border-t border-line">
-        <Table aria-label="Cue points">
+        <Table aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}>
           <thead>
             <tr>
-              <HeadCell>At</HeadCell>
-              <HeadCell>Point</HeadCell>
-              <HeadCell className="max-sm:hidden">What happens there</HeadCell>
+              <HeadCell>{say(lang, { en: "At", nl: "Op" })}</HeadCell>
+              <HeadCell>{say(lang, { en: "Point", nl: "Punt" })}</HeadCell>
+              <HeadCell className="max-sm:hidden">
+                {say(lang, { en: "What happens there", nl: "Wat daar gebeurt" })}
+              </HeadCell>
               {sound !== null && (
                 <HeadCell>
-                  <span className="sr-only">Listen</span>
+                  <span className="sr-only">
+                    {say(lang, { en: say(lang, { en: "Listen", nl: "Luisteren" }), nl: "Luisteren" })}
+                  </span>
                 </HeadCell>
               )}
             </tr>
@@ -199,8 +245,8 @@ export function CuePoints({
                 <Cell className="text-text-secondary max-sm:hidden">{row.means}</Cell>
                 {sound !== null && (
                   <Cell className="text-right">
-                    <Button size="sm" aria-label={listenWords(row.key)} onClick={() => listen(row.key)}>
-                      Listen
+                    <Button size="sm" aria-label={listenWords(row.key, lang)} onClick={() => listen(row.key)}>
+                      {say(lang, { en: say(lang, { en: "Listen", nl: "Luisteren" }), nl: "Luisteren" })}
                     </Button>
                   </Cell>
                 )}
@@ -211,7 +257,8 @@ export function CuePoints({
       </div>
       {source !== null && (
         <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
-          Places in the file, from its start. {source}
+          {say(lang, { en: "Places in the file, from its start.", nl: "Plaatsen in het bestand, vanaf het begin." })}{" "}
+          {source}
         </p>
       )}
     </Panel>
@@ -244,7 +291,8 @@ function Sound({
   onMove: ((key: CueKey, atMs: number) => void) | null;
   player: Player;
 }) {
-  const marks = cueMarks(cues);
+  const lang = useLang();
+  const marks = cueMarks(cues, lang);
   const aired = { fromMs: cues.inMs ?? 0, toMs: cues.outMs ?? fileMs };
   const head = player.started ? player.atMs : undefined;
   const chosenAt = chosen === null ? null : cues[chosen];
@@ -272,21 +320,38 @@ function Sound({
         <Button
           size="sm"
           onClick={() => (player.playing ? player.pause() : player.play())}
-          aria-label={player.playing ? "Pause" : `Listen to ${name}`}
+          aria-label={
+            player.playing
+              ? say(lang, { en: "Pause", nl: "Pauze" })
+              : say(lang, { en: `Listen to ${name}`, nl: `Luister naar ${name}` })
+          }
         >
           <Icon name={player.playing ? "pause" : "play"} size={13} />
-          {player.playing ? "Pause" : "Listen"}
+          {player.playing ? say(lang, { en: "Pause", nl: "Pauze" }) : say(lang, { en: "Listen", nl: "Luisteren" })}
         </Button>
-        <Mono className="text-text-secondary">{playerWords(player.atMs, fileMs)}</Mono>
+        <Mono className="text-text-secondary">{playerWords(player.atMs, fileMs, lang)}</Mono>
         {onMove !== null && levels !== null && (
           <span className="ml-auto text-label font-normal text-text-muted max-sm:hidden">
-            Drag a flag to move a cue point; a press on the sound listens from there.
+            {say(lang, {
+              en: "Drag a flag to move a cue point; a press on the sound listens from there.",
+              nl: "Sleep een vlag om een cuepunt te verplaatsen; een klik op de klank luistert vanaf daar.",
+            })}
           </span>
         )}
       </div>
       {player.failed && (
-        <Alert tone="warning" quiet title="This browser cannot play the file">
-          The box plays it all the same. Another browser may know how the file is coded.
+        <Alert
+          tone="warning"
+          quiet
+          title={say(lang, {
+            en: say(lang, { en: "This browser cannot play the file", nl: "Deze browser kan het bestand niet spelen" }),
+            nl: "Deze browser kan het bestand niet spelen",
+          })}
+        >
+          {say(lang, {
+            en: "The box plays it all the same. Another browser may know how the file is coded.",
+            nl: "De box speelt het toch. Een andere browser kent misschien hoe het bestand gecodeerd is.",
+          })}
         </Alert>
       )}
       {failed !== null ? (
@@ -294,19 +359,32 @@ function Sound({
       ) : levels === null ? (
         <p className="m-0 text-text-muted">
           {reading
-            ? "Reading the sound of the file…"
-            : "The waveform shows once Tinbox has measured the file again. It can be listened to already."}
+            ? say(lang, { en: "Reading the sound of the file…", nl: "De klank van het bestand wordt gelezen…" })
+            : say(lang, {
+                en: "The waveform shows once Tinbox has measured the file again. It can be listened to already.",
+                nl: "De golfvorm verschijnt zodra Tinbox het bestand opnieuw gemeten heeft. Je kan er al naar luisteren.",
+              })}
         </p>
       ) : (
         <>
-          <Waveform aria-label={`The sound of ${name}`} scale {...common} />
+          <Waveform
+            aria-label={say(lang, { en: `The sound of ${name}`, nl: `De klank van ${name}` })}
+            scale
+            {...common}
+          />
           {chosen !== null && chosenAt !== null && (
             <div className="flex flex-col gap-1">
               <span className="text-label text-text-muted">
-                Close up: six seconds around “{CUE_NAMES[chosen].name}”
+                {say(lang, {
+                  en: `Close up: six seconds around “${cueName(chosen, lang).name}”`,
+                  nl: `Van dichtbij: zes seconden rond “${cueName(chosen, lang).name}”`,
+                })}
               </span>
               <Waveform
-                aria-label={`Close up of ${CUE_NAMES[chosen].name.toLowerCase()}`}
+                aria-label={say(lang, {
+                  en: `Close up of ${cueName(chosen, lang).name.toLowerCase()}`,
+                  nl: `Van dichtbij: ${cueName(chosen, lang).name.toLowerCase()}`,
+                })}
                 size="small"
                 scale
                 {...detailAround(chosenAt, fileMs)}

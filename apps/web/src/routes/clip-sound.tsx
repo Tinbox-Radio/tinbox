@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say, type Lang } from "../lib/language.ts";
 import { useQuery } from "@tanstack/react-query";
 import { Progress, Waveform } from "@tinbox/ui";
 import { useMemo } from "react";
@@ -8,7 +10,9 @@ import { clipStretch, markOf, titleWords, type Progress as ClipProgress } from "
 import { levelsOf } from "../lib/sound-words.ts";
 import { useOrgHome } from "./org.tsx";
 
-const INTRO_MARK = [{ key: "intro", label: "Intro", name: "Intro ends" }] as const;
+const introMark = (lang: Lang) => [
+  { key: "intro", label: "Intro", name: say(lang, { en: "Intro ends", nl: "Einde intro" }) },
+];
 
 /**
  * How far the clip on air is, drawn as the sound of its file: what has played in colour, what
@@ -27,6 +31,7 @@ export function ClipSound({
   /** On the wall the drawing is lower, the intro is said in words only, and a short screen keeps the bar: nobody scrolls a wall. */
   wall?: boolean;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const fileId = current.audio?.fileId ?? null;
@@ -41,7 +46,10 @@ export function ClipSound({
   if (levels === null || stretch === null) return bar;
   const drawn = (
     <Waveform
-      aria-label={`The sound of ${titleWords(current)}, played so far in colour`}
+      aria-label={say(lang, {
+        en: `The sound of ${titleWords(current, lang)}, played so far in colour`,
+        nl: `De klank van ${titleWords(current, lang)}, wat al speelde in kleur`,
+      })}
       levels={levels}
       durationMs={fileMs}
       fromMs={stretch.fromMs}
@@ -52,7 +60,7 @@ export function ClipSound({
       type={markOf(current.content)}
       size={wall ? "small" : "large"}
       marks={
-        wall || stretch.introMs === null ? [] : INTRO_MARK.map((mark) => ({ ...mark, atMs: stretch.introMs ?? 0 }))
+        wall || stretch.introMs === null ? [] : introMark(lang).map((mark) => ({ ...mark, atMs: stretch.introMs ?? 0 }))
       }
     />
   );
