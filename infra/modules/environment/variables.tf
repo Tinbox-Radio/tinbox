@@ -133,7 +133,8 @@ variable "support_ssh_keys" {
   default     = []
 
   validation {
-    condition     = length(var.support_ssh_keys) <= 50 && alltrue([for key in var.support_ssh_keys : can(regex("^(ssh-ed25519|sk-ssh-ed25519@openssh\\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\\.com|ssh-rsa) [A-Za-z0-9+/]{16,1400}={0,2}( [A-Za-z0-9@._+-]{1,100})?$", key))])
+    # RE2, OpenTofu's regex, takes no count above 1000: the length is held apart (the API's 1600).
+    condition     = length(var.support_ssh_keys) <= 50 && alltrue([for key in var.support_ssh_keys : length(key) <= 1600 && can(regex("^(ssh-ed25519|sk-ssh-ed25519@openssh\\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\\.com|ssh-rsa) [A-Za-z0-9+/]{16,}={0,2}( [A-Za-z0-9@._+-]{1,100})?$", key))])
     error_message = "At most 50 keys, each \"<type> <base64> [name]\" on one line, with a name of letters, digits and @._+-."
   }
 }

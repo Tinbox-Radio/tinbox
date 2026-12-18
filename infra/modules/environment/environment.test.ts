@@ -195,6 +195,11 @@ describe("the gate into boxes", () => {
     expect(pattern).toBeDefined();
     // An HCL string: each \\ stands for one backslash.
     const theModules = new RegExp((pattern ?? "").replaceAll("\\\\", "\\"));
+    // RE2 (OpenTofu's regex) refuses a count above 1000, and so every key: none may stand here.
+    for (const count of (pattern ?? "").matchAll(/\{(\d+)(?:,(\d*))?\}/g)) {
+      expect(Number(count[2] || count[1])).toBeLessThanOrEqual(1000);
+    }
+    expect(variables).toContain("length(key) <= 1600 && can(regex(");
     for (const key of [
       SSH_KEY,
       "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== x",
