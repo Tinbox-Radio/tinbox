@@ -1,10 +1,10 @@
 import { wallTime } from "@tinbox/scheduler";
 import type { FoundPlays, LogPlay, LogSearchAsked } from "../api/log.ts";
 import { clockTime, knownZone, wallClock } from "./clock.ts";
-import { PAGE_SIZE, countWords } from "./library-words.ts";
+import { PAGE_SIZE } from "./library-words.ts";
 import { logPlaces, type LogPlace } from "./log-words.ts";
 import { dayFrom, dayWords } from "./schedule-words.ts";
-import { listed, type Lang } from "./language.ts";
+import { listed, numberWords, say, type Lang } from "./language.ts";
 
 /**
  * What the Log's Search page says: every time a title, an artist or a bulletin aired at the
@@ -65,12 +65,25 @@ export function logSearchAsked(asked: SearchAsked, today: string): LogSearchAske
 }
 
 /** A period as the page offers it. */
-export const periodChoiceWords = (days: SearchPeriod | null): string =>
-  days === null ? "All the log" : days === 365 ? "A year" : `${days} days`;
+export const periodChoiceWords = (days: SearchPeriod | null, lang: Lang = "en"): string =>
+  days === null
+    ? say(lang, { en: "All the log", nl: "Heel het logboek" })
+    : days === 365
+      ? say(lang, { en: "A year", nl: "Een jaar" })
+      : say(lang, { en: `${days} days`, nl: `${days} dagen` });
 
 /** A period at the end of a sentence: " in the last 7 days"; nothing for all the log. */
-const inPeriod = (days: SearchPeriod | null): string =>
-  days === null ? "" : days === 365 ? " in the last year" : ` in the last ${days} days`;
+const inPeriod = (days: SearchPeriod | null, lang: Lang): string =>
+  days === null
+    ? ""
+    : days === 365
+      ? say(lang, { en: " in the last year", nl: " in het voorbije jaar" })
+      : say(lang, { en: ` in the last ${days} days`, nl: ` in de laatste ${days} dagen` });
+
+const playsWords = (count: number, lang: Lang): string =>
+  `${numberWords(lang, count)} ${
+    lang === "nl" ? (count === 1 ? "uitzending" : "uitzendingen") : count === 1 ? "play" : "plays"
+  }`;
 
 /** An item as a sentence names it: "Paper Boats by Juno Hale and The Low Tides". */
 export const itemSaid = (item: { title: string; artists: readonly string[] }, lang: Lang = "en"): string =>
@@ -89,12 +102,21 @@ export function momentWords(at: string, timeZone: string, lang: Lang = "en"): st
 export function foundWords(
   found: Pick<FoundPlays, "total" | "first" | "newest" | "timeZone">,
   asked: Pick<SearchAsked, "days">,
+  lang: Lang = "en",
 ): { title: string; text: string | null } {
-  const title = `${countWords(found.total)} ${found.total === 1 ? "play" : "plays"}${inPeriod(asked.days)}`;
+  const title = `${playsWords(found.total, lang)}${inPeriod(asked.days, lang)}`;
   if (found.first === null || found.newest === null) return { title, text: null };
-  const newest = momentWords(found.newest, found.timeZone);
-  if (found.total === 1) return { title, text: `It aired on ${newest}.` };
-  return { title, text: `The first on ${momentWords(found.first, found.timeZone)}, the newest on ${newest}.` };
+  const newest = momentWords(found.newest, found.timeZone, lang);
+  if (found.total === 1)
+    return { title, text: say(lang, { en: `It aired on ${newest}.`, nl: `Het werd uitgezonden op ${newest}.` }) };
+  const first = momentWords(found.first, found.timeZone, lang);
+  return {
+    title,
+    text: say(lang, {
+      en: `The first on ${first}, the newest on ${newest}.`,
+      nl: `De eerste op ${first}, de laatste op ${newest}.`,
+    }),
+  };
 }
 
 /** Why the list is empty, and where to look instead. */
@@ -105,38 +127,64 @@ export interface NothingFound {
   go: { asked: SearchAsked; label: string } | null;
 }
 
-export function nothingFoundWords(found: Pick<FoundPlays, "total" | "item">, asked: SearchAsked): NothingFound {
+export function nothingFoundWords(
+  found: Pick<FoundPlays, "total" | "item">,
+  asked: SearchAsked,
+  lang: Lang = "en",
+): NothingFound {
   if (found.total > 0) {
+    const plays = playsWords(found.total, lang);
     return {
-      title: "There is no such page",
-      text: `What is looked for has ${countWords(found.total)} ${found.total === 1 ? "play" : "plays"}.`,
-      go: { asked: { ...asked, page: 1 }, label: "To the first page" },
+      title: say(lang, { en: "There is no such page", nl: "Die pagina bestaat niet" }),
+      text: say(lang, { en: `What is looked for has ${plays}.`, nl: `Wat gezocht wordt, heeft ${plays}.` }),
+      go: { asked: { ...asked, page: 1 }, label: say(lang, { en: "To the first page", nl: "Naar de eerste pagina" }) },
     };
   }
-  const wider = asked.days === null ? null : { asked: { ...asked, days: null, page: 1 }, label: "Look in all the log" };
+  const alone = say(lang, { en: "Look for the words alone", nl: "Zoek alleen op de woorden" });
+  const wider =
+    asked.days === null
+      ? null
+      : {
+          asked: { ...asked, days: null, page: 1 },
+          label: say(lang, { en: "Look in all the log", nl: "Zoek in heel het logboek" }),
+        };
+  const period = inPeriod(asked.days, lang);
   if (asked.item !== null && found.item === null) {
     return {
-      title: "The library has no such item",
-      text: "It may have been removed since. Its title or its artist may still find what aired.",
-      go: asked.q === "" ? null : { asked: { ...asked, item: null, page: 1 }, label: "Look for the words alone" },
+      title: say(lang, { en: "The library has no such item", nl: "De bibliotheek heeft dat item niet" }),
+      text: say(lang, {
+        en: "It may have been removed since. Its title or its artist may still find what aired.",
+        nl: "Het is misschien intussen verwijderd. De titel of de artiest kan nog vinden wat er uitgezonden werd.",
+      }),
+      go: asked.q === "" ? null : { asked: { ...asked, item: null, page: 1 }, label: alone },
     };
   }
   if (found.item !== null) {
+    const item = found.item;
     return asked.q === ""
       ? {
-          title: `It has not aired here${inPeriod(asked.days)}`,
-          text: `The log of this station has no play of ${itemSaid(found.item)}${inPeriod(asked.days)}.`,
+          title: say(lang, { en: `It has not aired here${period}`, nl: `Het werd hier niet uitgezonden${period}` }),
+          text: say(lang, {
+            en: `The log of this station has no play of ${itemSaid(item, lang)}${period}.`,
+            nl: `Het logboek van deze zender heeft geen uitzending van ${itemSaid(item, lang)}${period}.`,
+          }),
           go: wider,
         }
       : {
-          title: `Nothing like that aired${inPeriod(asked.days)}`,
-          text: `${found.item.title} does not have these words in its title, its code or its artists, or it has not aired here${inPeriod(asked.days)}.`,
-          go: { asked: { ...asked, item: null, page: 1 }, label: "Look for the words alone" },
+          title: say(lang, { en: `Nothing like that aired${period}`, nl: `Niets daarvan werd uitgezonden${period}` }),
+          text: say(lang, {
+            en: `${item.title} does not have these words in its title, its code or its artists, or it has not aired here${period}.`,
+            nl: `${item.title} heeft deze woorden niet in de titel, de code of de artiesten, of het werd hier niet uitgezonden${period}.`,
+          }),
+          go: { asked: { ...asked, item: null, page: 1 }, label: alone },
         };
   }
   return {
-    title: `Nothing like that aired${inPeriod(asked.days)}`,
-    text: "Every word has to be in the title, the code or an artist of one item, or in the name of a bulletin's feed.",
+    title: say(lang, { en: `Nothing like that aired${period}`, nl: `Niets daarvan werd uitgezonden${period}` }),
+    text: say(lang, {
+      en: "Every word has to be in the title, the code or an artist of one item, or in the name of a bulletin's feed.",
+      nl: "Elk woord moet in de titel, de code of een artiest van één item staan, of in de naam van de rubriek van een bulletin.",
+    }),
     go: wider,
   };
 }
@@ -150,12 +198,12 @@ export interface FoundRow {
   log: LogPlace;
 }
 
-export function foundRows(found: Pick<FoundPlays, "plays" | "timeZone">): FoundRow[] {
+export function foundRows(found: Pick<FoundPlays, "plays" | "timeZone">, lang: Lang = "en"): FoundRow[] {
   const zone = knownZone(found.timeZone);
   const inLog = logPlaces(zone);
   return found.plays.map((play) => {
     const at = Date.parse(play.startedAt);
     const log = inLog(at);
-    return { play, day: dayWords(log.day), time: wallClock(new Date(at), zone).time, log };
+    return { play, day: dayWords(log.day, lang), time: wallClock(new Date(at), zone).time, log };
   });
 }

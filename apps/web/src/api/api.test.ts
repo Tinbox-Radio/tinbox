@@ -5422,7 +5422,7 @@ describe("the web app and the API", () => {
     const [first, silent, last] = hours.slice(-3);
     if (first === undefined || silent === undefined || last === undefined) throw new Error("the day has three hours");
     expect(chosenLogHour(hours, undefined, now.getTime())).toBe(last);
-    expect([first, silent, last].map(hourSaid)).toEqual(["11 plays", "Nothing", "1 play"]);
+    expect([first, silent, last].map((one) => hourSaid(one))).toEqual(["11 plays", "Nothing", "1 play"]);
     const nothing = `Nothing is in the log from ${time(24 * minute + 40 * second)} to ${time(back)} (1:45:50).`;
     expect([first, silent, last].map((one) => logNotes(one, gaps, zone))).toEqual([[nothing], [nothing], [nothing]]);
     const said = (one: typeof last) =>

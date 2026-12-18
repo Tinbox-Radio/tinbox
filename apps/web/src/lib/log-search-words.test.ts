@@ -123,7 +123,12 @@ describe("what is asked of the API", () => {
   });
 
   test("the periods are offered by a name", () => {
-    expect([null, ...SEARCH_PERIODS].map(periodChoiceWords)).toEqual(["All the log", "7 days", "30 days", "A year"]);
+    expect([null, ...SEARCH_PERIODS].map((days) => periodChoiceWords(days))).toEqual([
+      "All the log",
+      "7 days",
+      "30 days",
+      "A year",
+    ]);
   });
 });
 

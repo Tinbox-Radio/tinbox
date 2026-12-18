@@ -4,6 +4,7 @@ import type { LogPlay, PlayLog } from "../api/log.ts";
 import { knownZone, wallClock } from "./clock.ts";
 import { lengthWords, markOf } from "./on-air-words.ts";
 import { dayWords, hourStanding, todayAt } from "./schedule-words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 import { counted, type LevelWords } from "./words.ts";
 
 /**
@@ -219,62 +220,112 @@ export function logPlaces(timeZone: string): (at: number) => LogPlace {
   };
 }
 
-export const playTitle = (play: Pick<LogPlay, "title" | "kind">): string =>
-  play.title ?? (play.kind === "bulletin" ? "A bulletin" : "An item that is no longer in the library");
+export const playTitle = (play: Pick<LogPlay, "title" | "kind">, lang: Lang = "en"): string =>
+  play.title ??
+  (play.kind === "bulletin"
+    ? say(lang, { en: "A bulletin", nl: "Een bulletin" })
+    : say(lang, {
+        en: "An item that is no longer in the library",
+        nl: "Een item dat niet meer in de bibliotheek staat",
+      }));
+
+const MARKS = {
+  filler: { en: "Emergency list", nl: "Noodlijst" },
+  fallback: { en: "Fallback", nl: "Vervanging" },
+  stale: { en: "Stale", nl: "Verouderd" },
+  failed: { en: "Failed", nl: "Mislukt" },
+  cut: { en: "Cut", nl: "Ingekort" },
+  imported: { en: "Imported", nl: "Geïmporteerd" },
+} as const satisfies Record<string, Said>;
 
 /**
  * What there is to say of a play besides that it played, as badges, in the On air screen's
  * words: it came off the emergency list, it stood in for a bulletin, it was a bulletin older
  * than allowed, it was cut or its file broke; and that another system wrote it down.
  */
-export function playMarks(play: Pick<LogPlay, "part" | "ending" | "source">): LevelWords[] {
+export function playMarks(play: Pick<LogPlay, "part" | "ending" | "source">, lang: Lang = "en"): LevelWords[] {
   const marks: LevelWords[] = [];
-  if (play.part === "filler") marks.push({ tone: "warning", word: "Emergency list" });
-  if (play.part === "fallback") marks.push({ tone: "warning", word: "Fallback" });
-  if (play.part === "stale_bulletin") marks.push({ tone: "warning", word: "Stale" });
-  if (play.ending === "failed") marks.push({ tone: "error", word: "Failed" });
-  if (play.ending === "trimmed") marks.push({ tone: "neutral", word: "Cut" });
-  if (play.source !== BOX) marks.push({ tone: "neutral", word: "Imported" });
+  if (play.part === "filler") marks.push({ tone: "warning", word: say(lang, MARKS.filler) });
+  if (play.part === "fallback") marks.push({ tone: "warning", word: say(lang, MARKS.fallback) });
+  if (play.part === "stale_bulletin") marks.push({ tone: "warning", word: say(lang, MARKS.stale) });
+  if (play.ending === "failed") marks.push({ tone: "error", word: say(lang, MARKS.failed) });
+  if (play.ending === "trimmed") marks.push({ tone: "neutral", word: say(lang, MARKS.cut) });
+  if (play.source !== BOX) marks.push({ tone: "neutral", word: say(lang, MARKS.imported) });
   return marks;
 }
 
 const toTheSecond = (at: number, timeZone: string): string => wallClock(new Date(at), timeZone).time;
 
 /** A gap as a sentence: "Nothing is in the log from 09:20:00 to 09:32:00 (12:00)." */
-export const gapWords = (gap: Gap, timeZone: string): string =>
-  `Nothing is in the log from ${toTheSecond(gap.from, timeZone)} to ${toTheSecond(gap.to, timeZone)} (${lengthWords(gap.to - gap.from)}).`;
+export const gapWords = (gap: Gap, timeZone: string, lang: Lang = "en"): string => {
+  const [from, to, length] = [
+    toTheSecond(gap.from, timeZone),
+    toTheSecond(gap.to, timeZone),
+    lengthWords(gap.to - gap.from),
+  ];
+  return say(lang, {
+    en: `Nothing is in the log from ${from} to ${to} (${length}).`,
+    nl: `Het logboek heeft niets van ${from} tot ${to} (${length}).`,
+  });
+};
 
 /** A gap as a line of the table, beside the moment it began: "Nothing in the log until 09:32:00 (12:00)". */
-export const gapRowWords = (gap: Gap, timeZone: string): string =>
-  `Nothing in the log until ${toTheSecond(gap.to, timeZone)} (${lengthWords(gap.to - gap.from)})`;
+export const gapRowWords = (gap: Gap, timeZone: string, lang: Lang = "en"): string => {
+  const [to, length] = [toTheSecond(gap.to, timeZone), lengthWords(gap.to - gap.from)];
+  return say(lang, {
+    en: `Nothing in the log until ${to} (${length})`,
+    nl: `Niets in het logboek tot ${to} (${length})`,
+  });
+};
 
 /** What a gap may mean, said once beside the gaps: the log knows only what reached it. */
-export const GAP_SAYING =
-  "The box reported nothing for that time. What it plays while it cannot reach Tinbox comes in once it can again.";
+export const gapSaying = (lang: Lang): string =>
+  say(lang, {
+    en: "The box reported nothing for that time. What it plays while it cannot reach Tinbox comes in once it can again.",
+    nl: "De box meldde niets voor die tijd. Wat hij speelt terwijl hij Tinbox niet bereikt, komt binnen zodra dat weer lukt.",
+  });
 
 /**
  * What to look at in an hour: where the log has nothing, and what did not go as planned. A
  * song that the next fixed start cut is everyday radio and only carries its badge.
  */
-export function hourNotes(hour: LogHour, gaps: readonly Gap[], timeZone: string): string[] {
-  const notes = gapsIn(gaps, hour).map((gap) => gapWords(gap, timeZone));
+export function hourNotes(hour: LogHour, gaps: readonly Gap[], timeZone: string, lang: Lang = "en"): string[] {
+  const notes = gapsIn(gaps, hour).map((gap) => gapWords(gap, timeZone, lang));
   const at = (play: LogPlay): string => toTheSecond(startOf(play), timeZone);
   const filler = hour.plays.filter((play) => play.part === "filler");
   if (filler.length > 0) {
-    const ms = filler.reduce((sum, play) => sum + (play.playedMs ?? 0), 0);
+    const ms = lengthWords(filler.reduce((sum, play) => sum + (play.playedMs ?? 0), 0));
     notes.push(
-      `The box played its emergency list: ${counted(filler.length, "clip", "clips")}, ${lengthWords(ms)} in all.`,
+      say(lang, {
+        en: `The box played its emergency list: ${counted(filler.length, "clip", "clips")}, ${ms} in all.`,
+        nl: `De box speelde zijn noodlijst: ${counted(filler.length, "item", "items")}, ${ms} in totaal.`,
+      }),
     );
   }
   for (const play of hour.plays) {
+    const title = playTitle(play, lang);
     if (play.ending === "failed")
-      notes.push(`${playTitle(play)} at ${at(play)} broke off: its file could not be played.`);
+      notes.push(
+        say(lang, {
+          en: `${title} at ${at(play)} broke off: its file could not be played.`,
+          nl: `${title} om ${at(play)} brak af: het bestand kon niet gespeeld worden.`,
+        }),
+      );
     if (play.part === "stale_bulletin") {
       notes.push(
-        `${playTitle(play)} at ${at(play)} was a bulletin older than its feed allows: no fresher one had come in.`,
+        say(lang, {
+          en: `${title} at ${at(play)} was a bulletin older than its feed allows: no fresher one had come in.`,
+          nl: `${title} om ${at(play)} was een bulletin dat ouder was dan de rubriek toelaat: er was geen recenter binnengekomen.`,
+        }),
       );
     }
-    if (play.part === "fallback") notes.push(`${playTitle(play)} at ${at(play)} played in place of a bulletin.`);
+    if (play.part === "fallback")
+      notes.push(
+        say(lang, {
+          en: `${title} at ${at(play)} played in place of a bulletin.`,
+          nl: `${title} om ${at(play)} speelde in de plaats van een bulletin.`,
+        }),
+      );
   }
   return notes;
 }
@@ -282,61 +333,88 @@ export function hourNotes(hour: LogHour, gaps: readonly Gap[], timeZone: string)
 // ---------- The day ----------
 
 /** A day that holds more plays than one answer gives says so. */
-export const moreWords = (shown: number): string =>
-  `Only the first ${counted(shown, "play", "plays")} of this day are here, so its later hours show less than was played.`;
+export const moreWords = (shown: number, lang: Lang = "en"): string =>
+  say(lang, {
+    en: `Only the first ${counted(shown, "play", "plays")} of this day are here, so its later hours show less than was played.`,
+    nl: `Alleen de eerste ${counted(shown, "uitzending", "uitzendingen")} van deze dag staan hier, dus de latere uren tonen minder dan er gespeeld is.`,
+  });
 
 /** The day in a line: how much is in the log, by kind, and how often it has nothing. */
-export function daySaid(plays: readonly LogPlay[], gaps: readonly Gap[]): string[] {
+export function daySaid(plays: readonly LogPlay[], gaps: readonly Gap[], lang: Lang = "en"): string[] {
   const figures = hourFigures(plays);
-  const said = [counted(figures.all.count, "play", "plays")];
-  if (figures.music.count > 0) said.push(counted(figures.music.count, "song", "songs"));
+  const nl = lang === "nl";
+  const said = [
+    nl ? counted(figures.all.count, "uitzending", "uitzendingen") : counted(figures.all.count, "play", "plays"),
+  ];
+  if (figures.music.count > 0)
+    said.push(nl ? counted(figures.music.count, "nummer", "nummers") : counted(figures.music.count, "song", "songs"));
   if (figures.ads.count > 0) said.push(counted(figures.ads.count, "spot", "spots"));
   if (figures.bulletins.count > 0) said.push(counted(figures.bulletins.count, "bulletin", "bulletins"));
-  if (gaps.length > 0) said.push(counted(gaps.length, "gap", "gaps"));
+  if (gaps.length > 0) said.push(nl ? counted(gaps.length, "gat", "gaten") : counted(gaps.length, "gap", "gaps"));
   return said;
 }
 
 /** What an hour of the list says beside its time. */
-export const hourSaid = (hour: Pick<LogHour, "plays">): string =>
-  hour.plays.length === 0 ? "Nothing" : counted(hour.plays.length, "play", "plays");
+export const hourSaid = (hour: Pick<LogHour, "plays">, lang: Lang = "en"): string =>
+  hour.plays.length === 0
+    ? say(lang, { en: "Nothing", nl: "Niets" })
+    : say(lang, {
+        en: counted(hour.plays.length, "play", "plays"),
+        nl: counted(hour.plays.length, "uitzending", "uitzendingen"),
+      });
 
 /** Why a day shows no plays, and the day the log starts on when the day asked for lies before it. */
 export function emptyWords(
   log: Pick<PlayLog, "day" | "first" | "timeZone">,
   today: string,
+  lang: Lang = "en",
 ): { title: string; text: string; firstDay: string | null } {
   if (log.first === null) {
     return {
-      title: "Nothing has been on air yet",
-      text: "The log fills by itself once a box is on air at the station: every clip it plays is written down here.",
+      title: say(lang, { en: "Nothing has been on air yet", nl: "Er is nog niets op antenne geweest" }),
+      text: say(lang, {
+        en: "The log fills by itself once a box is on air at the station: every clip it plays is written down here.",
+        nl: "Het logboek vult zich vanzelf zodra een box op antenne is bij de zender: alles wat hij speelt, komt hier.",
+      }),
       firstDay: null,
     };
   }
   if (log.day > today) {
     return {
-      title: "This day is still to come",
-      text: "The log is what has played. What is planned is in the schedule.",
+      title: say(lang, { en: "This day is still to come", nl: "Deze dag moet nog komen" }),
+      text: say(lang, {
+        en: "The log is what has played. What is planned is in the schedule.",
+        nl: "Het logboek is wat gespeeld heeft. Wat gepland is, staat in de planning.",
+      }),
       firstDay: null,
     };
   }
   if (log.day === today) {
     return {
-      title: "Nothing is in the log today yet",
-      text: "What the box plays shows here once a clip has ended.",
+      title: say(lang, { en: "Nothing is in the log today yet", nl: "Het logboek heeft vandaag nog niets" }),
+      text: say(lang, {
+        en: "What the box plays shows here once a clip has ended.",
+        nl: "Wat de box speelt, verschijnt hier zodra het afgelopen is.",
+      }),
       firstDay: null,
     };
   }
   const firstDay = todayAt(new Date(log.first), log.timeZone);
   if (log.day < firstDay) {
+    const first = dayWords(firstDay, lang);
     return {
-      title: `The log starts on ${dayWords(firstDay)}`,
-      text: "Nothing was written down before that day.",
+      title: say(lang, { en: `The log starts on ${first}`, nl: `Het logboek begint op ${first}` }),
+      text: say(lang, { en: "Nothing was written down before that day.", nl: "Vóór die dag werd niets bijgehouden." }),
       firstDay,
     };
   }
+  const day = dayWords(log.day, lang);
   return {
-    title: `Nothing is in the log for ${dayWords(log.day)}`,
-    text: "No box reported a play that day, and none was imported.",
+    title: say(lang, { en: `Nothing is in the log for ${day}`, nl: `Het logboek heeft niets voor ${day}` }),
+    text: say(lang, {
+      en: "No box reported a play that day, and none was imported.",
+      nl: "Geen box meldde die dag iets, en er werd niets geïmporteerd.",
+    }),
     firstDay: null,
   };
 }
