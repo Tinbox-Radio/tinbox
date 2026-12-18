@@ -2706,7 +2706,7 @@ test("on air: the clip that plays and the time it has left, what comes next, and
 });
 
 /** The mini player at the foot of the sidebar, on every screen of the organisation. */
-const livePlayer = (page: Page) => page.getByRole("region", { name: "Live player" });
+const livePlayer = (page: Page) => page.getByRole("region", { name: "Listening live" });
 /** How far the page's one `<audio>` has played, in seconds. */
 const heardFor = (page: Page): Promise<number> =>
   page.evaluate(() => document.querySelector("audio")?.currentTime ?? 0);

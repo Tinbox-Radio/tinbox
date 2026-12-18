@@ -2,6 +2,7 @@ import type { Live } from "../api/live.ts";
 import type { OnAirNow } from "../api/on-air.ts";
 import type { Stream } from "../api/system.ts";
 import { artistWords, kindWords, titleWords } from "./on-air-words.ts";
+import { say, type Lang } from "./language.ts";
 
 /**
  * The live player's choices and words, without the sound. What a station sounds like now comes
@@ -51,8 +52,10 @@ export const sameSource = (a: LiveSource, b: LiveSource): boolean =>
   a.kind === "box" ? b.kind === "box" : b.kind === "stream" && a.url === b.url;
 
 /** Where the sound comes from, in words. */
-export const sourceWords = (source: LiveSource): string =>
-  source.kind === "box" ? "From the box on air" : `From the public stream ${source.name}`;
+export const sourceWords = (source: LiveSource, lang: Lang = "en"): string =>
+  source.kind === "box"
+    ? say(lang, { en: "From the box on air", nl: "Van de box op antenne" })
+    : say(lang, { en: `From the public stream ${source.name}`, nl: `Van de publieke stream ${source.name}` });
 
 export interface PlayerWords {
   title: string | null;
@@ -76,24 +79,31 @@ export function playerWords(
   current: OnAirNow | null,
   /** While the box is still getting the audio it plays: how far it is ("312 of 840 files"). */
   getting: string | null = null,
+  lang: Lang = "en",
 ): PlayerWords {
   if (listening.stage === "idle") {
     return {
-      title: "Listen live",
+      title: say(lang, { en: "Listen live", nl: "Live luisteren" }),
       detail: null,
-      toggle: `Listen to ${stationName} live`,
+      toggle: say(lang, { en: `Listen to ${stationName} live`, nl: `Live naar ${stationName} luisteren` }),
       live: false,
       state: "idle",
     };
   }
   if (listening.stage === "asking") {
-    return { title: "Tuning in…", detail: null, toggle: "Stop listening", live: false, state: "starting" };
+    return {
+      title: say(lang, { en: "Tuning in…", nl: "Afstemmen…" }),
+      detail: null,
+      toggle: say(lang, { en: "Stop listening", nl: "Stoppen met luisteren" }),
+      live: false,
+      state: "starting",
+    };
   }
   if (listening.stage === "starting") {
     return {
-      title: "Tuning in…",
-      detail: sourceWords(listening.source),
-      toggle: "Stop listening",
+      title: say(lang, { en: "Tuning in…", nl: "Afstemmen…" }),
+      detail: sourceWords(listening.source, lang),
+      toggle: say(lang, { en: "Stop listening", nl: "Stoppen met luisteren" }),
       live: false,
       state: "starting",
     };
@@ -102,25 +112,40 @@ export function playerWords(
     const fromBox = listening.source.kind === "box";
     if (fromBox && current === null && getting !== null) {
       // Silent, and why: a box plays a day once all its audio is there.
-      return { title: "Getting its audio", detail: getting, toggle: "Stop listening", live: false, state: "playing" };
+      return {
+        title: say(lang, { en: "Getting its audio", nl: "Haalt zijn audio op" }),
+        detail: getting,
+        toggle: say(lang, { en: "Stop listening", nl: "Stoppen met luisteren" }),
+        live: false,
+        state: "playing",
+      };
     }
-    const title = current === null ? "Live" : titleWords(current);
-    const about = current === null ? null : (artistWords(current.artists) ?? kindWords(current));
+    const title = current === null ? say(lang, { en: "Live", nl: "Live" }) : titleWords(current, lang);
+    const about = current === null ? null : (artistWords(current.artists) ?? kindWords(current, lang));
     return {
       title,
-      detail: fromBox ? about : sourceWords(listening.source),
-      toggle: "Stop listening",
+      detail: fromBox ? about : sourceWords(listening.source, lang),
+      toggle: say(lang, { en: "Stop listening", nl: "Stoppen met luisteren" }),
       live: fromBox,
       state: "playing",
     };
   }
   return {
-    title: listening.why === "none" ? "Nothing to listen to" : "The sound does not come",
+    title:
+      listening.why === "none"
+        ? say(lang, { en: "Nothing to listen to", nl: "Niets om naar te luisteren" })
+        : say(lang, { en: "The sound does not come", nl: "Het geluid komt niet" }),
     detail:
       listening.why === "none"
-        ? "No box on air is heard, and no public stream can play here"
-        : "Neither the box nor a public stream could be played",
-    toggle: `Try ${stationName} again`,
+        ? say(lang, {
+            en: "No box on air is heard, and no public stream can play here",
+            nl: "Er wordt geen box op antenne gehoord, en hier kan geen publieke stream spelen",
+          })
+        : say(lang, {
+            en: "Neither the box nor a public stream could be played",
+            nl: "Noch de box, noch een publieke stream kon gespeeld worden",
+          }),
+    toggle: say(lang, { en: `Try ${stationName} again`, nl: `${stationName} opnieuw proberen` }),
     live: false,
     state: "trouble",
   };

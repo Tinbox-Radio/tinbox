@@ -43,6 +43,8 @@ import { useFollowHeard } from "./live-player.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { stationRoute, useStation } from "./station.tsx";
+import { useLang } from "../app/language.tsx";
+import { say, type Lang } from "../lib/language.ts";
 
 /**
  * A station on a screen that hangs in a studio: its clock, the clip on air with the time it has
@@ -85,6 +87,7 @@ function useFullScreen(): { can: boolean; on: boolean; toggle: () => void } {
 }
 
 function WallScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -123,11 +126,13 @@ function WallScreen() {
       foot={
         <>
           <Link to={FIRST_PAGE} params={place}>
-            Leave the wall screen
+            {say(lang, { en: "Leave the wall screen", nl: "Het wandscherm verlaten" })}
           </Link>
           {screen.can && (
             <Button size="sm" variant="ghost" onClick={screen.toggle}>
-              {screen.on ? "Leave full screen" : "Full screen"}
+              {screen.on
+                ? say(lang, { en: "Leave full screen", nl: "Volledig scherm verlaten" })
+                : say(lang, { en: "Full screen", nl: "Volledig scherm" })}
             </Button>
           )}
         </>
@@ -136,7 +141,9 @@ function WallScreen() {
       {view === undefined ? (
         <WallPart>
           <p className="m-0 text-wall-lead text-text-secondary">
-            {asked.isError ? errorWords(asked.error) : "Reading what is on air…"}
+            {asked.isError
+              ? errorWords(asked.error, lang)
+              : say(lang, { en: "Reading what is on air…", nl: "We lezen wat op antenne is…" })}
           </p>
         </WallPart>
       ) : (
@@ -144,8 +151,11 @@ function WallScreen() {
           {asked.isError && (
             // The clock runs on, but what plays may be another clip by now.
             <p className="m-0 text-warning">
-              What is on air could not be read just now: what shows here is from{" "}
-              <Mono>{wallClock(new Date(view.now), station.timezone).time}</Mono>. {errorWords(asked.error)}
+              {say(lang, {
+                en: "What is on air could not be read just now: what shows here is from",
+                nl: "Wat op antenne is, kon nu niet gelezen worden: wat hier staat, is van",
+              })}{" "}
+              <Mono>{wallClock(new Date(view.now), station.timezone, lang).time}</Mono>. {errorWords(asked.error, lang)}
             </p>
           )}
           <Now stationId={station.id} view={view} nowMs={nowMs} timeZone={station.timezone} />
@@ -177,8 +187,9 @@ const toTheSecond = (at: string, timeZone: string): string => wallClock(new Date
 
 /** The wall's two lights: whether the station is on air, and whether anything is wrong at it. */
 function Lights({ view, monitoring }: { view: OnAir; monitoring: Monitoring | undefined }) {
-  const onAir = onAirLight(view);
-  const alerts = monitoring === undefined ? null : alertsLight(monitoring);
+  const lang = useLang();
+  const onAir = onAirLight(view, lang);
+  const alerts = monitoring === undefined ? null : alertsLight(monitoring, lang);
   return (
     <>
       {onAir.live ? <LiveBadge>{onAir.word}</LiveBadge> : <Badge tone={onAir.tone}>{onAir.word}</Badge>}
@@ -209,29 +220,40 @@ function Now({
   nowMs: number;
   timeZone: string;
 }) {
+  const lang = useLang();
   const { box, current } = view;
   // While the live player plays the box here, the wall shows what is heard, a few seconds late.
   const followed = useFollowHeard(stationId, current, nowMs);
   if (box === null) {
     return (
-      <WallPart title="Now">
-        <Said title="No box plays this station yet">
-          What is on air shows here once a box is added to the station and plays it.
+      <WallPart title={say(lang, { en: "Now", nl: "Nu" })}>
+        <Said title={say(lang, { en: "No box plays this station yet", nl: "Er speelt nog geen box deze zender" })}>
+          {say(lang, {
+            en: "What is on air shows here once a box is added to the station and plays it.",
+            nl: "Wat op antenne is, staat hier zodra een box aan de zender toegevoegd is en hem speelt.",
+          })}
         </Said>
       </WallPart>
     );
   }
-  const unheard = unheardWords(box, timeZone, new Date(view.now));
+  const unheard = unheardWords(box, timeZone, new Date(view.now), lang);
   if (current === null) {
-    const getting = gettingWords(box);
+    const getting = gettingWords(box, lang);
     return (
-      <WallPart title="Now">
+      <WallPart title={say(lang, { en: "Now", nl: "Nu" })}>
         {unheard === null && getting !== null ? (
           <Said title={getting.title}>{getting.text}</Said>
         ) : unheard === null ? (
-          <Said title={`${box.name} has not said what is on air`}>
-            A box tells Tinbox when something goes on air. Between two clips this shows for a moment; when it stays, the
-            box is not playing.
+          <Said
+            title={say(lang, {
+              en: `${box.name} has not said what is on air`,
+              nl: `${box.name} heeft niet gezegd wat op antenne is`,
+            })}
+          >
+            {say(lang, {
+              en: "A box tells Tinbox when something goes on air. Between two clips this shows for a moment; when it stays, the box is not playing.",
+              nl: "Een box meldt Tinbox wanneer iets op antenne gaat. Tussen twee items staat dit hier even; als het blijft, speelt de box niet.",
+            })}
           </Said>
         ) : (
           <Said title={unheard.title}>{unheard.text}</Said>
@@ -246,9 +268,9 @@ function Now({
       title={
         unheard === null
           ? behindMs === null
-            ? "Now"
-            : `Now · ${heardWords(behindMs)}`
-          : "On air when the box last spoke"
+            ? say(lang, { en: "Now", nl: "Nu" })
+            : say(lang, { en: `Now · ${heardWords(behindMs, lang)}`, nl: `Nu · ${heardWords(behindMs, lang)}` })
+          : say(lang, { en: "On air when the box last spoke", nl: "Op antenne toen de box het laatst sprak" })
       }
       aside={<Kind current={clip} />}
     >
@@ -264,7 +286,8 @@ function Now({
 
 /** What the clip on air is, with its colour: "Music · Hits". */
 function Kind({ current }: { current: OnAirNow }) {
-  const kind = kindWords(current);
+  const lang = useLang();
+  const kind = kindWords(current, lang);
   if (kind === null) return null;
   return (
     <span className="flex items-center gap-wall-nudge">
@@ -285,6 +308,7 @@ function Playing({
   nowMs: number;
   timeZone: string;
 }) {
+  const lang = useLang();
   const progress = progressOf(current, nowMs);
   const artists = artistWords(current.artists);
   // What an unheard box had on air may be long over: no countdown is made of it.
@@ -294,12 +318,12 @@ function Playing({
     <>
       <div className="flex flex-wrap items-end justify-between gap-x-wall-gap gap-y-2">
         <div className="flex min-w-0 flex-col">
-          <h2 className="m-0 line-clamp-2 text-wall-title wrap-anywhere">{titleWords(current)}</h2>
+          <h2 className="m-0 line-clamp-2 text-wall-title wrap-anywhere">{titleWords(current, lang)}</h2>
           {artists !== null && <span className="text-wall-lead text-text-secondary">{artists}</span>}
         </div>
         {counts && (
           <div className="flex items-baseline gap-wall-gap">
-            <span className="text-text-muted">Remaining</span>
+            <span className="text-text-muted">{say(lang, { en: "Remaining", nl: "Resterend" })}</span>
             <Mono className="text-wall-count">{remainingWords(progress.leftMs ?? 0)}</Mono>
           </div>
         )}
@@ -309,23 +333,24 @@ function Playing({
           <ClipSound current={current} progress={progress} heard={heard} wall />
           <div className="flex justify-between gap-wall-gap text-text-muted">
             <span>
-              <span className="sr-only">Played </span>
+              <span className="sr-only">{say(lang, { en: "Played", nl: "Gespeeld" })} </span>
               <Mono className="text-text-secondary">{lengthWords(progress.elapsedMs)}</Mono>
             </span>
             {intro !== null && (
               <span>
-                Intro <Mono>{intro}</Mono>
+                {"Intro"} <Mono>{intro}</Mono>
               </span>
             )}
             <span>
-              <span className="sr-only">of </span>
+              <span className="sr-only">{say(lang, { en: "of", nl: "van" })} </span>
               <Mono className="text-text-secondary">{lengthWords(progress.totalMs ?? 0)}</Mono>
             </span>
           </div>
         </div>
       ) : (
         <p className="m-0 text-text-muted">
-          Started <Mono className="text-text-secondary">{toTheSecond(current.startedAt, timeZone)}</Mono>
+          {say(lang, { en: "Started", nl: "Begonnen" })}{" "}
+          <Mono className="text-text-secondary">{toTheSecond(current.startedAt, timeZone)}</Mono>
         </p>
       )}
     </>
@@ -334,22 +359,23 @@ function Playing({
 
 /** The hour as a strip, with the moment in it and what the wall counts down to besides the clip. */
 function Hour({ view, nowMs, timeZone }: { view: OnAir; nowMs: number; timeZone: string }) {
-  const ahead = aheadOf(view, nowMs);
+  const lang = useLang();
+  const ahead = aheadOf(view, nowMs, lang);
   return (
     <WallPart
-      title={`Hour ${hourWords(view.hour, timeZone)}`}
+      title={say(lang, { en: `Hour ${hourWords(view.hour, timeZone)}`, nl: `Uur ${hourWords(view.hour, timeZone)}` })}
       aside={
         <span className="flex flex-wrap items-baseline justify-end gap-x-wall-nudge text-wall-text font-normal text-text-secondary">
           {ahead.title === null ? (
-            "The hour ends"
+            say(lang, { en: "The hour ends", nl: "Het uur eindigt" })
           ) : (
             <>
-              Next fixed start
+              {say(lang, { en: "Next fixed start", nl: "Volgende vaste start" })}
               <span className="font-semibold text-text">{ahead.title}</span>
             </>
           )}
           <Mono>{toTheSecond(ahead.at, timeZone)}</Mono>
-          in
+          {say(lang, { en: "in", nl: "over" })}
           <Mono className="text-wall-lead text-text">{lengthWords(ahead.leftMs)}</Mono>
         </span>
       }
@@ -360,23 +386,35 @@ function Hour({ view, nowMs, timeZone }: { view: OnAir; nowMs: number; timeZone:
 }
 
 /** Why the wall names nothing as coming up. */
-function nothingComing(view: OnAir): string {
-  if (view.box === null) return "Nothing plays here until the station has a box.";
-  if (!view.box.heard) return "What comes next is not known while the box is not heard.";
+function nothingComing(view: OnAir, lang: Lang): string {
+  if (view.box === null)
+    return say(lang, {
+      en: "Nothing plays here until the station has a box.",
+      nl: "Hier speelt niets tot de zender een box heeft.",
+    });
+  if (!view.box.heard)
+    return say(lang, {
+      en: "What comes next is not known while the box is not heard.",
+      nl: "Wat volgt, is niet bekend zolang de box niet gehoord wordt.",
+    });
   return view.hour.scheduled
-    ? "Nothing more is planned for this hour."
-    : "Nothing is planned for this hour. A box with nothing planned plays its emergency list.";
+    ? say(lang, { en: "Nothing more is planned for this hour.", nl: "Voor dit uur is niets meer gepland." })
+    : say(lang, {
+        en: "Nothing is planned for this hour. A box with nothing planned plays its emergency list.",
+        nl: "Voor dit uur is niets gepland. Een box zonder planning speelt zijn noodlijst.",
+      });
 }
 
 /** What is expected to go on air after the clip that plays, the soonest first and largest. */
 function Coming({ view, timeZone }: { view: OnAir; timeZone: string }) {
+  const lang = useLang();
   const coming = comingOf(view).slice(0, WALL_COMING);
   return (
-    <WallPart title="Coming up">
+    <WallPart title={say(lang, { en: "Coming up", nl: "Straks" })}>
       {coming.length === 0 ? (
-        <p className="m-0 text-text-secondary">{nothingComing(view)}</p>
+        <p className="m-0 text-text-secondary">{nothingComing(view, lang)}</p>
       ) : (
-        <WallList ordered aria-label="Coming up">
+        <WallList ordered aria-label={say(lang, { en: "Coming up", nl: "Straks" })}>
           {coming.map((row, index) => (
             <ComingRow
               // An entry of the plan has its id; what has none is told apart by its place.
@@ -393,7 +431,8 @@ function Coming({ view, timeZone }: { view: OnAir; timeZone: string }) {
 }
 
 function ComingRow({ row, first, timeZone }: { row: OnAirRow; first: boolean; timeZone: string }) {
-  const about = artistWords(row.artists) ?? categoryWords(row);
+  const lang = useLang();
+  const about = artistWords(row.artists) ?? categoryWords(row, lang);
   return (
     <li className={first ? "text-wall-lead" : undefined}>
       {row.expectedAt !== null && <Mono className="text-text-secondary">{toTheSecond(row.expectedAt, timeZone)}</Mono>}
@@ -401,11 +440,11 @@ function ComingRow({ row, first, timeZone }: { row: OnAirRow; first: boolean; ti
         <span className="self-center">
           <Mark content={row.content} />
         </span>
-        <span className="truncate font-semibold">{titleWords(row)}</span>
+        <span className="truncate font-semibold">{titleWords(row, lang)}</span>
         {/* Where a line is short of room, who it is by gives way before what it is. */}
         {about !== null && <span className="shrink-4 truncate text-text-secondary">{about}</span>}
       </span>
-      {row.start === "fixed" && <Badge>Fixed</Badge>}
+      {row.start === "fixed" && <Badge>{say(lang, { en: "Fixed", nl: "Vast" })}</Badge>}
       {row.lengthMs !== null && <Mono className="text-text-secondary">{lengthWords(row.lengthMs)}</Mono>}
     </li>
   );
@@ -425,20 +464,30 @@ function Standing({
   devices: readonly Device[] | undefined;
   timeZone: string;
 }) {
-  const { readings, more } = readingsOf(view, streams ?? [], devices ?? [], timeZone, new Date(view.now));
-  const alerts = monitoring === undefined || monitoring.alerts.length === 0 ? null : alertsLight(monitoring);
+  const lang = useLang();
+  const { readings, more } = readingsOf(view, streams ?? [], devices ?? [], timeZone, new Date(view.now), lang);
+  const alerts = monitoring === undefined || monitoring.alerts.length === 0 ? null : alertsLight(monitoring, lang);
   return (
-    <WallPart title="The station">
+    <WallPart title={say(lang, { en: "The station", nl: "De zender" })}>
       {alerts !== null && monitoring !== undefined && (
         <p className="m-0 flex items-baseline gap-x-wall-nudge">
-          <Badge tone={alerts.tone}>{alerts.tone === "error" ? "Error" : "Warning"}</Badge>
-          <span className="min-w-0 font-semibold wrap-anywhere">{alertsWords(monitoring)}</span>
+          <Badge tone={alerts.tone}>
+            {alerts.tone === "error"
+              ? say(lang, { en: "Error", nl: "Fout" })
+              : say(lang, { en: "Warning", nl: "Waarschuwing" })}
+          </Badge>
+          <span className="min-w-0 font-semibold wrap-anywhere">{alertsWords(monitoring, lang)}</span>
         </p>
       )}
       {readings.length === 0 ? (
-        <p className="m-0 text-text-secondary">This station has no box, no stream and no studio device yet.</p>
+        <p className="m-0 text-text-secondary">
+          {say(lang, {
+            en: "This station has no box, no stream and no studio device yet.",
+            nl: "Deze zender heeft nog geen box, geen stream en geen studiotoestel.",
+          })}
+        </p>
       ) : (
-        <WallList aria-label="What the station runs on">
+        <WallList aria-label={say(lang, { en: "What the station runs on", nl: "Waarop de zender draait" })}>
           {readings.map((reading) => (
             <li key={reading.key}>
               <span className="truncate font-semibold">{reading.name}</span>

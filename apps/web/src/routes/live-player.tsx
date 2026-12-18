@@ -16,6 +16,8 @@ import {
 } from "../lib/live-words.ts";
 import { followHeard, gettingWords, rememberClip, screenNow, type Followed } from "../lib/on-air-words.ts";
 import { useNow } from "../lib/use-now.ts";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 
 /** A station as the player needs it. */
 export interface LiveStation {
@@ -233,6 +235,7 @@ const IDLE_TICK_MS = 60_000;
  * open; nothing on a screen of no station while it is still.
  */
 export function LiveDock({ open }: { open: LiveStation | null }) {
+  const lang = useLang();
   const api = useApi();
   const { station, listening, start, stop } = useLivePlayer();
   const shown = listening.stage !== "idle" && station !== null ? station : open;
@@ -248,12 +251,13 @@ export function LiveDock({ open }: { open: LiveStation | null }) {
     listening,
     shown.name,
     followed?.clip ?? null,
-    gettingWords(view?.box ?? null)?.count ?? null,
+    gettingWords(view?.box ?? null, lang)?.count ?? null,
+    lang,
   );
   const going = listening.stage === "asking" || listening.stage === "starting" || listening.stage === "playing";
   return (
     <MiniPlayer
-      aria-label="Live player"
+      aria-label={say(lang, { en: "Listening live", nl: "Live luisteren" })}
       station={shown.name}
       title={words.title}
       detail={words.detail}
