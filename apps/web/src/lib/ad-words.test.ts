@@ -144,7 +144,9 @@ describe("one break", () => {
   test("where it stands", () => {
     const held = [spot("lens")];
     expect(standingWords(aBreak(8, "top", 0, { started: true, spots: held }), ZONE, "en")).toBe("On air or over");
-    expect(standingWords(aBreak(8, "top", 0, { started: true }), ZONE, "en")).toBe("Over: it was empty and did not play");
+    expect(standingWords(aBreak(8, "top", 0, { started: true }), ZONE, "en")).toBe(
+      "Over: it was empty and did not play",
+    );
     const at = new Date(Date.parse(hourAt(8)) + 190_000).toISOString();
     expect(standingWords(aBreak(8, "top", 0, { scheduled: true, plannedAt: at, spots: held }), ZONE, "en")).toBe(
       "Planned at 08:03:10",

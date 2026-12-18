@@ -78,7 +78,10 @@ function SetupScreen() {
   if (station === null) return <NotFound />;
 
   return (
-    <StationScreen station={station} steps={[<AdsStep key="ads" />, say(lang, { en: "Break setup", nl: "Blokinstellingen" })]}>
+    <StationScreen
+      station={station}
+      steps={[<AdsStep key="ads" />, say(lang, { en: "Break setup", nl: "Blokinstellingen" })]}
+    >
       <AdsPages station={station} />
       {/* The page waits for the book only while it may still come: without it the campaigns are not counted. */}
       {asked.data === undefined || (sees && book.isPending) ? (
@@ -225,7 +228,10 @@ function Setup({
           />
           <Stat
             label={say(lang, { en: "Clocks with an ad break", nl: "Klokken met een reclameblok" })}
-            value={say(lang, { en: `${stats.clocksWith} of ${stats.clocks}`, nl: `${stats.clocksWith} van ${stats.clocks}` })}
+            value={say(lang, {
+              en: `${stats.clocksWith} of ${stats.clocks}`,
+              nl: `${stats.clocksWith} van ${stats.clocks}`,
+            })}
             note={
               stats.clocks === 0
                 ? say(lang, { en: "no clock yet", nl: "nog geen klok" })
@@ -397,7 +403,6 @@ function Types({ rows, programme, editing }: { rows: readonly TypeRow[]; program
   );
 }
 
-
 function TypeLine({
   row,
   booked,
@@ -460,7 +465,11 @@ function TypeLine({
       {onChange !== undefined && onAway !== undefined && (
         <Cell align="right">
           <span className="flex justify-end gap-2 py-1">
-            <Button size="sm" aria-label={say(lang, { en: `Change ${row.name}`, nl: `${row.name} wijzigen` })} onClick={onChange}>
+            <Button
+              size="sm"
+              aria-label={say(lang, { en: `Change ${row.name}`, nl: `${row.name} wijzigen` })}
+              onClick={onChange}
+            >
               {say(lang, CHANGE)}
             </Button>
             <Button
@@ -473,7 +482,9 @@ function TypeLine({
               }
               onClick={onAway}
             >
-              {row.archived ? say(lang, { en: "Bring back", nl: "Terugzetten" }) : say(lang, { en: "Archive", nl: "Archiveren" })}
+              {row.archived
+                ? say(lang, { en: "Bring back", nl: "Terugzetten" })
+                : say(lang, { en: "Archive", nl: "Archiveren" })}
             </Button>
           </span>
         </Cell>
@@ -516,7 +527,9 @@ function Clocks({ programme }: { programme: Programme }) {
       aria-label={title}
     >
       {withBreaks.length === 0 ? (
-        <EmptyState title={say(lang, { en: "No clock has an ad break yet", nl: "Nog geen klok heeft een reclameblok" })}>
+        <EmptyState
+          title={say(lang, { en: "No clock has an ad break yet", nl: "Nog geen klok heeft een reclameblok" })}
+        >
           {say(lang, {
             en: "An ad break is a place in a clock, like the news and the slots for songs. Once a clock has one, its hours get ad breaks.",
             nl: "Een reclameblok is een plaats in een klok, zoals het nieuws en de plaatsen voor nummers. Zodra een klok er een heeft, krijgen haar uren reclameblokken.",

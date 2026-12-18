@@ -177,7 +177,9 @@ function AdsScreen() {
         asked.isError ? (
           <Alert tone="error" title={errorWords(asked.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">{say(lang, { en: "Loading the ad breaks…", nl: "De reclameblokken laden…" })}</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Loading the ad breaks…", nl: "De reclameblokken laden…" })}
+          </p>
         )
       ) : (
         <>
@@ -189,7 +191,10 @@ function AdsScreen() {
                 nl: "De reclameblokken konden nu niet geladen worden",
               })}
             >
-              {say(lang, { en: "What shows here may have changed since.", nl: "Wat hier staat, kan intussen veranderd zijn." })}{" "}
+              {say(lang, {
+                en: "What shows here may have changed since.",
+                nl: "Wat hier staat, kan intussen veranderd zijn.",
+              })}{" "}
               {errorWords(asked.error, lang)}
             </Alert>
           )}

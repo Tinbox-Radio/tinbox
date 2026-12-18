@@ -96,7 +96,9 @@ export function ItemPicker({
     <div className="flex min-w-0 flex-col gap-2">
       <FormField
         type="search"
-        label={picked === null ? label : say(lang, { en: `${label}: choose another`, nl: `${label}: een ander kiezen` })}
+        label={
+          picked === null ? label : say(lang, { en: `${label}: choose another`, nl: `${label}: een ander kiezen` })
+        }
         placeholder={say(lang, { en: "Search title, artist or code", nl: "Zoek op titel, artiest of code" })}
         hint={
           hint ??
@@ -122,7 +124,9 @@ export function ItemPicker({
       />
       {shown.length > 0 && (
         <div className="overflow-hidden rounded-control border border-line bg-surface">
-          <ChoiceList aria-label={say(lang, { en: `${label}: what the search found`, nl: `${label}: wat de zoekopdracht vond` })}>
+          <ChoiceList
+            aria-label={say(lang, { en: `${label}: what the search found`, nl: `${label}: wat de zoekopdracht vond` })}
+          >
             {shown.map((item) => {
               const mark = kindMark(item.kind);
               const line = resultLine(item, lang);

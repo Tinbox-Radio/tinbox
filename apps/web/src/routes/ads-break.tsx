@@ -290,10 +290,7 @@ export function OneBreak({
                   </thead>
                   <tbody>
                     {opens !== null && (
-                      <Tune
-                        said={say(lang, { en: "Opens the ad break", nl: "Opent het reclameblok" })}
-                        tune={opens}
-                      />
+                      <Tune said={say(lang, { en: "Opens the ad break", nl: "Opent het reclameblok" })} tune={opens} />
                     )}
                     {lines.map((line, index) => {
                       const spot = of.spots[index];

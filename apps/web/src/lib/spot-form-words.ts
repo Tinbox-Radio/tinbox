@@ -100,7 +100,10 @@ const kindSaid = (kind: ItemKind, lang: Lang): string =>
 /** What is wrong with who speaks a spot; null when nothing is. */
 export const voiceProblem = (voice: string, lang: Lang): string | null =>
   voice.trim().length > MOST_VOICE
-    ? say(lang, { en: `This takes ${MOST_VOICE} characters at most.`, nl: `Dit is hoogstens ${MOST_VOICE} tekens lang.` })
+    ? say(lang, {
+        en: `This takes ${MOST_VOICE} characters at most.`,
+        nl: `Dit is hoogstens ${MOST_VOICE} tekens lang.`,
+      })
     : null;
 
 export const hasSpotProblems = (problems: SpotProblems): boolean => Object.keys(problems).length > 0;

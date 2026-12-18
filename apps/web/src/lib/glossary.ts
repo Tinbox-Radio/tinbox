@@ -86,7 +86,12 @@ export const GLOSSARY = {
   archive: {
     means: "Putting something away: it stays, but nothing plans with it until it is brought back.",
     word: { en: "archive", nl: "archiveren" },
-    avoid: { en: ["put away", "put it away"], nl: ["opbergen", "verwijderen"] },
+    avoid: { en: ["put away", "put it away"], nl: ["opbergen"] },
+  },
+  remove: {
+    means: "Taking something away for good, where nothing of it stays, unlike archiving.",
+    word: { en: "remove", nl: "verwijderen" },
+    avoid: { nl: ["wissen"] },
   },
   restore: {
     means: "Bringing back what was archived.",

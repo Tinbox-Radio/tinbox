@@ -181,7 +181,10 @@ export function campaignsFor(itemId: string, day: string, stationId: string, boo
     .toSorted((a, b) => a.label.localeCompare(b.label));
 }
 
-export const noCampaign = (lang: Lang): Choice => ({ value: "", label: say(lang, { en: "No campaign", nl: "Geen campagne" }) });
+export const noCampaign = (lang: Lang): Choice => ({
+  value: "",
+  label: say(lang, { en: "No campaign", nl: "Geen campagne" }),
+});
 
 /** What choosing a campaign means, under the field. */
 export const campaignHint = (lang: Lang): string =>

@@ -102,7 +102,11 @@ export function blankCampaign(
 }
 
 /** The form as it opens on a campaign. */
-export const typedCampaignOf = (campaign: Campaign, book: Pick<AdsBook, "spots">, lang: Lang = "en"): TypedCampaign => ({
+export const typedCampaignOf = (
+  campaign: Campaign,
+  book: Pick<AdsBook, "spots">,
+  lang: Lang = "en",
+): TypedCampaign => ({
   client: campaign.advertiserId,
   name: campaign.name,
   reference: campaign.reference ?? "",
@@ -210,7 +214,10 @@ export function campaignProblems(typed: TypedCampaign, lang: Lang): CampaignProb
       });
     }
     if ((spot.from !== "" && !isDay(spot.from)) || (spot.to !== "" && !isDay(spot.to))) {
-      problem.days = say(lang, { en: "Its days are dates, or left empty.", nl: "De dagen zijn datums, of blijven leeg." });
+      problem.days = say(lang, {
+        en: "Its days are dates, or left empty.",
+        nl: "De dagen zijn datums, of blijven leeg.",
+      });
     } else if (inOrder && (spot.from === "" ? typed.from : spot.from) > (spot.to === "" ? typed.to : spot.to)) {
       problem.days = say(lang, { en: "The spot ends before it starts.", nl: "De spot eindigt voor hij begint." });
     }
@@ -372,7 +379,7 @@ export const spotNotTheirs = (lang: Lang): string =>
 export const campaignSaveWords = (isNew: boolean, saving: boolean, lang: Lang): string =>
   isNew
     ? saving
-      ? say(lang, { en: "Booking the campaign…", nl: "De campagne wordt geboekt…" })
+      ? say(lang, { en: "The campaign is being booked…", nl: "De campagne wordt geboekt…" })
       : say(lang, { en: "Book the campaign", nl: "Campagne boeken" })
     : saving
       ? say(lang, { en: "Saving…", nl: "Bewaren…" })

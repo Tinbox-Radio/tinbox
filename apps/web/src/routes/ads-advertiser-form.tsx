@@ -261,7 +261,10 @@ export function AdvertiserEditor({
           />
           <FormField
             label={say(lang, { en: "Reference", nl: "Referentie" })}
-            hint={say(lang, { en: "The station's own number for them.", nl: "Het eigen nummer van de zender voor hen." })}
+            hint={say(lang, {
+              en: "The station's own number for them.",
+              nl: "Het eigen nummer van de zender voor hen.",
+            })}
             maxLength={MOST.reference}
             autoComplete="off"
             value={typed.reference}
@@ -281,7 +284,10 @@ export function AdvertiserEditor({
         <TextAreaField
           className="max-w-3xl"
           label={say(lang, { en: "Notes", nl: "Notities" })}
-          hint={say(lang, { en: "For the station only: who may see the advertisers reads them.", nl: "Alleen voor de zender: wie de adverteerders mag zien, leest ze." })}
+          hint={say(lang, {
+            en: "For the station only: who may see the advertisers reads them.",
+            nl: "Alleen voor de zender: wie de adverteerders mag zien, leest ze.",
+          })}
           rows={4}
           maxLength={MOST.notes}
           autoComplete="off"

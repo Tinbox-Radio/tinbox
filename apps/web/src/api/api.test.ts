@@ -547,7 +547,7 @@ const everyDayAt = (hours: readonly number[]): string =>
 
 /** A proof of play as its table says it: a row's level, name, code and counts. */
 const proofSaid = (report: Proof) =>
-  proofRows(report).map((row) => [
+  proofRows(report, "en").map((row) => [
     row.level,
     row.name,
     row.code,
@@ -2778,7 +2778,9 @@ describe("the web app and the API", () => {
     if (four === null) throw new Error("no second break at four");
     expect(breakHeading(four, zone)).toBe("16:00 · After the ident");
     expect(Object.values(view.problems)).toEqual(["no_audio"]);
-    expect(breakNotes(four.cell.of, view, "en")).toEqual(["Clearview Opticians will not play: no audio is stored for it."]);
+    expect(breakNotes(four.cell.of, view, "en")).toEqual([
+      "Clearview Opticians will not play: no audio is stored for it.",
+    ]);
     const optician = spotLines(four.cell.of, view, zone, "en").find((line) => line.title === "Two for one");
     expect(optician).toMatchObject({ client: "Clearview Opticians", sector: null, lengthMs: 35 * second });
     expect(optician?.checks).toEqual([{ word: "No audio", tone: "warning" }]);
@@ -2887,7 +2889,7 @@ describe("the web app and the API", () => {
     ).toEqual(["Back to school", "Polder mornings", "Reading week", "Spring collection", "Summer season"]);
 
     // What runs first, the soonest to end on top; then what is to come; then what is over.
-    const rows = campaignRows(here, "all", at);
+    const rows = campaignRows(here, "all", at, "en");
     expect(rows.map((row) => [row.name, row.state.word, row.state.ends])).toEqual([
       ["Weekend rides", "Running", "Ends in 6 days"],
       ["Brunch", "Running", null],
@@ -2928,17 +2930,17 @@ describe("the web app and the API", () => {
       client: { name: "Clearview Opticians", sector: null },
       // The spot that plays most names the campaign in the list.
       spots: "New frames · 0:20 and 1 more",
-      rules: [{ asks: "4 on weekdays, 2 at the weekend · Any break", hours: "07–18" }],
+      rules: [{ asks: "4 on weekdays, 2 at the weekend · Any ad break", hours: "07–18" }],
       plays: null,
     });
     expect(row("Spring collection").notes.map((note) => note.badge)).toEqual(["No audio"]);
     expect(row("Back to school")).toMatchObject({ spots: "No spot yet", rules: [], plays: null });
-    expect(row("Back to school").notes.map((note) => note.badge)).toEqual(["No spot", "No rule"]);
+    expect(row("Back to school").notes.map((note) => note.badge)).toEqual(["No spot", "No airing plan"]);
     // What is over plays nothing, and nothing is said against it.
     expect(row("Harvest loaf")).toMatchObject({ plays: null, notes: [] });
     expect(row("Summer terrace")).toMatchObject({ plays: null, notes: [], runs: fromTo(-150, -44) });
-    expect(campaignRows(here, "ending", at).map((one) => one.name)).toEqual(["Weekend rides"]);
-    expect(campaignRows(here, "over", at).map((one) => one.name)).toEqual(["Harvest loaf", "Summer terrace"]);
+    expect(campaignRows(here, "ending", at, "en").map((one) => one.name)).toEqual(["Weekend rides"]);
+    expect(campaignRows(here, "over", at, "en").map((one) => one.name)).toEqual(["Harvest loaf", "Summer terrace"]);
 
     const stats = bookStats(here, names, plays, today);
     expect(stats).toMatchObject({
@@ -2953,18 +2955,18 @@ describe("the web app and the API", () => {
 
     // One campaign in the week: eleven hours a day, and today only the hours that had not started.
     const openDay = booked("Open day");
-    expect(campaignLine(openDay, clientWords(openDay, names), rulesAt(openDay, dune.id).length)).toBe(
-      `Bike shops · ${fromTo(0, 60)} · 1 spot · 1 rule at this station`,
+    expect(campaignLine(openDay, clientWords(openDay, names, "en"), rulesAt(openDay, dune.id).length, "en")).toBe(
+      `Bike shops · ${fromTo(0, 60)} · 1 spot · 1 airing plan at this station`,
     );
-    expect(stateOf(openDay, today)).toEqual({ word: "Running", tone: "ok", ends: null });
-    expect(elsewhereWords(openDay, dune.id, scene.stations)).toBeNull();
+    expect(stateOf(openDay, today, "en")).toEqual({ word: "Running", tone: "ok", ends: null });
+    expect(elsewhereWords(openDay, dune.id, scene.stations, "en")).toBeNull();
     const [rule] = rulesAt(openDay, dune.id);
     if (rule === undefined) throw new Error("the open day has no rule here");
-    expect(ruleDetail(rule, 1, breakTypes)).toMatchObject({
-      heading: "Rule 1 · 11 a day · After the news",
+    expect(ruleDetail(rule, 1, breakTypes, "en")).toMatchObject({
+      heading: "Airing plan 1 · 11 a day · After the news",
       aWeek: 77,
       breaks: "After the news",
-      place: "Any place in the break",
+      place: "Any place in the ad break",
       spread: "Once in every hour it names",
       weeks: "Every week",
     });
@@ -2992,7 +2994,7 @@ describe("the web app and the API", () => {
     const service = weekGrid(week, booked("Winter service").id, monday);
     expect(service.hours).toEqual([12, 13]);
     expect([service.plays, service.gaveUp]).toEqual([14, 14]);
-    expect(weekWords(service)).toBe("14 plays · 14 gave up a wish to get a place");
+    expect(weekWords(service, "en")).toBe("14 plays · 14 gave up a wish to get a place");
     // And plays once more at the weekend, in the other break, until Sunday.
     const rides = weekGrid(week, booked("Weekend rides").id, monday);
     expect(rides.hours).toEqual([10, 11, 14]);
@@ -3007,22 +3009,22 @@ describe("the web app and the API", () => {
     // A campaign that is still to come: two spots that share its plays, and a week of its own.
     const spring = booked("Spring collection");
     expect(
-      spotRows(spring, names, today).map((spot) => [spot.title, spot.code, spot.share, spot.runs, spot.problem]),
+      spotRows(spring, names, today, "en").map((spot) => [spot.title, spot.code, spot.share, spot.runs, spot.problem]),
     ).toEqual([
       ["New frames", "CP6", 67, null, null],
       ["Two for one", "CP5", 33, `from ${on(35)}`, "No audio"],
     ]);
-    expect(campaignNotes(spring, names)).toEqual([
+    expect(campaignNotes(spring, names, "en")).toEqual([
       {
         badge: "No audio",
-        said: "Two for one has no audio yet: its plays are planned, and a break plays on without it until the audio is there.",
+        said: "Two for one has no audio yet: its plays are planned, and an ad break plays on without it until the audio is there.",
       },
     ]);
-    expect(apartWords(spring)).toEqual([
-      "No second spot of the same client in a break",
-      "No spot with the same voice in a break",
+    expect(apartWords(spring, "en")).toEqual([
+      "No second spot of the same advertiser in an ad break",
+      "No spot with the same voice in an ad break",
     ]);
-    expect(elsewhereWords(spring, dune.id, scene.stations)).toBe("Also plays at Radio Polder");
+    expect(elsewhereWords(spring, dune.id, scene.stations, "en")).toBe("Also plays at Radio Polder");
     expect(weekGrid(week, spring.id, monday).plays).toBe(0);
     const firstWeek = weekAsked(spring.startsOn, today);
     expect(firstWeek).toBe(spring.startsOn);
@@ -3054,7 +3056,7 @@ describe("the web app and the API", () => {
     // The book holds the client that is put away too: a campaign that is over still says whose it was.
     expect(book.advertisers).toHaveLength(9);
     expect(clientShowCounts(clients, today)).toEqual({ booked: 6, ending: 1, idle: 2, all: 9 });
-    const rows = clientRows(clients, "all", { today, names, plays });
+    const rows = clientRows(clients, "all", { today, names, plays }, "en");
     // On air first, whose booking ends soonest on top; then who was booked before, who never was, who is put away.
     expect(rows.map((row) => [row.name, row.state.word, row.state.ends, row.until])).toEqual([
       ["Tidewater Books", "Running", "Ends in 12 days", on(12)],
@@ -3109,8 +3111,10 @@ describe("the web app and the API", () => {
     expect(rows.reduce((sum, one) => sum + (one.plays ?? 0), 0)).toBe(
       [...plays.values()].reduce((sum, count) => sum + count, 0),
     );
-    expect(clientRows(clients, "ending", { today, names, plays }).map((one) => one.name)).toEqual(["Tidewater Books"]);
-    expect(clientRows(clients, "idle", { today, names, plays }).map((one) => one.name)).toEqual([
+    expect(clientRows(clients, "ending", { today, names, plays }, "en").map((one) => one.name)).toEqual([
+      "Tidewater Books",
+    ]);
+    expect(clientRows(clients, "idle", { today, names, plays }, "en").map((one) => one.name)).toEqual([
       "Seaside Minigolf",
       "Petal and Stem",
     ]);
@@ -3137,18 +3141,25 @@ describe("the web app and the API", () => {
       notes: "Bakes through the night: call after ten.",
       archived: false,
     });
-    expect(clientState(bakery.standing, today)).toEqual({ word: "Running", tone: "ok", ends: null });
-    const theirSpots = clientSpotRows(bakery.one.id, book, bakery.standing);
+    expect(clientState(bakery.standing, today, "en")).toEqual({ word: "Running", tone: "ok", ends: null });
+    const theirSpots = clientSpotRows(bakery.one.id, book, bakery.standing, "en");
     expect(theirSpots.map((spot) => [spot.used, spot.problem])).toEqual([["In 2 campaigns", null]]);
-    expect(clientLine("Bakeries", bakery.standing, theirSpots.length)).toBe("Bakeries · 2 running · 1 over · 1 spot");
-    const theirs = campaignRows([...bakery.standing.live, ...bakery.standing.over], "all", {
-      stationId: dune.id,
-      today,
-      names,
-      breakTypes,
-      plays,
-      stations: scene.stations,
-    });
+    expect(clientLine("Bakeries", bakery.standing, theirSpots.length, "en")).toBe(
+      "Bakeries · 2 running · 1 over · 1 spot",
+    );
+    const theirs = campaignRows(
+      [...bakery.standing.live, ...bakery.standing.over],
+      "all",
+      {
+        stationId: dune.id,
+        today,
+        names,
+        breakTypes,
+        plays,
+        stations: scene.stations,
+      },
+      "en",
+    );
     // The campaign of the other station is theirs too, and says where it plays.
     expect(theirs.map((one) => [one.name, one.rules.length, one.elsewhere, one.state.word])).toEqual([
       ["Fresh every morning", 1, null, "Running"],
@@ -3157,14 +3168,18 @@ describe("the web app and the API", () => {
     ]);
     const optician = client("Clearview Opticians");
     expect(
-      clientSpotRows(optician.one.id, book, optician.standing).map((spot) => [spot.title, spot.used, spot.problem]),
+      clientSpotRows(optician.one.id, book, optician.standing, "en").map((spot) => [
+        spot.title,
+        spot.used,
+        spot.problem,
+      ]),
     ).toEqual([
       ["New frames", "In 1 campaign", null],
       ["Two for one", "In 2 campaigns", "No audio"],
     ]);
     const minigolf = client("Seaside Minigolf");
-    expect(clientLine(null, minigolf.standing, 0)).toBe("1 over · 0 spots");
-    expect(clientSpotRows(minigolf.one.id, book, minigolf.standing)).toEqual([]);
+    expect(clientLine(null, minigolf.standing, 0, "en")).toBe("1 over · 0 spots");
+    expect(clientSpotRows(minigolf.one.id, book, minigolf.standing, "en")).toEqual([]);
   });
 
   test("a client added with a sector of their own, changed in what differs, put away and brought back, by who sells the ads", async () => {
@@ -3186,7 +3201,7 @@ describe("the web app and the API", () => {
       email: " noor@driftwood.test ",
       address: "Zeedijk 4\n8400 Duinstad",
     };
-    expect(advertiserProblems(typed)).toEqual({});
+    expect(advertiserProblems(typed, "en")).toEqual({});
     // A sector by the name of one that exists, in any spelling, is that one: nothing is made twice.
     const bakeries = book.sectors.find((sector) => sector.name === "Bakeries");
     if (!bakeries) throw new Error("the scene has bakeries");
@@ -3194,7 +3209,7 @@ describe("the web app and the API", () => {
       kind: "known",
       id: bakeries.id,
     });
-    expect(newSectorHint({ sector: NEW_SECTOR, newSector: "bakeries" }, book.sectors)).toBe(
+    expect(newSectorHint({ sector: NEW_SECTOR, newSector: "bakeries" }, book.sectors, "en")).toBe(
       '"Bakeries" is a sector already: the advertiser joins it.',
     );
     expect((await failure(makeSector(owner, scene.orgId, "bakeries"))).code).toBe("name_taken");
@@ -3225,7 +3240,7 @@ describe("the web app and the API", () => {
     expect(book.sectors.map((sector) => sector.name)).toContain("Galleries");
     let gallery = clientsOf(book, today).find((client) => client.one.id === made.id);
     if (!gallery) throw new Error("the book has the new client");
-    expect(clientState(gallery.standing, today).word).toBe("Nothing booked");
+    expect(clientState(gallery.standing, today, "en").word).toBe("Nothing booked");
     expect(typedAdvertiserOf(gallery.one)).toEqual({
       ...blankAdvertiser(),
       name: "Driftwood Gallery",
@@ -3278,20 +3293,20 @@ describe("the web app and the API", () => {
     const bakery = clientsOf(book, today).find((client) => client.one.name === "Crumb and Crust");
     if (!bakery) throw new Error("the scene has a bakery");
     expect(
-      advertiserSavingWords(bakery.one, { sector: galleries.id, newSector: "" }, book.sectors, bakery.standing),
+      advertiserSavingWords(bakery.one, { sector: galleries.id, newSector: "" }, book.sectors, bakery.standing, "en"),
     ).toBe(
-      "Another sector plans their 2 campaigns again at every station: which spots share a break with theirs follows the sector.",
+      "Another sector plans their 2 campaigns again at every station: which spots share an ad break with theirs follows the sector.",
     );
     expect(
-      advertiserSavingWords(saved, { sector: galleries.id, newSector: "" }, book.sectors, gallery.standing),
+      advertiserSavingWords(saved, { sector: galleries.id, newSector: "" }, book.sectors, gallery.standing, "en"),
     ).toBeNull();
 
     // Put away and brought back, each after a question that says what becomes of what is booked.
-    expect(awayAdvertiserWords(saved, gallery.standing)).toMatchObject({
-      question: 'Put "Driftwood Galleries" away?',
+    expect(awayAdvertiserWords(saved, gallery.standing, "en")).toMatchObject({
+      question: 'Archive "Driftwood Galleries"?',
       said: "They leave the advertisers with nothing booked and show only under All. What aired for them stays in the reports.",
     });
-    expect(awayAdvertiserWords(bakery.one, bakery.standing).said).toBe(
+    expect(awayAdvertiserWords(bakery.one, bakery.standing, "en").said).toBe(
       "Nothing changes on air: their 2 campaigns that run or are to come play on. They stay among the booked advertisers until then, and after that show only under All.",
     );
     expect((await changeAdvertiser(owner, scene.orgId, made.id, { archived: true })).archived).toBe(true);
@@ -3301,7 +3316,7 @@ describe("the web app and the API", () => {
     if (!gallery) throw new Error("a client put away is still in the book");
     // Put away, they are no longer among who has nothing booked; All still lists them.
     expect(clientShowCounts(clients, today)).toEqual({ booked: 6, ending: 1, idle: 2, all: 10 });
-    expect(awayAdvertiserWords(gallery.one, gallery.standing).question).toBe('Bring "Driftwood Galleries" back?');
+    expect(awayAdvertiserWords(gallery.one, gallery.standing, "en").question).toBe('Bring "Driftwood Galleries" back?');
     expect((await changeAdvertiser(owner, scene.orgId, made.id, { archived: false })).archived).toBe(false);
     expect(clientShowCounts(clientsOf(await readAdsBook(owner, scene.orgId), today), today).idle).toBe(3);
 
@@ -3331,20 +3346,20 @@ describe("the web app and the API", () => {
     const florist = clients.find((client) => client.one.name === "Petal and Stem");
     const cafe = clients.find((client) => client.one.name === "Café Luna");
     if (!florist || !cafe) throw new Error("the scene has a florist and a café");
-    expect(clientSpotRows(florist.one.id, book, florist.standing)).toEqual([]);
+    expect(clientSpotRows(florist.one.id, book, florist.standing, "en")).toEqual([]);
 
     // The library finds the item as the form's search asks for it, and it is nobody's spot yet.
     const [flowers] = (await readItems(owner, scene.orgId, pickerAsked("Flowers for mum"))).items;
     if (!flowers) throw new Error("the scene has the florist's spot in the library");
     const typed = { item: spotItemOf(flowers), voice: " Ada " };
-    expect(spotProblems(typed, florist.one.id, book)).toEqual({});
-    expect(movesFromWords(typed, florist.one.id, book)).toBeNull();
+    expect(spotProblems(typed, florist.one.id, book, "en")).toEqual({});
+    expect(movesFromWords(typed, florist.one.id, book, "en")).toBeNull();
 
     // A song is found too. The form says it cannot be sold, and so does the API to who sends it anyway.
     const [song] = (await readItems(owner, scene.orgId, itemsAsked(askedOf({ kind: "song" })))).items;
     if (!song) throw new Error("the scene has a song");
-    expect(spotProblems({ item: spotItemOf(song), voice: "" }, florist.one.id, book).item).toBe(
-      "Only a spot or a promo of the library can be a client's spot. This is a song.",
+    expect(spotProblems({ item: spotItemOf(song), voice: "" }, florist.one.id, book, "en").item).toBe(
+      "Only a spot or a promo of the library can be an advertiser's spot. This is a song.",
     );
     const notSold = await failure(saveSpot(owner, scene.orgId, song.id, { advertiserId: florist.one.id, voice: null }));
     expect([notSold.status, notSold.code]).toEqual([409, "not_a_spot"]);
@@ -3365,7 +3380,7 @@ describe("the web app and the API", () => {
       archived: false,
     });
     book = await readAdsBook(owner, scene.orgId);
-    expect(clientSpotRows(florist.one.id, book, florist.standing)).toEqual([
+    expect(clientSpotRows(florist.one.id, book, florist.standing, "en")).toEqual([
       {
         itemId: flowers.id,
         title: "Flowers for mum",
@@ -3377,20 +3392,20 @@ describe("the web app and the API", () => {
         problem: null,
       },
     ]);
-    expect(spotProblems(typed, florist.one.id, book).item).toBe("This is a spot of theirs already.");
-    expect(voiceHint(book)).toBe(
-      "Who speaks it, spelled as on the other spots (Ada). A campaign can keep spots with one voice out of the same break.",
+    expect(spotProblems(typed, florist.one.id, book, "en").item).toBe("This is a spot of theirs already.");
+    expect(voiceHint(book, "en")).toBe(
+      "Who speaks it, spelled as on the other spots (Ada). A campaign can keep spots with one voice out of the same ad break.",
     );
 
     // Somebody else's spot that no campaign names goes over, and the form says so beforehand.
-    expect(movesFromWords(typed, cafe.one.id, book)).toBe(
+    expect(movesFromWords(typed, cafe.one.id, book, "en")).toBe(
       "This is a spot of Petal and Stem now, in no campaign. Adding it here takes it away from them.",
     );
     // One that a campaign names stays its client's: the form says so, and the API to who sends it anyway.
     const brunch = book.spots.find((spot) => spot.title === "Brunch at Luna");
     if (!brunch) throw new Error("the scene has the café's spot");
     const theirs = { id: brunch.itemId, title: brunch.title, kind: "spot" as const, code: brunch.code, lengthMs: null };
-    expect(spotProblems({ item: theirs, voice: "" }, florist.one.id, book).item).toBe(
+    expect(spotProblems({ item: theirs, voice: "" }, florist.one.id, book, "en").item).toBe(
       "This is a spot of Café Luna, and a campaign of theirs names it: it stays theirs.",
     );
     const held = await failure(
@@ -3418,7 +3433,7 @@ describe("the web app and the API", () => {
     expect(canTakeAway(brunch.itemId, book)).toBe(false);
     const kept = await failure(dropSpot(owner, scene.orgId, brunch.itemId));
     expect([kept.status, kept.code]).toEqual([409, "in_use"]);
-    expect(takeAwayWords(added, florist.one).question).toBe('Take "Flowers for mum" away from Petal and Stem?');
+    expect(takeAwayWords(added, florist.one, "en").question).toBe('Take "Flowers for mum" away from Petal and Stem?');
 
     // Who only looks changes nothing.
     expect(
@@ -3459,8 +3474,8 @@ describe("the web app and the API", () => {
       ["New frames", false, "1"],
       ["Two for one", false, "1"],
     ]);
-    expect(spotsSaid(blank)).toBe("No spot is chosen: the campaign plays nothing until it has one.");
-    expect(campaignProblems(blank)).toEqual({
+    expect(spotsSaid(blank, "en")).toBe("No spot is chosen: the campaign plays nothing until it has one.");
+    expect(campaignProblems(blank, "en")).toEqual({
       name: "Give the campaign a name.",
       from: "Choose its first day on air.",
       to: "Choose its last day on air.",
@@ -3477,8 +3492,8 @@ describe("the web app and the API", () => {
       two,
       { plays: true, from: dayFrom(today, 50) },
     );
-    expect(campaignProblems(typed)).toEqual({});
-    expect(runSaid(typed, today)).toBe("31 days on air.");
+    expect(campaignProblems(typed, "en")).toEqual({});
+    expect(runSaid(typed, today, "en")).toBe("31 days on air.");
     expect([...sharesOf(typed)]).toEqual([
       [frames, 67],
       [two, 33],
@@ -3501,12 +3516,12 @@ describe("the web app and the API", () => {
     // It asks nothing of a station yet, so nothing was planned, and every station lists it.
     expect(booked.rules).toEqual([]);
     expect(booked.planning).toEqual([]);
-    expect(planningWords(booked.planning, home.stations)).toEqual([]);
+    expect(planningWords(booked.planning, home.stations, "en")).toEqual([]);
     book = await readAdsBook(owner, scene.orgId);
     for (const station of [dune, polder]) {
       expect(campaignsAt(book.campaigns, station.id).some((one) => one.id === booked.id)).toBe(true);
     }
-    expect(stateOf(booked, today).word).toBe(`Starts ${dateWords(from, today)}`);
+    expect(stateOf(booked, today, "en").word).toBe(`Starts ${dateWords(from, today)}`);
 
     // A form that says what the campaign says sends nothing; a change is sent whole.
     const opened = typedCampaignOf(booked, book);
@@ -3517,7 +3532,7 @@ describe("the web app and the API", () => {
       apart: { ...opened.apart, voice: true },
     };
     expect(isCampaignChanged(booked, other)).toBe(true);
-    expect(spotsSaid(other)).toBe("One spot takes all of the campaign's plays.");
+    expect(spotsSaid(other, "en")).toBe("One spot takes all of the campaign's plays.");
     const saved = await saveCampaign(owner, scene.orgId, booked.id, campaignBodyOf(other, booked.rules, false));
     expect(saved.spots).toEqual([{ itemId: frames, share: 2, startsOn: null, endsOn: null }]);
     expect([saved.name, saved.notes]).toEqual(["Summer sale", "Starts with the summer window."]);
@@ -3534,21 +3549,21 @@ describe("the web app and the API", () => {
     expect([notTheirs.status, notTheirs.code]).toEqual([400, "invalid_request"]);
     expect(issueWords(notTheirs, "spots")).not.toBeNull();
     // Days out of order are the form's to say; the API refuses who sends them anyway.
-    expect(campaignProblems({ ...other, to: dayFrom(from, -1) }).to).toBe("The last day lies before the first.");
+    expect(campaignProblems({ ...other, to: dayFrom(from, -1) }, "en").to).toBe("The last day lies before the first.");
     const backwards = await failure(
       saveCampaign(owner, scene.orgId, booked.id, { ...bodyOfCampaign(saved, false), endsOn: dayFrom(from, -1) }),
     );
     expect(backwards.status).toBe(400);
 
     // Cancelled, it plays nothing and says so; started again, it is to come as before.
-    expect(cancelWords(saved, today).question).toBe('Cancel "Summer sale"?');
+    expect(cancelWords(saved, today, "en").question).toBe('Cancel "Summer sale"?');
     const cancelled = await saveCampaign(owner, scene.orgId, booked.id, bodyOfCampaign(saved, true));
     expect(cancelled.status).toBe("cancelled");
     expect(cancelled.cancelledAt).not.toBeNull();
-    expect(stateOf(cancelled, today).word).toBe("Cancelled");
-    expect(cancelWords(cancelled, today)).toMatchObject({
+    expect(stateOf(cancelled, today, "en").word).toBe("Cancelled");
+    expect(cancelWords(cancelled, today, "en")).toMatchObject({
       question: 'Start "Summer sale" again?',
-      said: "It counts as booked again. It asks nothing of a station yet, so nothing is planned.",
+      said: "It counts as booked again. It has no airing plan yet, so nothing is planned.",
     });
     expect(canRemove(cancelled, today)).toBe(true);
     const again = await saveCampaign(owner, scene.orgId, booked.id, bodyOfCampaign(cancelled, false));
@@ -3562,13 +3577,13 @@ describe("the web app and the API", () => {
     const first = await saveCampaign(owner, scene.orgId, spring.id, bodyOfCampaign(spring, false));
     expect(first.planning.map((at) => at.stationId).toSorted()).toEqual([dune.id, polder.id].toSorted());
     // The first station has breaks in its hours. The second has no clock yet, so no break at all.
-    const said = planningWords(first.planning, home.stations);
+    const said = planningWords(first.planning, home.stations, "en");
     const atDune = said.find((line) => line.said.startsWith("Radio Dune"));
     const atPolder = said.find((line) => line.said.startsWith("Radio Polder"));
-    expect(atDune?.said).toMatch(/^Radio Dune: \d+ plays stand in the breaks from today on\.$/u);
+    expect(atDune?.said).toMatch(/^Radio Dune: \d+ plays stand in the ad breaks from today on\.$/u);
     expect(atDune?.short).toBe(false);
     expect(atPolder).toEqual({
-      said: "Radio Polder: nothing of it stands in the breaks from today on. 120 plays found no place, because the station has no break in the hours it asks for.",
+      said: "Radio Polder: nothing of it stands in the ad breaks from today on. 120 plays found no place, because the station has no ad break in the hours it asks for.",
       short: true,
     });
     // Its rules stay the rules they were: a rule sent with its id is that rule.
@@ -3635,7 +3650,7 @@ describe("the web app and the API", () => {
     for (const station of home.stations) expect(addRefused(home, station)).toBeNull();
 
     // The form offers the break types Tinbox plans there, and knows where the week's clocks have a break.
-    const offered = breakChoices(sound, []);
+    const offered = breakChoices(sound, [], "en");
     expect(offered.map((type) => type.name)).toEqual(expect.arrayContaining(["After the ident", "After the news"]));
     expect(offered.every((type) => type.note === null)).toBe(true);
     const has = breakHours(sound, []);
@@ -3644,16 +3659,16 @@ describe("the web app and the API", () => {
 
     // A new rule says nothing yet. Once in every hour it names, at noon every day, is seven plays a week.
     const blank = blankRule();
-    expect(ruleProblems(blank)).toEqual({
+    expect(ruleProblems(blank, "en")).toEqual({
       plays: "Say how often it plays: no day has a play yet.",
       hours: "Name the hours it may play in.",
     });
     const noon = { ...withHour(blank, 0, 12), spread: "every_hour" };
-    expect(ruleProblems(noon)).toEqual({});
-    expect(aWeekSaid(noon)).toBe("Once in every hour it names: 7 plays a week.");
-    expect(noBreakSaid(noon, has)).toBeNull();
-    expect(noBreakSaid(withHour(noon, 0, 3), has)).toBe(
-      "As the week's clocks stand, 2 hours it names have no break it may play in: Sat 03, Sun 03.",
+    expect(ruleProblems(noon, "en")).toEqual({});
+    expect(aWeekSaid(noon, "en")).toBe("Once in every hour it names: 7 plays a week.");
+    expect(noBreakSaid(noon, has, "en")).toBeNull();
+    expect(noBreakSaid(withHour(noon, 0, 3), has, "en")).toBe(
+      "As the week's clocks stand, 2 hours it names have no ad break it may play in: Sat 03, Sun 03.",
     );
     const added = await saveCampaign(owner, scene.orgId, booked.id, withRule(booked, ruleBodyOf(noon, dune.id)));
     const [rule] = added.rules;
@@ -3668,11 +3683,11 @@ describe("the web app and the API", () => {
       spread: "every_hour",
       weeks: { kind: "all" },
     });
-    expect(ruleDetail(rule, 1, sound.breakTypes).heading).toBe("Rule 1 · 1 a day · Any break");
+    expect(ruleDetail(rule, 1, sound.breakTypes, "en").heading).toBe("Airing plan 1 · 1 a day · Any ad break");
     // The answer says what planning did at the station: each of the week's seven plays stands or found no place.
     expect(added.planning.map((at) => at.stationId)).toEqual([dune.id]);
     expect(added.planning.map((at) => at.planned + at.unplacedPlays)).toEqual([7]);
-    expect(planningWords(added.planning, home.stations)[0]?.said).toMatch(/^Radio Dune: /u);
+    expect(planningWords(added.planning, home.stations, "en")[0]?.said).toMatch(/^Radio Dune: /u);
 
     // The form opens on the rule as it is saved; one that says what the rule says sends nothing.
     const opened = typedRuleOf(rule);
@@ -3701,8 +3716,8 @@ describe("the web app and the API", () => {
       0,
       17,
     );
-    expect(ruleProblems(other)).toEqual({});
-    expect(aWeekSaid(other)).toBe("10 plays a week.");
+    expect(ruleProblems(other, "en")).toEqual({});
+    expect(aWeekSaid(other, "en")).toBe("10 plays a week.");
     expect(isRuleChanged(rule, other)).toBe(true);
     const changed = await saveCampaign(
       owner,
@@ -3723,27 +3738,29 @@ describe("the web app and the API", () => {
         weeks: { kind: "cycle", length: 2, week: 1 },
       },
     ]);
-    expect(ruleDetail(changed.rules[0] ?? rule, 1, sound.breakTypes)).toMatchObject({
-      heading: "Rule 1 · 2 on weekdays · After the news",
-      place: "First in the break",
+    expect(ruleDetail(changed.rules[0] ?? rule, 1, sound.breakTypes, "en")).toMatchObject({
+      heading: "Airing plan 1 · 2 on weekdays · After the news",
+      place: "First in the ad break",
       weeks: "Week 1 of every 2, counted from the campaign's first week",
     });
 
     // A second rule, at the station without a clock: its plays find no break, as the form would have said.
     const nothing = await readProgramme(owner, scene.orgId, polder.id);
-    expect(breakChoices(nothing, [])).toEqual([]);
-    expect(noBreakSaid(noon, breakHours(nothing, []))).toBe(
-      "As the week's clocks stand, none of the hours it names has a break it may play in: its plays would find no place.",
+    expect(breakChoices(nothing, [], "en")).toEqual([]);
+    expect(noBreakSaid(noon, breakHours(nothing, []), "en")).toBe(
+      "As the week's clocks stand, none of the hours it names has an ad break it may play in: its plays would find no place.",
     );
     const second = await saveCampaign(owner, scene.orgId, booked.id, withRule(changed, ruleBodyOf(noon, polder.id)));
     expect(second.rules.map((one) => one.stationId).toSorted((a, b) => a.localeCompare(b))).toEqual(
       [dune.id, polder.id].toSorted((a, b) => a.localeCompare(b)),
     );
-    expect(planningWords(second.planning, home.stations).find((line) => line.said.startsWith("Radio Polder"))).toEqual({
-      said: "Radio Polder: nothing of it stands in the breaks from today on. 7 plays found no place, because the station has no break in the hours it asks for.",
+    expect(
+      planningWords(second.planning, home.stations, "en").find((line) => line.said.startsWith("Radio Polder")),
+    ).toEqual({
+      said: "Radio Polder: nothing of it stands in the ad breaks from today on. 7 plays found no place, because the station has no ad break in the hours it asks for.",
       short: true,
     });
-    expect(elsewhereWords(second, dune.id, home.stations)).toBe("Also plays at Radio Polder");
+    expect(elsewhereWords(second, dune.id, home.stations, "en")).toBe("Also plays at Radio Polder");
 
     // Taken away, the rule is gone and the station it left is planned too: nothing of it stands there.
     const there = second.rules.find((one) => one.stationId === polder.id);
@@ -3759,7 +3776,7 @@ describe("the web app and the API", () => {
     expect([gone.status, gone.code]).toEqual([400, "invalid_request"]);
     expect(issueWords(gone, "rules")).not.toBeNull();
     // What the form refuses, the API refuses of who sends it anyway: a week outside its cycle.
-    expect(ruleProblems({ ...other, cycleWeek: "3" })).toEqual({
+    expect(ruleProblems({ ...other, cycleWeek: "3" }, "en")).toEqual({
       cycle: "The week that plays is one of the cycle's: 1 to 2.",
     });
     const outside = await failure(
@@ -3821,7 +3838,9 @@ describe("the web app and the API", () => {
 
     // A song is found by the search too: the form says it does not go in a break, and so does the API.
     const wrong = { ...blankPlacement(), item: placedItemOf(song) };
-    expect(placementProblem(wrong, six, "en")).toBe("Only a spot or a promo of the library goes in an ad break. This is a song.");
+    expect(placementProblem(wrong, six, "en")).toBe(
+      "Only a spot or a promo of the library goes in an ad break. This is a song.",
+    );
     const body = newPlacementOf(wrong, six);
     if (body === null) throw new Error("a chosen item makes a body");
     const refused = await failure(placeSpot(owner, scene.orgId, dune.id, body));
@@ -3866,7 +3885,10 @@ describe("the web app and the API", () => {
     // The spot put first stands first, and the one that stood there after it.
     expect(names(6, 0)).toEqual(["Crumb and Crust", "Radio Dune in your pocket"]);
     expect(
-      spotLines(now.at(6, 0).of, now.view, zone, "en").map((line) => [line.campaign, line.checks.map((check) => check.word)]),
+      spotLines(now.at(6, 0).of, now.view, zone, "en").map((line) => [
+        line.campaign,
+        line.checks.map((check) => check.word),
+      ]),
     ).toEqual([
       ["Fresh every morning", ["Placed by hand", "Locked"]],
       [null, ["Placed by hand", "Locked"]],
@@ -3979,7 +4001,7 @@ describe("the web app and the API", () => {
     // Nothing of its own is asked: the station's programme, and the book for who may read it.
     const told = await readProgramme(owner, scene.orgId, dune.id);
     const book = await readAdsBook(owner, scene.orgId);
-    const rows = typeRows(told, book.campaigns, dune.id);
+    const rows = typeRows(told, book.campaigns, dune.id, "en");
     // Weekdays play the day's clock around the clock, the weekend from seven to seven. Three
     // campaigns name each of the two breaks, and one takes any break Tinbox plans.
     expect(
@@ -4001,9 +4023,9 @@ describe("the web app and the API", () => {
         ["Any", "First", "Second", "Last"],
         [{ word: "In no clock", tone: "warning" }],
       ],
-      [null, null, null, ["Any", "First", "Last"], [{ word: "Put away", tone: "neutral" }]],
+      [null, null, null, ["Any", "First", "Last"], [{ word: "Archived", tone: "neutral" }]],
     ]);
-    expect(setupStats(told)).toEqual({
+    expect(setupStats(told, "en")).toEqual({
       types: 3,
       putAway: 1,
       perDay: "24 to 48",
@@ -4011,16 +4033,16 @@ describe("the web app and the API", () => {
       clocksWith: 1,
       clocks: 2,
     });
-    expect(setupNotes(told, book.campaigns, dune.id)).toEqual([
-      "No clock has the break “Network”, so nothing plays in it.",
-      "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
+    expect(setupNotes(told, book.campaigns, dune.id, "en")).toEqual([
+      "No clock has the break type “Network”, so nothing plays in it.",
+      "“Ads close” closes the break type “Network” but will not play: no audio is stored for it.",
     ]);
 
     // The clock that is put away and plays in no day is not listed; the night has no break.
-    const { withBreaks, without } = clockSetups(told);
+    const { withBreaks, without } = clockSetups(told, "en");
     expect(without).toEqual(["Night"]);
     expect(withBreaks.map((clock) => [clock.name, clock.words, clock.plays])).toEqual([
-      ["Daytime", "2 breaks an hour", "144 hours a week"],
+      ["Daytime", "2 ad breaks an hour", "144 hours a week"],
     ]);
     expect(
       withBreaks[0]?.breaks.map((one) => [
@@ -4032,8 +4054,8 @@ describe("the web app and the API", () => {
       ["After the news", "03:10", "After “News”"],
       ["After the ident", "30:05", "After “Station ident”"],
     ]);
-    expect(sourceRows(told).map((source) => [source.name, source.how, source.fills])).toEqual([
-      ["Tinbox planner", "Places the campaigns by their rules", "Fills After the ident and After the news"],
+    expect(sourceRows(told, "en").map((source) => [source.name, source.how, source.fills])).toEqual([
+      ["Tinbox planner", "Places the campaigns by their airing plans", "Fills After the ident and After the news"],
       ["Network ads", "Another planner: its file of the day, as OnAir Spots writes it", "Fills Network"],
     ]);
 
@@ -4042,13 +4064,13 @@ describe("the web app and the API", () => {
     expect(seen.breakTypes).toEqual(told.breakTypes);
     expect(seen.adSources).toEqual(told.adSources);
     expect((await failure(readAdsBook(viewer, scene.orgId))).status).toBe(403);
-    expect(typeRows(seen, null, dune.id).map((row) => row.campaigns)).toEqual([null, null, null, null]);
+    expect(typeRows(seen, null, dune.id, "en").map((row) => row.campaigns)).toEqual([null, null, null, null]);
 
     // A station that has named no break type has nothing to show but Tinbox's own planner.
     const none = await readProgramme(owner, scene.orgId, polder.id);
-    expect(typeRows(none, book.campaigns, polder.id)).toEqual([]);
-    expect(setupNotes(none, book.campaigns, polder.id)).toEqual([]);
-    expect(sourceRows(none).map((source) => [source.name, source.fills])).toEqual([
+    expect(typeRows(none, book.campaigns, polder.id, "en")).toEqual([]);
+    expect(setupNotes(none, book.campaigns, polder.id, "en")).toEqual([]);
+    expect(sourceRows(none, "en").map((source) => [source.name, source.fills])).toEqual([
       ["Tinbox planner", "Fills no break type"],
     ]);
   });
@@ -4074,7 +4096,7 @@ describe("the web app and the API", () => {
       "second",
       false,
     );
-    expect(breakTypeProblems(typed)).toEqual({});
+    expect(breakTypeProblems(typed, "en")).toEqual({});
     const body = newBreakTypeOf(typed);
     if (body === null) throw new Error("the form can be read");
     const made = await makeBreakType(...at, body);
@@ -4108,7 +4130,7 @@ describe("the web app and the API", () => {
       positions: ["first", "last"],
     });
     expect(breakTypeChange(type, typedBreakTypeOf(type))).toBeNull();
-    expect(typeRows(told, null, polder.id).map((row) => [row.name, row.usual, row.checks])).toEqual([
+    expect(typeRows(told, null, polder.id, "en").map((row) => [row.name, row.usual, row.checks])).toEqual([
       ["Top of the hour", "1:33", [{ word: "In no clock", tone: "warning" }]],
     ]);
 
@@ -4120,9 +4142,9 @@ describe("the web app and the API", () => {
     );
     expect(issueWords(stray, "")).toBe("Names something that does not exist at this station.");
     // What the form refuses, the API refuses too.
-    expect(breakTypeProblems({ ...typed, mostSpots: "101" }).mostSpots).toBeDefined();
+    expect(breakTypeProblems({ ...typed, mostSpots: "101" }, "en").mostSpots).toBeDefined();
     expect((await failure(makeBreakType(...at, { ...body, name: "Too many", maxSpots: 101 }))).status).toBe(400);
-    expect(breakTypeProblems({ ...typed, mostTime: "0" }).mostTime).toBeDefined();
+    expect(breakTypeProblems({ ...typed, mostTime: "0" }, "en").mostTime).toBeDefined();
     expect((await failure(makeBreakType(...at, { ...body, name: "No time", maxMs: 0 }))).status).toBe(400);
 
     // A change sends only what differs: the limits go, the tune moves to the end, every place may be asked for.
@@ -4131,8 +4153,8 @@ describe("the web app and the API", () => {
       "second",
       true,
     );
-    expect(limitNote(next)).toBe(
-      "Its spots usually take 3:00, which is more than the 2:00 they may: an hour is planned with a break that cannot be filled that far.",
+    expect(limitNote(next, "en")).toBe(
+      "Its spots usually take 3:00, which is more than the 2:00 they may: an hour is planned with an ad break that cannot be filled that far.",
     );
     const change = breakTypeChange(type, next);
     expect(change).toEqual({
@@ -4159,16 +4181,18 @@ describe("the web app and the API", () => {
     expect(breakTypeChange(type, next)).toBeNull();
 
     // Put away and brought back, each after a question that says what becomes of its breaks.
-    expect(awayTypeWords(type, 0)).toMatchObject({
-      question: 'Put "Top of the hour" away?',
-      said: "No clock of the week has a break of it. No campaign is planned into it while it is put away.",
+    expect(awayTypeWords(type, 0, "en")).toMatchObject({
+      question: 'Archive "Top of the hour"?',
+      said: "No clock of the week has an ad break of it. No campaign is planned into it while it is archived.",
     });
     expect((await changeBreakType(...at, made.id, { archived: true })).archived).toBe(true);
     told = await readProgramme(...at);
     const away = told.breakTypes[made.id];
     if (!away) throw new Error("a break type put away is still the station's");
-    expect(typeRows(told, null, polder.id).map((row) => row.checks)).toEqual([[{ word: "Put away", tone: "neutral" }]]);
-    expect(awayTypeWords(away, 0).question).toBe('Bring "Top of the hour" back?');
+    expect(typeRows(told, null, polder.id, "en").map((row) => row.checks)).toEqual([
+      [{ word: "Archived", tone: "neutral" }],
+    ]);
+    expect(awayTypeWords(away, 0, "en").question).toBe('Bring "Top of the hour" back?');
     expect((await changeBreakType(...at, made.id, { archived: false })).archived).toBe(false);
 
     // Who only looks changes nothing; at a station they have no role at, it does not exist.
@@ -4197,7 +4221,7 @@ describe("the web app and the API", () => {
     const [source, ...others] = await readAdSources(viewer, scene.orgId, dune.id);
     if (!source) throw new Error("the station has an ad source");
     expect(others).toEqual([]);
-    expect(mappingRows(source, types)).toEqual([{ key: "15", stands: "Network, the first of the hour" }]);
+    expect(mappingRows(source, types, "en")).toEqual([{ key: "15", stands: "Network, the first of the hour" }]);
     const today = todayAt(app.now(), dune.timezone);
     const tomorrow = dayFrom(today, 1);
     expect(await readSourceDays(viewer, scene.orgId, dune.id, source.id, today, 7)).toEqual([]);
@@ -4207,7 +4231,7 @@ describe("the web app and the API", () => {
     const file = new Blob([`${line}\r\n`]);
     const received = await sendSourceDay(owner, scene.orgId, dune.id, source.id, tomorrow, file, "tomorrow.asc");
     expect(received).toMatchObject({ day: tomorrow, fileName: "tomorrow.asc", breaks: 1, spots: 1, hoursChanged: 0 });
-    expect(receivedWords(received)).toContain("1 break, 1 spot. No hour changed");
+    expect(receivedWords(received, "en")).toContain("1 ad break, 1 spot. No hour changed");
     // A file for another day than it says is refused, in the API's words.
     const refused = await failure(sendSourceDay(owner, scene.orgId, dune.id, source.id, today, file, "a.asc"));
     expect(refused.status).toBe(400);
@@ -4215,10 +4239,10 @@ describe("the web app and the API", () => {
     // The owner sees whose the spot is; the viewer reads the day without it.
     const seen = await readSourceDays(owner, scene.orgId, dune.id, source.id, today, 7);
     const looked = await readSourceDays(viewer, scene.orgId, dune.id, source.id, today, 7);
-    expect(seen.map((one) => one.problems.map((problem) => problemWords(problem, types)))).toEqual([
+    expect(seen.map((one) => one.problems.map((problem) => problemWords(problem, types, "en")))).toEqual([
       ["08:15: the clock of that hour has no Network, the first of the hour, so its spot has nowhere to play."],
     ]);
-    expect(dayRows(today, looked).map((row) => row.came?.spots ?? null)).toEqual([
+    expect(dayRows(today, looked, "en").map((row) => row.came?.spots ?? null)).toEqual([
       null,
       1,
       null,
@@ -5207,7 +5231,7 @@ describe("the web app and the API", () => {
     // How full the breaks of the week are. The night before the story began had no schedule and
     // takes its breaks from the clock; the hours planned before the second break came have one.
     const fill = await readFill(owner, ...at(dune.id), monday, 7);
-    const totals = fillTotals(fill);
+    const totals = fillTotals(fill, "en");
     expect(totals).toMatchObject({
       breaks: 262,
       used: 133,
@@ -5218,7 +5242,7 @@ describe("the web app and the API", () => {
       filled: "20%",
       full: false,
     });
-    expect(usedWords(totals)).toBe("133 hold a spot");
+    expect(usedWords(totals, "en")).toBe("133 hold a spot");
     expect(
       fillTypeRows(fill).map((row) => [
         row.name,
@@ -5236,7 +5260,7 @@ describe("the web app and the API", () => {
       ["After the news", 144, 81, 108, "44:35", 324, "2:51:25", "25%", false],
     ]);
     expect(
-      fillDayRows(fill, today).map((row) => [row.day, row.today, row.breaks, row.spots, row.free, row.filled]),
+      fillDayRows(fill, today, "en").map((row) => [row.day, row.today, row.breaks, row.spots, row.free, row.filled]),
     ).toEqual([
       [today, true, 46, 21, 139, "13%"],
       [dayFrom(today, 1), false, 48, 27, 141, "16%"],
@@ -5263,7 +5287,7 @@ describe("the web app and the API", () => {
     expect(await readFill(viewer, ...at(dune.id), monday, 7)).toEqual(fill);
     // A station without a break has nothing to fill.
     const none = await readFill(owner, ...at(polder.id), monday, 7);
-    expect(fillTotals(none)).toMatchObject({ breaks: 0, spots: 0, free: 0, filled: null, full: false });
+    expect(fillTotals(none, "en")).toMatchObject({ breaks: 0, spots: 0, free: 0, filled: null, full: false });
     expect([none.breakTypes, none.hours, none.byDay]).toEqual([[], [], []]);
 
     // Proof of play for the same week. The box played the two spots booked by hand into its
@@ -5273,8 +5297,8 @@ describe("the web app and the API", () => {
     expect(before.totals).toEqual({ planned: 179, aired: 2, missed: 0, unplanned: 0, pending: 177, plays: 2 });
     // Every spot planned into a break of the week is in the proof, and nothing else.
     expect(before.totals.planned).toBe(fill.totals.spots);
-    expect(airedWords(before.totals)).toBe("100% of what was due");
-    expect(logWords(before, zone, app.now())).toBe(
+    expect(airedWords(before.totals, "en")).toBe("100% of what was due");
+    expect(logWords(before, zone, app.now(), "en")).toBe(
       "What went on air is known up to 10:20. A spot planned after that is still to come.",
     );
     expect(proofSaid(before)).toEqual([
@@ -5311,8 +5335,8 @@ describe("the web app and the API", () => {
     await boxPlaysAfterAnOutage(app, scene, programme);
     const after = await readProof(owner, ...at(dune.id), week);
     expect(after.totals).toEqual({ planned: 179, aired: 2, missed: 2, unplanned: 0, pending: 175, plays: 2 });
-    expect(airedWords(after.totals)).toBe("50% of what was due");
-    expect(logWords(after, zone, app.now())).toBe(
+    expect(airedWords(after.totals, "en")).toBe("50% of what was due");
+    expect(logWords(after, zone, app.now(), "en")).toBe(
       "What went on air is known up to 12:10. A spot planned after that is still to come.",
     );
     expect(proofSaid(after).filter(([, , , counts]) => counts?.split(" ")[2] !== "0")).toEqual([
@@ -5361,7 +5385,7 @@ describe("the web app and the API", () => {
     expect(ofMonth.totals.planned).toBe(4 + ofMonth.totals.pending);
     // The month before the story began has nothing.
     const earlier = await readProof(owner, ...at(dune.id), monthDays(monthFrom(month, -1)));
-    expect(proofRows(earlier)).toEqual([]);
+    expect(proofRows(earlier, "en")).toEqual([]);
     expect(earlier.totals.planned + earlier.totals.plays).toBe(0);
 
     // It names the clients: not for who only sees the station, and the file neither.

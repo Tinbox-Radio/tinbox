@@ -217,7 +217,9 @@ describe("a place in a break", () => {
       "2nd, before Café Luna (where it stands)",
       "Last, after Café Luna",
     ]);
-    expect(placeChoices(["Crumb and Crust"], "en", LAST).at(-1)?.label).toBe("Last, after Crumb and Crust (where it stands)");
+    expect(placeChoices(["Crumb and Crust"], "en", LAST).at(-1)?.label).toBe(
+      "Last, after Crumb and Crust (where it stands)",
+    );
   });
 });
 
@@ -402,7 +404,9 @@ describe("a spot moved", () => {
       "This spot takes 0:30 and that ad break has 0:20 left.",
     );
     expect(moveProblem({ to: breakId(tight), place: LAST }, first, here, shown, "en")).toBeNull();
-    expect(moveProblem({ to: "nowhere", place: LAST }, first, here, shown, "en")).toBe("Choose the ad break it goes to.");
+    expect(moveProblem({ to: "nowhere", place: LAST }, first, here, shown, "en")).toBe(
+      "Choose the ad break it goes to.",
+    );
     // Its own break has room for it whatever its length: it stands there.
     expect(moveProblem({ to: breakId(here), place: "0" }, second, { ...here, maxMs: 10_000 }, shown, "en")).toBeNull();
   });
@@ -460,7 +464,9 @@ describe("locked, let go, taken out", () => {
   });
 
   test("a play that was moved from another hour is asked about: the planner puts it back", () => {
-    expect(unlockAsked(spot({ hourStartsAt: TEN, standsFor: NINE, locked: true }), "Crumb and Crust", ZONE, "en")).toEqual({
+    expect(
+      unlockAsked(spot({ hourStartsAt: TEN, standsFor: NINE, locked: true }), "Crumb and Crust", ZONE, "en"),
+    ).toEqual({
       question: "Unlock Crumb and Crust?",
       said: "This play was moved here from 09:00. Unlocked, it is the planner's again, which puts it back in the hour its campaign asks for.",
       yes: "Unlock it",

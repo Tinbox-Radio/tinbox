@@ -89,7 +89,7 @@ export function sectorAsked(
 export const sectorHint = (lang: Lang): string =>
   say(lang, {
     en: "A line of business, such as bakeries. Where a campaign asks for it, two advertisers of one sector do not share an ad break.",
-    nl: "Een branche, zoals bakkerijen. Waar een campagne erom vraagt, delen twee adverteerders uit één sector geen reclameblok.",
+    nl: "Een sector, zoals bakkerijen. Waar een campagne erom vraagt, delen twee adverteerders uit één sector geen reclameblok.",
   });
 
 /** Under the name of a new sector: that the organisation has it already, when it has. */
@@ -327,7 +327,7 @@ export function awayAdvertiserWords(
           })
         : say(lang, {
             en: "They leave the advertisers with nothing booked and show only under All. What aired for them stays in the reports.",
-            nl: "Ze verdwijnen uit de adverteerders zonder boeking en staan alleen nog onder Alle. Wat voor hen uitgezonden is, blijft in de rapporten.",
+            nl: "Ze verdwijnen uit de adverteerders zonder campagne en staan alleen nog onder Alle. Wat voor hen uitgezonden is, blijft in de rapporten.",
           }),
     yes: say(lang, { en: "Archive them", nl: "Archiveren" }),
     doing: say(lang, { en: "Archiving them…", nl: "Archiveren…" }),

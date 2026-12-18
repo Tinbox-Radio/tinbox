@@ -298,7 +298,8 @@ export function breakChoices(
     const source =
       type.adSourceId === null
         ? null
-        : (programme.adSources[type.adSourceId]?.name ?? say(lang, { en: "another planner", nl: "een andere planner" }));
+        : (programme.adSources[type.adSourceId]?.name ??
+          say(lang, { en: "another planner", nl: "een andere planner" }));
     const note = type.archived
       ? say(lang, { en: "Archived: nothing is planned in it", nl: "Gearchiveerd: er wordt niets in ingepland" })
       : source === null
@@ -311,13 +312,11 @@ export function breakChoices(
   });
   const gone = chosen
     .filter((id) => programme.breakTypes[id] === undefined)
-    .map(
-      (id): BreakChoice => ({
-        id,
-        name: say(lang, { en: "A break type that is gone", nl: "Een bloktype dat er niet meer is" }),
-        note: null,
-      }),
-    );
+    .map((id): BreakChoice => ({
+      id,
+      name: say(lang, { en: "A break type that is gone", nl: "Een bloktype dat er niet meer is" }),
+      note: null,
+    }));
   return [...known.toSorted((a, b) => a.name.localeCompare(b.name)), ...gone];
 }
 
@@ -351,10 +350,20 @@ const withUnknown = (
 };
 
 export const placeChoices = (place: string, lang: Lang): Choice[] =>
-  withUnknown(PLACES, place, { en: "A place this page does not know yet", nl: "Een plaats die deze pagina nog niet kent" }, lang);
+  withUnknown(
+    PLACES,
+    place,
+    { en: "A place this page does not know yet", nl: "Een plaats die deze pagina nog niet kent" },
+    lang,
+  );
 
 export const spreadChoices = (spread: string, lang: Lang): Choice[] =>
-  withUnknown(SPREADS, spread, { en: "A way this page does not know yet", nl: "Een manier die deze pagina nog niet kent" }, lang);
+  withUnknown(
+    SPREADS,
+    spread,
+    { en: "A way this page does not know yet", nl: "Een manier die deze pagina nog niet kent" },
+    lang,
+  );
 
 const WEEKS: readonly { value: TypedWeeks; label: Said }[] = [
   { value: "all", label: { en: "Every week", nl: "Elke week" } },

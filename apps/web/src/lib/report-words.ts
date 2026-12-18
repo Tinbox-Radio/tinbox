@@ -1,6 +1,7 @@
 import { isDay } from "@tinbox/scheduler";
 import type { Fill, FillCounts, Proof, ProofCounts } from "../api/ad-reports.ts";
 import { momentWords } from "./bulletin-words.ts";
+import { LOCALES, say, type Lang } from "./language.ts";
 import { weekDayWords } from "./campaign-words.ts";
 import { lengthWords } from "./on-air-words.ts";
 import { dayFrom } from "./schedule-words.ts";
@@ -69,7 +70,8 @@ const fillRow = (key: string, name: string, counts: FillCounts): FillRow => {
 };
 
 /** The whole period in one row. */
-export const fillTotals = (report: Pick<Fill, "totals">): FillRow => fillRow("all", "All breaks", report.totals);
+export const fillTotals = (report: Pick<Fill, "totals">, lang: Lang): FillRow =>
+  fillRow("all", say(lang, { en: "All ad breaks", nl: "Alle reclameblokken" }), report.totals);
 
 /** A row per break type that has a break in the period, in the API's order: by name. */
 export const fillTypeRows = (report: Pick<Fill, "breakTypes">): FillRow[] =>
@@ -81,9 +83,9 @@ export interface FillDayRow extends FillRow {
 }
 
 /** A row per day of the period: "Mon 14 Dec". */
-export const fillDayRows = (report: Pick<Fill, "byDay">, today: string): FillDayRow[] =>
+export const fillDayRows = (report: Pick<Fill, "byDay">, today: string, lang: Lang): FillDayRow[] =>
   report.byDay.map((counts) => ({
-    ...fillRow(counts.day, weekDayWords(counts.day), counts),
+    ...fillRow(counts.day, weekDayWords(counts.day, lang), counts),
     day: counts.day,
     today: counts.day === today,
   }));
@@ -128,14 +130,17 @@ export function fillHours(report: Pick<Fill, "breakTypes" | "hours">): FillHours
 }
 
 /** How many of the breaks hold a spot, under the count: "214 hold a spot", "none holds a spot". */
-export const usedWords = (row: Pick<FillRow, "breaks" | "used">): string =>
+export const usedWords = (row: Pick<FillRow, "breaks" | "used">, lang: Lang): string =>
   row.used === 0
-    ? "none holds a spot"
+    ? say(lang, { en: "none holds a spot", nl: "geen enkel bevat een spot" })
     : row.used === row.breaks
       ? row.breaks === 1
-        ? "it holds a spot"
-        : "all hold a spot"
-      : `${row.used} ${row.used === 1 ? "holds" : "hold"} a spot`;
+        ? say(lang, { en: "it holds a spot", nl: "het bevat een spot" })
+        : say(lang, { en: "all hold a spot", nl: "alle bevatten een spot" })
+      : say(lang, {
+          en: `${row.used} ${row.used === 1 ? "holds" : "hold"} a spot`,
+          nl: `${row.used} ${row.used === 1 ? "bevat" : "bevatten"} een spot`,
+        });
 
 // ---------- A month ----------
 
@@ -169,20 +174,22 @@ export function monthDays(month: string): { from: string; to: string } {
 }
 
 /** A month as a heading: "December 2026". */
-export function monthHeading(month: string): string {
-  const format = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" });
-  return format.format(new Date(`${month}-01T12:00:00Z`));
+export function monthHeading(month: string, lang: Lang = "en"): string {
+  const format = new Intl.DateTimeFormat(LOCALES[lang], { timeZone: "UTC", month: "long", year: "numeric" });
+  const said = format.format(new Date(`${month}-01T12:00:00Z`));
+  // Dutch writes a month in lower case; a heading starts with a capital.
+  return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
 /** How a month stands to this one, in a word or two; null for any other month. */
-export function monthNearWords(month: string, today: string): string | null {
+export function monthNearWords(month: string, today: string, lang: Lang): string | null {
   const now = monthOf(today);
   return month === now
-    ? "This month"
+    ? say(lang, { en: "This month", nl: "Deze maand" })
     : month === monthFrom(now, -1)
-      ? "Last month"
+      ? say(lang, { en: "Last month", nl: "Vorige maand" })
       : month === monthFrom(now, 1)
-        ? "Next month"
+        ? say(lang, { en: "Next month", nl: "Volgende maand" })
         : null;
 }
 
@@ -198,13 +205,13 @@ export function airedShare(counts: Pick<ProofCounts, "aired" | "missed">): numbe
 }
 
 /** That share under the count: "98% of what was due", "nothing was due yet". */
-export function airedWords(counts: Pick<ProofCounts, "aired" | "missed">): string {
+export function airedWords(counts: Pick<ProofCounts, "aired" | "missed">, lang: Lang): string {
   const share = airedShare(counts);
-  if (share === null) return "nothing was due yet";
+  if (share === null) return say(lang, { en: "nothing was due yet", nl: "er moest nog niets uitgezonden worden" });
   // Never "100%" while a spot was missed, never "0%" while one aired.
   const percent = Math.round(share * 100);
   const said = percent === 100 && counts.missed > 0 ? 99 : percent === 0 && counts.aired > 0 ? 1 : percent;
-  return `${said}% of what was due`;
+  return say(lang, { en: `${said}% of what was due`, nl: `${said}% van wat moest` });
 }
 
 export interface ProofRow {
@@ -220,7 +227,7 @@ export interface ProofRow {
 }
 
 /** The report as the rows of its table: each client, under it its campaigns, under each its spots. */
-export function proofRows(report: Pick<Proof, "advertisers">): ProofRow[] {
+export function proofRows(report: Pick<Proof, "advertisers">, lang: Lang): ProofRow[] {
   const rows: ProofRow[] = [];
   for (const client of report.advertisers) {
     const ofClient = client.advertiserId ?? "nobody";
@@ -228,7 +235,7 @@ export function proofRows(report: Pick<Proof, "advertisers">): ProofRow[] {
     rows.push({
       key: ofClient,
       level: "advertiser",
-      name: name ?? "Spots of no advertiser",
+      name: name ?? say(lang, { en: "Spots of no advertiser", nl: "Spots zonder adverteerder" }),
       code: null,
       advertiserId,
       campaignId: null,
@@ -240,7 +247,7 @@ export function proofRows(report: Pick<Proof, "advertisers">): ProofRow[] {
       rows.push({
         key: ofCampaign,
         level: "campaign",
-        name: campaignName ?? "Outside a campaign",
+        name: campaignName ?? say(lang, { en: "Outside a campaign", nl: "Buiten een campagne" }),
         code: null,
         advertiserId,
         campaignId,
@@ -267,15 +274,28 @@ export function proofRows(report: Pick<Proof, "advertisers">): ProofRow[] {
  * How far the report can tell what aired: the box says what played, and a spot planned after
  * its newest word is still to come, not missed.
  */
-export function logWords(report: Pick<Proof, "logUntil">, timeZone: string, now: Date): string {
+export function logWords(report: Pick<Proof, "logUntil">, timeZone: string, now: Date, lang: Lang): string {
   if (report.logUntil === null) {
-    return "The station's box has not said what it played yet, so nothing counts as aired or missed.";
+    return say(lang, {
+      en: "The station's box has not said what it played yet, so nothing counts as aired or missed.",
+      nl: "De box van de zender heeft nog niet gezegd wat hij speelde, dus niets telt als uitgezonden of gemist.",
+    });
   }
-  return `What went on air is known up to ${momentWords(report.logUntil, timeZone, now)}. A spot planned after that is still to come.`;
+  const until = momentWords(report.logUntil, timeZone, now, lang);
+  return say(lang, {
+    en: `What went on air is known up to ${until}. A spot planned after that is still to come.`,
+    nl: `Wat op antenne ging, is gekend tot ${until}. Een spot die daarna gepland is, moet nog komen.`,
+  });
 }
 
 /** What a period without a planned spot and without a play says. */
-export const nothingWords = (heading: string, ofOne: boolean): string =>
+export const nothingWords = (heading: string, ofOne: boolean, lang: Lang): string =>
   ofOne
-    ? `Nothing of this advertiser was planned or on air in ${heading}`
-    : `No spot was planned or on air in ${heading}`;
+    ? say(lang, {
+        en: `Nothing of this advertiser was planned or on air in ${heading}`,
+        nl: `Niets van deze adverteerder was gepland of op antenne in ${heading}`,
+      })
+    : say(lang, {
+        en: `No spot was planned or on air in ${heading}`,
+        nl: `Geen spot was gepland of op antenne in ${heading}`,
+      });

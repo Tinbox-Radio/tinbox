@@ -34,7 +34,7 @@ const NTH: Readonly<Record<Lang, readonly string[]>> = {
 export const nthWords = (ordinal: number, lang: Lang): string => {
   const nth = NTH[lang][ordinal];
   if (nth === undefined) {
-    return say(lang, { en: `break ${ordinal + 1} of the hour`, nl: `blok ${ordinal + 1} van het uur` });
+    return say(lang, { en: `break ${ordinal + 1} of the hour`, nl: `reclameblok ${ordinal + 1} van het uur` });
   }
   return say(lang, { en: `the ${nth} of the hour`, nl: `het ${nth} van het uur` });
 };
@@ -42,7 +42,8 @@ export const nthWords = (ordinal: number, lang: Lang): string => {
 /** One of the station's breaks, by its type and which of the hour it is: "Ad break, the second of the hour". */
 export function breakWords(target: Pick<SourceBreak, "breakTypeId" | "ordinal">, types: Types, lang: Lang): string {
   const name =
-    types[target.breakTypeId]?.name ?? say(lang, { en: "A break type that is gone", nl: "Een bloktype dat er niet meer is" });
+    types[target.breakTypeId]?.name ??
+    say(lang, { en: "A break type that is gone", nl: "Een bloktype dat er niet meer is" });
   return `${name}, ${nthWords(target.ordinal, lang)}`;
 }
 
@@ -94,7 +95,7 @@ export function problemWords(problem: SourceProblem, types: Types, lang: Lang): 
     case "unmapped_break":
       return say(lang, {
         en: `${atWords(problem)}: the source's break “${problem.key}” stands for none of the station's ad breaks, so ${itsSpots(problem.spots, "does not play", "do not play")}. Add the name to the source.`,
-        nl: `${atWords(problem)}: het blok “${problem.key}” van de bron staat voor geen enkel reclameblok van de zender, dus ${zijnSpots(problem.spots, "speelt niet", "spelen niet")}. Voeg de naam toe aan de bron.`,
+        nl: `${atWords(problem)}: het reclameblok “${problem.key}” van de bron staat voor geen enkel reclameblok van de zender, dus ${zijnSpots(problem.spots, "speelt niet", "spelen niet")}. Voeg de naam toe aan de bron.`,
       });
     case "no_break_in_clock": {
       const target = breakWords(problem, types, lang);
@@ -107,7 +108,7 @@ export function problemWords(problem: SourceProblem, types: Types, lang: Lang): 
       const target = breakWords(problem, types, lang);
       return say(lang, {
         en: `${atWords(problem)}: a second break of the file lands on ${target}; ${itsSpots(problem.spots, "is left out", "are left out")}.`,
-        nl: `${atWords(problem)}: een tweede blok van het bestand valt op ${target}; ${zijnSpots(problem.spots, "valt weg", "vallen weg")}.`,
+        nl: `${atWords(problem)}: een tweede reclameblok van het bestand valt op ${target}; ${zijnSpots(problem.spots, "valt weg", "vallen weg")}.`,
       });
     }
     case "unknown_spot": {
@@ -218,7 +219,8 @@ export function receivedWords(
 
 /** What keeps a file from being uploaded. */
 export function sourceFileProblem(file: { size: number } | null, lang: Lang): string | null {
-  if (file === null) return say(lang, { en: "Choose the day's file to upload.", nl: "Kies het bestand van de dag om te uploaden." });
+  if (file === null)
+    return say(lang, { en: "Choose the day's file to upload.", nl: "Kies het bestand van de dag om te uploaden." });
   return file.size > MAX_SOURCE_FILE_BYTES
     ? say(lang, {
         en: "The file is larger than a day's file can be (1 MB).",
@@ -309,16 +311,21 @@ export function sourceProblems(typed: TypedSource, lang: Lang = "en"): SourcePro
     if (key === "") {
       said.key = say(lang, {
         en: "Give the name the source's file gives this break, such as 03 for a break at minute 3.",
-        nl: "Geef de naam die het bestand van de bron dit blok geeft, zoals 03 voor een blok op minuut 3.",
+        nl: "Geef de naam die het bestand van de bron dit reclameblok geeft, zoals 03 voor een reclameblok op minuut 3.",
       });
     } else if (key.length > 60) said.key = say(lang, { en: "60 letters at most.", nl: "Hoogstens 60 tekens." });
-    else if (keys.has(key)) said.key = say(lang, { en: "This name is listed twice.", nl: "Deze naam staat er twee keer." });
+    else if (keys.has(key))
+      said.key = say(lang, { en: "This name is listed twice.", nl: "Deze naam staat er twee keer." });
     const nth = nthOf(entry.nth);
-    if (nth === null) said.nth = say(lang, { en: "Give a whole number from 1 to 60.", nl: "Geef een geheel getal van 1 tot 60." });
+    if (nth === null)
+      said.nth = say(lang, { en: "Give a whole number from 1 to 60.", nl: "Geef een geheel getal van 1 tot 60." });
     else {
       const target = `${entry.breakTypeId}:${nth}`;
       if (targets.has(target)) {
-        said.row = say(lang, { en: "Two names stand for the same ad break.", nl: "Twee namen staan voor hetzelfde reclameblok." });
+        said.row = say(lang, {
+          en: "Two names stand for the same ad break.",
+          nl: "Twee namen staan voor hetzelfde reclameblok.",
+        });
       }
       targets.set(target, entry.row);
     }
@@ -328,7 +335,12 @@ export function sourceProblems(typed: TypedSource, lang: Lang = "en"): SourcePro
   const name = typed.name.trim();
   return {
     ...(name === ""
-      ? { name: say(lang, { en: "Give the source a name, such as the planner's.", nl: "Geef de bron een naam, zoals die van de planner." }) }
+      ? {
+          name: say(lang, {
+            en: "Give the source a name, such as the planner's.",
+            nl: "Geef de bron een naam, zoals die van de planner.",
+          }),
+        }
       : {}),
     ...(name.length > 200 ? { name: say(lang, { en: "200 letters at most.", nl: "Hoogstens 200 tekens." }) } : {}),
     breaks,

@@ -71,7 +71,8 @@ export function resultsWords(
   failed: string | null,
   lang: Lang = "en",
 ): string | null {
-  if (found === undefined) return failed ?? say(lang, { en: "Searching the library…", nl: "De bibliotheek doorzoeken…" });
+  if (found === undefined)
+    return failed ?? say(lang, { en: "Searching the library…", nl: "De bibliotheek doorzoeken…" });
   if (found.total === 0) {
     return say(lang, {
       en: `Nothing in the library matches “${asked}”. An archived item is not found here.`,

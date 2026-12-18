@@ -216,7 +216,7 @@ export function limitNote(typed: TypedBreakType, lang: Lang): string | null {
 
 /** What the form says, read: null while something of it is missing or cannot be read. */
 function readOf(typed: TypedBreakType, was?: BreakType): BreakTypeBody | null {
-  if (hasBreakTypeProblems(breakTypeProblems(typed))) return null;
+  if (hasBreakTypeProblems(breakTypeProblems(typed, "en"))) return null;
   const expectedMs = spanKept(typed.usual, was?.expectedMs);
   if (expectedMs === null) return null;
   return {

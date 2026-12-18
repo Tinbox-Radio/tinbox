@@ -273,7 +273,9 @@ export function clientLine(sector: string | null, standing: Standing, spots: num
     ...(standing.running === 0
       ? []
       : [say(lang, { en: `${standing.running} running`, nl: `${standing.running} lopend` })]),
-    ...(standing.toCome === 0 ? [] : [say(lang, { en: `${standing.toCome} to come`, nl: `${standing.toCome} gepland` })]),
+    ...(standing.toCome === 0
+      ? []
+      : [say(lang, { en: `${standing.toCome} to come`, nl: `${standing.toCome} gepland` })]),
     ...(standing.over.length === 0
       ? []
       : [say(lang, { en: `${standing.over.length} over`, nl: `${standing.over.length} afgelopen` })]),

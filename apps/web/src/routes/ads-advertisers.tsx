@@ -167,8 +167,8 @@ function AdvertisersScreen() {
 const NONE: Readonly<Record<ClientShow, { en: string; nl: string }>> = {
   booked: { en: "No advertiser has anything booked", nl: "Geen adverteerder heeft iets geboekt" },
   ending: {
-    en: `No advertiser's booking ends within ${ENDING_SOON_DAYS} days`,
-    nl: `Bij geen adverteerder eindigt de boeking binnen ${ENDING_SOON_DAYS} dagen`,
+    en: `No advertiser's campaign ends within ${ENDING_SOON_DAYS} days`,
+    nl: `Bij geen adverteerder eindigt een campagne binnen ${ENDING_SOON_DAYS} dagen`,
   },
   idle: { en: "Every advertiser has something booked", nl: "Elke adverteerder heeft iets geboekt" },
   all: { en: "No advertiser yet", nl: "Nog geen adverteerder" },
@@ -346,7 +346,8 @@ function ClientLine({ row }: { row: ClientRow }) {
           <Link to={ADVERTISER} params={{ ...params, advertiserId: row.id }} className="wrap-anywhere">
             {row.name}
           </Link>
-          <span className="text-label font-normal wrap-anywhere text-text-muted">{row.sector ?? say(lang, { en: "No sector", nl: "Geen sector" })}
+          <span className="text-label font-normal wrap-anywhere text-text-muted">
+            {row.sector ?? say(lang, { en: "No sector", nl: "Geen sector" })}
           </span>
           {(row.archived || row.toLookAt > 0) && (
             <span className="flex flex-wrap gap-1 pt-0.5">
@@ -433,7 +434,10 @@ function NewAdvertiserScreen() {
       ) : !edits ? (
         <Panel title={title} padded={false}>
           <EmptyState
-            title={say(lang, { en: "Adding an advertiser is not yours", nl: "Een adverteerder toevoegen is niet aan jou" })}
+            title={say(lang, {
+              en: "Adding an advertiser is not yours",
+              nl: "Een adverteerder toevoegen is niet aan jou",
+            })}
             action={
               <Button asChild>
                 <Link to={ADVERTISERS} params={params}>
@@ -450,7 +454,9 @@ function NewAdvertiserScreen() {
         </Panel>
       ) : book.data === undefined ? (
         book.error === null ? (
-          <p className="m-0 text-text-muted">{say(lang, { en: "Reading the sectors…", nl: "De sectoren worden gelezen…" })}</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the sectors…", nl: "De sectoren worden gelezen…" })}
+          </p>
         ) : (
           <Alert tone="error" title={errorWords(book.error, lang)} />
         )

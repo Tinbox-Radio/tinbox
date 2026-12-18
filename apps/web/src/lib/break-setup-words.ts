@@ -238,7 +238,8 @@ export function typeRows(
       const days = week.get(id) ?? [];
       const checks: Check[] = [];
       if (type.archived) checks.push({ word: say(lang, { en: "Archived", nl: "Gearchiveerd" }), tone: "neutral" });
-      else if (!named.has(id)) checks.push({ word: say(lang, { en: "In no clock", nl: "In geen klok" }), tone: "warning" });
+      else if (!named.has(id))
+        checks.push({ word: say(lang, { en: "In no clock", nl: "In geen klok" }), tone: "warning" });
       const source = type.adSourceId === null ? null : sourceName(programme, type.adSourceId, lang);
       return {
         id,

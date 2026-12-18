@@ -171,40 +171,40 @@ describe("days", () => {
 
 describe("whose a campaign is and how it stands", () => {
   test("the client with its sector, also one that is put away or gone", () => {
-    expect(clientWords(campaign("a"), names)).toEqual({
+    expect(clientWords(campaign("a"), names, "en")).toEqual({
       name: "Clearview Opticians",
       sector: "Opticians",
       archived: false,
     });
-    expect(clientWords(campaign("a", { advertiserId: "old" }), names)).toEqual({
+    expect(clientWords(campaign("a", { advertiserId: "old" }), names, "en")).toEqual({
       name: "Harbour Fish",
       sector: null,
       archived: true,
     });
-    expect(clientWords(campaign("a", { advertiserId: "nobody" }), names).name).toBe("A client that is gone");
+    expect(clientWords(campaign("a", { advertiserId: "nobody" }), names, "en").name).toBe("An advertiser that is gone");
   });
 
   test("how it stands: running, ending soon, to come, over", () => {
-    expect(stateOf(campaign("a", { endsOn: "2027-06-30" }), TODAY)).toEqual({
+    expect(stateOf(campaign("a", { endsOn: "2027-06-30" }), TODAY, "en")).toEqual({
       word: "Running",
       tone: "ok",
       ends: null,
     });
-    expect(stateOf(campaign("a"), TODAY)).toEqual({ word: "Running", tone: "ok", ends: "Ends in 17 days" });
-    expect(stateOf(campaign("a", { endsOn: "2026-12-15" }), TODAY).ends).toBe("Ends tomorrow");
-    expect(stateOf(campaign("a", { endsOn: TODAY }), TODAY).ends).toBe("Ends today");
+    expect(stateOf(campaign("a"), TODAY, "en")).toEqual({ word: "Running", tone: "ok", ends: "Ends in 17 days" });
+    expect(stateOf(campaign("a", { endsOn: "2026-12-15" }), TODAY, "en").ends).toBe("Ends tomorrow");
+    expect(stateOf(campaign("a", { endsOn: TODAY }), TODAY, "en").ends).toBe("Ends today");
     // Thirty days is still soon; thirty-one is not.
-    expect(stateOf(campaign("a", { endsOn: "2027-01-13" }), TODAY).ends).toBe("Ends in 30 days");
-    expect(stateOf(campaign("a", { endsOn: "2027-01-14" }), TODAY).ends).toBeNull();
-    expect(stateOf(campaign("a", { status: "planned", startsOn: "2027-01-04" }), TODAY)).toEqual({
+    expect(stateOf(campaign("a", { endsOn: "2027-01-13" }), TODAY, "en").ends).toBe("Ends in 30 days");
+    expect(stateOf(campaign("a", { endsOn: "2027-01-14" }), TODAY, "en").ends).toBeNull();
+    expect(stateOf(campaign("a", { status: "planned", startsOn: "2027-01-04" }), TODAY, "en")).toEqual({
       word: "Starts 4 Jan 2027",
       tone: "neutral",
       ends: null,
     });
-    expect(stateOf(campaign("a", { status: "finished", endsOn: "2026-11-30" }), TODAY).word).toBe("Ended 30 Nov");
-    expect(stateOf(campaign("a", { status: "cancelled" }), TODAY).word).toBe("Cancelled");
-    expect(endsSoonWords("2026-12-31", TODAY)).toBe("Ends in 17 days");
-    expect(endsSoonWords("2027-01-14", TODAY)).toBeNull();
+    expect(stateOf(campaign("a", { status: "finished", endsOn: "2026-11-30" }), TODAY, "en").word).toBe("Ended 30 Nov");
+    expect(stateOf(campaign("a", { status: "cancelled" }), TODAY, "en").word).toBe("Cancelled");
+    expect(endsSoonWords("2026-12-31", TODAY, "en")).toBe("Ends in 17 days");
+    expect(endsSoonWords("2027-01-14", TODAY, "en")).toBeNull();
   });
 });
 
@@ -260,12 +260,12 @@ describe("a rule", () => {
       hours: mask([8, 9, 10], [0, 1, 2, 3, 4]),
     });
     expect(playsOf(hourly)).toEqual([3, 3, 3, 3, 3, 0, 0]);
-    expect(oftenWords(playsOf(hourly))).toBe("3 on weekdays");
-    expect(oftenWords([4, 4, 4, 4, 4, 4, 4])).toBe("4 a day");
-    expect(oftenWords([4, 4, 4, 4, 4, 2, 2])).toBe("4 on weekdays, 2 at the weekend");
-    expect(oftenWords([0, 0, 0, 0, 0, 6, 6])).toBe("6 at the weekend");
-    expect(oftenWords([4, 0, 4, 0, 4, 0, 0])).toBe("12 a week");
-    expect(oftenWords([0, 0, 0, 0, 0, 0, 0])).toBe("No plays");
+    expect(oftenWords(playsOf(hourly), "en")).toBe("3 on weekdays");
+    expect(oftenWords([4, 4, 4, 4, 4, 4, 4], "en")).toBe("4 a day");
+    expect(oftenWords([4, 4, 4, 4, 4, 2, 2], "en")).toBe("4 on weekdays, 2 at the weekend");
+    expect(oftenWords([0, 0, 0, 0, 0, 6, 6], "en")).toBe("6 at the weekend");
+    expect(oftenWords([4, 0, 4, 0, 4, 0, 0], "en")).toBe("12 a week");
+    expect(oftenWords([0, 0, 0, 0, 0, 0, 0], "en")).toBe("No plays");
   });
 
   test("its hours in a line: listed, joined when three or more follow each other", () => {
@@ -274,34 +274,39 @@ describe("a rule", () => {
     expect(hourList([7, 8, 11, 12, 13, 19])).toBe("07 08 11–13 19");
     expect(hourList([])).toBe("");
     expect(hoursOf(rule())[6]).toEqual([10, 13, 15, 18]);
-    expect(hoursWords(rule())).toBe("10 13 15 18");
-    expect(hoursWords(rule({ hours: mask(Array.from({ length: 24 }, (_, hour) => hour)) }))).toBe("All day");
+    expect(hoursWords(rule(), "en")).toBe("10 13 15 18");
+    expect(hoursWords(rule({ hours: mask(Array.from({ length: 24 }, (_, hour) => hour)) }), "en")).toBe("All day");
     // Only the days it plays on are compared.
     const weekdays = rule({ playsPerDay: [2, 2, 2, 2, 2, 0, 0], hours: mask([8, 17], [0, 1, 2, 3, 4]) });
-    expect(hoursWords(weekdays)).toBe("08 17");
+    expect(hoursWords(weekdays, "en")).toBe("08 17");
     const weekend = mask([8, 17], [0, 1, 2, 3, 4]).slice(0, 120) + mask([10], [5, 6]).slice(120);
-    expect(hoursWords(rule({ hours: weekend }))).toBe("Hours differ by day");
-    expect(hoursWords(rule({ hours: mask([]) }))).toBe("No hours");
+    expect(hoursWords(rule({ hours: weekend }), "en")).toBe("Hours differ by day");
+    expect(hoursWords(rule({ hours: mask([]) }), "en")).toBe("No hours");
   });
 
   test("the breaks it may play in, and the rule in a line", () => {
-    expect(breaksWords(rule(), breakTypes)).toBe("After the news");
-    expect(breaksWords(rule({ breakTypeIds: ["top", "mid"] }), breakTypes)).toBe("After the news or Mid-hour");
-    expect(breaksWords(rule({ breakTypeIds: null }), breakTypes)).toBe("Any break");
-    expect(breaksWords(rule({ breakTypeIds: ["lost"] }), breakTypes)).toBe("a break type that is gone");
-    expect(ruleWords(rule(), breakTypes)).toBe("4 a day · After the news");
+    expect(breaksWords(rule(), breakTypes, "en")).toBe("After the news");
+    expect(breaksWords(rule({ breakTypeIds: ["top", "mid"] }), breakTypes, "en")).toBe("After the news or Mid-hour");
+    expect(breaksWords(rule({ breakTypeIds: null }), breakTypes, "en")).toBe("Any ad break");
+    expect(breaksWords(rule({ breakTypeIds: ["lost"] }), breakTypes, "en")).toBe("a break type that is gone");
+    expect(ruleWords(rule(), breakTypes, "en")).toBe("4 a day · After the news");
   });
 
   test("a rule in full, with words for what this page does not know yet", () => {
-    const detail = ruleDetail(rule({ position: "first", weeks: { kind: "cycle", length: 3, week: 2 } }), 2, breakTypes);
-    expect(detail.heading).toBe("Rule 2 · 4 a day · After the news");
+    const detail = ruleDetail(
+      rule({ position: "first", weeks: { kind: "cycle", length: 3, week: 2 } }),
+      2,
+      breakTypes,
+      "en",
+    );
+    expect(detail.heading).toBe("Airing plan 2 · 4 a day · After the news");
     expect(detail.perDay[0]).toMatchObject({ day: "Mon", plays: 4, said: "10 13 15 18" });
     expect(detail.perDay).toHaveLength(7);
     expect(detail.aWeek).toBe(28);
     expect(detail.perDay[0]?.hours.filter(Boolean)).toHaveLength(4);
     expect(detail.perDay[0]?.hours[10]).toBe(true);
     expect(detail.perDay[0]?.hours[11]).toBe(false);
-    const weekdays = ruleDetail(rule({ hours: mask([8, 9, 10, 17], [0, 1, 2, 3, 4]) }), 1, breakTypes);
+    const weekdays = ruleDetail(rule({ hours: mask([8, 9, 10, 17], [0, 1, 2, 3, 4]) }), 1, breakTypes, "en");
     expect(weekdays.perDay.map((day) => day.said)).toEqual([
       "08–10 17",
       "08–10 17",
@@ -311,26 +316,26 @@ describe("a rule", () => {
       "No hours",
       "No hours",
     ]);
-    expect(detail.place).toBe("First in the break");
+    expect(detail.place).toBe("First in the ad break");
     expect(detail.spread).toBe("Spread evenly over its hours, in other hours each day");
     expect(detail.weeks).toBe("Week 2 of every 3, counted from the campaign's first week");
-    expect(weeksWords({ kind: "even" })).toBe("Even weeks");
-    const strange = ruleDetail(rule({ position: "third", spread: "clustered" }), 1, breakTypes);
-    expect(strange.place).toBe("A place in the break this page does not know yet");
+    expect(weeksWords({ kind: "even" }, "en")).toBe("Even weeks");
+    const strange = ruleDetail(rule({ position: "third", spread: "clustered" }), 1, breakTypes, "en");
+    expect(strange.place).toBe("A place in the ad break this page does not know yet");
     expect(strange.spread).toBe("In a way this page does not know yet");
   });
 
   test("which spots a campaign keeps out of its breaks", () => {
-    expect(apartWords(campaign("a"))).toEqual([
-      "No second spot of the same client in a break",
-      "No spot of another client in the same sector in a break",
+    expect(apartWords(campaign("a"), "en")).toEqual([
+      "No second spot of the same advertiser in an ad break",
+      "No spot of another advertiser in the same sector in an ad break",
     ]);
-    expect(apartWords(campaign("a", { separation: { advertiser: false, sector: false, voice: true } }))).toEqual([
-      "No spot with the same voice in a break",
+    expect(apartWords(campaign("a", { separation: { advertiser: false, sector: false, voice: true } }), "en")).toEqual([
+      "No spot with the same voice in an ad break",
     ]);
-    expect(apartWords(campaign("a", { separation: { advertiser: false, sector: false, voice: false } }))).toEqual([
-      "Shares a break with any spot",
-    ]);
+    expect(apartWords(campaign("a", { separation: { advertiser: false, sector: false, voice: false } }), "en")).toEqual(
+      ["Shares an ad break with any spot"],
+    );
   });
 });
 
@@ -347,20 +352,21 @@ describe("its spots", () => {
       }),
       names,
       TODAY,
+      "en",
     );
     // The one that plays most comes first; those that play as often stand by their titles.
     expect(rows.map((row) => [row.title, row.share, row.runs, row.problem])).toEqual([
       ["Clearview winter", 50, null, null],
       ["A spot that is gone", 17, "1 Dec – 24 Dec 2026", "Gone"],
-      ["Clearview 2019", 17, "until 24 Dec", "Put away"],
+      ["Clearview 2019", 17, "until 24 Dec", "Archived"],
       ["Clearview spring", 17, "from 1 Mar 2027", "No audio"],
     ]);
     expect(rows[0]).toMatchObject({ code: "CP1", lengthMs: 30_000 });
-    expect(spotRows(campaign("a"), names, TODAY)[0]?.share).toBe(100);
+    expect(spotRows(campaign("a"), names, TODAY, "en")[0]?.share).toBe(100);
   });
 
   test("in a line of the list", () => {
-    expect(spotsWords(campaign("a"), names)).toBe("Clearview winter · 0:30");
+    expect(spotsWords(campaign("a"), names, "en")).toBe("Clearview winter · 0:30");
     expect(
       spotsWords(
         campaign("a", {
@@ -371,20 +377,21 @@ describe("its spots", () => {
           ],
         }),
         names,
+        "en",
       ),
     ).toBe("Clearview winter · 0:30 and 2 more");
     expect(
-      spotsWords(campaign("a", { spots: [{ itemId: "spring", share: 1, startsOn: null, endsOn: null }] }), names),
+      spotsWords(campaign("a", { spots: [{ itemId: "spring", share: 1, startsOn: null, endsOn: null }] }), names, "en"),
     ).toBe("Clearview spring");
-    expect(spotsWords(campaign("a", { spots: [] }), names)).toBe("No spot yet");
+    expect(spotsWords(campaign("a", { spots: [] }), names, "en")).toBe("No spot yet");
   });
 
   test("a campaign under its name", () => {
-    expect(campaignLine(campaign("a"), clientWords(campaign("a"), names), 1)).toBe(
-      "Opticians · 1 Jan – 31 Dec 2026 · 1 spot · 1 rule at this station",
+    expect(campaignLine(campaign("a"), clientWords(campaign("a"), names, "en"), 1, "en")).toBe(
+      "Opticians · 1 Jan – 31 Dec 2026 · 1 spot · 1 airing plan at this station",
     );
-    expect(campaignLine(campaign("a", { spots: [] }), { name: "x", sector: null, archived: false }, 0)).toBe(
-      "1 Jan – 31 Dec 2026 · 0 spots · 0 rules at this station",
+    expect(campaignLine(campaign("a", { spots: [] }), { name: "x", sector: null, archived: false }, 0, "en")).toBe(
+      "1 Jan – 31 Dec 2026 · 0 spots · 0 airing plans at this station",
     );
   });
 });
@@ -477,7 +484,7 @@ describe("its plays in a week", () => {
     expect(grid.days[1]?.cells[0]?.map((play) => play.nr)).toEqual([2]);
     expect(grid.days[2]?.cells).toEqual([[], [], []]);
     expect(grid).toMatchObject({ plays: 5, toCome: 3, gaveUp: 1 });
-    expect(weekWords(grid)).toBe("5 plays · 3 still to come · 1 gave up a wish to get a place");
+    expect(weekWords(grid, "en")).toBe("5 plays · 3 still to come · 1 gave up a wish to get a place");
   });
 
   test("the second 02:00 of the night the clocks go back is 2b", () => {
@@ -498,10 +505,10 @@ describe("its plays in a week", () => {
   });
 
   test("the words under the week", () => {
-    expect(weekWords({ plays: 0, toCome: 0, gaveUp: 0 })).toBe("No plays in this week");
-    expect(weekWords({ plays: 28, toCome: 28, gaveUp: 0 })).toBe("28 plays");
-    expect(weekWords({ plays: 28, toCome: 0, gaveUp: 0 })).toBe("28 plays");
-    expect(weekWords({ plays: 1, toCome: 0, gaveUp: 0 })).toBe("1 play");
+    expect(weekWords({ plays: 0, toCome: 0, gaveUp: 0 }, "en")).toBe("No plays in this week");
+    expect(weekWords({ plays: 28, toCome: 28, gaveUp: 0 }, "en")).toBe("28 plays");
+    expect(weekWords({ plays: 28, toCome: 0, gaveUp: 0 }, "en")).toBe("28 plays");
+    expect(weekWords({ plays: 1, toCome: 0, gaveUp: 0 }, "en")).toBe("1 play");
     // A campaign nobody else plays in the week grid of.
     expect(weekGrid(view, "nobody", "2026-12-14")).toMatchObject({ hours: [], plays: 0 });
   });
@@ -518,12 +525,12 @@ describe("what to look at, and the list as a whole", () => {
   });
 
   test("what stands in the way of a campaign that runs or is to come", () => {
-    expect(campaignNotes(campaign("a"), names)).toEqual([]);
-    expect(campaignNotes(empty, names).map((note) => note.badge)).toEqual(["No spot", "No rule"]);
-    expect(campaignNotes(noAudio, names)).toEqual([
+    expect(campaignNotes(campaign("a"), names, "en")).toEqual([]);
+    expect(campaignNotes(empty, names, "en").map((note) => note.badge)).toEqual(["No spot", "No airing plan"]);
+    expect(campaignNotes(noAudio, names, "en")).toEqual([
       {
         badge: "No audio",
-        said: "Clearview spring has no audio yet: its plays are planned, and a break plays on without it until the audio is there.",
+        said: "Clearview spring has no audio yet: its plays are planned, and an ad break plays on without it until the audio is there.",
       },
     ]);
     const more = campaign("more", {
@@ -532,10 +539,10 @@ describe("what to look at, and the list as a whole", () => {
         { itemId: "lost", share: 1, startsOn: null, endsOn: null },
       ],
     });
-    expect(campaignNotes(more, names).map((note) => note.badge)).toEqual(["Spot put away", "Spot gone"]);
+    expect(campaignNotes(more, names, "en").map((note) => note.badge)).toEqual(["Spot archived", "Spot gone"]);
     // What is over has nothing left to go wrong.
-    expect(campaignNotes({ ...noAudio, status: "finished" }, names)).toEqual([]);
-    expect(campaignNotes({ ...empty, status: "cancelled" }, names)).toEqual([]);
+    expect(campaignNotes({ ...noAudio, status: "finished" }, names, "en")).toEqual([]);
+    expect(campaignNotes({ ...empty, status: "cancelled" }, names, "en")).toEqual([]);
   });
 
   test("where else a campaign plays", () => {
@@ -544,18 +551,20 @@ describe("what to look at, and the list as a whole", () => {
       { id: "polder", name: "Radio Polder" },
     ];
     const both = campaign("both", { rules: [rule(), rule({ id: "r2", stationId: "polder" })] });
-    expect(elsewhereWords(campaign("a"), "dune", stations)).toBeNull();
-    expect(elsewhereWords(both, "dune", stations)).toBe("Also plays at Radio Polder");
+    expect(elsewhereWords(campaign("a"), "dune", stations, "en")).toBeNull();
+    expect(elsewhereWords(both, "dune", stations, "en")).toBe("Also plays at Radio Polder");
     // A station the reader has no role at is counted, not named.
     const three = campaign("three", {
       rules: [rule(), rule({ id: "r2", stationId: "polder" }), rule({ id: "r3", stationId: "hidden" })],
     });
-    expect(elsewhereWords(three, "dune", stations)).toBe("Also plays at Radio Polder and 1 station you do not see");
-    expect(elsewhereWords(three, "dune", [])).toBe("Also plays at 2 stations you do not see");
+    expect(elsewhereWords(three, "dune", stations, "en")).toBe(
+      "Also plays at Radio Polder and 1 station you do not see",
+    );
+    expect(elsewhereWords(three, "dune", [], "en")).toBe("Also plays at 2 stations you do not see");
     // Seen from a station it asks nothing of, it plays there and not "also" there.
     const away = campaign("away", { rules: [rule({ stationId: "polder" })] });
-    expect(elsewhereWords(away, "dune", stations)).toBe("Plays at Radio Polder");
-    expect(elsewhereWords(campaign("none", { rules: [] }), "dune", stations)).toBeNull();
+    expect(elsewhereWords(away, "dune", stations, "en")).toBe("Plays at Radio Polder");
+    expect(elsewhereWords(campaign("none", { rules: [] }), "dune", stations, "en")).toBeNull();
   });
 
   test("a line of the list, and the figures above it", () => {
@@ -569,12 +578,12 @@ describe("what to look at, and the list as a whole", () => {
       ["run", 28],
       ["over", 2],
     ]);
-    const rows = campaignRows(all, "all", { stationId: "dune", today: TODAY, names, breakTypes, plays });
+    const rows = campaignRows(all, "all", { stationId: "dune", today: TODAY, names, breakTypes, plays }, "en");
     expect(rows.map((row) => [row.name, row.plays, row.notes.map((note) => note.badge)])).toEqual([
       // It runs and has no play in the week: that is a nought, not a blank.
       ["Campaign silent", 0, ["No audio"]],
       ["Campaign run", 28, []],
-      ["Campaign empty", null, ["No spot", "No rule"]],
+      ["Campaign empty", null, ["No spot", "No airing plan"]],
       // Over, but its last plays stand in the week.
       ["Campaign over", 2, []],
     ]);
@@ -590,9 +599,16 @@ describe("what to look at, and the list as a whole", () => {
       elsewhere: null,
     });
     const stations = [{ id: "polder", name: "Radio Polder" }];
-    const told = campaignRows(all, "live", { stationId: "dune", today: TODAY, names, breakTypes, plays, stations });
+    const told = campaignRows(
+      all,
+      "live",
+      { stationId: "dune", today: TODAY, names, breakTypes, plays, stations },
+      "en",
+    );
     expect(told.map((row) => row.elsewhere)).toEqual([null, "Also plays at Radio Polder", null]);
-    expect(campaignRows(all, "over", { stationId: "dune", today: TODAY, names, breakTypes, plays })).toHaveLength(1);
+    expect(campaignRows(all, "over", { stationId: "dune", today: TODAY, names, breakTypes, plays }, "en")).toHaveLength(
+      1,
+    );
 
     expect(bookStats(all, names, plays, TODAY)).toEqual({
       running: 2,

@@ -215,7 +215,10 @@ function SpotLine({
             <Button
               size="sm"
               className="whitespace-nowrap"
-              aria-label={say(lang, { en: `Change who speaks ${row.title}`, nl: `Wijzigen wie ${row.title} inspreekt` })}
+              aria-label={say(lang, {
+                en: `Change who speaks ${row.title}`,
+                nl: `Wijzigen wie ${row.title} inspreekt`,
+              })}
               onClick={onVoice}
             >
               {say(lang, { en: "Change", nl: "Wijzigen" })}

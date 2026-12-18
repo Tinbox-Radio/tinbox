@@ -3403,7 +3403,7 @@ const showsInItsBox = (cell: Locator): Promise<boolean> =>
   });
 
 /** The break that is open beside the grid. */
-const openBreak = (page: Page) => page.getByRole("region", { name: /^The break of \d\d:00 · / });
+const openBreak = (page: Page) => page.getByRole("region", { name: /^The ad break of \d\d:00 · / });
 /** The row of the open break with this spot or tune. */
 const spotRow = (page: Page, name: string) =>
   openBreak(page)
@@ -3430,7 +3430,7 @@ test("ads: a day's breaks hour by hour with whose spots stand in them, and one b
   await expect(openBreak(page)).toContainText(/Planned at \d\d:03:10/);
   await expect(openBreak(page)).toContainText("1 of 3 spots · 0:25 of 1:30 · 2 places and 1:05 free");
   await expect(openBreak(page)).toContainText("On air for 0:28, with the tunes around its spots");
-  await expect(spotRow(page, "Ads open")).toContainText("Opens the break");
+  await expect(spotRow(page, "Ads open")).toContainText("Opens the ad break");
   await expect(spotRow(page, "Wheelhouse Cycles")).toContainText("Bike shops");
   await expect(spotRow(page, "Wheelhouse Cycles")).toContainText("Bike shop open day · CP2 · Open day");
   await expect(figures(page)).toContainText("Still to come");
@@ -3459,18 +3459,18 @@ test("ads: a day's breaks hour by hour with whose spots stand in them, and one b
   ]);
   await expect(breaksOfDay(page).locator("tbody").getByRole("row")).toHaveCount(24);
   await expect(figures(page)).toContainText("28");
-  await expect(figures(page)).toContainText("5 clients and 1 of the station's own");
+  await expect(figures(page)).toContainText("5 advertisers and 1 of the station's own");
   await expect(figures(page)).toContainText("10:10");
   await expect(figures(page)).toContainText("of 1:24:00 at most");
   await expect(figures(page)).toContainText("21 / 48");
   await expect(figures(page)).toContainText("27 empty");
-  await expect(figures(page)).toContainText("To look at4breaks");
+  await expect(figures(page)).toContainText("To look at4ad breaks");
 
   // Nothing is asked for: the first break that holds a spot is open.
   await expect(openBreak(page)).toContainText("07:00 · After the news");
   await expect(breakAt(page, "07:00", "After the news")).toHaveAttribute("aria-current", "true");
   await expect(openBreak(page)).toContainText(
-    "The hour has no schedule yet: the break plays where the hour's clock puts it",
+    "The hour has no schedule yet: the ad break plays where the hour's clock puts it",
   );
   await expect(spotRow(page, "Crumb and Crust")).toContainText("Bakeries");
   await expect(spotRow(page, "Crumb and Crust")).toContainText("Bakery spring · CP1 · Fresh every morning");
@@ -3485,10 +3485,10 @@ test("ads: a day's breaks hour by hour with whose spots stand in them, and one b
   await noon.click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads?day=${day}&hour=12&nr=1`);
   await expect(openBreak(page)).toContainText("12:00 · After the news");
-  await expect(openBreak(page).getByText("1 thing to look at in this break")).toBeVisible();
+  await expect(openBreak(page).getByText("1 thing to look at in this ad break")).toBeVisible();
   await expect(
-    openBreak(page).getByRole("list", { name: "To look at in this break" }).getByRole("listitem"),
-  ).toHaveText(["Spoke and Saddle shares the break with a spot of the same sector."]);
+    openBreak(page).getByRole("list", { name: "To look at in this ad break" }).getByRole("listitem"),
+  ).toHaveText(["Spoke and Saddle shares the ad break with a spot of the same sector."]);
   await expect(spotRow(page, "Spoke and Saddle").getByText("Same sector twice", { exact: true })).toBeVisible();
   await expect(spotRow(page, "Spoke and Saddle")).toContainText("Winter service · CP3 · Winter service");
   await expect(openBreak(page).getByRole("row")).toHaveCount(4);
@@ -3503,7 +3503,7 @@ test("ads: a day's breaks hour by hour with whose spots stand in them, and one b
   await expect(spotRow(page, "Clearview Opticians").getByText("No audio", { exact: true })).toBeVisible();
   await expect(spotRow(page, "Clearview Opticians")).toContainText("Two for one · CP5 · Two for one");
   // This break has no tune around its spots.
-  await expect(openBreak(page).getByText("Opens the break")).toHaveCount(0);
+  await expect(openBreak(page).getByText("Opens the ad break")).toHaveCount(0);
   await expect(openBreak(page).getByRole("row")).toHaveCount(3);
 
   // The station's own promo, placed by hand and locked: nobody's spot.
@@ -3533,7 +3533,7 @@ test("ads: a day's breaks hour by hour with whose spots stand in them, and one b
   await expect(openBreak(page)).toContainText("Empty: it will not play");
   await expect(openBreak(page)).toContainText("0 of 3 spots · 0:00 of 1:30 · 3 places and 1:30 free");
   await expect(
-    openBreak(page).getByText("No spot stands in this break, so it does not play: the music goes on."),
+    openBreak(page).getByText("No spot stands in this ad break, so it does not play: the music goes on."),
   ).toBeVisible();
   await expect(openBreak(page).getByRole("table")).toHaveCount(0);
 
@@ -3559,12 +3559,12 @@ test("ads: who has no part in the ads reads the spots by their titles, never who
   await expect(spotRow(page, "Bike shop open day")).toContainText("CP2");
   await expect(spotRow(page, "Winter service").getByText("Same sector twice", { exact: true })).toBeVisible();
   await expect(openBreak(page).getByRole("listitem")).toHaveText([
-    "Winter service shares the break with a spot of the same sector.",
+    "Winter service shares the ad break with a spot of the same sector.",
   ]);
   await expect(breakAt(page, "12:00", "After the news")).toContainText("Bike shop open day");
   await expect(breakAt(page, "10:00", "After the ident")).toContainText("Radio Dune in your pocket");
   await expect(figures(page)).toContainText("28");
-  await expect(figures(page)).not.toContainText("client");
+  await expect(figures(page)).not.toContainText("advertiser");
   // No client and no sector anywhere on the page.
   await expect(page.getByText(/Wheelhouse Cycles|Spoke and Saddle|Crumb and Crust|Café Luna|Bike shops/)).toHaveCount(
     0,
@@ -3642,7 +3642,7 @@ test("ads: what is booked: the campaigns with whose they are, what they ask and 
   const today = dayPlus(await adsAreBooked(page), -2);
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
   await signIn(page, scene.owner, scene.password);
-  await expect(adsPages(page).getByRole("link", { name: "Breaks" })).toHaveAttribute("aria-current", "page");
+  await expect(adsPages(page).getByRole("link", { name: "Ad breaks" })).toHaveAttribute("aria-current", "page");
   // The page of the campaigns says how many run or are still to come.
   const campaigns = adsPages(page).getByRole("link", { name: /^Campaigns/ });
   await expect(campaigns).toHaveText(/^Campaigns\s*8$/);
@@ -3650,7 +3650,7 @@ test("ads: what is booked: the campaigns with whose they are, what they ask and 
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
   await expect(heading(page, "Campaigns")).toBeVisible();
   await expect(campaigns).toHaveAttribute("aria-current", "page");
-  await expect(adsPages(page).getByRole("link", { name: "Breaks" })).not.toHaveAttribute("aria-current");
+  await expect(adsPages(page).getByRole("link", { name: "Ad breaks" })).not.toHaveAttribute("aria-current");
   await expect(menu(page).getByRole("link", { name: "Ads", exact: true })).toHaveAttribute("aria-current", "page");
 
   const numbers = page.getByRole("region", { name: "The campaigns in figures" });
@@ -3687,13 +3687,13 @@ test("ads: what is booked: the campaigns with whose they are, what they ask and 
   const spring = campaignRow(page, "Spring collection");
   await expect(spring).toContainText("Clearview Opticians");
   await expect(spring).toContainText("New frames · 0:20 and 1 more");
-  await expect(spring).toContainText("4 on weekdays, 2 at the weekend · Any break");
+  await expect(spring).toContainText("4 on weekdays, 2 at the weekend · Any ad break");
   await expect(spring.getByText(`Starts ${dateSaid(dayPlus(today, 21), today)}`, { exact: true })).toBeVisible();
   const unfinished = campaignRow(page, "Back to school");
   await expect(unfinished).toContainText("No spot yet");
   await expect(unfinished).toContainText("Nothing yet");
   await expect(unfinished.getByText("No spot", { exact: true })).toBeVisible();
-  await expect(unfinished.getByText("No rule", { exact: true })).toBeVisible();
+  await expect(unfinished.getByText("No airing plan", { exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.mouse.move(0, 0);
@@ -3741,7 +3741,7 @@ test("ads: what is booked: the campaigns with whose they are, what they ask and 
     "Back to school",
   ]);
   await expect(adsPages(page).getByRole("link", { name: /^Campaigns/ })).toHaveText(/^Campaigns\s*4$/);
-  await expect(campaignRow(page, "Spring collection")).toContainText("2 a day · Any break");
+  await expect(campaignRow(page, "Spring collection")).toContainText("2 a day · Any ad break");
   await expect(campaignRow(page, "Spring collection")).toContainText("08–17");
 });
 
@@ -3761,16 +3761,16 @@ test("ads: one campaign: its spots, what it asks hour by hour, and where its pla
   // Whose it is and how it stands.
   const about = page.getByRole("region", { name: "Winter service", exact: true });
   await expect(about.getByText("Running", { exact: true })).toBeVisible();
-  await expect(about).toContainText(`Bike shops · ${runs} · 1 spot · 1 rule at this station`);
+  await expect(about).toContainText(`Bike shops · ${runs} · 1 spot · 1 airing plan at this station`);
   await expect(about).toContainText("Spoke and Saddle");
-  await expect(about).toContainText("No second spot of the same client in a break");
-  await expect(about).toContainText("No spot of another client in the same sector in a break");
+  await expect(about).toContainText("No second spot of the same advertiser in an ad break");
+  await expect(about).toContainText("No spot of another advertiser in the same sector in an ad break");
   await expect(rowsOf(page, "The spots of Winter service")).toHaveText([/Winter service\s*CP3\s*0:30\s*100%/]);
 
   // What it asks of this station: how, and in which hours of each day.
-  const rule = page.getByRole("region", { name: "Rule 1 · 2 a day · After the news" });
+  const rule = page.getByRole("region", { name: "Airing plan 1 · 2 a day · After the news" });
   await expect(rule).toContainText("14 a week");
-  await expect(rule).toContainText("Any place in the break");
+  await expect(rule).toContainText("Any place in the ad break");
   await expect(rule).toContainText("Once in every hour it names");
   await expect(rule).toContainText("Every week");
   await expect(rule.getByRole("list", { name: "Its hours and plays, day by day" }).getByRole("listitem")).toHaveText(
@@ -3796,7 +3796,7 @@ test("ads: one campaign: its spots, what it asks hour by hour, and where its pla
 
   // A play opens the break it stands in, on the Breaks page.
   await playsOfWeek(page)
-    .getByRole("link", { name: `${weekDaySaid(day)}, 12:00, gave up a wish: open the break` })
+    .getByRole("link", { name: `${weekDaySaid(day)}, 12:00, gave up a wish: open the ad break` })
     .click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads?day=${day}&hour=12&nr=1`);
   await expect(openBreak(page)).toContainText("12:00 · After the news");
@@ -3813,20 +3813,22 @@ test("ads: one campaign: its spots, what it asks hour by hour, and where its pla
   await expect(coming.getByText(`Starts ${dateSaid(starts, today)}`, { exact: true })).toBeVisible();
   await expect(coming.getByText("1 thing is in the way of this campaign")).toBeVisible();
   await expect(coming.getByRole("list", { name: "In the way of this campaign" }).getByRole("listitem")).toHaveText([
-    "Two for one has no audio yet: its plays are planned, and a break plays on without it until the audio is there.",
+    "Two for one has no audio yet: its plays are planned, and an ad break plays on without it until the audio is there.",
   ]);
   await expect(coming).toContainText("Clearview Opticians");
-  await expect(coming).toContainText("None, so it is kept apart from no other client");
-  await expect(coming).toContainText("No spot with the same voice in a break");
+  await expect(coming).toContainText("None, so it is kept apart from no other advertiser");
+  await expect(coming).toContainText("No spot with the same voice in an ad break");
   await expect(coming).toContainText("Also plays at Radio Polder");
   // The spot that plays most comes first.
   await expect(rowsOf(page, "The spots of Spring collection")).toHaveText([
     /New frames\s*CP6\s*0:20\s*67%/,
     new RegExp(`Two for one\\s*CP5 · from ${dateSaid(dayPlus(today, 35), today)}\\s*No audio\\s*0:35\\s*33%`),
   ]);
-  const springRule = page.getByRole("region", { name: "Rule 1 · 4 on weekdays, 2 at the weekend · Any break" });
+  const springRule = page.getByRole("region", {
+    name: "Airing plan 1 · 4 on weekdays, 2 at the weekend · Any ad break",
+  });
   await expect(springRule).toContainText("24 a week");
-  await expect(springRule).toContainText("First in the break");
+  await expect(springRule).toContainText("First in the ad break");
   await expect(springRule.getByRole("listitem")).toHaveText([
     /^Mon\s*07–18:\s*4$/,
     /^Tue\s*07–18:\s*4$/,
@@ -3976,7 +3978,7 @@ test("ads: who the station sells to: the clients with what they have booked, and
   await expect(advertiserNames(page)).toHaveCount(9);
   // Who is put away comes last, and says so.
   await expect(advertiserNames(page).last()).toHaveText("Harbour Lights Hotel");
-  await expect(advertiserRow(page, "Harbour Lights Hotel").getByText("Put away", { exact: true })).toBeVisible();
+  await expect(advertiserRow(page, "Harbour Lights Hotel").getByText("Archived", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("radio", { name: /^All/ })).toBeChecked();
   await expect(advertiserNames(page)).toHaveCount(9);
@@ -3996,8 +3998,8 @@ test("ads: who the station sells to: the clients with what they have booked, and
   // A client's campaign opens the campaign, which says where it plays.
   await books.getByRole("link", { name: "Reading week", exact: true }).click();
   await expect(heading(page, "Reading week")).toBeVisible();
-  await expect(page.getByText("It asks nothing of this station")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Rules" })).toContainText("Plays at Radio Polder.");
+  await expect(page.getByText("It does not play at this station yet")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Airing plans" })).toContainText("Plays at Radio Polder.");
 
   // The clients are the organisation's: the other station lists the same ones, with its own plays.
   await page.goto(`/o/${scene.org.slug}/s/polder/ads/advertisers`);
@@ -4058,7 +4060,7 @@ test("ads: one client: how to reach them, their campaigns wherever they play, an
   // A campaign opens from there, and its client's name leads back.
   await theirs.getByRole("link", { name: "Polder mornings", exact: true }).click();
   await expect(heading(page, "Polder mornings")).toBeVisible();
-  await expect(page.getByText("It asks nothing of this station")).toBeVisible();
+  await expect(page.getByText("It does not play at this station yet")).toBeVisible();
   await page
     .getByRole("region", { name: "Polder mornings", exact: true })
     .getByRole("link", { name: "Crumb and Crust", exact: true })
@@ -4073,7 +4075,7 @@ test("ads: one client: how to reach them, their campaigns wherever they play, an
   await expect(heading(page, "Clearview Opticians")).toBeVisible();
   const optician = page.getByRole("region", { name: "Clearview Opticians", exact: true });
   await expect(optician).toContainText("1 running · 1 to come · 2 spots");
-  await expect(optician).toContainText("None, so it is kept apart from no other client");
+  await expect(optician).toContainText("None, so it is kept apart from no other advertiser");
   await expect(optician).toContainText("Nobody is named");
   const booked = rowsOf(page, "The campaigns of Clearview Opticians");
   await expect(booked.getByRole("link")).toHaveText(["Two for one", "Spring collection"]);
@@ -4185,7 +4187,7 @@ test("ads: a client is added with a sector of their own, changed, put away and b
   await expect(field(change, "Sector").locator("option:checked")).toHaveText("Galleries");
   await expect(field(change, "Address")).toHaveValue("Zeedijk 4\n8400 Duinstad");
   // While the form is open nothing else is offered.
-  await expect(about.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await expect(about.getByRole("button", { name: "Archive" })).toHaveCount(0);
   await change.getByRole("button", { name: "Save" }).click();
   await expect(change).toHaveCount(0);
   await expect(about.getByRole("button", { name: "Change" })).toBeVisible();
@@ -4211,14 +4213,14 @@ test("ads: a client is added with a sector of their own, changed, put away and b
   await expect(heading(page, "Driftwood Galleries")).toBeVisible();
   const renamed = page.getByRole("region", { name: "Driftwood Galleries", exact: true });
   await expect(renamed).toContainText("No campaign yet · 0 spots");
-  await expect(renamed).toContainText("None, so it is kept apart from no other client");
+  await expect(renamed).toContainText("None, so it is kept apart from no other advertiser");
   await expect(renamed).toContainText("059 55 01 88");
   await expect(renamed).toContainText("Opens a new room in spring.");
   await expect(renamed.getByRole("link", { name: "noor@driftwood.test" })).toHaveCount(0);
 
   // Put away after a question that says what it means; they then show only under All, last.
-  await renamed.getByRole("button", { name: "Put away" }).click();
-  const away = page.getByRole("region", { name: 'Put "Driftwood Galleries" away?' });
+  await renamed.getByRole("button", { name: "Archive" }).click();
+  const away = page.getByRole("region", { name: 'Archive "Driftwood Galleries"?' });
   await expect(away).toContainText(
     "They leave the advertisers with nothing booked and show only under All. What aired for them stays in the reports.",
   );
@@ -4227,9 +4229,9 @@ test("ads: a client is added with a sector of their own, changed, put away and b
   await shot(page, "advertiser-away-light");
   await away.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(away).toHaveCount(0);
-  await renamed.getByRole("button", { name: "Put away" }).click();
-  await away.getByRole("button", { name: "Put them away" }).click();
-  await expect(renamed.getByText("Put away", { exact: true })).toBeVisible();
+  await renamed.getByRole("button", { name: "Archive" }).click();
+  await away.getByRole("button", { name: "Archive them" }).click();
+  await expect(renamed.getByText("Archived", { exact: true })).toBeVisible();
   await expect(renamed.getByRole("button", { name: "Bring back" })).toBeVisible();
   await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveText(/^Advertisers\s*8$/);
   await page.goto(`${list}?show=idle`);
@@ -4245,8 +4247,8 @@ test("ads: a client is added with a sector of their own, changed, put away and b
   const back = page.getByRole("region", { name: 'Bring "Driftwood Galleries" back?' });
   await expect(back).toContainText("They stand among the organisation's advertisers again");
   await back.getByRole("button", { name: "Bring them back" }).click();
-  await expect(renamed.getByRole("button", { name: "Put away" })).toBeVisible();
-  await expect(renamed.getByText("Put away", { exact: true })).toHaveCount(1);
+  await expect(renamed.getByRole("button", { name: "Archive" })).toBeVisible();
+  await expect(renamed.getByText("Archived", { exact: true })).toHaveCount(0);
   await page.goto(`${list}?show=idle`);
   await expect(advertiserNames(page)).toHaveText(["Seaside Minigolf", "Driftwood Galleries", "Petal and Stem"]);
 
@@ -4260,12 +4262,12 @@ test("ads: a client is added with a sector of their own, changed, put away and b
   await expect(theirs).not.toContainText("Another sector plans");
   await field(theirs, "Sector").selectOption({ label: "Florists" });
   await expect(theirs).toContainText(
-    "Another sector plans their 2 campaigns again at every station: which spots share a break with theirs follows the sector.",
+    "Another sector plans their 2 campaigns again at every station: which spots share an ad break with theirs follows the sector.",
   );
   await theirs.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(bakery).toContainText("Bakeries · 2 running · 1 over · 1 spot");
-  await bakery.getByRole("button", { name: "Put away" }).click();
-  await expect(page.getByRole("region", { name: 'Put "Crumb and Crust" away?' })).toContainText(
+  await bakery.getByRole("button", { name: "Archive" }).click();
+  await expect(page.getByRole("region", { name: 'Archive "Crumb and Crust"?' })).toContainText(
     "Nothing changes on air: their 2 campaigns that run or are to come play on.",
   );
   await page.getByRole("button", { name: "Leave it as it is" }).click();
@@ -4273,8 +4275,8 @@ test("ads: a client is added with a sector of their own, changed, put away and b
   // The new client stays put away, so the lists read as they did.
   await page.goto(`${list}?show=idle`);
   await advertiserNames(page).filter({ hasText: "Driftwood Galleries" }).click();
-  await renamed.getByRole("button", { name: "Put away" }).click();
-  await away.getByRole("button", { name: "Put them away" }).click();
+  await renamed.getByRole("button", { name: "Archive" }).click();
+  await away.getByRole("button", { name: "Archive them" }).click();
   await expect(renamed.getByRole("button", { name: "Bring back" })).toBeVisible();
   await expect(adsPages(page).getByRole("link", { name: /^Advertisers/ })).toHaveText(/^Advertisers\s*8$/);
 });
@@ -4305,7 +4307,7 @@ test("ads: a client's spot is added from the library, spoken by another voice an
   await expect(found).toHaveCount(1);
   await found.click();
   await expect(form.getByRole("alert")).toHaveText([
-    "Only a spot or a promo of the library can be a client's spot. This is a song.",
+    "Only a spot or a promo of the library can be an advertiser's spot. This is a song.",
   ]);
   await form.getByRole("button", { name: "Choose another" }).click();
   await search(form, "Spot: choose another").fill("flowers for");
@@ -4314,7 +4316,7 @@ test("ads: a client's spot is added from the library, spoken by another voice an
   await expect(form).toContainText("Spot · 0:20");
   await expect(form.getByRole("alert")).toHaveCount(0);
   // No spot of the organisation names who speaks it yet, so the field names nobody.
-  await expect(form).toContainText("Who speaks it. A campaign can keep spots with one voice out of the same break.");
+  await expect(form).toContainText("Who speaks it. A campaign can keep spots with one voice out of the same ad break.");
   await field(form, "Voice").fill("Ada");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
@@ -4359,7 +4361,7 @@ test("ads: a client's spot is added from the library, spoken by another voice an
   await take.click();
   const away = page.getByRole("region", { name: 'Take "Flowers for mum" away from Petal and Stem?' });
   await expect(away).toContainText(
-    "It stays in the library and is nobody's spot until it is added to a client again. No campaign names it.",
+    "It stays in the library and is nobody's spot until it is added to an advertiser again. No campaign names it.",
   );
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
@@ -4377,7 +4379,9 @@ test("ads: a client's spot is added from the library, spoken by another voice an
   await expect(heading(page, "Crumb and Crust")).toBeVisible();
   await expect(spots.getByRole("button", { name: "Change who speaks Bakery spring" })).toBeVisible();
   await expect(spots.getByRole("button", { name: /^Take / })).toHaveCount(0);
-  await expect(spots).toContainText("A spot that a campaign names stays the client's, also after the campaign is over");
+  await expect(spots).toContainText(
+    "A spot that a campaign names stays the advertiser's, also after the campaign is over",
+  );
 });
 
 test("ads: a campaign is booked for a client, changed, cancelled, started again and removed, by who sells the ads", async ({
@@ -4399,18 +4403,18 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
   // Nothing typed: the form says what it needs, and nothing is sent.
   const form = page.getByRole("form", { name: "New campaign" });
   const book = form.getByRole("button", { name: "Book the campaign" });
-  await expect(form).toContainText("Choose the client first: a campaign plays their spots.");
+  await expect(form).toContainText("Choose the advertiser first: a campaign plays their spots.");
   await book.click();
   await expect(form.getByRole("alert")).toHaveText([
-    "Choose the client the campaign is for.",
+    "Choose the advertiser the campaign is for.",
     "Give the campaign a name.",
     "Choose its first day on air.",
     "Choose its last day on air.",
   ]);
   // A client that is put away is not booked for. With a client chosen, their spots are offered.
-  const client = field(form, "Client");
+  const client = field(form, "Advertiser");
   await expect(client.getByRole("option")).toHaveText([
-    "Choose a client…",
+    "Choose an advertiser…",
     "Café Luna",
     "Clearview Opticians",
     "Crumb and Crust",
@@ -4421,9 +4425,9 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
     "Wheelhouse Cycles",
   ]);
   await client.selectOption({ label: "Petal and Stem" });
-  await expect(form).toContainText("This client has no spot yet. A spot is added on their page");
+  await expect(form).toContainText("This advertiser has no spot yet. A spot is added on their page");
   await client.selectOption({ label: "Clearview Opticians" });
-  const offered = form.getByRole("list", { name: "The client's spots" }).getByRole("listitem");
+  const offered = form.getByRole("list", { name: "The advertiser's spots" }).getByRole("listitem");
   await expect(offered).toHaveCount(2);
   await expect(form).toContainText("No spot is chosen: the campaign plays nothing until it has one.");
   const frames = form.getByRole("group", { name: "New frames" });
@@ -4464,13 +4468,22 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
   await expect(heading(page, "Summer sale")).toBeVisible();
   const about = page.getByRole("region", { name: "Summer sale", exact: true });
   await expect(about.getByText(`Starts ${dateSaid(from, today)}`, { exact: true })).toBeVisible();
-  await expect(about).toContainText(`${runsSaid(from, to)} · 2 spots · 0 rules at this station`);
+  await expect(about).toContainText(`${runsSaid(from, to)} · 2 spots · 0 airing plans at this station`);
   await expect(about).toContainText("SO-3001");
   await expect(about.getByRole("link", { name: "Clearview Opticians" })).toBeVisible();
   const spots = rowsOf(page, "The spots of Summer sale");
   await expect(spots).toHaveText([/New frames\s*CP6[\s\S]*67%/, /Two for one\s*CP5 · from [\s\S]*33%/]);
   await expect(spots.nth(1)).toContainText(`from ${dateSaid(dayPlus(today, 50), today)}`);
   await expect(tab).toHaveText(/^Campaigns\s*9$/);
+
+  // Booking's second step, its first airing plan, waits open; left for later, the campaign asks nothing yet.
+  const firstPlan = page.getByRole("form", { name: "New airing plan" });
+  await expect(firstPlan).toBeVisible();
+  await firstPlan.getByRole("button", { name: "Leave it" }).click();
+  await expect(firstPlan).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Airing plans", exact: true })).toContainText(
+    "It does not play at this station yet",
+  );
 
   // The form opens on what is known, and the client stays. Saved as it is, it sends nothing and closes.
   await about.getByRole("button", { name: "Change" }).click();
@@ -4505,8 +4518,8 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
   await page.setViewportSize({ width: 1440, height: 900 });
   await change.getByRole("button", { name: "Save" }).click();
   await expect(change).toHaveCount(0);
-  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 0 rules at this station`);
-  await expect(about).toContainText("No spot with the same voice in a break");
+  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 0 airing plans at this station`);
+  await expect(about).toContainText("No spot with the same voice in an ad break");
   await expect(about).toContainText("Starts with the summer window.");
   await expect(spots).toHaveText([/New frames\s*CP6[\s\S]*100%/]);
 
@@ -4525,9 +4538,7 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
   await expect(tab).toHaveText(/^Campaigns\s*8$/);
   await about.getByRole("button", { name: "Start again" }).click();
   const again = page.getByRole("region", { name: 'Start "Summer sale" again?' });
-  await expect(again).toContainText(
-    "It counts as booked again. It asks nothing of a station yet, so nothing is planned.",
-  );
+  await expect(again).toContainText("It counts as booked again. It has no airing plan yet, so nothing is planned.");
   await again.getByRole("button", { name: "Start it again" }).click();
   await expect(about.getByText(`Starts ${dateSaid(from, today)}`, { exact: true })).toBeVisible();
   await expect(tab).toHaveText(/^Campaigns\s*9$/);
@@ -4549,19 +4560,19 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
   await spring.getByRole("button", { name: "Change" }).click();
   const springForm = page.getByRole("form", { name: "Change Spring collection" });
   await expect(springForm).toContainText(
-    "Saving plans the campaign again from today on, at every station it has a rule at. What aired stays as it was.",
+    "Saving plans the campaign again from today on, at every station it has an airing plan at. What aired stays as it was.",
   );
   await field(springForm, "Reference").fill("SO-3002");
   await springForm.getByRole("button", { name: "Save" }).click();
   await expect(springForm).toHaveCount(0);
   await expect(spring).toContainText("The campaign was planned again");
   await expect(spring.getByRole("list", { name: "What planning did" }).getByRole("listitem")).toHaveText([
-    /^Radio Dune: \d+ plays stand in the breaks from today on\.$/,
+    /^Radio Dune: \d+ plays stand in the ad breaks from today on\.$/,
     /^Radio Polder: /,
   ]);
   await expect(spring).toContainText("SO-3002");
   // Its rules are as they were: this form says nothing of them.
-  await expect(spring).toContainText("2 spots · 1 rule at this station");
+  await expect(spring).toContainText("2 spots · 1 airing plan at this station");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
   await shot(page, "campaign-planned-light");
@@ -4586,7 +4597,7 @@ test("ads: a campaign is booked for a client, changed, cancelled, started again 
     .getByRole("link", { name: "New campaign", exact: true })
     .click();
   await expect(page).toHaveURL(/\/s\/dune\/ads\/campaigns\/new\?client=[a-z]+_[0-9a-z]+$/);
-  await expect(field(form, "Client").locator("option:checked")).toHaveText("Clearview Opticians");
+  await expect(field(form, "Advertiser").locator("option:checked")).toHaveText("Clearview Opticians");
   await expect(offered).toHaveCount(2);
 });
 
@@ -4602,7 +4613,7 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   await signIn(page, scene.owner, scene.password);
   const tab = adsPages(page).getByRole("link", { name: /^Campaigns/ });
   const booking = page.getByRole("form", { name: "New campaign" });
-  await field(booking, "Client").selectOption({ label: "Clearview Opticians" });
+  await field(booking, "Advertiser").selectOption({ label: "Clearview Opticians" });
   await booking.getByRole("group", { name: "New frames" }).getByRole("checkbox").check();
   await field(booking, "Name").fill("Autumn eyes");
   await field(booking, "First day").fill(from);
@@ -4610,20 +4621,20 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   await booking.getByRole("button", { name: "Book the campaign" }).click();
   await expect(heading(page, "Autumn eyes")).toBeVisible();
   const about = page.getByRole("region", { name: "Autumn eyes", exact: true });
-  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 0 rules at this station`);
+  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 0 airing plans at this station`);
   await expect(tab).toHaveText(/^Campaigns\s*9$/);
 
-  // It asks nothing of the station yet. Who plans its ads gives it a rule; the form opens in the panel's place.
-  const none = page.getByRole("region", { name: "Rules", exact: true });
-  await expect(none).toContainText("It asks nothing of this station");
-  await none.getByRole("button", { name: "Add a rule" }).click();
-  const fresh = page.getByRole("form", { name: "New rule" });
+  // Booking is two steps: who also plans its ads lands on the form of its first airing plan at once,
+  // and the address forgets that it asked for it.
+  const none = page.getByRole("region", { name: "Airing plans", exact: true });
+  const fresh = page.getByRole("form", { name: "New airing plan" });
   await expect(fresh).toBeVisible();
   await expect(none).toHaveCount(0);
+  await expect(page).toHaveURL(/\/ads\/campaigns\/cmp_[0-9a-z]+$/);
   await expect(about.getByRole("button", { name: "Change" })).toHaveCount(0);
 
   // Nothing typed: the form says what a rule needs, and nothing is sent.
-  const add = fresh.getByRole("button", { name: "Add the rule" });
+  const add = fresh.getByRole("button", { name: "Add the airing plan" });
   await add.click();
   await expect(fresh.getByRole("alert")).toHaveText([
     "Say how often it plays: no day has a play yet.",
@@ -4636,13 +4647,13 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   await expect(fresh).toContainText("4 plays a week.");
   const everyDay = fresh.getByRole("toolbar", { name: "Every day" });
   await expect(everyDay.getByRole("button")).toHaveCount(24);
-  await expect(everyDay.getByRole("button", { name: /, no break$/ })).toHaveCount(12);
-  await everyDay.getByRole("button", { name: "Every day 06, no break" }).click();
-  await everyDay.getByRole("button", { name: "Every day 20, no break" }).click();
+  await expect(everyDay.getByRole("button", { name: /, no ad break$/ })).toHaveCount(12);
+  await everyDay.getByRole("button", { name: "Every day 06, no ad break" }).click();
+  await everyDay.getByRole("button", { name: "Every day 20, no ad break" }).click();
   await expect(fresh.getByRole("alert")).toHaveCount(0);
   await expect(fresh).toContainText("2 hours a day.");
   await expect(fresh).toContainText(
-    "As the week's clocks stand, none of the hours it names has a break it may play in: its plays would find no place.",
+    "As the week's clocks stand, none of the hours it names has an ad break it may play in: its plays would find no place.",
   );
   // The weekdays play the day's clock around the clock: with them, only the weekend's two hours are left over.
   await field(fresh, "Monday").fill("2");
@@ -4651,13 +4662,13 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   await field(fresh, "Thursday").fill("2");
   await field(fresh, "Friday").fill("2");
   await expect(fresh).toContainText("14 plays a week.");
-  await expect(everyDay.getByRole("button", { name: /, no break$/ })).toHaveCount(0);
+  await expect(everyDay.getByRole("button", { name: /, no ad break$/ })).toHaveCount(0);
   await expect(everyDay.getByRole("button", { name: "Every day 06", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   await expect(fresh).toContainText(
-    "As the week's clocks stand, 4 hours it names have no break it may play in: Sat 06 20, Sun 06 20.",
+    "As the week's clocks stand, 4 hours it names have no ad break it may play in: Sat 06 20, Sun 06 20.",
   );
 
   // Once in every hour it names: the hours say how often, and the plays a day are not asked.
@@ -4665,13 +4676,13 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   await expect(fresh).toContainText("Once in every hour it names: 14 plays a week.");
   await expect(field(fresh, "Monday")).toBeDisabled();
   // The breaks Tinbox plans at the station are offered; none ticked is any of them.
-  const breaks = fresh.getByRole("group", { name: "Breaks" });
+  const breaks = fresh.getByRole("group", { name: "Ad breaks" });
   await expect(breaks.getByRole("checkbox")).toHaveCount(2);
-  await expect(breaks).toContainText("None is ticked: it may play in any break Tinbox plans.");
+  await expect(breaks).toContainText("None is ticked: it may play in any ad break Tinbox plans.");
   await breaks.getByRole("checkbox", { name: "After the news" }).check();
-  await expect(breaks).toContainText("It plays only in breaks of what is ticked.");
-  await field(fresh, "Place in the break").selectOption({ label: "First in the break" });
-  await expect(breaks).toContainText("A break has one first place.");
+  await expect(breaks).toContainText("It plays only in ad breaks of what is ticked.");
+  await field(fresh, "Place in the ad break").selectOption({ label: "First in the ad break" });
+  await expect(breaks).toContainText("An ad break has one first place.");
   // A cycle is two weeks or more.
   await field(fresh, "Weeks").selectOption({ label: "One week of a cycle" });
   await expect(fresh).toContainText("Counted from the week the campaign starts in.");
@@ -4690,21 +4701,21 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   // The answer says what planning did: the weekdays' plays stand, the weekend's found no break.
   const planned = page.getByRole("list", { name: "What planning did" }).getByRole("listitem");
   await expect(planned).toHaveText([
-    "Radio Dune: 10 plays stand in the breaks from today on. 4 plays found no place, because the station has no break in the hours it asks for.",
+    "Radio Dune: 10 plays stand in the ad breaks from today on. 4 plays found no place, because the station has no ad break in the hours it asks for.",
   ]);
-  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 1 rule at this station`);
-  const rule = page.getByRole("region", { name: "Rule 1 · 2 a day · After the news", exact: true });
+  await expect(about).toContainText(`${runsSaid(from, to)} · 1 spot · 1 airing plan at this station`);
+  const rule = page.getByRole("region", { name: "Airing plan 1 · 2 a day · After the news", exact: true });
   await expect(rule).toContainText("14 a week");
-  await expect(rule).toContainText("First in the break");
+  await expect(rule).toContainText("First in the ad break");
   await expect(rule).toContainText("Once in every hour it names");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
   await shot(page, "rule-planned-light");
 
   // The form opens on the rule as it is, in its panel; saved as it is, it sends nothing and closes.
-  await rule.getByRole("button", { name: "Change rule 1" }).click();
+  await rule.getByRole("button", { name: "Change airing plan 1" }).click();
   await expect(planned).toHaveCount(0);
-  const change = page.getByRole("form", { name: "Change rule 1" });
+  const change = page.getByRole("form", { name: "Change airing plan 1" });
   await expect(field(change, "Spread").locator("option:checked")).toHaveText("Once in every hour it names");
   await expect(change.getByRole("checkbox", { name: "After the news" })).toBeChecked();
   await expect(change.getByRole("checkbox", { name: "The same hours every day" })).toBeChecked();
@@ -4713,23 +4724,23 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
     "20",
   ]);
   // While a form is open nothing else is offered.
-  await expect(page.getByRole("button", { name: "Add a rule" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add an airing plan" })).toHaveCount(0);
   await expect(about.getByRole("button", { name: "Change" })).toHaveCount(0);
-  await change.getByRole("button", { name: "Save the rule" }).click();
+  await change.getByRole("button", { name: "Save the airing plan" }).click();
   await expect(change).toHaveCount(0);
   await expect(planned).toHaveCount(0);
 
   // Each day its own hours: the weekend gives up the two that have no break. On a phone and in the dark.
-  await rule.getByRole("button", { name: "Change rule 1" }).click();
+  await rule.getByRole("button", { name: "Change airing plan 1" }).click();
   await change.getByRole("checkbox", { name: "The same hours every day" }).uncheck();
   const days = change.getByRole("list", { name: "Its hours, day by day" });
   await expect(days.getByRole("toolbar")).toHaveCount(7);
   await expect(change).toContainText("14 hours of the week.");
   const givesUp = async (day: string) => {
     const hours = days.getByRole("toolbar", { name: day });
-    await expect(hours.getByRole("button", { name: /, no break$/ })).toHaveCount(12);
-    await hours.getByRole("button", { name: `${day} 06, no break` }).click();
-    await hours.getByRole("button", { name: `${day} 20, no break` }).click();
+    await expect(hours.getByRole("button", { name: /, no ad break$/ })).toHaveCount(12);
+    await hours.getByRole("button", { name: `${day} 06, no ad break` }).click();
+    await hours.getByRole("button", { name: `${day} 20, no ad break` }).click();
   };
   await givesUp("Saturday");
   await givesUp("Sunday");
@@ -4746,30 +4757,30 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   await shot(page, "rule-change-dark");
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await change.getByRole("button", { name: "Save the rule" }).click();
+  await change.getByRole("button", { name: "Save the airing plan" }).click();
   await expect(change).toHaveCount(0);
-  await expect(planned).toHaveText(["Radio Dune: 10 plays stand in the breaks from today on."]);
-  const weekdays = page.getByRole("region", { name: "Rule 1 · 2 on weekdays · After the news", exact: true });
+  await expect(planned).toHaveText(["Radio Dune: 10 plays stand in the ad breaks from today on."]);
+  const weekdays = page.getByRole("region", { name: "Airing plan 1 · 2 on weekdays · After the news", exact: true });
   await expect(weekdays).toContainText("10 a week");
 
   // A second rule: once on Mondays, at nine in the evening, in any break.
-  await page.getByRole("button", { name: "Add a rule" }).click();
+  await page.getByRole("button", { name: "Add an airing plan" }).click();
   await field(fresh, "Monday").fill("1");
   await fresh.getByRole("toolbar", { name: "Every day" }).getByRole("button", { name: "Every day 21" }).click();
   await expect(fresh).toContainText("1 play a week.");
   await expect(fresh).not.toContainText("As the week's clocks stand");
   await add.click();
   await expect(fresh).toHaveCount(0);
-  await expect(planned).toHaveText(["Radio Dune: 11 plays stand in the breaks from today on."]);
-  await expect(about).toContainText("1 spot · 2 rules at this station");
-  const second = page.getByRole("region", { name: "Rule 2 · 1 a week · Any break", exact: true });
-  await expect(second).toContainText("Any place in the break");
+  await expect(planned).toHaveText(["Radio Dune: 11 plays stand in the ad breaks from today on."]);
+  await expect(about).toContainText("1 spot · 2 airing plans at this station");
+  const second = page.getByRole("region", { name: "Airing plan 2 · 1 a week · Any ad break", exact: true });
+  await expect(second).toContainText("Any place in the ad break");
 
   // Taken away after a question that says what becomes of its plays.
-  await second.getByRole("button", { name: "Take rule 2 away" }).click();
-  const away = page.getByRole("region", { name: "Take rule 2 away?" });
+  await second.getByRole("button", { name: "Take airing plan 2 away" }).click();
+  const away = page.getByRole("region", { name: "Take airing plan 2 away?" });
   await expect(away).toContainText(
-    "Its plays to come leave the breaks of Radio Dune, and the campaign is planned again. What aired stays in the reports.",
+    "Its plays to come leave the ad breaks of Radio Dune, and the campaign is planned again. What aired stays in the reports.",
   );
   await page.setViewportSize({ width: 1440, height: 1500 });
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -4778,11 +4789,11 @@ test("ads: what a campaign asks of a station is said rule by rule: added, change
   await page.setViewportSize({ width: 1440, height: 900 });
   await away.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(away).toHaveCount(0);
-  await second.getByRole("button", { name: "Take rule 2 away" }).click();
+  await second.getByRole("button", { name: "Take airing plan 2 away" }).click();
   await away.getByRole("button", { name: "Take it away" }).click();
   await expect(second).toHaveCount(0);
-  await expect(planned).toHaveText(["Radio Dune: 10 plays stand in the breaks from today on."]);
-  await expect(about).toContainText("1 spot · 1 rule at this station");
+  await expect(planned).toHaveText(["Radio Dune: 10 plays stand in the ad breaks from today on."]);
+  await expect(about).toContainText("1 spot · 1 airing plan at this station");
   await expect(weekdays).toBeVisible();
 
   // The campaign has not started: removed, it leaves the station's breaks as they were.
@@ -4818,7 +4829,7 @@ test("ads: a spot is put in a break by hand, moved to another place and another 
   await expect(found).toHaveCount(1);
   await found.click();
   await expect(adding.getByRole("alert")).toHaveText([
-    "Only a spot or a promo of the library goes in a break. This is a song.",
+    "Only a spot or a promo of the library goes in an ad break. This is a song.",
   ]);
   // The station's own promo plays for no campaign, and is the only spot of the break: nothing else is asked.
   await adding.getByRole("button", { name: "Choose another" }).click();
@@ -4827,8 +4838,8 @@ test("ads: a spot is put in a break by hand, moved to another place and another 
   await found.click();
   await expect(adding.getByRole("alert")).toHaveCount(0);
   await expect(field(adding, "Plays for")).toHaveCount(0);
-  await expect(field(adding, "Place in the break")).toHaveCount(0);
-  await expect(adding).toContainText("A spot placed by hand stays in this break when the ads are planned again");
+  await expect(field(adding, "Place in the ad break")).toHaveCount(0);
+  await expect(adding).toContainText("A spot placed by hand stays in this ad break when the ads are planned again");
   await add.click();
   await expect(adding).toHaveCount(0);
   const promo = spotRow(page, "Radio Dune in your pocket");
@@ -4852,12 +4863,12 @@ test("ads: a spot is put in a break by hand, moved to another place and another 
   await expect(field(adding, "Plays for").locator("option:checked")).toHaveText(
     "Fresh every morning · Crumb and Crust",
   );
-  await expect(adding).toContainText("It comes on top of what the campaign's rules ask for.");
-  await expect(field(adding, "Place in the break").getByRole("option")).toHaveText([
+  await expect(adding).toContainText("It comes on top of what the campaign's airing plan asks for.");
+  await expect(field(adding, "Place in the ad break").getByRole("option")).toHaveText([
     "First, before Radio Dune in your pocket",
     "Last, after Radio Dune in your pocket",
   ]);
-  await field(adding, "Place in the break").selectOption({ label: "First, before Radio Dune in your pocket" });
+  await field(adding, "Place in the ad break").selectOption({ label: "First, before Radio Dune in your pocket" });
   await page.setViewportSize({ width: 1440, height: 1560 });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
@@ -4879,8 +4890,10 @@ test("ads: a spot is put in a break by hand, moved to another place and another 
   const movePromo = openBreak(page).getByRole("button", { name: "Move Radio Dune in your pocket" });
   await movePromo.click();
   const moving = page.getByRole("form", { name: "Move Radio Dune in your pocket" });
-  await expect(field(moving, "Break").locator("option:checked")).toHaveText("06:00 · After the news · where it stands");
-  await expect(field(moving, "Place in the break").getByRole("option")).toHaveText([
+  await expect(field(moving, "Ad break").locator("option:checked")).toHaveText(
+    "06:00 · After the news · where it stands",
+  );
+  await expect(field(moving, "Place in the ad break").getByRole("option")).toHaveText([
     "First, before Crumb and Crust",
     "Last, after Crumb and Crust (where it stands)",
   ]);
@@ -4889,15 +4902,15 @@ test("ads: a spot is put in a break by hand, moved to another place and another 
   await expect(spots).toHaveText([/^Ads open/, /^Crumb and Crust/, /^Radio Dune in your pocket/]);
   // To the first place of its break.
   await movePromo.click();
-  await field(moving, "Place in the break").selectOption({ label: "First, before Crumb and Crust" });
+  await field(moving, "Place in the ad break").selectOption({ label: "First, before Crumb and Crust" });
   await moving.getByRole("button", { name: "Move it" }).click();
   await expect(moving).toHaveCount(0);
   await expect(spots).toHaveText([/^Ads open/, /^Radio Dune in your pocket/, /^Crumb and Crust/]);
 
   // To another break of the day: the page goes with it.
   await movePromo.click();
-  await field(moving, "Break").selectOption({ label: "19:00 · After the news · 0 of 3 spots" });
-  await expect(field(moving, "Place in the break")).toHaveCount(0);
+  await field(moving, "Ad break").selectOption({ label: "19:00 · After the news · 0 of 3 spots" });
+  await expect(field(moving, "Place in the ad break")).toHaveCount(0);
   await moving.getByRole("button", { name: "Move it" }).click();
   await expect(page).toHaveURL(`${breaks}&hour=19&nr=1`);
   await expect(openBreak(page)).toContainText("19:00 · After the news");
@@ -4920,11 +4933,11 @@ test("ads: a spot is put in a break by hand, moved to another place and another 
   await bakery.getByRole("button", { name: "Move Crumb and Crust" }).click();
   const shifting = page.getByRole("form", { name: "Move Crumb and Crust" });
   await expect(shifting).toContainText("It stays where you put it when the ads are planned again.");
-  await field(shifting, "Break").selectOption({ label: "19:00 · After the news · 1 of 3 spots" });
+  await field(shifting, "Ad break").selectOption({ label: "19:00 · After the news · 1 of 3 spots" });
   await expect(shifting).toContainText(
     "still counts as its campaign's play of 07:00: that hour gets no other in its place.",
   );
-  await field(shifting, "Place in the break").selectOption({ label: "First, before Radio Dune in your pocket" });
+  await field(shifting, "Place in the ad break").selectOption({ label: "First, before Radio Dune in your pocket" });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(0, 0);
   await shot(page, "break-move-light");
@@ -4955,20 +4968,20 @@ test("ads: a spot is put in a break by hand, moved to another place and another 
 
   // Taken out after a question, the two spots leave the day as it was.
   await openBreak(page).getByRole("button", { name: "Take Radio Dune in your pocket out" }).click();
-  const out = page.getByRole("region", { name: "Take Radio Dune in your pocket out of this break?" });
+  const out = page.getByRole("region", { name: "Take Radio Dune in your pocket out of this ad break?" });
   await expect(out).toContainText("It was placed by hand, so nothing puts it back.");
   await out.getByRole("button", { name: "Take it out" }).click();
-  await expect(openBreak(page)).toContainText("No spot stands in this break");
+  await expect(openBreak(page)).toContainText("No spot stands in this ad break");
   await breakAt(page, "06:00", "After the news").click();
   await expect(openBreak(page)).toContainText("06:00 · After the news");
   await openBreak(page).getByRole("button", { name: "Take Crumb and Crust out" }).click();
   await page
-    .getByRole("region", { name: "Take Crumb and Crust out of this break?" })
+    .getByRole("region", { name: "Take Crumb and Crust out of this ad break?" })
     .getByRole("button", { name: "Take it out" })
     .click();
   await expect(openBreak(page)).toContainText("0 of 3 spots · 0:00 of 1:30 · 3 places and 1:30 free");
   await expect(figures(page)).toContainText("21 / 48");
-  await expect(figures(page)).toContainText("5 clients and 1 of the station's own");
+  await expect(figures(page)).toContainText("5 advertisers and 1 of the station's own");
 
   // An hour that is on air keeps its breaks as they are: nothing is offered there.
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -4985,7 +4998,7 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await signIn(page, scene.viewer, viewerPassword);
   await expect(heading(page, "Ads")).toBeVisible();
   // The breaks and how they are set up are theirs to read; what is booked has no page for them.
-  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Sources", "Reports"]);
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Ad breaks", "Break setup", "Sources", "Reports"]);
 
   // The address of the campaigns says whose they are to see, and leads back to the breaks.
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/campaigns`);
@@ -5012,7 +5025,7 @@ test("ads: who has no part in the ads has the breaks, and no campaigns to read",
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/advertisers/new`);
   await expect(page.getByText("Advertisers are not yours to see")).toBeVisible();
   await expect(page.getByRole("form")).toHaveCount(0);
-  await page.getByRole("link", { name: "Open the breaks" }).click();
+  await page.getByRole("link", { name: "Open the ad breaks" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads`);
   await expect(breaksOfDay(page)).toBeVisible();
 });
@@ -5025,7 +5038,7 @@ const breakType = (page: Page, name: string) =>
     .getByRole("row")
     .filter({ hasText: new RegExp(`^${name}`) });
 const setupFigures = (page: Page) => page.getByRole("region", { name: "The break setup in figures" });
-const breaksLie = (page: Page) => page.getByRole("region", { name: "Where the breaks lie" });
+const breaksLie = (page: Page) => page.getByRole("region", { name: "Where the ad breaks lie" });
 const spotsComeFrom = (page: Page) => page.getByRole("region", { name: "Where spots come from" });
 const setupNotes = (page: Page) => page.getByRole("list", { name: "To look at in the break setup" });
 
@@ -5040,16 +5053,16 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/setup`);
   await expect(heading(page, "Break setup")).toBeVisible();
   await expect(adsPages(page).getByRole("link", { name: "Break setup" })).toHaveAttribute("aria-current", "page");
-  await expect(adsPages(page).getByRole("link", { name: "Breaks" })).not.toHaveAttribute("aria-current");
+  await expect(adsPages(page).getByRole("link", { name: "Ad breaks" })).not.toHaveAttribute("aria-current");
 
   // The week plays the day's clock around the clock on weekdays and from seven to seven at the
   // weekend, with two breaks an hour; the night's clock has none.
-  await expect(setupFigures(page)).toContainText("Break types31 put away");
-  await expect(setupFigures(page)).toContainText("Breaks a day24 to 48288 a week");
-  await expect(setupFigures(page)).toContainText("Clocks with a break1 of 2of the clocks in use");
+  await expect(setupFigures(page)).toContainText("Break types31 archived");
+  await expect(setupFigures(page)).toContainText("Ad breaks a day24 to 48288 a week");
+  await expect(setupFigures(page)).toContainText("Clocks with an ad break1 of 2of the clocks in use");
   await expect(setupNotes(page).getByRole("listitem")).toHaveText([
-    "No clock has the break “Network”, so nothing plays in it.",
-    "“Ads close” closes the break “Network” but will not play: no audio is stored for it.",
+    "No clock has the break type “Network”, so nothing plays in it.",
+    "“Ads close” closes the break type “Network” but will not play: no audio is stored for it.",
   ]);
 
   // The types in use by name, then the one that is put away.
@@ -5066,7 +5079,7 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
     // Three campaigns name it, and one takes any break.
     "4",
     // Who programmes the station may change it and put it away.
-    "ChangePut away",
+    "ChangeArchive",
   ]);
   await expect(cells("After the news")).toHaveText([
     "After the news",
@@ -5077,7 +5090,7 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
     "AnyFirstSecondLast",
     "12 to 24",
     "4",
-    "ChangePut away",
+    "ChangeArchive",
   ]);
   // What another planner fills is no break of a campaign that takes any break.
   await expect(cells("Network")).toHaveText([
@@ -5089,10 +5102,10 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
     "AnyFirstSecondLast",
     "None",
     "0",
-    "ChangePut away",
+    "ChangeArchive",
   ]);
   await expect(cells("Late night")).toHaveText([
-    "Late nightPut away",
+    "Late nightArchived",
     "2",
     "No limit",
     "2:00",
@@ -5107,16 +5120,16 @@ test("ads: how the breaks are set up: what a break may hold, where the breaks li
   const clocks = breaksLie(page).getByRole("listitem", { name: /^The clock / });
   await expect(clocks).toHaveCount(1);
   const daytime = breaksLie(page).getByRole("listitem", { name: "The clock Daytime" });
-  await expect(daytime).toContainText("2 breaks an hour · 144 hours a week");
-  await expect(daytime.getByRole("list", { name: "The breaks of Daytime" }).getByRole("listitem")).toHaveText([
+  await expect(daytime).toContainText("2 ad breaks an hour · 144 hours a week");
+  await expect(daytime.getByRole("list", { name: "The ad breaks of Daytime" }).getByRole("listitem")).toHaveText([
     "03:10After the newsAfter “News”",
     "30:05After the identAfter “Station ident”",
   ]);
-  await expect(breaksLie(page)).toContainText("The clock Night has no break: its hours play without ads.");
+  await expect(breaksLie(page)).toContainText("The clock Night has no ad break: its hours play without ads.");
 
   const sources = spotsComeFrom(page).getByRole("listitem");
   await expect(sources).toHaveText([
-    "Tinbox plannerPlaces the campaigns by their rulesFills After the ident and After the news",
+    "Tinbox plannerPlaces the campaigns by their airing plansFills After the ident and After the news",
     "Network adsAnother planner: its file of the day, as OnAir Spots writes itFills Network",
   ]);
   await page.setViewportSize({ width: 1440, height: 1200 });
@@ -5151,7 +5164,7 @@ test("ads: who has no part in the ads reads how the breaks are set up, without w
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/setup`);
   await signIn(page, scene.viewer, viewerPassword);
   await expect(heading(page, "Break setup")).toBeVisible();
-  await expect(adsPages(page).getByRole("link")).toHaveText(["Breaks", "Break setup", "Sources", "Reports"]);
+  await expect(adsPages(page).getByRole("link")).toHaveText(["Ad breaks", "Break setup", "Sources", "Reports"]);
   await expect(breakTypes(page).locator("tbody").getByRole("row")).toHaveCount(4);
   // The campaigns of a break type are what is booked: not counted for them.
   await expect(breakTypes(page).getByRole("columnheader")).toHaveText([
@@ -5160,12 +5173,12 @@ test("ads: who has no part in the ads reads how the breaks are set up, without w
     "Most time",
     "Usual length",
     "Opens and closes with",
-    "A rule may ask for",
+    "An airing plan may ask for",
     "A day",
   ]);
   await expect(breakType(page, "After the news").getByRole("cell")).toHaveCount(7);
   // Nothing offers to change a break type.
-  await expect(page.getByRole("button", { name: /^(Change|Put|Bring|New break type)/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Change|Archive|Bring|New break type)/ })).toHaveCount(0);
   await expect(setupNotes(page).getByRole("listitem")).toHaveCount(2);
   await expect(breaksLie(page).getByRole("listitem", { name: "The clock Daytime" })).toBeVisible();
   await expect(spotsComeFrom(page).getByRole("listitem")).toHaveCount(2);
@@ -5238,12 +5251,12 @@ test("ads: a break type is made with its limits and its tune, changed, put away 
     "None",
     // Three campaigns play at this station and take any break.
     "3",
-    "ChangePut away",
+    "ChangeArchive",
   ]);
   await expect(setupNotes(page).getByRole("listitem")).toHaveText([
-    "No clock has the break “Top of the hour”, so nothing plays in it.",
+    "No clock has the break type “Top of the hour”, so nothing plays in it.",
   ]);
-  await expect(setupFigures(page)).toContainText("Break types1none put away");
+  await expect(setupFigures(page)).toContainText("Break types1none archived");
 
   // A name the station has already is the API's to say, at the name.
   await page.getByRole("button", { name: "New break type" }).click();
@@ -5282,7 +5295,7 @@ test("ads: a break type is made with its limits and its tune, changed, put away 
   await expect(change.getByRole("button", { name: "Close without a tune" })).toBeVisible();
   // The form says at once that this tune will not play, as the page will after saving.
   await expect(change).toContainText(
-    "It will not play as it is: no audio is stored for it. A break then plays without it.",
+    "It will not play as it is: no audio is stored for it. An ad break then plays without it.",
   );
   await change.getByLabel("Second").check();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -5304,40 +5317,40 @@ test("ads: a break type is made with its limits and its tune, changed, put away 
     "AnyFirstSecondLast",
     "None",
     "3",
-    "ChangePut away",
+    "ChangeArchive",
   ]);
   await expect(setupNotes(page).getByRole("listitem")).toHaveText([
-    "No clock has the break “Top of the hour”, so nothing plays in it.",
-    "“Ads close” closes the break “Top of the hour” but will not play: no audio is stored for it.",
+    "No clock has the break type “Top of the hour”, so nothing plays in it.",
+    "“Ads close” closes the break type “Top of the hour” but will not play: no audio is stored for it.",
   ]);
 
   // Put away after a question that says what becomes of its breaks; left alone, nothing happens.
-  await page.getByRole("button", { name: "Put Top of the hour away" }).click();
-  const asked = page.getByRole("region", { name: 'Put "Top of the hour" away?' });
+  await page.getByRole("button", { name: "Archive Top of the hour" }).click();
+  const asked = page.getByRole("region", { name: 'Archive "Top of the hour"?' });
   await expect(asked).toContainText(
-    "No clock of the week has a break of it. No campaign is planned into it while it is put away.",
+    "No clock of the week has an ad break of it. No campaign is planned into it while it is archived.",
   );
   await shot(page, "break-type-away-light");
   await asked.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(asked).toHaveCount(0);
   await expect(cells("Top of the hour").first()).toHaveText("Top of the hourIn no clock");
-  await page.getByRole("button", { name: "Put Top of the hour away" }).click();
-  await asked.getByRole("button", { name: "Put it away" }).click();
+  await page.getByRole("button", { name: "Archive Top of the hour" }).click();
+  await asked.getByRole("button", { name: "Archive it" }).click();
   await expect(asked).toHaveCount(0);
-  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourPut away");
-  await expect(setupFigures(page)).toContainText("Break types01 put away");
+  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourArchived");
+  await expect(setupFigures(page)).toContainText("Break types01 archived");
   await expect(setupNotes(page)).toHaveCount(0);
 
   // Brought back, and put away again: the station ends with no break type in use.
   await page.getByRole("button", { name: "Bring Top of the hour back" }).click();
   const back = page.getByRole("region", { name: 'Bring "Top of the hour" back?' });
-  await expect(back).toContainText("Campaigns are planned into its breaks again, from today on.");
+  await expect(back).toContainText("Campaigns are planned into its ad breaks again, from today on.");
   await back.getByRole("button", { name: "Bring it back" }).click();
   await expect(back).toHaveCount(0);
   await expect(cells("Top of the hour").first()).toHaveText("Top of the hourIn no clock");
-  await page.getByRole("button", { name: "Put Top of the hour away" }).click();
-  await asked.getByRole("button", { name: "Put it away" }).click();
-  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourPut away");
+  await page.getByRole("button", { name: "Archive Top of the hour" }).click();
+  await asked.getByRole("button", { name: "Archive it" }).click();
+  await expect(cells("Top of the hour").first()).toHaveText("Top of the hourArchived");
 });
 
 /** A line of an OnAir Spots file: when, the file to play, its title and whose it is, in their columns. */
@@ -5358,26 +5371,26 @@ test("ads: another planner's file of the day is sent in, and its source is set u
   await expect(heading(page, "Sources")).toBeVisible();
   const source = page.getByRole("region", { name: "Network ads" });
   await expect(source).toContainText("OnAir Spots: a text file for each day. It fills Network");
-  await expect(rowsOf(page, "The breaks of Network ads's file")).toHaveText([/^15Network, the first of the hour$/]);
+  await expect(rowsOf(page, "The ad breaks of Network ads's file")).toHaveText([/^15Network, the first of the hour$/]);
   const days = sourceDays(page, "Network ads");
   await expect(days).toHaveCount(7);
   await expect(days.nth(0)).toContainText(fullDaySaid(today));
   await expect(days.nth(0)).toContainText("Waited for");
 
   // A file for tomorrow: a break the source names, which no clock has, and one it does not name.
-  const sendIn = page.getByRole("form", { name: "Send a day's file of Network ads in" });
+  const sendIn = page.getByRole("form", { name: "Upload a day's file of Network ads" });
   await expect(sendIn.getByLabel("For the day")).toHaveValue(today);
   await sendIn.getByLabel("For the day").fill(tomorrow);
-  await sendIn.getByRole("button", { name: "Send it in" }).click();
-  await expect(sendIn.getByRole("alert")).toHaveText("Choose the day's file to send in.");
+  await sendIn.getByRole("button", { name: "Upload" }).click();
+  await expect(sendIn.getByRole("alert")).toHaveText("Choose the day's file to upload.");
   const file = [
     [spotsLine(tomorrow, "0815", "NW00000001", "Made up spot", "Somebody made up")].join("\r\n"),
     [spotsLine(tomorrow, "0842", "NW00000002", "Another made up spot", "Somebody made up")].join("\r\n"),
   ].join("\r\n\r\n");
   await sendIn.getByLabel("The day's file").setInputFiles(fileOf("network.asc", "text/plain", `${file}\r\n`));
-  await sendIn.getByRole("button", { name: "Send it in" }).click();
+  await sendIn.getByRole("button", { name: "Upload" }).click();
   await expect(sendIn.getByRole("status")).toContainText(
-    `The file for ${fullDaySaid(tomorrow)} is in: 2 breaks, 2 spots.`,
+    `The file for ${fullDaySaid(tomorrow)} is in: 2 ad breaks, 2 spots.`,
   );
   await expect(days.nth(1)).toContainText("In, 2 things to look at");
   await expect(days.nth(1)).toContainText("network.asc");
@@ -5385,7 +5398,7 @@ test("ads: another planner's file of the day is sent in, and its source is set u
   await expect(toLook.getByRole("listitem")).toHaveCount(2);
   await expect(toLook.getByRole("listitem")).toHaveText([
     "08:15: the clock of that hour has no Network, the first of the hour, so its spot has nowhere to play.",
-    "08:42: the source's break “42” stands for none of the station's breaks, so its spot does not play. Add the name to the source.",
+    "08:42: the source's break “42” stands for none of the station's ad breaks, so its spot does not play. Add the name to the source.",
   ]);
   await shot(page, "ads-sources-light");
 
@@ -5393,7 +5406,7 @@ test("ads: another planner's file of the day is sent in, and its source is set u
   await source.getByRole("button", { name: "Change" }).click();
   const form = page.getByRole("form", { name: "Change Network ads" });
   await expect(form.getByRole("group", { name: "Break 1" }).getByLabel("Name in the file")).toHaveValue("15");
-  await form.getByRole("button", { name: "Add a break" }).click();
+  await form.getByRole("button", { name: "Add an ad break" }).click();
   const second = form.getByRole("group", { name: "Break 2" });
   // It starts in the break type of the break above it.
   await expect(second.getByLabel("Break type").locator("option:checked")).toHaveText("Network");
@@ -5402,7 +5415,7 @@ test("ads: another planner's file of the day is sent in, and its source is set u
   // The same name twice, and the very break the first stands for: both are said at the break.
   await expect(second.getByRole("alert")).toHaveText([
     "This name is listed twice.",
-    "Two names stand for the same break.",
+    "Two names stand for the same ad break.",
   ]);
   await second.getByLabel("Name in the file").fill("42");
   await second.getByLabel("Which of the hour").fill("2");
@@ -5413,7 +5426,7 @@ test("ads: another planner's file of the day is sent in, and its source is set u
   await page.setViewportSize({ width: 1440, height: 900 });
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form).toHaveCount(0);
-  await expect(rowsOf(page, "The breaks of Network ads's file")).toHaveText([
+  await expect(rowsOf(page, "The ad breaks of Network ads's file")).toHaveText([
     /^15Network, the first of the hour$/,
     /^42Network, the second of the hour$/,
   ]);
@@ -5435,7 +5448,7 @@ test("ads: another planner's file of the day is sent in, and its source is set u
   await form.getByRole("group", { name: "Break 2" }).getByRole("button", { name: "Take out" }).click();
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form).toHaveCount(0);
-  await expect(rowsOf(page, "The breaks of Network ads's file")).toHaveCount(1);
+  await expect(rowsOf(page, "The ad breaks of Network ads's file")).toHaveCount(1);
 
   // Removing is asked first; leaving it keeps the source.
   await source.getByRole("button", { name: "Remove" }).click();
@@ -5452,7 +5465,7 @@ test("ads: another planner's file of the day is sent in, and its source is set u
   await page.goto(`/o/${scene.org.slug}/s/dune/ads/sources`);
   await signIn(page, scene.viewer, viewerPassword);
   await expect(sourceDays(page, "Network ads")).toHaveCount(7);
-  await expect(page.getByRole("button", { name: /^(Change|Remove|Add a source|Send it in)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Change|Remove|Add a source|Upload)$/ })).toHaveCount(0);
 });
 
 /** A station's boxes as its settings list them, one item each. */
@@ -6841,6 +6854,17 @@ test("language: Tinbox speaks Dutch to who chooses it, before signing in and on 
   await expect(other.locator("html")).toHaveAttribute("lang", "nl-BE");
   await other.close();
 
+  // The ads speak Dutch too, in the glossary's words.
+  await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
+  await expect(heading(page, "Reclame")).toBeVisible();
+  const adsTabs = page.getByRole("navigation", { name: "De pagina's van Reclame" });
+  await expect(adsTabs.getByRole("link", { name: "Reclameblokken" })).toHaveAttribute("aria-current", "page");
+  await expect(adsTabs.getByRole("link", { name: "Blokinstellingen" })).toBeVisible();
+  await shot(page, "ads-dutch-light");
+  await adsTabs.getByRole("link", { name: "Rapporten" }).click();
+  await expect(heading(page, "Rapporten")).toBeVisible();
+  await expect(page.getByRole("link", { name: "De week ervoor" })).toBeVisible();
+
   // Back to English, for the tests that follow.
   await page.getByRole("button", { name: /je account/ }).click();
   await page.getByRole("menuitemradio", { name: "English" }).click();
@@ -7056,9 +7080,9 @@ const monthSaid = (month: string): string =>
     new Date(`${month}-01T12:00:00Z`),
   );
 
-const weekFigures = (page: Page) => page.getByRole("region", { name: "The week's breaks in figures" });
+const weekFigures = (page: Page) => page.getByRole("region", { name: "The week's ad breaks in figures" });
 const fillTable = (page: Page, by: "break type" | "hour of the day" | "day") =>
-  page.getByRole("table", { name: `The week's breaks by ${by}` });
+  page.getByRole("table", { name: `The week's ad breaks by ${by}` });
 const fillRow = (page: Page, by: "break type" | "hour of the day" | "day", starts: string) =>
   fillTable(page, by)
     .locator("tbody")
@@ -7088,10 +7112,10 @@ test("ads: how full the breaks of a week are: by break type, by hour of the day 
   await expect(period(page, `Week of ${dateSaid(today, today)}`)).toBeVisible();
   await expect(page.getByText("This week", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "This week" })).toHaveCount(0);
-  await expect(weekFigures(page)).toContainText("Breaks286142 hold a spot");
+  await expect(weekFigures(page)).toContainText("Ad breaks286142 hold a spot");
   await expect(weekFigures(page)).toContainText("Spots1901:11:10 of spots");
   await expect(weekFigures(page)).toContainText("Free places8107:08:50 free");
-  await expect(weekFigures(page)).toContainText("Filled19%of what the breaks may hold");
+  await expect(weekFigures(page)).toContainText("Filled19%of what the ad breaks may hold");
 
   // Each break type against its own limits.
   await expect(fillTable(page, "break type").locator("tbody").getByRole("row")).toHaveCount(2);
@@ -7198,7 +7222,7 @@ test("ads: how full the breaks of a week are: by break type, by hour of the day 
 
   // A station whose hours have no break has nothing to fill.
   await page.goto(`/o/${scene.org.slug}/s/polder/ads/reports`);
-  await expect(page.getByText("No breaks in this week")).toBeVisible();
+  await expect(page.getByText("No ad breaks in this week")).toBeVisible();
   await expect(weekFigures(page)).toHaveCount(0);
   await shot(page, "ads-reports-empty-light");
 });
@@ -7353,7 +7377,7 @@ test("ads: who has no part in the ads reads how full the breaks are, and no proo
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/ads/reports`);
   // The break fill names no client: it is theirs as it is the owner's. There is no other report to choose.
   await expect(period(page, `Week of ${dateSaid(today, today)}`)).toBeVisible();
-  await expect(weekFigures(page)).toContainText("Breaks286142 hold a spot");
+  await expect(weekFigures(page)).toContainText("Ad breaks286142 hold a spot");
   await expect(fillTable(page, "break type").locator("tbody").getByRole("row")).toHaveCount(2);
   await expect(fillTable(page, "day").locator("tbody").getByRole("row")).toHaveCount(7);
   await expect(whichReport(page, "Proof of play")).toHaveCount(0);

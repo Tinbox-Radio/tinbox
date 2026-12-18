@@ -28,16 +28,16 @@ import { isApiError } from "../api/client.ts";
 import type { Station } from "../api/orgs.ts";
 import type { Programme } from "../api/programme.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { adSourcesQuery, programmeQuery, sourceDaysQuery } from "../app/queries.ts";
 import {
-  FORMAT_WORDS,
   SOURCE_DAYS,
-  SOURCE_SAVING,
   blankSource,
   changesBreaks,
   dayRows,
   dayStanding,
   filledTypes,
+  formatWords,
   hasSourceProblems,
   heldWords,
   isSourceChanged,
@@ -49,6 +49,7 @@ import {
   sourceBodyOf,
   sourceFileProblem,
   sourceProblems,
+  sourceSaving,
   typeChoices,
   typedSourceOf,
   withBreak,
@@ -56,9 +57,10 @@ import {
 } from "../lib/ad-source-words.ts";
 import { PLAN_ADS } from "../lib/campaign-form-words.ts";
 import { whenWords } from "../lib/clock.ts";
+import { listed, say } from "../lib/language.ts";
 import { todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
-import { errorWords, issueWords } from "../lib/words.ts";
+import { LEAVE_IT, errorWords, issueWords } from "../lib/words.ts";
 import { AdsStep } from "./ads-campaigns.tsx";
 import { AdsPages, adsRoute } from "./ads.tsx";
 import { EDIT_CLOCKS, useProgrammeChanged } from "./clock-form.tsx";
@@ -94,22 +96,35 @@ function SourcesScreen() {
   const programme = useQuery({ ...programmeQuery(api, home.org.id, stationId), enabled: station !== null });
   const sources = useQuery({ ...adSourcesQuery(api, home.org.id, stationId), enabled: station !== null });
   const [open, setOpen] = useState<Open | null>(null);
+  const lang = useLang();
   if (station === null) return <NotFound />;
   const failed = programme.error ?? sources.error;
   return (
-    <StationScreen station={station} steps={[<AdsStep key="ads" />, "Sources"]}>
+    <StationScreen station={station} steps={[<AdsStep key="ads" />, say(lang, { en: "Sources", nl: "Bronnen" })]}>
       <AdsPages station={station} />
       {programme.data === undefined || sources.data === undefined ? (
         failed !== null ? (
-          <Alert tone="error" title={errorWords(failed)} />
+          <Alert tone="error" title={errorWords(failed, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the ad sources…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the ad sources…", nl: "De reclamebronnen worden gelezen…" })}
+          </p>
         )
       ) : (
         <>
           {failed !== null && (
-            <Alert tone="warning" title="The ad sources could not be read just now">
-              What shows here may have changed since. {errorWords(failed)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: "The ad sources could not be read just now",
+                nl: "De reclamebronnen konden net niet gelezen worden",
+              })}
+            >
+              {say(lang, {
+                en: "What shows here may have changed since.",
+                nl: "Wat hier staat, kan intussen veranderd zijn.",
+              })}{" "}
+              {errorWords(failed, lang)}
             </Alert>
           )}
           <Sources station={station} programme={programme.data} sources={sources.data} open={open} onOpen={setOpen} />
@@ -133,25 +148,29 @@ function Sources({
   onOpen: (open: Open | null) => void;
 }) {
   const may = station.permissions.includes(EDIT_CLOCKS);
+  const lang = useLang();
+  const add = say(lang, { en: "Add a source", nl: "Bron toevoegen" });
   return (
     <>
       {open?.what === "new" ? (
         <SourceEditor station={station} programme={programme} source={null} onDone={() => onOpen(null)} />
       ) : sources.length === 0 ? (
-        <Panel aria-label="Ad sources">
+        <Panel aria-label={say(lang, { en: "Ad sources", nl: "Reclamebronnen" })}>
           <EmptyState
-            title="Tinbox plans every break"
-            action={may ? <Button onClick={() => onOpen({ what: "new" })}>Add a source</Button> : undefined}
+            title={say(lang, { en: "Tinbox plans every ad break", nl: "Tinbox plant elk reclameblok" })}
+            action={may ? <Button onClick={() => onOpen({ what: "new" })}>{add}</Button> : undefined}
           >
-            A station that takes the ads of some breaks from another planner, such as OnAir Spots, adds it here and
-            sends its file of the day in. Each break type then takes its spots from one place only.
+            {say(lang, {
+              en: "A station that takes the ads of some ad breaks from another planner, such as OnAir Spots, adds it here and uploads its file of the day. Each break type then takes its spots from one place only.",
+              nl: "Een zender die de reclame van sommige reclameblokken uit een andere planner haalt, zoals OnAir Spots, voegt die hier toe en uploadt er elke dag het bestand van. Elk bloktype haalt zijn spots dan uit één plek.",
+            })}
           </EmptyState>
         </Panel>
       ) : (
         may &&
         open === null && (
           <div>
-            <Button onClick={() => onOpen({ what: "new" })}>Add a source</Button>
+            <Button onClick={() => onOpen({ what: "new" })}>{add}</Button>
           </div>
         )
       )}
@@ -197,8 +216,9 @@ function SourcePanel({
   const home = useOrgHome();
   const changed = useProgrammeChanged(station.id);
   const may = station.permissions.includes(EDIT_CLOCKS);
+  const lang = useLang();
   const filled = filledTypes(source, programme.breakTypes);
-  const mapping = mappingRows(source, programme.breakTypes);
+  const mapping = mappingRows(source, programme.breakTypes, lang);
   const remove = useMutation({
     mutationFn: () => removeAdSource(api, home.org.id, station.id, source.id),
     onSuccess: async () => {
@@ -214,7 +234,7 @@ function SourcePanel({
         may && open === null ? (
           <div className="flex gap-2">
             <Button size="sm" onClick={() => onOpen({ what: "change", id: source.id })}>
-              Change
+              {say(lang, { en: "Change", nl: "Wijzigen" })}
             </Button>
             <Button
               size="sm"
@@ -223,7 +243,7 @@ function SourcePanel({
                 onOpen({ what: "remove", id: source.id });
               }}
             >
-              Remove
+              {say(lang, { en: "Remove", nl: "Verwijderen" })}
             </Button>
           </div>
         ) : undefined
@@ -234,26 +254,39 @@ function SourcePanel({
       <div className="flex flex-col gap-4">
         {asking && (
           <Ask
-            asked={removeWords(source, filled)}
+            asked={removeWords(source, filled, lang)}
             busy={remove.isPending}
             onYes={() => remove.mutate()}
             onNo={() => onOpen(null)}
           />
         )}
-        {remove.isError && <Alert tone="error" title={errorWords(remove.error)} />}
+        {remove.isError && <Alert tone="error" title={errorWords(remove.error, lang)} />}
         <p className="m-0 text-text-secondary">
-          {FORMAT_WORDS[source.format]}.{" "}
+          {formatWords(source.format, lang)}.{" "}
           {filled.length === 0
-            ? "It fills no break type yet: name the breaks of its file to have it fill them."
-            : `It fills ${filled.join(", ")}: Tinbox plans no campaign there.`}
+            ? say(lang, {
+                en: "It fills no break type yet: name the ad breaks of its file to have it fill them.",
+                nl: "Ze vult nog geen bloktype: geef de reclameblokken van haar bestand een naam om ze te laten vullen.",
+              })
+            : say(lang, {
+                en: `It fills ${listed(lang, filled)}: Tinbox plans no campaign there.`,
+                nl: `Ze vult ${listed(lang, filled)}: Tinbox plant daar geen campagne.`,
+              })}
         </p>
         {mapping.length > 0 && (
           <div className="overflow-x-auto">
-            <Table aria-label={`The breaks of ${source.name}'s file`}>
+            <Table
+              aria-label={say(lang, {
+                en: `The ad breaks of ${source.name}'s file`,
+                nl: `De reclameblokken in het bestand van ${source.name}`,
+              })}
+            >
               <thead>
                 <tr>
-                  <HeadCell>In the file</HeadCell>
-                  <HeadCell>The station's break</HeadCell>
+                  <HeadCell>{say(lang, { en: "In the file", nl: "In het bestand" })}</HeadCell>
+                  <HeadCell>
+                    {say(lang, { en: "The station's ad break", nl: "Het reclameblok van de zender" })}
+                  </HeadCell>
                 </tr>
               </thead>
               <tbody>
@@ -280,33 +313,34 @@ function SourceDays({ station, programme, source }: { station: Station; programm
   const api = useApi();
   const home = useOrgHome();
   const now = useNow(60_000);
+  const lang = useLang();
   const today = todayAt(now, station.timezone);
   const asked = useQuery(sourceDaysQuery(api, home.org.id, station.id, source.id, today, SOURCE_DAYS));
   const days = asked.data;
   if (days === undefined) {
     return asked.isError ? (
-      <Alert tone="error" title={errorWords(asked.error)} />
+      <Alert tone="error" title={errorWords(asked.error, lang)} />
     ) : (
-      <p className="m-0 text-text-muted">Reading the days…</p>
+      <p className="m-0 text-text-muted">{say(lang, { en: "Reading the days…", nl: "De dagen worden gelezen…" })}</p>
     );
   }
-  const rows = dayRows(today, days);
+  const rows = dayRows(today, days, lang);
   const looked = rows.filter((row) => row.came !== null && row.came.problems.length > 0);
   return (
     <>
       <div className="overflow-x-auto">
-        <Table aria-label={`The days of ${source.name}`}>
+        <Table aria-label={say(lang, { en: `The days of ${source.name}`, nl: `De dagen van ${source.name}` })}>
           <thead>
             <tr>
-              <HeadCell>Day</HeadCell>
-              <HeadCell>File</HeadCell>
-              <HeadCell>Holds</HeadCell>
-              <HeadCell>Came in</HeadCell>
+              <HeadCell>{say(lang, { en: "Day", nl: "Dag" })}</HeadCell>
+              <HeadCell>{say(lang, { en: "File", nl: "Bestand" })}</HeadCell>
+              <HeadCell>{say(lang, { en: "Holds", nl: "Bevat" })}</HeadCell>
+              <HeadCell>{say(lang, { en: "Came in", nl: "Binnengekomen" })}</HeadCell>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => {
-              const standing = dayStanding(row);
+              const standing = dayStanding(row, lang);
               return (
                 <Row key={row.day}>
                   <Cell>{row.said}</Cell>
@@ -316,16 +350,22 @@ function SourceDays({ station, programme, source }: { station: Station; programm
                     </span>
                   </Cell>
                   <Cell>
-                    {row.came === null ? "Its breaks are planned with what they usually take" : heldWords(row.came)}
+                    {row.came === null
+                      ? say(lang, {
+                          en: "Its ad breaks are planned with what they usually take",
+                          nl: "Haar reclameblokken worden gepland met wat ze gewoonlijk bevatten",
+                        })
+                      : heldWords(row.came, lang)}
                   </Cell>
                   <Cell>
                     {row.came === null ? null : (
                       <span className="text-text-secondary">
-                        {whenWords(new Date(row.came.receivedAt), station.timezone, now)}
+                        {whenWords(new Date(row.came.receivedAt), station.timezone, now, lang)}
                         {row.came.fileName === null ? null : (
                           <>
                             {" "}
-                            as <Mono className="wrap-anywhere">{row.came.fileName}</Mono>
+                            {say(lang, { en: "as", nl: "als" })}{" "}
+                            <Mono className="wrap-anywhere">{row.came.fileName}</Mono>
                           </>
                         )}
                       </span>
@@ -338,12 +378,18 @@ function SourceDays({ station, programme, source }: { station: Station; programm
         </Table>
       </div>
       {looked.map((row) => (
-        <section key={row.day} className="flex flex-col gap-2" aria-label={`What to look at on ${row.said}`}>
-          <h3 className="m-0 text-body font-semibold">What to look at on {row.said}</h3>
+        <section
+          key={row.day}
+          className="flex flex-col gap-2"
+          aria-label={say(lang, { en: `What to look at on ${row.said}`, nl: `Waar je op ${row.said} naar kijkt` })}
+        >
+          <h3 className="m-0 text-body font-semibold">
+            {say(lang, { en: `What to look at on ${row.said}`, nl: `Waar je op ${row.said} naar kijkt` })}
+          </h3>
           <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-text-secondary">
             {(row.came?.problems ?? []).map((problem, nth) => (
               // oxlint-disable-next-line no-array-index-key
-              <li key={nth}>{problemWords(problem, programme.breakTypes)}</li>
+              <li key={nth}>{problemWords(problem, programme.breakTypes, lang)}</li>
             ))}
           </ul>
         </section>
@@ -374,6 +420,7 @@ function SendDay({
   const [day, setDay] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [tried, setTried] = useState(false);
+  const lang = useLang();
   const send = useMutation({
     mutationFn: ({ forDay, chosen }: { forDay: string; chosen: File }) =>
       sendSourceDay(api, home.org.id, station.id, source.id, forDay, chosen, chosen.name),
@@ -387,7 +434,7 @@ function SendDay({
     },
   });
   const forDay = day ?? suggested;
-  const problem = sourceFileProblem(file);
+  const problem = sourceFileProblem(file, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -400,12 +447,15 @@ function SendDay({
       className="flex flex-col gap-3 rounded-control bg-subtle p-3"
       onSubmit={submit}
       noValidate
-      aria-label={`Send a day's file of ${source.name} in`}
+      aria-label={say(lang, {
+        en: `Upload a day's file of ${source.name}`,
+        nl: `Een dagbestand van ${source.name} uploaden`,
+      })}
     >
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 basis-48"
-          label="For the day"
+          label={say(lang, { en: "For the day", nl: "Voor de dag" })}
           type="date"
           min={today}
           value={forDay}
@@ -417,23 +467,29 @@ function SendDay({
         />
         <FileField
           className="min-w-0 grow basis-64"
-          label="The day's file"
-          hint="As the planner wrote it. It replaces what the source placed in the hours of that day that have not started."
+          label={say(lang, { en: "The day's file", nl: "Het dagbestand" })}
+          hint={say(lang, {
+            en: "As the planner wrote it. It replaces what the source placed in the hours of that day that have not started.",
+            nl: "Zoals de planner het schreef. Het vervangt wat de bron plaatste in de uren van die dag die nog niet begonnen zijn.",
+          })}
           disabled={send.isPending}
           onChange={(event) => {
             setFile(event.target.files?.[0] ?? null);
             send.reset();
           }}
           error={
-            (tried ? problem : null) ?? (send.isError ? (issueWords(send.error, "") ?? errorWords(send.error)) : null)
+            (tried ? problem : null) ??
+            (send.isError ? (issueWords(send.error, "") ?? errorWords(send.error, lang)) : null)
           }
         />
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" size="sm" disabled={send.isPending}>
-          {send.isPending ? "Sending…" : "Send it in"}
+          {send.isPending
+            ? say(lang, { en: "Uploading…", nl: "Bezig met uploaden…" })
+            : say(lang, { en: "Upload", nl: "Uploaden" })}
         </Button>
-        {send.data !== undefined && <output className="text-text-secondary">{receivedWords(send.data)}</output>}
+        {send.data !== undefined && <output className="text-text-secondary">{receivedWords(send.data, lang)}</output>}
       </div>
     </form>
   );
@@ -457,6 +513,7 @@ function SourceEditor({
   const changed = useProgrammeChanged(station.id);
   const [typed, setTyped] = useState<TypedSource>(() => (source === null ? blankSource() : typedSourceOf(source)));
   const [tried, setTried] = useState(false);
+  const lang = useLang();
   const save = useMutation({
     mutationFn: (body: AdSourceBody) =>
       source === null
@@ -467,8 +524,8 @@ function SourceEditor({
       onDone();
     },
   });
-  const choices = typeChoices(programme.breakTypes, source?.id ?? null, typed);
-  const problems = tried ? sourceProblems(typed) : { breaks: {} };
+  const choices = typeChoices(programme.breakTypes, source?.id ?? null, typed, lang);
+  const problems = tried ? sourceProblems(typed, lang) : { breaks: {} };
   const change = (next: TypedSource) => {
     if (save.isError) save.reset();
     setTyped(next);
@@ -478,12 +535,15 @@ function SourceEditor({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = sourceBodyOf(typed);
-    if (body === null || hasSourceProblems(sourceProblems(typed))) setTried(true);
+    if (body === null || hasSourceProblems(sourceProblems(typed, lang))) setTried(true);
     else if (source === null || isSourceChanged(source, typed)) save.mutate(body);
     else onDone();
   };
   const nameTaken = isApiError(save.error) && save.error.code === "name_taken" ? save.error.message : null;
-  const title = source === null ? "A new ad source" : `Change ${source.name}`;
+  const title =
+    source === null
+      ? say(lang, { en: "A new ad source", nl: "Een nieuwe reclamebron" })
+      : say(lang, { en: `Change ${source.name}`, nl: `${source.name} wijzigen` });
   // A new row takes the break type of the row above it: a planner's breaks mostly lie in one type.
   const first = typed.breaks.at(-1)?.breakTypeId ?? choices[0]?.id;
   return (
@@ -492,26 +552,42 @@ function SourceEditor({
         <div className="flex flex-wrap items-start gap-3">
           <FormField
             className="min-w-0 grow basis-64"
-            label="Name"
-            hint="To tell it by, such as the planner's name."
+            label={say(lang, { en: "Name", nl: "Naam" })}
+            hint={say(lang, {
+              en: "To tell it by, such as the planner's name.",
+              nl: "Om ze te herkennen, zoals de naam van de planner.",
+            })}
             value={typed.name}
             autoComplete="off"
             error={problems.name ?? nameTaken}
             onChange={(event) => change({ ...typed, name: event.target.value })}
           />
-          <SelectField className="min-w-0 grow basis-64" label="Its file" value={typed.format} disabled>
-            <option value="onair_spots">{FORMAT_WORDS.onair_spots}</option>
+          <SelectField
+            className="min-w-0 grow basis-64"
+            label={say(lang, { en: "Its file", nl: "Haar bestand" })}
+            value={typed.format}
+            disabled
+          >
+            <option value="onair_spots">{formatWords("onair_spots", lang)}</option>
           </SelectField>
         </div>
         <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
-          <legend className="mb-2 font-semibold">The breaks of its file</legend>
+          <legend className="mb-2 font-semibold">
+            {say(lang, { en: "The ad breaks of its file", nl: "De reclameblokken in haar bestand" })}
+          </legend>
           <p className="m-0 text-text-secondary">
-            Each break of the file has a name: OnAir Spots names a break by the minute it is planned at, such as 03. Say
-            which of the station's breaks it stands for. A break type the source fills takes its spots from the file
-            only.
+            {say(lang, {
+              en: "Each ad break of the file has a name: OnAir Spots names an ad break by the minute it is planned at, such as 03. Say which of the station's ad breaks it stands for. A break type the source fills takes its spots from the file only.",
+              nl: "Elk reclameblok in het bestand heeft een naam: OnAir Spots noemt een reclameblok naar de minuut waarop het gepland is, zoals 03. Zeg voor welk reclameblok van de zender het staat. Een bloktype dat de bron vult, haalt zijn spots alleen uit het bestand.",
+            })}
           </p>
           {typed.breaks.length === 0 && (
-            <p className="m-0 text-text-muted">No break yet: the source fills nothing until one is named.</p>
+            <p className="m-0 text-text-muted">
+              {say(lang, {
+                en: "No ad break yet: the source fills nothing until one is named.",
+                nl: "Nog geen reclameblok: de bron vult niets tot er een een naam heeft.",
+              })}
+            </p>
           )}
           {typed.breaks.map((entry, nth) => {
             const said = problems.breaks[entry.row] ?? {};
@@ -520,10 +596,12 @@ function SourceEditor({
                 key={entry.row}
                 className="m-0 flex flex-wrap items-start gap-3 border-0 border-b border-line p-0 pb-3"
               >
-                <legend className="sr-only">Break {nth + 1}</legend>
+                <legend className="sr-only">
+                  {say(lang, { en: `Ad break ${nth + 1}`, nl: `Reclameblok ${nth + 1}` })}
+                </legend>
                 <FormField
                   className="min-w-0 basis-32"
-                  label="Name in the file"
+                  label={say(lang, { en: "Name in the file", nl: "Naam in het bestand" })}
                   value={entry.key}
                   autoComplete="off"
                   error={said.key}
@@ -531,7 +609,7 @@ function SourceEditor({
                 />
                 <SelectField
                   className="min-w-0 grow basis-48"
-                  label="Break type"
+                  label={say(lang, { en: "Break type", nl: "Bloktype" })}
                   value={entry.breakTypeId}
                   error={said.row}
                   onChange={(event) => changeBreak(entry.row, { breakTypeId: event.target.value })}
@@ -544,8 +622,8 @@ function SourceEditor({
                 </SelectField>
                 <FormField
                   className="min-w-0 basis-32"
-                  label="Which of the hour"
-                  hint="1 for the first."
+                  label={say(lang, { en: "Which of the hour", nl: "Welk van het uur" })}
+                  hint={say(lang, { en: "1 for the first.", nl: "1 voor het eerste." })}
                   inputMode="numeric"
                   autoComplete="off"
                   value={entry.nth}
@@ -557,31 +635,40 @@ function SourceEditor({
                   size="sm"
                   onClick={() => change({ ...typed, breaks: typed.breaks.filter((other) => other.row !== entry.row) })}
                 >
-                  Take out
+                  {say(lang, { en: "Take out", nl: "Weghalen" })}
                 </Button>
               </fieldset>
             );
           })}
           {first === undefined ? (
-            <p className="m-0 text-text-muted">The station has no break type a source may fill.</p>
+            <p className="m-0 text-text-muted">
+              {say(lang, {
+                en: "The station has no break type a source may fill.",
+                nl: "De zender heeft geen bloktype dat een bron mag vullen.",
+              })}
+            </p>
           ) : (
             <div>
               <Button size="sm" onClick={() => change(withBreak(typed, first))}>
-                Add a break
+                {say(lang, { en: "Add an ad break", nl: "Reclameblok toevoegen" })}
               </Button>
             </div>
           )}
         </fieldset>
-        {save.isError && nameTaken === null && <Alert tone="error" title={errorWords(save.error)} />}
+        {save.isError && nameTaken === null && <Alert tone="error" title={errorWords(save.error, lang)} />}
         {changesBreaks(source, typed) && source !== null && (
-          <p className="m-0 text-label text-text-muted">{SOURCE_SAVING}</p>
+          <p className="m-0 text-label text-text-muted">{sourceSaving(lang)}</p>
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-            {save.isPending ? "Saving…" : source === null ? "Add the source" : "Save"}
+            {save.isPending
+              ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+              : source === null
+                ? say(lang, { en: "Add the source", nl: "Bron toevoegen" })
+                : say(lang, { en: "Save", nl: "Bewaren" })}
           </Button>
           <Button disabled={save.isPending} onClick={onDone}>
-            {source === null ? "Leave it" : "Leave it as it is"}
+            {source === null ? say(lang, { en: "Leave it", nl: "Laat maar" }) : say(lang, LEAVE_IT)}
           </Button>
         </div>
       </form>

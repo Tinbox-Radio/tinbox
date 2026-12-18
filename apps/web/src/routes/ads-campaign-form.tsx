@@ -160,7 +160,8 @@ export function CampaignEditor({
           <div className="flex flex-col gap-1">
             <span className={LABEL}>{say(lang, ADVERTISER)}</span>
             <span className={SAID}>
-              {client?.name ?? say(lang, { en: "An advertiser that is gone", nl: "Een adverteerder die er niet meer is" })}
+              {client?.name ??
+                say(lang, { en: "An advertiser that is gone", nl: "Een adverteerder die er niet meer is" })}
             </span>
           </div>
         )}
@@ -279,7 +280,10 @@ export function CampaignEditor({
 
       <Part legend={say(lang, { en: "In an ad break", nl: "In een reclameblok" })}>
         <CheckField
-          label={say(lang, { en: "No second spot of the same advertiser", nl: "Geen tweede spot van dezelfde adverteerder" })}
+          label={say(lang, {
+            en: "No second spot of the same advertiser",
+            nl: "Geen tweede spot van dezelfde adverteerder",
+          })}
           checked={typed.apart.advertiser}
           onChange={(event) => set({ apart: { ...typed.apart, advertiser: event.target.checked } })}
         />

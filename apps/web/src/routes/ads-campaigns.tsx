@@ -210,7 +210,7 @@ export function NotYours({ what }: { what: "Campaigns" | "Advertisers" }) {
   );
 }
 
-const BOOKING_STEPS = { en: "Booking in two steps", nl: "Boeken in twee stappen" } as const;
+const BOOKING_STEPS = { en: "Book it in two steps", nl: "Boeken in twee stappen" } as const;
 const CAMPAIGNS_WORD = { en: "Campaigns", nl: "Campagnes" } as const;
 const NEW_CAMPAIGN_WORD = { en: "New campaign", nl: "Nieuwe campagne" } as const;
 const WHAT_SHOWS_CHANGED = {
@@ -242,7 +242,9 @@ function CampaignsScreen() {
         <NotYours what="Campaigns" />
       ) : book.data === undefined || programme.data === undefined || week.data === undefined ? (
         failed === null ? (
-          <p className="m-0 text-text-muted">{say(lang, { en: "Reading the campaigns…", nl: "De campagnes worden gelezen…" })}</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the campaigns…", nl: "De campagnes worden gelezen…" })}
+          </p>
         ) : (
           <Alert tone="error" title={errorWords(failed, lang)} />
         )
@@ -544,7 +546,7 @@ function NewCampaignScreen() {
       ) : !edits ? (
         <Panel title={title} padded={false}>
           <EmptyState
-            title={say(lang, { en: "Booking a campaign is not yours", nl: "Een campagne boeken is niet aan jou" })}
+            title={say(lang, { en: "Campaigns are not yours to book", nl: "Campagnes boeken is niet aan jou" })}
             action={
               <Button asChild>
                 <Link to={CAMPAIGNS} params={params}>
@@ -588,7 +590,10 @@ function NewCampaignScreen() {
       ) : (
         <Panel title={title} aria-label={title}>
           <div className="flex flex-col gap-4">
-            <ol className="m-0 flex list-decimal flex-col gap-1 pl-5 text-text-secondary" aria-label={say(lang, BOOKING_STEPS)}>
+            <ol
+              className="m-0 flex list-decimal flex-col gap-1 pl-5 text-text-secondary"
+              aria-label={say(lang, BOOKING_STEPS)}
+            >
               <li>
                 {say(lang, {
                   en: "Who it is for, which spots and from when to when: below.",
@@ -657,7 +662,9 @@ function CampaignScreen() {
         <NotYours what="Campaigns" />
       ) : book.data === undefined || programme.data === undefined ? (
         failed === null ? (
-          <p className="m-0 text-text-muted">{say(lang, { en: "Reading the campaign…", nl: "De campagne wordt gelezen…" })}</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the campaign…", nl: "De campagne wordt gelezen…" })}
+          </p>
         ) : (
           <Alert tone="error" title={errorWords(failed, lang)} />
         )
@@ -856,7 +863,11 @@ function OneCampaign({
   const changing = may && open?.what === "change";
   if (changing) {
     return (
-      <Panel title={campaign.name} actions={<State state={stateOf(campaign, today, lang)} />} aria-label={campaign.name}>
+      <Panel
+        title={campaign.name}
+        actions={<State state={stateOf(campaign, today, lang)} />}
+        aria-label={campaign.name}
+      >
         <CampaignEditor
           campaign={campaign}
           book={book}
@@ -1075,7 +1086,10 @@ function OneCampaign({
               <>
                 <Button
                   size="sm"
-                  aria-label={say(lang, { en: `Change airing plan ${index + 1}`, nl: `Uitzendplan ${index + 1} wijzigen` })}
+                  aria-label={say(lang, {
+                    en: `Change airing plan ${index + 1}`,
+                    nl: `Uitzendplan ${index + 1} wijzigen`,
+                  })}
                   onClick={() => start({ what: "change-rule", ruleId: rule.id })}
                 >
                   {say(lang, CHANGE)}
@@ -1295,7 +1309,9 @@ function Plays({
       </div>
       {grid === null ? (
         failed === null ? (
-          <p className="m-0 px-4 py-6 text-text-muted">{say(lang, { en: "Reading the week…", nl: "De week wordt gelezen…" })}</p>
+          <p className="m-0 px-4 py-6 text-text-muted">
+            {say(lang, { en: "Reading the week…", nl: "De week wordt gelezen…" })}
+          </p>
         ) : (
           <div className="p-4">
             <Alert tone="error" title={failed} />

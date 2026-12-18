@@ -24,7 +24,12 @@ export function mondayOf(day: string): string {
 }
 
 function parts(day: string, lang: Lang): { day: string; month: string; year: string } {
-  const format = new Intl.DateTimeFormat(LOCALES[lang], { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+  const format = new Intl.DateTimeFormat(LOCALES[lang], {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
   const found: Record<string, string> = {};
   for (const part of format.formatToParts(new Date(noon(day)))) found[part.type] = part.value;
   return { day: found["day"] ?? "", month: found["month"] ?? "", year: found["year"] ?? "" };
@@ -378,7 +383,10 @@ export function ruleDetail(rule: CampaignRule, nr: number, breakTypes: BreakType
     ),
     spread: say(
       lang,
-      SPREADS[rule.spread] ?? { en: "In a way this page does not know yet", nl: "Op een manier die deze pagina nog niet kent" },
+      SPREADS[rule.spread] ?? {
+        en: "In a way this page does not know yet",
+        nl: "Op een manier die deze pagina nog niet kent",
+      },
     ),
     weeks: weeksWords(rule.weeks, lang),
   };

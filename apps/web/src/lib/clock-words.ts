@@ -50,7 +50,11 @@ function contentOf(element: ClockElement, names: Names): OnAirContent | null {
 function categoriesWords(categoryIds: readonly string[], names: Names, lang: Lang = "en"): string {
   // By name: the order the ids come in says nothing.
   const known = categoryIds
-    .map((id) => names.categories[id]?.name ?? say(lang, { en: "a category that is gone", nl: "een categorie die er niet meer is" }))
+    .map(
+      (id) =>
+        names.categories[id]?.name ??
+        say(lang, { en: "a category that is gone", nl: "een categorie die er niet meer is" }),
+    )
     .toSorted((a, b) => a.localeCompare(b, "en"));
   const last = known.at(-1);
   if (last === undefined) return say(lang, { en: "no category", nl: "geen categorie" });
@@ -74,7 +78,9 @@ export function saidOf(element: ClockElement, names: Names, lang: Lang = "en"): 
   }
   if (element.kind === "item") {
     const title = names.items[element.itemId]?.title;
-    return title === undefined ? say(lang, { en: "an item that is gone", nl: "een item dat er niet meer is" }) : quoted(title);
+    return title === undefined
+      ? say(lang, { en: "an item that is gone", nl: "een item dat er niet meer is" })
+      : quoted(title);
   }
   if (element.kind === "bulletin") {
     const name = names.feeds[element.feedId]?.name;
@@ -364,7 +370,10 @@ export function hoursAWeek(clockId: string, programme: Week): number {
 export function playsWords(clockId: string, programme: Week, lang: Lang = "en"): string {
   const hours = hoursAWeek(clockId, programme);
   if (hours > 0) {
-    return say(lang, { en: `${counted(hours, "hour", "hours")} a week`, nl: `${counted(hours, "uur", "uren")} per week` });
+    return say(lang, {
+      en: `${counted(hours, "hour", "hours")} a week`,
+      nl: `${counted(hours, "uur", "uren")} per week`,
+    });
   }
   const inADay = programme.dayTemplates.some((template) => template.hours.includes(clockId));
   return inADay
