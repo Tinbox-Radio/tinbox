@@ -21,6 +21,7 @@ import {
   type StreamChange,
   type StreamView,
 } from "../services/streams.ts";
+import { langOf } from "../language.ts";
 
 /** Nobody needs a stream listened to more often than this by hand; it is someone else's server. */
 const CHECK_AGAIN_AFTER_MS = 10_000;
@@ -66,7 +67,9 @@ export const streamsRoutes = (deps: AppDeps) => {
       .get("/", async (c) => {
         const { orgId } = c.get("principal");
         const station = c.get("station");
-        const streams = await deps.db.withOrg(orgId, (tx) => listStreams(tx, orgId, station.id, deps.now()));
+        const streams = await deps.db.withOrg(orgId, (tx) =>
+          listStreams(tx, orgId, station.id, deps.now(), langOf(c.req.header("accept-language"))),
+        );
         return c.json({ streams });
       })
 
@@ -77,7 +80,15 @@ export const streamsRoutes = (deps: AppDeps) => {
         const body = c.req.valid("json");
         const made = await named(() =>
           deps.db.withOrg(principal.orgId, (tx) =>
-            createStream(tx, principal.orgId, station.id, principal, body, deps.now()),
+            createStream(
+              tx,
+              principal.orgId,
+              station.id,
+              principal,
+              body,
+              deps.now(),
+              langOf(c.req.header("accept-language")),
+            ),
           ),
         );
         return c.json(done(made), 201);
@@ -91,7 +102,16 @@ export const streamsRoutes = (deps: AppDeps) => {
         const body = c.req.valid("json");
         const change = await named(() =>
           deps.db.withOrg(principal.orgId, (tx) =>
-            updateStream(tx, principal.orgId, station.id, principal, streamId, body, deps.now()),
+            updateStream(
+              tx,
+              principal.orgId,
+              station.id,
+              principal,
+              streamId,
+              body,
+              deps.now(),
+              langOf(c.req.header("accept-language")),
+            ),
           ),
         );
         return c.json(done(change));
@@ -104,7 +124,10 @@ export const streamsRoutes = (deps: AppDeps) => {
         requireAtStation(principal, "monitoring.manage", station.id);
         const { orgId } = principal;
         const streamId = idParam(c, "streamId", "stream");
-        const read = () => deps.db.withOrg(orgId, (tx) => readStream(tx, orgId, station.id, streamId, deps.now()));
+        const read = () =>
+          deps.db.withOrg(orgId, (tx) =>
+            readStream(tx, orgId, station.id, streamId, deps.now(), langOf(c.req.header("accept-language"))),
+          );
         const found = await read();
         if (!found) throw notFound();
         if (found.view.archived) throw conflict("archived", "This stream is archived, so it is not listened to.");

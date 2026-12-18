@@ -1,3 +1,4 @@
+import type { Lang } from "../language.ts";
 import { createHash } from "node:crypto";
 import { newId, type Db, type Tx } from "@tinbox/db";
 import {
@@ -79,14 +80,24 @@ export async function createInvitation(
 
 export async function sendInvitationMail(
   mailer: Mailer,
-  mail: { to: string; orgName: string; token: string; publicUrl: string },
+  mail: { to: string; orgName: string; token: string; publicUrl: string; lang?: Lang },
 ): Promise<void> {
   const link = new URL(`/invite/${mail.token}`, mail.publicUrl).href;
-  await mailer.send({
-    to: mail.to,
-    subject: `You are invited to ${mail.orgName} on Tinbox`,
-    text: `You have been invited to join ${mail.orgName} on Tinbox.\n\nOpen this link within ${INVITATION_DAYS} days to accept:\n${link}\n\nIf you did not expect this, ignore this mail.`,
-  });
+  // In the language of who invited: the invitee has no setting yet, and the page the link
+  // opens offers the other language.
+  await mailer.send(
+    mail.lang === "nl"
+      ? {
+          to: mail.to,
+          subject: `Je bent uitgenodigd voor ${mail.orgName} op Tinbox`,
+          text: `Je bent uitgenodigd om lid te worden van ${mail.orgName} op Tinbox.\n\nOpen deze link binnen ${INVITATION_DAYS} dagen om de uitnodiging aan te nemen:\n${link}\n\nVerwachtte je dit niet, dan mag je deze mail negeren.`,
+        }
+      : {
+          to: mail.to,
+          subject: `You are invited to ${mail.orgName} on Tinbox`,
+          text: `You have been invited to join ${mail.orgName} on Tinbox.\n\nOpen this link within ${INVITATION_DAYS} days to accept:\n${link}\n\nIf you did not expect this, ignore this mail.`,
+        },
+  );
 }
 
 export interface InvitationDeps {

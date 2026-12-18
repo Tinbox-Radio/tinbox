@@ -34,7 +34,7 @@ describe("a station's streams, as things to set up", () => {
   test("an address is a web address without a name or password in it", () => {
     expect(addressProblem("https://stream.radiodune.test/live.mp3")).toBeNull();
     expect(addressProblem("  http://stream.radiodune.test:8000/;  ")).toBeNull();
-    expect(addressProblem("")).toBe("Give the address a player opens to hear the stream.");
+    expect(addressProblem("")).toBe("Give the address listeners open to hear the stream.");
     expect(addressProblem("stream.radiodune.test/live.mp3")).toBe("An address starts with http:// or https://.");
     expect(addressProblem("ftp://stream.radiodune.test/live.mp3")).toBe("An address starts with http:// or https://.");
     expect(addressProblem("https://")).toBe("An address starts with http:// or https://.");

@@ -143,6 +143,14 @@ group("the words of a notice", () => {
     ]);
   });
 
+  test("a notice in Dutch, for who reads Tinbox in Dutch", () => {
+    const notice = noticeText({ event: "opened", alert, station, at: NOW, link, lang: "nl" });
+    expect(notice.subject).toStartWith("[Radio Beach] ");
+    expect(notice.subject).toContain('Tinbox hoort niets van de box op antenne "Rack"');
+    expect(notice.text).toContain("Hij werd het laatst gehoord om 03:09.");
+    expect(notice.text).toContain(link);
+  });
+
   test("a warning that became an error says so", () => {
     const notice = noticeText({ event: "worse", alert, station, at: NOW + 5 * MINUTE, link });
     expect(notice.subject).toStartWith("[Radio Beach] Error: ");

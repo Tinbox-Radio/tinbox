@@ -448,7 +448,7 @@ test("the box is back: the alert is over, and in the history with who saw it and
   await signIn(page, scene.owner, scene.password);
   await expect(openAlerts(page)).toHaveCount(1);
 
-  await whichAlerts(page).getByRole("link", { name: "History" }).click();
+  await whichAlerts(page).getByRole("link", { name: "Past" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts/history`);
   await expect(page.getByText("Nothing has been wrong here yet")).toBeVisible();
   await whichAlerts(page).getByRole("link", { name: "Open" }).click();
@@ -459,7 +459,7 @@ test("the box is back: the alert is over, and in the history with who saw it and
   await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("No open alerts")).toBeVisible();
 
-  await whichAlerts(page).getByRole("link", { name: "History" }).click();
+  await whichAlerts(page).getByRole("link", { name: "Past" }).click();
   const row = page.getByRole("row", { name: /Studio rack/ });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Error");
@@ -2706,7 +2706,7 @@ test("on air: the clip that plays and the time it has left, what comes next, and
 });
 
 /** The mini player at the foot of the sidebar, on every screen of the organisation. */
-const livePlayer = (page: Page) => page.getByRole("region", { name: "Live player" });
+const livePlayer = (page: Page) => page.getByRole("region", { name: "Listening live" });
 /** How far the page's one `<audio>` has played, in seconds. */
 const heardFor = (page: Page): Promise<number> =>
   page.evaluate(() => document.querySelector("audio")?.currentTime ?? 0);
@@ -2754,7 +2754,9 @@ test("live: the mini player plays what the box on air plays, keeps playing from 
     else await route.continue();
   });
   const beforeHiccups = await heardFor(page);
-  await expect.poll(() => hiccups).toBeGreaterThan(4);
+  // An ask every second after the one before has been played in: five can take more than the
+  // five seconds a poll waits on a busy machine (this failed now and then, in CI too).
+  await expect.poll(() => hiccups, { timeout: 15_000 }).toBeGreaterThan(4);
   await page.unroute("**/live/parts**");
   await expect.poll(() => heardFor(page)).toBeGreaterThan(beforeHiccups + 3);
   await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
@@ -5721,7 +5723,7 @@ test("settings: a stream is added by its address and listened to at once, change
   const adding = page.getByRole("region", { name: "Add a stream" });
   await adding.getByRole("button", { name: "Add the stream" }).click();
   await expect(adding.getByText("Give the stream a name.")).toBeVisible();
-  await expect(adding.getByText("Give the address a player opens to hear the stream.")).toBeVisible();
+  await expect(adding.getByText("Give the address listeners open to hear the stream.")).toBeVisible();
   await adding.getByLabel("Name").fill("Radio Dune 64");
   await adding.getByLabel("Address").fill("stream.radiodune.test/64.mp3");
   await expect(adding.getByText("An address starts with http:// or https://.")).toBeVisible();
@@ -6216,7 +6218,7 @@ test("settings: the organisation's people: somebody is invited and joins, is giv
   await expect(whatSheIs.getByRole("radio", { name: "Member" })).toHaveAttribute("aria-checked", "true");
   await expect(roleTick(ines, "Roles of Ines at Radio Dune", "Bulletin editor")).toBeChecked();
   await expect(roleTick(ines, "Roles of Ines at Radio Polder", "Viewer")).not.toBeChecked();
-  await expect(ines).toContainText("Sends in bulletins and has their sources read.");
+  await expect(ines).toContainText("Uploads bulletins and has their sources fetched.");
   await roleTick(ines, "Roles of Ines at Radio Dune", "Bulletin editor").uncheck();
   await expect(ines).toContainText("Without a role at a station, Ines sees none of the stations.");
   await roleTick(ines, "Roles of Ines at Radio Dune", "Admin").check();

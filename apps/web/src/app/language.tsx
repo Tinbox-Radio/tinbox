@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { speak } from "../api/client.ts";
 import { browserLang, isLang, type Lang } from "../lib/language.ts";
 
 /**
@@ -39,9 +41,16 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     rememberLang(chosen);
     setLang(chosen);
   }, []);
+  const queries = useQueryClient();
+  const spoke = useRef<Lang | null>(null);
+  // Set while rendering, so the first calls of a screen already ask in its language.
+  speak(lang);
   useEffect(() => {
     document.documentElement.lang = lang === "nl" ? "nl-BE" : "en-GB";
-  }, [lang]);
+    // What the API said in the language before is asked again in this one.
+    if (spoke.current !== null && spoke.current !== lang) void queries.invalidateQueries();
+    spoke.current = lang;
+  }, [lang, queries]);
   const state = useMemo(() => ({ lang, use }), [lang, use]);
   return <LanguageContext.Provider value={state}>{children}</LanguageContext.Provider>;
 }

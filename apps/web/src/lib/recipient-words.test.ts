@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Recipients } from "../api/monitoring.ts";
 import {
   WANTS,
-  WANTS_WORDS,
+  wantsWords,
   chosenOf,
   choicesOf,
   defaultWords,
@@ -82,6 +82,6 @@ describe("who is told about a station's alerts", () => {
   });
 
   test("every choice has its words", () => {
-    expect(WANTS.map((wants) => WANTS_WORDS[wants])).toEqual(["Not told", "Errors", "Warnings and errors"]);
+    expect(WANTS.map((wants) => wantsWords(wants))).toEqual(["Not told", "Errors", "Warnings and errors"]);
   });
 });

@@ -30,9 +30,10 @@
   word in each language, listed in `src/lib/glossary.ts` (station/zender, feed/rubriek,
   upload/uploaden, archive/archiveren, ad break/reclameblok, advertiser/adverteerder, airing
   plan/uitzendplan, alert/melding...) with the words to avoid; `glossary.test.ts` fails on a
-  sentence that uses an avoided one. A new term goes there first. Screens not yet translated
-  call shared words without `lang` (it defaults to English there), and the API's refusals are
-  still English; a Grid component that holds words of its own takes them as props (`Frame`'s
+  sentence that uses an avoided one. A new term goes there first. Every call says the screen's language to the API
+  (`accept-language`, `speak` of `src/api/client.ts`, set by `LanguageProvider`, which asks
+  everything again when the language changes), so an alert's words and a refusal come in it;
+  a Grid component that holds words of its own takes them as props (`Frame`'s
   `menuLabel`, `Trail`'s `label`, `FileDrop`'s `label` and `choose`).
 - A station's alerts (`src/routes/alerts.tsx`): `.../alerts` is what is open, with "I have seen
   it" for who holds `alerts.acknowledge`; `.../alerts/history` what is over, fifty at a time
@@ -1290,6 +1291,14 @@
   share (the library), where the role at any one station is enough.
   Add a permission there; never compare roles in a handler. Another organisation, or a station where
   the member has no role, answers 404; a missing permission answers 403.
+- Language. A request's `accept-language` says which of English and Dutch to answer in
+  (`langOf` of `src/language.ts`; English when it names neither). An alert's and a stream's
+  words are made in it (`describe(..., lang)` of `@tinbox/monitoring`). A refusal is written in
+  English in the code and said in Dutch on the way out (`onError` of `app.ts`, `saidInDutch` of
+  `src/messages-nl.ts`): a new sentence for people needs its line in `DUTCH` (or a pattern
+  where it holds a name or a number), and `messages-nl.test.ts` fails on one without. A mail
+  is in its reader's language: a notice in the recipient's setting (`auth_user.language`), the
+  reset mail in the language of the page that asked, an invitation in the inviter's.
 - Validate bodies with `jsonBody(schema)` and queries with `queryParams(schema)` (local Zod schemas in
   `src/schemas.ts` for people, `@tinbox/contract` for boxes). Errors are `{ error: { code, message } }`
   from `src/http.ts`. Never put an error's own text in a reply: a failed query lists its parameters.

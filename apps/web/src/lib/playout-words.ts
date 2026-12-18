@@ -2,6 +2,7 @@ import type { Category } from "../api/library.ts";
 import type { PlayoutSettings } from "../api/playout.ts";
 import { categoryChoices } from "./clock-form-words.ts";
 import { categoryTree } from "./library-words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 
 /**
  * The words and rules of how a station's boxes play: the loudness every item is brought to, the
@@ -62,21 +63,34 @@ export interface PlayoutProblems {
   category?: string;
 }
 
-const NOT_LOUDNESS = "Give a level from −40 to −5 LUFS, to a tenth, such as −18.";
-const NOT_CEILING = "Give a level from −20 to 0 dBTP, to a tenth, such as −1.";
+const NOT_LOUDNESS: Said = {
+  en: "Give a level from −40 to −5 LUFS, to a tenth, such as −18.",
+  nl: "Geef een niveau van −40 tot −5 LUFS, tot op een tiende, zoals −18.",
+};
+const NOT_CEILING: Said = {
+  en: "Give a level from −20 to 0 dBTP, to a tenth, such as −1.",
+  nl: "Geef een niveau van −20 tot 0 dBTP, tot op een tiende, zoals −1.",
+};
 
 /**
  * What keeps the settings from being saved, said at the field it is about. A category with
  * nothing in it would leave a box with nothing to play when it needs it most.
  */
-export function playoutProblems(typed: TypedPlayout, categories: readonly Category[]): PlayoutProblems {
+export function playoutProblems(
+  typed: TypedPlayout,
+  categories: readonly Category[],
+  lang: Lang = "en",
+): PlayoutProblems {
   const chosen = typed.category === "" ? null : rowOf(typed.category, categories);
   return {
-    ...(levelOf(typed.loudness, LOUDNESS_RANGE) === null ? { loudness: NOT_LOUDNESS } : {}),
-    ...(levelOf(typed.ceiling, CEILING_RANGE) === null ? { ceiling: NOT_CEILING } : {}),
+    ...(levelOf(typed.loudness, LOUDNESS_RANGE) === null ? { loudness: say(lang, NOT_LOUDNESS) } : {}),
+    ...(levelOf(typed.ceiling, CEILING_RANGE) === null ? { ceiling: say(lang, NOT_CEILING) } : {}),
     ...(chosen !== null && chosen.items === 0
       ? {
-          category: `${chosen.name} holds nothing yet: the emergency list would be empty. Choose one that holds songs.`,
+          category: say(lang, {
+            en: `${chosen.name} holds nothing yet: the emergency list would be empty. Choose one that holds songs.`,
+            nl: `${chosen.name} bevat nog niets: de noodlijst zou leeg zijn. Kies er een met nummers.`,
+          }),
         }
       : {}),
   };
@@ -136,59 +150,119 @@ export interface PlayoutRow {
  * The settings, each with what it does to what plays. A category that is not among those given
  * (put away, or not read yet) is said as such rather than by an id.
  */
-export function playoutRows(settings: PlayoutSettings, categories: readonly Category[]): PlayoutRow[] {
+export function playoutRows(
+  settings: PlayoutSettings,
+  categories: readonly Category[],
+  lang: Lang = "en",
+): PlayoutRow[] {
   const loudness = levelWords(settings.loudnessLufs, "LUFS");
   const ceiling = levelWords(settings.peakCeilingDbtp, "dBTP");
   const chosen = settings.emergencyCategoryId === null ? null : rowOf(settings.emergencyCategoryId, categories);
   return [
     {
-      name: "Loudness",
+      name: say(lang, { en: "Loudness", nl: "Luidheid" }),
       value: loudness,
-      means: `Every song, jingle, spot and bulletin is turned up or down so that it sounds as loud as the rest: ${loudness} on average.`,
+      means: say(lang, {
+        en: `Every song, jingle, spot and bulletin is turned up or down so that it sounds as loud as the rest: ${loudness} on average.`,
+        nl: `Elk nummer, elke jingle, spot en elk bulletin wordt luider of stiller gezet zodat het even luid klinkt als de rest: gemiddeld ${loudness}.`,
+      }),
     },
     {
-      name: "Peak ceiling",
+      name: say(lang, { en: "Peak ceiling", nl: "Piekplafond" }),
       value: ceiling,
-      means: `No peak goes above ${ceiling}. A file whose peaks would is turned down further, and sounds a little quieter than the rest.`,
+      means: say(lang, {
+        en: `No peak goes above ${ceiling}. A file whose peaks would is turned down further, and sounds a little quieter than the rest.`,
+        nl: `Geen piek gaat boven ${ceiling}. Een bestand waarvan de pieken dat zouden doen, wordt verder stiller gezet en klinkt iets stiller dan de rest.`,
+      }),
     },
     {
-      name: "Emergency list",
+      name: say(lang, { en: "Emergency list", nl: "Noodlijst" }),
       value:
         settings.emergencyCategoryId === null
-          ? "The whole library"
+          ? say(lang, { en: "The whole library", nl: "De hele bibliotheek" })
           : chosen === null
-            ? "A category that is gone"
+            ? say(lang, { en: "A category that is gone", nl: "Een categorie die er niet meer is" })
             : chosen.name,
-      means: emergencyMeans(settings.emergencyCategoryId === null ? "all" : chosen),
+      means: emergencyMeans(settings.emergencyCategoryId === null ? "all" : chosen, lang),
     },
   ];
 }
 
-const EMERGENCY_IS = "What the box plays when nothing planned may: an hour without a plan, a file it does not have.";
+const EMERGENCY_IS: Said = {
+  en: "What the box plays when nothing planned may: an hour without a plan, a file it does not have.",
+  nl: "Wat de box speelt als niets geplands mag: een uur zonder planning, een bestand dat hij niet heeft.",
+};
 
-function emergencyMeans(chosen: CategoryRow | "all" | null): string {
-  const drawn = `${EMERGENCY_IS} ${EMERGENCY_SONGS} songs are drawn anew every Monday`;
-  if (chosen === "all") return `${drawn} from all the songs of the library.`;
-  if (chosen === null) return `${drawn}, but the category they came from is no longer in the library.`;
+function emergencyMeans(chosen: CategoryRow | "all" | null, lang: Lang): string {
+  const is = say(lang, EMERGENCY_IS);
+  const drawn = say(lang, {
+    en: `${is} ${EMERGENCY_SONGS} songs are drawn anew every Monday`,
+    nl: `${is} Elke maandag worden opnieuw ${EMERGENCY_SONGS} nummers getrokken`,
+  });
+  if (chosen === "all")
+    return say(lang, {
+      en: `${drawn} from all the songs of the library.`,
+      nl: `${drawn} uit alle nummers van de bibliotheek.`,
+    });
+  if (chosen === null) {
+    return say(lang, {
+      en: `${drawn}, but the category they came from is no longer in the library.`,
+      nl: `${drawn}, maar de categorie waaruit ze kwamen, staat niet meer in de bibliotheek.`,
+    });
+  }
+  const items = say(lang, {
+    en: chosen.items === 1 ? "1 item" : `${chosen.items} items`,
+    nl: chosen.items === 1 ? "1 item" : `${chosen.items} items`,
+  });
   const few =
     chosen.items === 0
-      ? " It holds nothing now: the box has no songs to fall back on."
+      ? say(lang, {
+          en: " It holds nothing now: the box has no songs to fall back on.",
+          nl: " Ze bevat nu niets: de box heeft geen nummers om op terug te vallen.",
+        })
       : chosen.items < EMERGENCY_SONGS
-        ? ` It holds ${chosen.items === 1 ? "1 item" : `${chosen.items} items`}, so they come round more often.`
+        ? say(lang, {
+            en: ` It holds ${items}, so they come round more often.`,
+            nl: ` Ze bevat ${items}, dus die komen vaker terug.`,
+          })
         : "";
-  return `${drawn} from ${chosen.name} and the categories below it.${few}`;
+  return say(lang, {
+    en: `${drawn} from ${chosen.name} and the categories below it.${few}`,
+    nl: `${drawn} uit ${chosen.name} en de categorieën eronder.${few}`,
+  });
 }
 
 /** What the form says about the category it has, under the field. */
-export function categoryHint(typed: Pick<TypedPlayout, "category">, categories: readonly Category[]): string {
-  if (typed.category === "")
-    return `${EMERGENCY_SONGS} songs drawn from all the songs of the library, anew every Monday.`;
+export function categoryHint(
+  typed: Pick<TypedPlayout, "category">,
+  categories: readonly Category[],
+  lang: Lang = "en",
+): string {
+  if (typed.category === "") {
+    return say(lang, {
+      en: `${EMERGENCY_SONGS} songs drawn from all the songs of the library, anew every Monday.`,
+      nl: `${EMERGENCY_SONGS} nummers getrokken uit alle nummers van de bibliotheek, elke maandag opnieuw.`,
+    });
+  }
   const chosen = rowOf(typed.category, categories);
-  if (chosen === null) return "This category is no longer in the library: choose another.";
-  const holds = chosen.items === 1 ? "1 item" : `${chosen.items} items`;
-  return `${chosen.name} holds ${holds} with what lies below it.`;
+  if (chosen === null) {
+    return say(lang, {
+      en: "This category is no longer in the library: choose another.",
+      nl: "Deze categorie staat niet meer in de bibliotheek: kies een andere.",
+    });
+  }
+  return say(lang, {
+    en: `${chosen.name} holds ${chosen.items === 1 ? "1 item" : `${chosen.items} items`} with what lies below it.`,
+    nl: `${chosen.name} bevat ${chosen.items === 1 ? "1 item" : `${chosen.items} items`} met wat eronder ligt.`,
+  });
 }
 
 /** What saving does, said under the form. */
-export const PLAYOUT_SAVING =
-  "The station's box takes it up within a minute: what plays then plays on as it started, the next item plays the new way.";
+export const playoutSaving = (lang: Lang = "en"): string =>
+  say(lang, {
+    en: "The station's box takes it up within a minute: what plays then plays on as it started, the next item plays the new way.",
+    nl: "De box van de zender neemt het binnen een minuut over: wat dan speelt, speelt verder zoals het begon, het volgende item speelt op de nieuwe manier.",
+  });
+
+/** The English words of saving, as the tests read them. */
+export const PLAYOUT_SAVING = playoutSaving("en");

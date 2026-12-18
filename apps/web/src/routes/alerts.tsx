@@ -22,6 +22,8 @@ import { counted, errorWords, levelWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 
 /**
  * A station's alerts: what is wrong now, what was, and one alert with who was told.
@@ -72,17 +74,20 @@ const EXACTLY = { exact: true } as const;
 
 /** Open alerts and the history are two pages of one screen, each with its own address. */
 function Views() {
+  const lang = useLang();
   const params = stationRoute.useParams();
   return (
-    <Tabs aria-label="Which alerts">
+    <Tabs
+      aria-label={say(lang, { en: say(lang, { en: "Which alerts", nl: "Welke meldingen" }), nl: "Welke meldingen" })}
+    >
       <Tab asChild>
         <Link to="/o/$org/s/$station/alerts" params={params} activeOptions={EXACTLY}>
-          Open
+          {say(lang, { en: "Open", nl: "Open" })}
         </Link>
       </Tab>
       <Tab asChild>
         <Link to="/o/$org/s/$station/alerts/history" params={params}>
-          History
+          {say(lang, { en: "Past", nl: "Voorbij" })}
         </Link>
       </Tab>
     </Tabs>
@@ -90,11 +95,13 @@ function Views() {
 }
 
 function SeverityBadge({ alert }: { alert: StationAlert }) {
-  const { tone, word } = levelWords(alert.severity);
+  const lang = useLang();
+  const { tone, word } = levelWords(alert.severity, lang);
   return <Badge tone={tone}>{word}</Badge>;
 }
 
 function OpenAlerts() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -105,31 +112,50 @@ function OpenAlerts() {
   const seeing = useSeen(home.org.id, station?.id ?? "");
   if (station === null) return <NotFound />;
   const monitoring = stand.data;
-  const light = monitoring === undefined ? null : levelWords(monitoring.level);
+  const light = monitoring === undefined ? null : levelWords(monitoring.level, lang);
   const may = station.permissions.includes(MAY_SEE_TO_IT);
 
   return (
-    <StationScreen station={station} steps={["Alerts"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Alerts", nl: "Meldingen" })]}>
       <Views />
-      <Panel title="Now" actions={light !== null && <Badge tone={light.tone}>{light.word}</Badge>}>
+      <Panel
+        title={say(lang, { en: say(lang, { en: "Now", nl: "Nu" }), nl: "Nu" })}
+        actions={light !== null && <Badge tone={light.tone}>{light.word}</Badge>}
+      >
         {monitoring !== undefined ? (
-          <p className="m-0 text-text-secondary">{standingWords(monitoring, station.name, station.timezone)}</p>
+          <p className="m-0 text-text-secondary">{standingWords(monitoring, station.name, station.timezone, lang)}</p>
         ) : stand.isError ? (
-          <Alert tone="error" title={errorWords(stand.error)} />
+          <Alert tone="error" title={errorWords(stand.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading how the station stands…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading how the station stands…", nl: "We lezen hoe de zender ervoor staat…" })}
+          </p>
         )}
       </Panel>
-      {seeing.isError && <Alert tone="error" title={errorWords(seeing.error)} />}
+      {seeing.isError && <Alert tone="error" title={errorWords(seeing.error, lang)} />}
       {monitoring !== undefined &&
         (monitoring.alerts.length === 0 ? (
-          <Panel title="Open alerts" padded={false}>
-            <EmptyState title="No open alerts">
-              What goes wrong with the station's boxes, streams, devices and bulletins shows here.
+          <Panel
+            title={say(lang, { en: say(lang, { en: "Open alerts", nl: "Open meldingen" }), nl: "Open meldingen" })}
+            padded={false}
+          >
+            <EmptyState
+              title={say(lang, {
+                en: say(lang, { en: "No open alerts", nl: "Geen open meldingen" }),
+                nl: "Geen open meldingen",
+              })}
+            >
+              {say(lang, {
+                en: "What goes wrong with the station's boxes, streams, devices and bulletins shows here.",
+                nl: "Wat er misgaat met de boxen, streams, studiotoestellen en bulletins van de zender, staat hier.",
+              })}
             </EmptyState>
           </Panel>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Open alerts">
+          <ul
+            className="m-0 flex list-none flex-col gap-2 p-0"
+            aria-label={say(lang, { en: say(lang, { en: "Open alerts", nl: "Open meldingen" }), nl: "Open meldingen" })}
+          >
             {monitoring.alerts.map((alert) => (
               <li key={alert.id}>
                 <OpenAlert
@@ -165,6 +191,7 @@ function OpenAlert({
   now: Date;
   foot: ReactNode;
 }) {
+  const lang = useLang();
   return (
     <Alert
       tone={alert.severity}
@@ -174,10 +201,12 @@ function OpenAlert({
         <span className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex flex-wrap items-center gap-2">
             {alert.title}
-            {alert.state === "recovering" && <Badge tone="ok">Looks right again</Badge>}
+            {alert.state === "recovering" && (
+              <Badge tone="ok">{say(lang, { en: "Looks right again", nl: "Lijkt weer in orde" })}</Badge>
+            )}
           </span>
           <Mono className="font-normal text-text-muted">
-            since {whenWords(new Date(alert.openedAt), timeZone, now)}
+            {say(lang, { en: "since", nl: "sinds" })} {whenWords(new Date(alert.openedAt), timeZone, now, lang)}
           </Mono>
         </span>
       }
@@ -205,8 +234,9 @@ function AlertFoot({
   onSeen: (() => void) | null;
   busy: boolean;
 }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
-  const seen = seenWords(alert, timeZone, now);
+  const seen = seenWords(alert, timeZone, now, lang);
   return (
     <span className="flex flex-wrap items-center gap-3 text-label">
       {seen !== null ? (
@@ -214,18 +244,19 @@ function AlertFoot({
       ) : (
         onSeen !== null && (
           <Button size="sm" onClick={onSeen} disabled={busy}>
-            I have seen it
+            {say(lang, { en: "I have seen it", nl: "Ik heb het gezien" })}
           </Button>
         )
       )}
       <Link to="/o/$org/s/$station/alerts/$alertId" params={{ ...params, alertId: alert.id }}>
-        Who was told
+        {say(lang, { en: say(lang, { en: "Who was told", nl: "Wie verwittigd werd" }), nl: "Wie verwittigd werd" })}
       </Link>
     </span>
   );
 }
 
 function AlertHistory() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -239,14 +270,22 @@ function AlertHistory() {
   const alerts = history.data?.pages.flatMap((page) => page.alerts) ?? [];
 
   return (
-    <StationScreen station={station} steps={["Alerts"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Alerts", nl: "Meldingen" })]}>
       <Views />
       <Panel
-        title="Alerts that are over"
+        title={say(lang, {
+          en: say(lang, { en: "Alerts that are over", nl: "Voorbije meldingen" }),
+          nl: "Voorbije meldingen",
+        })}
         actions={
           history.data !== undefined && (
             <span className="text-label text-text-muted">
-              {history.hasNextPage ? `The newest ${alerts.length}` : counted(alerts.length, "alert", "alerts")}
+              {history.hasNextPage
+                ? say(lang, { en: `The newest ${alerts.length}`, nl: `De nieuwste ${alerts.length}` })
+                : say(lang, {
+                    en: counted(alerts.length, "alert", "alerts"),
+                    nl: counted(alerts.length, "melding", "meldingen"),
+                  })}
             </span>
           )
         }
@@ -254,22 +293,34 @@ function AlertHistory() {
       >
         {history.isError ? (
           <div className="p-4">
-            <Alert tone="error" title={errorWords(history.error)} />
+            <Alert tone="error" title={errorWords(history.error, lang)} />
           </div>
         ) : history.data === undefined ? (
-          <p className="m-0 p-4 text-text-muted">Reading the alerts…</p>
+          <p className="m-0 p-4 text-text-muted">
+            {say(lang, { en: "Reading the alerts…", nl: "We lezen de meldingen…" })}
+          </p>
         ) : alerts.length === 0 ? (
-          <EmptyState title="Nothing has been wrong here yet">An alert moves here once it is over.</EmptyState>
+          <EmptyState
+            title={say(lang, {
+              en: say(lang, { en: "Nothing has been wrong here yet", nl: "Hier is nog niets misgegaan" }),
+              nl: "Hier is nog niets misgegaan",
+            })}
+          >
+            {say(lang, {
+              en: "An alert moves here once it is over.",
+              nl: "Een melding komt hier terecht zodra ze voorbij is.",
+            })}
+          </EmptyState>
         ) : (
           <Table>
             <thead>
               <tr>
-                <HeadCell>What</HeadCell>
-                <HeadCell>How bad</HeadCell>
-                <HeadCell>From</HeadCell>
-                <HeadCell>Until</HeadCell>
-                <HeadCell>Lasted</HeadCell>
-                <HeadCell>Seen by</HeadCell>
+                <HeadCell>{say(lang, { en: "What", nl: "Wat" })}</HeadCell>
+                <HeadCell>{say(lang, { en: "How bad", nl: "Hoe erg" })}</HeadCell>
+                <HeadCell>{say(lang, { en: "From", nl: "Van" })}</HeadCell>
+                <HeadCell>{say(lang, { en: "Until", nl: "Tot" })}</HeadCell>
+                <HeadCell>{say(lang, { en: say(lang, { en: "Lasted", nl: "Duurde" }), nl: "Duurde" })}</HeadCell>
+                <HeadCell>{say(lang, { en: "Seen by", nl: "Gezien door" })}</HeadCell>
               </tr>
             </thead>
             <tbody>
@@ -284,16 +335,20 @@ function AlertHistory() {
                     <SeverityBadge alert={alert} />
                   </Cell>
                   <Cell>
-                    <Mono>{whenWords(new Date(alert.openedAt), station.timezone, now)}</Mono>
+                    <Mono>{whenWords(new Date(alert.openedAt), station.timezone, now, lang)}</Mono>
                   </Cell>
                   <Cell>
                     <Mono>
-                      {alert.resolvedAt === null ? "" : whenWords(new Date(alert.resolvedAt), station.timezone, now)}
+                      {alert.resolvedAt === null
+                        ? ""
+                        : whenWords(new Date(alert.resolvedAt), station.timezone, now, lang)}
                     </Mono>
                   </Cell>
-                  <Cell>{lastingWords(alert, now)}</Cell>
+                  <Cell>{lastingWords(alert, now, lang)}</Cell>
                   <Cell className="text-text-secondary">
-                    {alert.acknowledgedAt === null ? "Nobody" : personWords(alert.acknowledgedBy?.name ?? null)}
+                    {alert.acknowledgedAt === null
+                      ? say(lang, { en: "Nobody", nl: "Niemand" })
+                      : personWords(alert.acknowledgedBy?.name ?? null, lang)}
                   </Cell>
                 </Row>
               ))}
@@ -304,7 +359,9 @@ function AlertHistory() {
       {history.hasNextPage && (
         <div>
           <Button onClick={() => void history.fetchNextPage()} disabled={history.isFetchingNextPage}>
-            {history.isFetchingNextPage ? "Reading…" : "Show older alerts"}
+            {history.isFetchingNextPage
+              ? "Reading…"
+              : say(lang, { en: "Show older alerts", nl: "Oudere meldingen tonen" })}
           </Button>
         </div>
       )}
@@ -313,6 +370,7 @@ function AlertHistory() {
 }
 
 function OneAlert() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -327,22 +385,29 @@ function OneAlert() {
 
   const all = (
     <Link to="/o/$org/s/$station/alerts" params={{ org: params.org, station: params.station }}>
-      Alerts
+      {say(lang, { en: say(lang, { en: "Alerts", nl: "Meldingen" }), nl: "Meldingen" })}
     </Link>
   );
   const alert = found.data;
   if (alert === undefined) {
     const gone = isApiError(found.error) && found.error.status === 404;
     return (
-      <StationScreen station={station} steps={[all, "Alert"]}>
+      <StationScreen station={station} steps={[all, say(lang, { en: "Alert", nl: "Melding" })]}>
         {gone ? (
-          <Panel title="Alert" padded={false}>
-            <EmptyState title="This alert does not exist">It may belong to another station.</EmptyState>
+          <Panel title={say(lang, { en: say(lang, { en: "Alert", nl: "Melding" }), nl: "Melding" })} padded={false}>
+            <EmptyState
+              title={say(lang, {
+                en: say(lang, { en: "This alert does not exist", nl: "Deze melding bestaat niet" }),
+                nl: "Deze melding bestaat niet",
+              })}
+            >
+              {say(lang, { en: "It may belong to another station.", nl: "Ze hoort misschien bij een andere zender." })}
+            </EmptyState>
           </Panel>
         ) : found.isError ? (
-          <Alert tone="error" title={errorWords(found.error)} />
+          <Alert tone="error" title={errorWords(found.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the alert…</p>
+          <p className="m-0 text-text-muted">{say(lang, { en: "Reading the alert…", nl: "We lezen de melding…" })}</p>
         )}
       </StationScreen>
     );
@@ -353,41 +418,43 @@ function OneAlert() {
   const over = alert.state === "resolved";
   return (
     <StationScreen station={station} steps={[all, alert.title]}>
-      {seeing.isError && <Alert tone="error" title={errorWords(seeing.error)} />}
+      {seeing.isError && <Alert tone="error" title={errorWords(seeing.error, lang)} />}
       <Panel
         title={alert.subject.name}
         actions={
           <span className="flex items-center gap-2">
             <SeverityBadge alert={alert} />
-            <Badge tone={over || alert.state === "recovering" ? "ok" : "neutral"}>{stateWords(alert)}</Badge>
+            <Badge tone={over || alert.state === "recovering" ? "ok" : "neutral"}>{stateWords(alert, lang)}</Badge>
           </span>
         }
       >
         <div className="flex flex-col gap-4">
           <p className="m-0">{alert.text}</p>
           <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
-            <dt className="text-text-secondary">From</dt>
+            <dt className="text-text-secondary">{say(lang, { en: "From", nl: "Van" })}</dt>
             <dd className="m-0">
-              <Mono>{whenWords(new Date(alert.openedAt), zone, now)}</Mono>
+              <Mono>{whenWords(new Date(alert.openedAt), zone, now, lang)}</Mono>
             </dd>
             {alert.resolvedAt !== null && (
               <>
-                <dt className="text-text-secondary">Until</dt>
+                <dt className="text-text-secondary">{say(lang, { en: "Until", nl: "Tot" })}</dt>
                 <dd className="m-0">
-                  <Mono>{whenWords(new Date(alert.resolvedAt), zone, now)}</Mono>
+                  <Mono>{whenWords(new Date(alert.resolvedAt), zone, now, lang)}</Mono>
                 </dd>
               </>
             )}
-            <dt className="text-text-secondary">{over ? "Lasted" : "Going on for"}</dt>
-            <dd className="m-0">{lastingWords(alert, now)}</dd>
-            <dt className="text-text-secondary">Seen by</dt>
+            <dt className="text-text-secondary">
+              {over ? say(lang, { en: "Lasted", nl: "Duurde" }) : say(lang, { en: "Going on for", nl: "Bezig sinds" })}
+            </dt>
+            <dd className="m-0">{lastingWords(alert, now, lang)}</dd>
+            <dt className="text-text-secondary">{say(lang, { en: "Seen by", nl: "Gezien door" })}</dt>
             <dd className="m-0">
-              {seenBy(alert, zone, now) ??
+              {seenBy(alert, zone, now, lang) ??
                 (over || !may ? (
-                  "Nobody"
+                  say(lang, { en: "Nobody", nl: "Niemand" })
                 ) : (
                   <Button size="sm" onClick={() => seeing.mutate(alert.id)} disabled={seeing.isPending}>
-                    I have seen it
+                    {say(lang, { en: "I have seen it", nl: "Ik heb het gezien" })}
                   </Button>
                 ))}
             </dd>
@@ -395,27 +462,47 @@ function OneAlert() {
         </div>
       </Panel>
       <Panel
-        title="Who was told"
-        actions={<span className="text-label text-text-muted">{counted(alert.notices.length, "mail", "mails")}</span>}
+        title={say(lang, {
+          en: say(lang, { en: "Who was told", nl: "Wie verwittigd werd" }),
+          nl: "Wie verwittigd werd",
+        })}
+        actions={
+          <span className="text-label text-text-muted">
+            {say(lang, {
+              en: counted(alert.notices.length, "mail", "mails"),
+              nl: counted(alert.notices.length, "mail", "mails"),
+            })}
+          </span>
+        }
         padded={false}
       >
         {alert.notices.length === 0 ? (
-          <EmptyState title="Nobody was told">Nobody was listed to hear about an alert like this one.</EmptyState>
+          <EmptyState
+            title={say(lang, {
+              en: say(lang, { en: "Nobody was told", nl: "Niemand werd verwittigd" }),
+              nl: "Niemand werd verwittigd",
+            })}
+          >
+            {say(lang, {
+              en: "Nobody was listed to hear about an alert like this one.",
+              nl: "Niemand stond op de lijst om over zo'n melding te horen.",
+            })}
+          </EmptyState>
         ) : (
           <Table>
             <thead>
               <tr>
-                <HeadCell>Who</HeadCell>
-                <HeadCell>About</HeadCell>
-                <HeadCell>Mail</HeadCell>
+                <HeadCell>{say(lang, { en: "Who", nl: "Wie" })}</HeadCell>
+                <HeadCell>{say(lang, { en: "About", nl: "Over" })}</HeadCell>
+                <HeadCell>{say(lang, { en: "Mail", nl: "Mail" })}</HeadCell>
               </tr>
             </thead>
             <tbody>
               {alert.notices.map((notice) => (
                 <Row key={`${notice.userId} ${notice.event} ${notice.createdAt}`}>
-                  <Cell>{personWords(notice.name)}</Cell>
-                  <Cell>{eventWords(notice.event)}</Cell>
-                  <Cell className="text-text-secondary">{mailWords(notice, zone, now)}</Cell>
+                  <Cell>{personWords(notice.name, lang)}</Cell>
+                  <Cell>{eventWords(notice.event, lang)}</Cell>
+                  <Cell className="text-text-secondary">{mailWords(notice, zone, now, lang)}</Cell>
                 </Row>
               ))}
             </tbody>

@@ -5607,7 +5607,7 @@ describe("the web app and the API", () => {
       "Made the clock “Daytime”",
       "Changed the week",
       "Changed the rotation rules",
-      "Sent in a bulletin for the feed “News”",
+      "Uploaded a bulletin for the feed “News”",
       "Changed who is told about alerts",
     ]) {
       expect(said).toContain(what);

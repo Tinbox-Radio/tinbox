@@ -1,5 +1,6 @@
 import type { Recipients, Severity } from "../api/monitoring.ts";
-import { counted, listed } from "./words.ts";
+import { listed as listedIn, say, type Lang } from "./language.ts";
+import { counted } from "./words.ts";
 
 /**
  * Who is told about a station's alerts, as a form: one choice per person who can see the
@@ -13,11 +14,14 @@ export type Wants = "none" | Severity;
 
 export const WANTS: readonly Wants[] = ["none", "error", "warning"];
 
-export const WANTS_WORDS: Readonly<Record<Wants, string>> = {
-  none: "Not told",
-  error: "Errors",
-  warning: "Warnings and errors",
-};
+const WANTS_SAID = {
+  none: { en: "Not told", nl: "Niet verwittigd" },
+  error: { en: "Errors", nl: "Fouten" },
+  warning: { en: "Warnings and errors", nl: "Waarschuwingen en fouten" },
+} as const satisfies Record<Wants, { en: string; nl: string }>;
+
+/** What someone is told, in a word or three. */
+export const wantsWords = (wants: Wants, lang: Lang = "en"): string => say(lang, WANTS_SAID[wants]);
 
 export interface Choice {
   userId: string;
@@ -48,27 +52,44 @@ export const sameChoices = (one: readonly Choice[], other: readonly Choice[]): b
   one.every((choice, at) => choice.userId === other[at]?.userId && choice.wants === other[at]?.wants);
 
 /** How things stand, in a line for the panel's head: "2 people are told". */
-export function toldWords(reply: Recipients): string {
-  if (reply.told.length === 0) return "Nobody is told";
-  return `${counted(reply.told.length, "person is", "people are")} told`;
+export function toldWords(reply: Recipients, lang: Lang = "en"): string {
+  if (reply.told.length === 0) return say(lang, { en: "Nobody is told", nl: "Niemand wordt verwittigd" });
+  const n = reply.told.length;
+  return say(lang, {
+    en: `${counted(n, "person is", "people are")} told`,
+    nl: `${counted(n, "persoon wordt", "personen worden")} verwittigd`,
+  });
 }
 
 /**
  * What there is to know while nobody is chosen: who is told then, and that it follows who
  * holds the roles. Null once somebody is chosen.
  */
-export function defaultWords(reply: Recipients): string | null {
+export function defaultWords(reply: Recipients, lang: Lang = "en"): string | null {
   if (reply.recipients.length > 0) return null;
+  const names = listedIn(
+    lang,
+    reply.told.map((person) => person.name),
+  );
   const who =
     reply.told.length === 0
-      ? "Nobody holds such a role now, so nobody is told."
-      : `That is ${listed(reply.told.map((person) => person.name))} now.`;
-  return `Nobody is chosen for this station, so the organisation's owners and the station's admins hear of every alert, whoever they are at the time. ${who} Saving a choice below fixes who is told.`;
+      ? say(lang, {
+          en: "Nobody holds such a role now, so nobody is told.",
+          nl: "Niemand heeft nu zo'n rol, dus niemand wordt verwittigd.",
+        })
+      : say(lang, { en: `That is ${names} now.`, nl: `Dat is nu ${names}.` });
+  return say(lang, {
+    en: `Nobody is chosen for this station, so the organisation's owners and the station's admins hear of every alert, whoever they are at the time. ${who} Saving a choice below fixes who is told.`,
+    nl: `Voor deze zender is niemand gekozen, dus de eigenaars van de organisatie en de beheerders van de zender horen van elke melding, wie dat op dat moment ook is. ${who} Een keuze hieronder bewaren, legt vast wie verwittigd wordt.`,
+  });
 }
 
 /** What saving the form as it stands will do, when that is not what it looks like; null otherwise. */
-export function savingWords(choices: readonly Choice[]): string | null {
+export function savingWords(choices: readonly Choice[], lang: Lang = "en"): string | null {
   return choices.every((choice) => choice.wants === "none")
-    ? "With nobody chosen, the organisation's owners and the station's admins are told of every alert: an alert nobody gets is worth nothing."
+    ? say(lang, {
+        en: "With nobody chosen, the organisation's owners and the station's admins are told of every alert: an alert nobody gets is worth nothing.",
+        nl: "Als niemand gekozen is, worden de eigenaars van de organisatie en de beheerders van de zender over elke melding verwittigd: een melding die niemand krijgt, is niets waard.",
+      })
     : null;
 }

@@ -6,6 +6,7 @@ import {
   staleAfterMs,
   STREAM_DOWN_REASONS,
   type StreamDownReason,
+  type Lang,
 } from "@tinbox/monitoring";
 import { and, asc, count, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -66,7 +67,7 @@ const iso = (at: Date | null): string | null => (at === null ? null : at.toISOSt
 const downReason = (stored: string | null): StreamDownReason | null =>
   STREAM_DOWN_REASONS.find((reason) => reason === stored) ?? null;
 
-export function streamView(row: StreamRow, now: Date): StreamView {
+export function streamView(row: StreamRow, now: Date, lang: Lang = "en"): StreamView {
   const format = Format.safeParse(row.heard).data ?? null;
   const stale =
     row.checkedAt === null ||
@@ -80,7 +81,7 @@ export function streamView(row: StreamRow, now: Date): StreamView {
     archived: row.archivedAt !== null,
     state,
     checkedAt: iso(row.checkedAt),
-    trouble: state === "down" ? downWords(downReason(row.checkReason)) : null,
+    trouble: state === "down" ? downWords(downReason(row.checkReason), lang) : null,
     badSince: state === "unknown" ? null : iso(row.badSince),
     levelDbfs: row.levelDbfs,
     format,
@@ -92,13 +93,19 @@ export function streamView(row: StreamRow, now: Date): StreamView {
 const ofStation = (orgId: string, stationId: string) => and(eq(stream.orgId, orgId), eq(stream.stationId, stationId));
 
 /** The station's streams that are listened to, in the order they were added. */
-export async function listStreams(tx: Tx, orgId: string, stationId: string, now: Date): Promise<StreamView[]> {
+export async function listStreams(
+  tx: Tx,
+  orgId: string,
+  stationId: string,
+  now: Date,
+  lang: Lang = "en",
+): Promise<StreamView[]> {
   const rows = await tx
     .select()
     .from(stream)
     .where(and(ofStation(orgId, stationId), isNull(stream.archivedAt)))
     .orderBy(asc(stream.createdAt), asc(stream.id));
-  return rows.map((row) => streamView(row, now));
+  return rows.map((row) => streamView(row, now, lang));
 }
 
 async function findStream(tx: Tx, orgId: string, stationId: string, streamId: string): Promise<StreamRow | null> {
@@ -117,12 +124,13 @@ export async function readStream(
   stationId: string,
   streamId: string,
   now: Date,
+  lang: Lang = "en",
 ): Promise<{ view: StreamView; checkedAt: Date | null } | null> {
   const [row] = await tx
     .select()
     .from(stream)
     .where(and(ofStation(orgId, stationId), eq(stream.id, streamId)));
-  return row ? { view: streamView(row, now), checkedAt: row.checkedAt } : null;
+  return row ? { view: streamView(row, now, lang), checkedAt: row.checkedAt } : null;
 }
 
 async function liveStreams(tx: Tx, orgId: string, stationId: string): Promise<number> {
@@ -154,6 +162,7 @@ export async function createStream(
   actor: Actor,
   body: NewStreamBody,
   now: Date,
+  lang: Lang = "en",
 ): Promise<StreamChange> {
   if ((await liveStreams(tx, orgId, stationId)) >= MOST_STREAMS) return { outcome: "too_many" };
   const [row] = await tx
@@ -180,7 +189,7 @@ export async function createStream(
     entityId: row.id,
     after: auditView(row),
   });
-  return { outcome: "done", view: streamView(row, now) };
+  return { outcome: "done", view: streamView(row, now, lang) };
 }
 
 /** What was heard belongs to the address it was heard at: with a new address, nothing is known. */
@@ -203,6 +212,7 @@ export async function updateStream(
   streamId: string,
   change: StreamChangeBody,
   now: Date,
+  lang: Lang = "en",
 ): Promise<StreamChange> {
   const before = await findStream(tx, orgId, stationId, streamId);
   if (before === null) return { outcome: "not_found" };
@@ -235,5 +245,5 @@ export async function updateStream(
     before: auditView(before),
     after: auditView(after),
   });
-  return { outcome: "done", view: streamView(after, now) };
+  return { outcome: "done", view: streamView(after, now, lang) };
 }

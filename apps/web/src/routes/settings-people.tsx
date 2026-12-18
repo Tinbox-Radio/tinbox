@@ -18,10 +18,10 @@ import { invitationsQuery, meQuery, membersQuery, orgQuery } from "../app/querie
 import { whenWords } from "../lib/clock.ts";
 import {
   ORG_ROLES,
-  ORG_ROLE_MAY,
-  ORG_ROLE_WORDS,
-  ROLE_MAY,
-  ROLE_WORDS,
+  orgRoleMay,
+  orgRoleWords,
+  roleMay,
+  roleWords,
   STATION_ROLES,
   againNote,
   againOf,
@@ -48,6 +48,8 @@ import { counted, errorWords } from "../lib/words.ts";
 import { authedRoute } from "./authed.tsx";
 import { useOrgHome } from "./org.tsx";
 import { Ask, Fact, Facts, MANAGE_ORG, SettingsScreen, settingsRoute } from "./settings.tsx";
+import { useLang } from "../app/language.tsx";
+import { say, type Lang } from "../lib/language.ts";
 
 /**
  * The people of the organisation: who is in it, what each of them is at its stations, who is
@@ -69,15 +71,16 @@ export const settingsPeopleRoute = createRoute({
 });
 
 function PeopleScreen() {
+  const lang = useLang();
   const home = useOrgHome();
   return (
     <SettingsScreen
       needs={MANAGE_ORG}
       of="organisation"
-      page="People"
+      page={say(lang, { en: "People", nl: "Mensen" })}
       refused={
         <Panel>
-          <EmptyState title="The people are the owners'">
+          <EmptyState title={say(lang, { en: "The people are the owners'", nl: "De mensen zijn voor de eigenaars" })}>
             Who is in {home.org.name}, and what each of them may do at its stations, is for its owners to say.
           </EmptyState>
         </Panel>
@@ -108,6 +111,7 @@ function usePeopleChanged(): () => Promise<void> {
 }
 
 function People({ station }: { station: Station }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const { me } = authedRoute.useRouteContext();
@@ -119,30 +123,43 @@ function People({ station }: { station: Station }) {
   if (members === undefined || invitations === undefined) {
     const failed = asked.error ?? out.error;
     return failed === null ? (
-      <p className="m-0 text-text-muted">Reading the people…</p>
+      <p className="m-0 text-text-muted">{say(lang, { en: "Reading the people…", nl: "We lezen de mensen…" })}</p>
     ) : (
-      <Alert tone="error" title={errorWords(failed)} />
+      <Alert tone="error" title={errorWords(failed, lang)} />
     );
   }
   const failed = asked.error ?? out.error;
   return (
     <>
       {failed !== null && (
-        <Alert tone="warning" title="The people could not be read just now">
-          What shows here may have changed since. {errorWords(failed)}
+        <Alert
+          tone="warning"
+          title={say(lang, {
+            en: "The people could not be read just now",
+            nl: "De mensen konden nu niet gelezen worden",
+          })}
+        >
+          {say(lang, {
+            en: "What shows here may have changed since.",
+            nl: "Wat hier staat, kan sindsdien veranderd zijn.",
+          })}{" "}
+          {errorWords(failed, lang)}
         </Alert>
       )}
       <Panel
-        title="People"
-        actions={<span className="text-label text-text-muted">{peopleWords(members)}</span>}
+        title={say(lang, { en: "People", nl: "Mensen" })}
+        actions={<span className="text-label text-text-muted">{peopleWords(members, lang)}</span>}
         padded={false}
-        aria-label="People"
+        aria-label={say(lang, { en: "People", nl: "Mensen" })}
       >
         <p className="m-0 border-b border-line p-4 text-text-secondary">
           Everyone in {home.org.name}, with what they may do at its stations. The people are the organisation's: every
           station's settings show the same ones.
         </p>
-        <ul className="m-0 flex list-none flex-col p-0" aria-label="The organisation's people">
+        <ul
+          className="m-0 flex list-none flex-col p-0"
+          aria-label={say(lang, { en: "The organisation's people", nl: "De mensen van de organisatie" })}
+        >
           {members.map((member) => (
             <PersonEntry key={member.userId} member={member} members={members} me={me.user.id} />
           ))}
@@ -150,16 +167,22 @@ function People({ station }: { station: Station }) {
       </Panel>
       {invitations.length > 0 && (
         <Panel
-          title="Invited"
+          title={say(lang, { en: "Invited", nl: "Uitgenodigd" })}
           actions={
             <span className="text-label text-text-muted">
-              {counted(invitations.length, "invitation is out", "invitations are out")}
+              {say(lang, {
+                en: counted(invitations.length, "invitation is out", "invitations are out"),
+                nl: counted(invitations.length, "uitnodiging staat open", "uitnodigingen staan open"),
+              })}
             </span>
           }
           padded={false}
-          aria-label="Invited"
+          aria-label={say(lang, { en: "Invited", nl: "Uitgenodigd" })}
         >
-          <ul className="m-0 flex list-none flex-col p-0" aria-label="The invitations that are out">
+          <ul
+            className="m-0 flex list-none flex-col p-0"
+            aria-label={say(lang, { en: "The invitations that are out", nl: "De openstaande uitnodigingen" })}
+          >
             {invitations.map((invited) => (
               // One invitation is out per address: sent again, it is still this entry.
               <InvitedEntry key={invited.email} invited={invited} timeZone={station.timezone} now={now} />
@@ -174,12 +197,13 @@ function People({ station }: { station: Station }) {
 
 /** What somebody may do: a sentence for an owner and for who has no role, else a line per station. */
 function StandingSaid({ person }: { person: Standing }) {
+  const lang = useLang();
   const home = useOrgHome();
-  const said = mayWords(person);
+  const said = mayWords(person, lang);
   if (said !== null) return <p className="m-0 text-text-secondary">{said}</p>;
   return (
     <Facts>
-      {roleLines(person.stationRoles, home.stations).map((line) => (
+      {roleLines(person.stationRoles, home.stations, lang).map((line) => (
         <Fact key={line.stationId} label={line.station}>
           {line.roles}
         </Fact>
@@ -192,6 +216,7 @@ type Open = "change" | "remove";
 
 /** One person: who they are and what they may do, and what may be done about it. One thing is open at a time. */
 function PersonEntry({ member, members, me }: { member: Member; members: readonly Member[]; me: string }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = usePeopleChanged();
@@ -211,20 +236,20 @@ function PersonEntry({ member, members, me }: { member: Member; members: readonl
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="m-0 text-body font-semibold wrap-anywhere">{member.name}</h3>
-            {member.role === "owner" && <Badge>Owner</Badge>}
-            {mine && <Badge tone="selected">You</Badge>}
+            {member.role === "owner" && <Badge>{say(lang, { en: "Owner", nl: "Eigenaar" })}</Badge>}
+            {mine && <Badge tone="selected">{say(lang, { en: "You", nl: "Jij" })}</Badge>}
           </div>
           <span className="text-label wrap-anywhere text-text-muted">{member.email}</span>
         </div>
         {open === null && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => start("change")}>
-              Change
+              {say(lang, { en: "Change", nl: "Wijzigen" })}
             </Button>
             {/* Nobody takes themselves out by a slip: another owner does that. */}
             {!mine && (
               <Button size="sm" onClick={() => start("remove")}>
-                Remove
+                {say(lang, { en: "Remove", nl: "Verwijderen" })}
               </Button>
             )}
           </div>
@@ -234,13 +259,13 @@ function PersonEntry({ member, members, me }: { member: Member; members: readonl
       {open === "change" && <ChangePerson member={member} members={members} me={me} onDone={() => start(null)} />}
       {open === "remove" && (
         <Ask
-          asked={removeWords(member, home.org.name)}
+          asked={removeWords(member, home.org.name, lang)}
           busy={remove.isPending}
           onYes={() => remove.mutate()}
           onNo={() => start(null)}
         />
       )}
-      {remove.isError && <Alert tone="error" title={errorWords(remove.error)} />}
+      {remove.isError && <Alert tone="error" title={errorWords(remove.error, lang)} />}
     </li>
   );
 }
@@ -257,6 +282,7 @@ function ChangePerson({
   me: string;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = usePeopleChanged();
@@ -269,7 +295,7 @@ function ChangePerson({
       onDone();
     },
   });
-  const problem = changeProblem(member, typed, me, members);
+  const problem = changeProblem(member, typed, me, members, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (problem !== null) return;
@@ -288,26 +314,26 @@ function ChangePerson({
           setTyped(next);
         }}
       />
-      {changeNotes(member, typed, me).map((note) => (
+      {changeNotes(member, typed, me, lang).map((note) => (
         <p key={note} className="m-0 text-text-secondary">
           {note}
         </p>
       ))}
       {problem !== null && <Alert tone="warning" title={problem} />}
-      {save.isError && <Alert tone="error" title={errorWords(save.error)} />}
+      {save.isError && <Alert tone="error" title={errorWords(save.error, lang)} />}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" size="sm" disabled={save.isPending || problem !== null}>
-          {save.isPending ? "Saving…" : "Save"}
+          {save.isPending ? "Saving…" : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button type="button" size="sm" disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
   );
 }
 
-const ORG_OPTIONS = ORG_ROLES.map((role) => ({ value: role, label: ORG_ROLE_WORDS[role] }));
+const orgOptions = (lang: Lang) => ORG_ROLES.map((role) => ({ value: role, label: orgRoleWords(role, lang) }));
 
 /**
  * Who somebody is: owner or member, and for a member the roles station by station. For
@@ -328,16 +354,21 @@ function StandingFields({
   problem?: string | null;
   onTyped: (next: Standing) => void;
 }) {
+  const lang = useLang();
   return (
     <>
       <div className="flex flex-col items-start gap-1">
         <SegmentedControl
-          aria-label={of === undefined ? "What they are in the organisation" : `What ${of} is in the organisation`}
-          options={ORG_OPTIONS}
+          aria-label={
+            of === undefined
+              ? say(lang, { en: "What they are in the organisation", nl: "Wat de persoon is in de organisatie" })
+              : say(lang, { en: `What ${of} is in the organisation`, nl: `Wat ${of} is in de organisatie` })
+          }
+          options={orgOptions(lang)}
           value={typed.role}
           onValueChange={(role) => onTyped({ ...typed, role })}
         />
-        <p className="m-0 text-text-secondary">{ORG_ROLE_MAY[typed.role]}</p>
+        <p className="m-0 text-text-secondary">{orgRoleMay(typed.role, lang)}</p>
       </div>
       {typed.role === "member" && (
         <>
@@ -345,14 +376,19 @@ function StandingFields({
             {stations.map((station) => (
               <fieldset key={station.id} className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
                 <legend className="p-0 text-label font-medium text-text-secondary">
-                  {of === undefined ? `Roles at ${station.name}` : `Roles of ${of} at ${station.name}`}
-                  {station.archived && " (put away)"}
+                  {of === undefined
+                    ? say(lang, { en: `Roles at ${station.name}`, nl: `Rollen bij ${station.name}` })
+                    : say(lang, {
+                        en: `Roles of ${of} at ${station.name}`,
+                        nl: `Rollen van ${of} bij ${station.name}`,
+                      })}
+                  {station.archived && say(lang, { en: " (archived)", nl: " (gearchiveerd)" })}
                 </legend>
                 <div className="flex flex-wrap gap-x-5 gap-y-1">
                   {STATION_ROLES.map((role) => (
                     <CheckField
                       key={role}
-                      label={ROLE_WORDS[role]}
+                      label={roleWords(role, lang)}
                       checked={holds(typed, station.id, role)}
                       onChange={(event) => onTyped(withRole(typed, station.id, role, event.target.checked))}
                     />
@@ -367,11 +403,13 @@ function StandingFields({
             </p>
           )}
           <div className="flex flex-col gap-1">
-            <p className="m-0 text-label font-medium text-text-secondary">What a role is for</p>
+            <p className="m-0 text-label font-medium text-text-secondary">
+              {say(lang, { en: "What a role is for", nl: "Waarvoor een rol dient" })}
+            </p>
             <Facts>
               {STATION_ROLES.map((role) => (
-                <Fact key={role} label={ROLE_WORDS[role]}>
-                  <span className="text-text-secondary">{ROLE_MAY[role]}</span>
+                <Fact key={role} label={roleWords(role, lang)}>
+                  <span className="text-text-secondary">{roleMay(role, lang)}</span>
                 </Fact>
               ))}
             </Facts>
@@ -384,6 +422,7 @@ function StandingFields({
 
 /** One invitation that is out: who it went to and as what, until when it works, and the two things to do about it. */
 function InvitedEntry({ invited, timeZone, now }: { invited: Invited; timeZone: string; now: Date }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = usePeopleChanged();
@@ -404,16 +443,25 @@ function InvitedEntry({ invited, timeZone, now }: { invited: Invited; timeZone: 
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="m-0 text-body font-semibold wrap-anywhere">{invited.email}</h3>
-            {invited.role === "owner" && <Badge>Owner</Badge>}
+            {invited.role === "owner" && <Badge>{say(lang, { en: "Owner", nl: "Eigenaar" })}</Badge>}
           </div>
           <span className="text-label text-text-muted">
-            Sent {whenWords(new Date(invited.createdAt), timeZone, now)} · works until{" "}
-            {whenWords(new Date(invited.expiresAt), timeZone, now)}
+            {say(lang, {
+              en: `Sent ${whenWords(new Date(invited.createdAt), timeZone, now, lang)} · works until ${whenWords(new Date(invited.expiresAt), timeZone, now, lang)}`,
+              nl: `Verstuurd ${whenWords(new Date(invited.createdAt), timeZone, now, lang)} · werkt tot ${whenWords(new Date(invited.expiresAt), timeZone, now, lang)}`,
+            })}
           </span>
         </div>
         {!asking && (
           <div className="flex flex-wrap items-center gap-2">
-            {again.isSuccess && <output className="text-text-secondary">Sent again: only the new link works.</output>}
+            {again.isSuccess && (
+              <output className="text-text-secondary">
+                {say(lang, {
+                  en: "Sent again: only the new link works.",
+                  nl: "Opnieuw verstuurd: alleen de nieuwe link werkt.",
+                })}
+              </output>
+            )}
             <Button
               size="sm"
               disabled={busy}
@@ -422,7 +470,7 @@ function InvitedEntry({ invited, timeZone, now }: { invited: Invited; timeZone: 
                 again.mutate();
               }}
             >
-              {again.isPending ? "Sending…" : "Send again"}
+              {again.isPending ? "Sending…" : say(lang, { en: "Send again", nl: "Opnieuw versturen" })}
             </Button>
             <Button
               size="sm"
@@ -432,7 +480,7 @@ function InvitedEntry({ invited, timeZone, now }: { invited: Invited; timeZone: 
                 setAsking(true);
               }}
             >
-              Take back
+              {say(lang, { en: "Take back", nl: "Intrekken" })}
             </Button>
           </div>
         )}
@@ -440,7 +488,7 @@ function InvitedEntry({ invited, timeZone, now }: { invited: Invited; timeZone: 
       <StandingSaid person={invited} />
       {asking && (
         <Ask
-          asked={takeBackWords(invited)}
+          asked={takeBackWords(invited, lang)}
           busy={takeBack.isPending}
           onYes={() => takeBack.mutate()}
           onNo={() => {
@@ -449,13 +497,14 @@ function InvitedEntry({ invited, timeZone, now }: { invited: Invited; timeZone: 
           }}
         />
       )}
-      {failed !== null && <Alert tone="error" title={errorWords(failed)} />}
+      {failed !== null && <Alert tone="error" title={errorWords(failed, lang)} />}
     </li>
   );
 }
 
 /** Somebody new: their mail address and what they will be. Tinbox mails them the way in. */
 function Invite({ invitations, timeZone, now }: { invitations: readonly Invited[]; timeZone: string; now: Date }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = usePeopleChanged();
@@ -473,8 +522,8 @@ function Invite({ invitations, timeZone, now }: { invitations: readonly Invited[
       await changed();
     },
   });
-  const wrong = { email: emailProblem(email), roles: inviteProblem(typed) };
-  const said = emailSaid(send.error);
+  const wrong = { email: emailProblem(email, lang), roles: inviteProblem(typed, lang) };
+  const said = emailSaid(send.error, lang);
   const edited = () => {
     // What the API said to the last try, and what was sent before, are about that try.
     if (send.isError) send.reset();
@@ -488,9 +537,12 @@ function Invite({ invitations, timeZone, now }: { invitations: readonly Invited[
       send.mutate({ email: email.trim(), ...sentOf(typed, home.stations) });
     }
   };
-  const again = againNote(email, invitations);
+  const again = againNote(email, invitations, lang);
   return (
-    <Panel title="Invite somebody" aria-label="Invite somebody">
+    <Panel
+      title={say(lang, { en: "Invite somebody", nl: "Iemand uitnodigen" })}
+      aria-label={say(lang, { en: "Invite somebody", nl: "Iemand uitnodigen" })}
+    >
       <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
         <p className="m-0 text-text-secondary">
           Tinbox mails them a link. With it they make their account, or sign in to the one they have, and are in{" "}
@@ -498,7 +550,7 @@ function Invite({ invitations, timeZone, now }: { invitations: readonly Invited[
         </p>
         <FormField
           className="max-w-md"
-          label="Mail address"
+          label={say(lang, { en: "Mail address", nl: "Mailadres" })}
           type="email"
           value={email}
           onChange={(event) => {
@@ -520,15 +572,19 @@ function Invite({ invitations, timeZone, now }: { invitations: readonly Invited[
             setTyped(next);
           }}
         />
-        {send.isError && said === null && <Alert tone="error" title={errorWords(send.error)} />}
+        {send.isError && said === null && <Alert tone="error" title={errorWords(send.error, lang)} />}
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" variant="primary" disabled={send.isPending}>
-            {send.isPending ? "Sending…" : "Send the invitation"}
+            {send.isPending
+              ? say(lang, { en: "Sending…", nl: "Versturen…" })
+              : say(lang, { en: "Send the invitation", nl: "Uitnodiging versturen" })}
           </Button>
           {sent !== null && (
             <output className="text-text-secondary">
-              The invitation is on its way to {sent.email}. Its link works until{" "}
-              {whenWords(new Date(sent.expiresAt), timeZone, now)}.
+              {say(lang, {
+                en: `The invitation is on its way to ${sent.email}. Its link works until ${whenWords(new Date(sent.expiresAt), timeZone, now, lang)}.`,
+                nl: `De uitnodiging is onderweg naar ${sent.email}. De link werkt tot ${whenWords(new Date(sent.expiresAt), timeZone, now, lang)}.`,
+              })}
             </output>
           )}
         </div>

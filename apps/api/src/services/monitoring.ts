@@ -43,6 +43,7 @@ import {
   type Recipient,
   type Severity,
   type StreamDownReason,
+  type Lang,
   type WatchLimits,
 } from "@tinbox/monitoring";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
@@ -475,8 +476,8 @@ const stateOf = (row: AlertRow): AlertState => {
   return row.recoveringSince === null ? "open" : "recovering";
 };
 
-function alertJson(row: AlertRow, now: Date, timeZone: string, names: Names): AlertJson {
-  const words = describe(row, now.getTime(), timeZone);
+function alertJson(row: AlertRow, now: Date, timeZone: string, names: Names, lang: Lang): AlertJson {
+  const words = describe(row, now.getTime(), timeZone, lang);
   return {
     id: row.id,
     code: row.code,
@@ -517,6 +518,7 @@ export async function monitoringOverview(
   orgId: string,
   station: StationContext,
   now: Date,
+  lang: Lang = "en",
 ): Promise<MonitoringJson> {
   const rows = await tx
     .select()
@@ -537,7 +539,7 @@ export async function monitoringOverview(
     now: now.toISOString(),
     level: worst?.severity ?? (late ? "unknown" : "ok"),
     watch: { at: iso(last?.watchedAt ?? null), late },
-    alerts: sorted.map((row) => alertJson(row, now, station.timezone, names)),
+    alerts: sorted.map((row) => alertJson(row, now, station.timezone, names, lang)),
   };
 }
 
@@ -555,6 +557,7 @@ export async function listAlerts(
   station: StationContext,
   query: AlertsQuery,
   now: Date,
+  lang: Lang = "en",
 ): Promise<{ alerts: AlertJson[]; more: boolean }> {
   const state =
     query.state === "open"
@@ -573,7 +576,7 @@ export async function listAlerts(
   const page = rows.slice(0, query.limit);
   const names = await namesOfSeers(tx, page);
   return {
-    alerts: page.map((row) => alertJson(row, now, station.timezone, names)),
+    alerts: page.map((row) => alertJson(row, now, station.timezone, names, lang)),
     more: rows.length > query.limit,
   };
 }
@@ -596,6 +599,7 @@ export async function findAlert(
   station: StationContext,
   alertId: string,
   now: Date,
+  lang: Lang = "en",
 ): Promise<(AlertJson & { notices: NoticeJson[] }) | null> {
   const [row] = await tx
     .select()
@@ -616,7 +620,7 @@ export async function findAlert(
     .where(and(eq(alertNotice.orgId, orgId), eq(alertNotice.alertId, alertId)))
     .orderBy(asc(alertNotice.createdAt), asc(alertNotice.id));
   return {
-    ...alertJson(row, now, station.timezone, await namesOfSeers(tx, [row])),
+    ...alertJson(row, now, station.timezone, await namesOfSeers(tx, [row]), lang),
     notices: notices.map((notice) => ({
       event: notice.event,
       userId: notice.userId,
@@ -639,6 +643,7 @@ export async function acknowledgeAlert(
   actor: { userId: string },
   alertId: string,
   now: Date,
+  lang: Lang = "en",
 ): Promise<AlertJson | null> {
   const [row] = await tx
     .select()
@@ -647,7 +652,7 @@ export async function acknowledgeAlert(
     .for("update");
   if (!row) return null;
   if (row.acknowledgedAt !== null || row.resolvedAt !== null) {
-    return alertJson(row, now, station.timezone, await namesOfSeers(tx, [row]));
+    return alertJson(row, now, station.timezone, await namesOfSeers(tx, [row]), lang);
   }
   const [after] = await tx
     .update(alert)
@@ -665,7 +670,7 @@ export async function acknowledgeAlert(
     before: { acknowledgedAt: null },
     after: { acknowledgedAt: now.toISOString() },
   });
-  return alertJson(after, now, station.timezone, await namesOfSeers(tx, [after]));
+  return alertJson(after, now, station.timezone, await namesOfSeers(tx, [after]), lang);
 }
 
 export interface PersonJson {

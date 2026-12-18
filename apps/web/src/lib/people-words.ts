@@ -2,6 +2,7 @@ import { isApiError } from "../api/client.ts";
 import type { Station } from "../api/orgs.ts";
 import type { Grant, Invited, Member, OrgRole, Standing, StationRole } from "../api/people.ts";
 import type { Asked } from "./box-words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 import { counted } from "./words.ts";
 
 /**
@@ -15,33 +16,70 @@ import { counted } from "./words.ts";
 /** The roles at a station, the one that may do most first: the order they are offered and named in. */
 export const STATION_ROLES: readonly StationRole[] = ["admin", "programmer", "ad_sales", "bulletin_editor", "viewer"];
 
-export const ROLE_WORDS: Readonly<Record<StationRole, string>> = {
-  admin: "Admin",
-  programmer: "Programmer",
-  ad_sales: "Ad sales",
-  bulletin_editor: "Bulletin editor",
-  viewer: "Viewer",
-};
+const ROLES = {
+  admin: { en: "Admin", nl: "Beheerder" },
+  programmer: { en: "Programmer", nl: "Programmator" },
+  ad_sales: { en: "Ad sales", nl: "Reclameverkoop" },
+  bulletin_editor: { en: "Bulletin editor", nl: "Bulletinredacteur" },
+  viewer: { en: "Viewer", nl: "Meekijker" },
+} as const satisfies Record<StationRole, Said>;
 
-/** What a role is for at its station. Every role sees the station; the API's table says the rest. */
-export const ROLE_MAY: Readonly<Record<StationRole, string>> = {
-  admin: "Everything at the station, its settings included.",
-  programmer: "Plans what plays: the schedule, the clocks and rules, the library and the bulletins.",
-  ad_sales: "Books the ads: the clients, their campaigns and the breaks.",
-  bulletin_editor: "Sends in bulletins and has their sources read.",
-  viewer: "Sees the station and changes nothing.",
-};
+/** A role at a station, in a word or two. */
+export const roleWords = (role: StationRole, lang: Lang = "en"): string => say(lang, ROLES[role]);
+
+const MAY = {
+  admin: { en: "Everything at the station, its settings included.", nl: "Alles bij de zender, ook de instellingen." },
+  programmer: {
+    en: "Plans what plays: the schedule, the clocks and rules, the library and the bulletins.",
+    nl: "Plant wat er speelt: de planning, de klokken en regels, de bibliotheek en de bulletins.",
+  },
+  ad_sales: {
+    en: "Books the ads: the advertisers, their campaigns and the ad breaks.",
+    nl: "Boekt de reclame: de adverteerders, hun campagnes en de reclameblokken.",
+  },
+  bulletin_editor: {
+    en: "Uploads bulletins and has their sources fetched.",
+    nl: "Uploadt bulletins en laat hun bronnen ophalen.",
+  },
+  viewer: { en: "Sees the station and changes nothing.", nl: "Ziet de zender en wijzigt niets." },
+} as const satisfies Record<StationRole, Said>;
+
+/** What a role at a station may do, in a sentence. */
+export const roleMay = (role: StationRole, lang: Lang = "en"): string => say(lang, MAY[role]);
 
 export const ORG_ROLES: readonly OrgRole[] = ["member", "owner"];
 
-export const ORG_ROLE_WORDS: Readonly<Record<OrgRole, string>> = { member: "Member", owner: "Owner" };
+const ORG_ROLES_SAID = {
+  member: { en: "Member", nl: "Lid" },
+  owner: { en: "Owner", nl: "Eigenaar" },
+} as const satisfies Record<OrgRole, Said>;
 
-export const ORG_ROLE_MAY: Readonly<Record<OrgRole, string>> = {
-  member: "A member may do what their roles say, station by station. Every role sees its station.",
-  owner: "An owner may do everything at every station, and says who is in the organisation.",
+/** What someone is in the organisation, in a word. */
+export const orgRoleWords = (role: OrgRole, lang: Lang = "en"): string => say(lang, ORG_ROLES_SAID[role]);
+
+const ORG_MAY = {
+  member: {
+    en: "A member may do what their roles say, station by station. Every role sees its station.",
+    nl: "Een lid mag doen wat de rollen zeggen, zender per zender. Elke rol ziet zijn zender.",
+  },
+  owner: {
+    en: "An owner may do everything at every station, and says who is in the organisation.",
+    nl: "Een eigenaar mag alles bij elke zender, en bepaalt wie er in de organisatie zit.",
+  },
+} as const satisfies Record<OrgRole, Said>;
+
+/** What someone in the organisation may do, in a sentence. */
+export const orgRoleMay = (role: OrgRole, lang: Lang = "en"): string => say(lang, ORG_MAY[role]);
+
+/** The English words, as the tests read them. */
+export const ROLE_WORDS: Readonly<Record<StationRole, string>> = {
+  admin: ROLES.admin.en,
+  programmer: ROLES.programmer.en,
+  ad_sales: ROLES.ad_sales.en,
+  bulletin_editor: ROLES.bulletin_editor.en,
+  viewer: ROLES.viewer.en,
 };
 
-/** Nobody yet: a member without a role, as the form to invite somebody starts. */
 export const blankStanding = (): Standing => ({ role: "member", stationRoles: [] });
 
 /**
@@ -107,21 +145,27 @@ export interface RoleLine {
 }
 
 /** A member's roles, a line per station they hold any at, in the order of the stations. */
-export function roleLines(stationRoles: readonly Grant[], stations: readonly Station[]): RoleLine[] {
+export function roleLines(stationRoles: readonly Grant[], stations: readonly Station[], lang: Lang = "en"): RoleLine[] {
   const named = (stationId: string): string =>
     STATION_ROLES.filter((role) => stationRoles.some((grant) => grant.stationId === stationId && grant.role === role))
-      .map((role) => ROLE_WORDS[role])
+      .map((role) => roleWords(role, lang))
       .join(", ");
   const known = stations
     .filter((station) => stationRoles.some((grant) => grant.stationId === station.id))
     .map((station) => ({
       stationId: station.id,
-      station: station.archived ? `${station.name} (put away)` : station.name,
+      station: station.archived
+        ? `${station.name} (${say(lang, { en: "archived", nl: "gearchiveerd" })})`
+        : station.name,
       roles: named(station.id),
     }));
   const others = [...new Set(stationRoles.map((grant) => grant.stationId))]
     .filter((stationId) => !stations.some((station) => station.id === stationId))
-    .map((stationId) => ({ stationId, station: "A station that does not show here", roles: named(stationId) }));
+    .map((stationId) => ({
+      stationId,
+      station: say(lang, { en: "A station that does not show here", nl: "Een zender die hier niet getoond wordt" }),
+      roles: named(stationId),
+    }));
   return [...known, ...others];
 }
 
@@ -129,35 +173,46 @@ export function roleLines(stationRoles: readonly Grant[], stations: readonly Sta
  * What somebody may do, where no line per station says it: an owner, and a member without a
  * role anywhere. Null when the lines say it.
  */
-export function mayWords(person: { role: OrgRole; stationRoles: readonly Grant[] }): string | null {
-  if (person.role === "owner") return "May do everything at every station.";
-  return person.stationRoles.length === 0 ? "No role at any station: sees none of them." : null;
+export function mayWords(person: { role: OrgRole; stationRoles: readonly Grant[] }, lang: Lang = "en"): string | null {
+  if (person.role === "owner")
+    return say(lang, { en: "May do everything at every station.", nl: "Mag alles bij elke zender." });
+  return person.stationRoles.length === 0
+    ? say(lang, {
+        en: "No role at any station: sees none of them.",
+        nl: "Geen rol bij een zender: ziet er geen enkele.",
+      })
+    : null;
 }
 
 /** The people in a line for the panel's head: "3 people · 1 owner". */
-export function peopleWords(members: readonly Member[]): string {
+export function peopleWords(members: readonly Member[], lang: Lang = "en"): string {
   const owners = members.filter((member) => member.role === "owner").length;
-  return `${counted(members.length, "person", "people")} · ${counted(owners, "owner", "owners")}`;
+  return say(lang, {
+    en: `${counted(members.length, "person", "people")} · ${counted(owners, "owner", "owners")}`,
+    nl: `${counted(members.length, "persoon", "personen")} · ${counted(owners, "eigenaar", "eigenaars")}`,
+  });
 }
 
 /** The longest mail address the API takes. */
 export const EMAIL_MAX = 254;
 
 /** What shows to be wrong with a typed mail address; null when nothing does. The API is the judge. */
-export function emailProblem(email: string): string | null {
+export function emailProblem(email: string, lang: Lang = "en"): string | null {
   const typed = email.trim();
-  if (typed === "") return "Give the mail address to invite.";
-  if (typed.length > EMAIL_MAX || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)) return "This is not a mail address.";
+  if (typed === "")
+    return say(lang, { en: "Give the mail address to invite.", nl: "Geef het mailadres om uit te nodigen." });
+  if (typed.length > EMAIL_MAX || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed))
+    return say(lang, { en: "This is not a mail address.", nl: "Dit is geen mailadres." });
   return null;
 }
 
 /** What the API said of the address an invitation was to go to; null when it said nothing of it. */
-export function emailSaid(refused: unknown): string | null {
+export function emailSaid(refused: unknown, lang: Lang = "en"): string | null {
   if (!isApiError(refused)) return null;
   // Its own words: "This person is a member already."
   if (refused.code === "already_member") return refused.message;
   return refused.issues.some((issue) => issue.path === "email")
-    ? "Tinbox does not take this for a mail address."
+    ? say(lang, { en: "Tinbox does not take this for a mail address.", nl: "Tinbox aanvaardt dit niet als mailadres." })
     : null;
 }
 
@@ -165,17 +220,23 @@ export function emailSaid(refused: unknown): string | null {
  * Why an invitation as it stands is not worth sending; null when it is. A member with no role
  * at a station would accept it and see nothing.
  */
-export function inviteProblem(standing: Standing): string | null {
+export function inviteProblem(standing: Standing, lang: Lang = "en"): string | null {
   return standing.role === "member" && standing.stationRoles.length === 0
-    ? "Tick a role at a station, or invite them as an owner: with neither they would see nothing."
+    ? say(lang, {
+        en: "Tick a role at a station, or invite them as an owner: with neither they would see nothing.",
+        nl: "Vink een rol bij een zender aan, of nodig de persoon uit als eigenaar: zonder een van beide ziet die niets.",
+      })
     : null;
 }
 
 /** Said while the typed address has an invitation that is out: a new one ends it. Null otherwise. */
-export function againNote(email: string, invitations: readonly Invited[]): string | null {
+export function againNote(email: string, invitations: readonly Invited[], lang: Lang = "en"): string | null {
   const typed = email.trim().toLowerCase();
   return typed !== "" && invitations.some((invited) => invited.email === typed)
-    ? "This address has an invitation that is out. A new one takes its place: only the newest link works."
+    ? say(lang, {
+        en: "This address has an invitation that is out. A new one takes its place: only the newest link works.",
+        nl: "Dit adres heeft al een openstaande uitnodiging. Een nieuwe neemt haar plaats in: alleen de nieuwste link werkt.",
+      })
     : null;
 }
 
@@ -198,50 +259,85 @@ const owners = (members: readonly Member[]): Member[] => members.filter((member)
  * Why a change to somebody cannot be saved; null when it can. An organisation keeps at least
  * one owner (the API refuses it as well).
  */
-export function changeProblem(of: Member, typed: Standing, me: string, members: readonly Member[]): string | null {
+export function changeProblem(
+  of: Member,
+  typed: Standing,
+  me: string,
+  members: readonly Member[],
+  lang: Lang = "en",
+): string | null {
   if (of.role !== "owner" || typed.role === "owner") return null;
   if (owners(members).some((owner) => owner.userId !== of.userId)) return null;
-  return `${of.userId === me ? "You are" : `${of.name} is`} the only owner, and an organisation keeps at least one. Make somebody else an owner first.`;
+  return say(lang, {
+    en: `${of.userId === me ? "You are" : `${of.name} is`} the only owner, and an organisation keeps at least one. Make somebody else an owner first.`,
+    nl: `${of.userId === me ? "Jij bent" : `${of.name} is`} de enige eigenaar, en een organisatie houdt er minstens één. Maak eerst iemand anders eigenaar.`,
+  });
 }
 
 /** What there is to know before a change to somebody is saved. */
-export function changeNotes(of: Member, typed: Standing, me: string): string[] {
+export function changeNotes(of: Member, typed: Standing, me: string, lang: Lang = "en"): string[] {
   const notes: string[] = [];
   const mine = of.userId === me;
   if (of.role === "member" && typed.role === "owner") {
+    const letGo = of.stationRoles.length > 0;
     notes.push(
-      `As an owner ${of.name} may do everything at every station and says who is in the organisation, the owners included.${
-        of.stationRoles.length > 0 ? " The roles they hold at the stations are let go: an owner needs none." : ""
-      }`,
+      say(lang, {
+        en: `As an owner ${of.name} may do everything at every station and says who is in the organisation, the owners included.${
+          letGo ? " The roles they hold at the stations are let go: an owner needs none." : ""
+        }`,
+        nl: `Als eigenaar mag ${of.name} alles bij elke zender en bepaalt wie er in de organisatie zit, de eigenaars inbegrepen.${
+          letGo ? " De rollen bij de zenders vervallen: een eigenaar heeft er geen nodig." : ""
+        }`,
+      }),
     );
   }
   if (of.role === "owner" && typed.role === "member" && mine) {
     notes.push(
-      "You give up being an owner: once this is saved, the people of the organisation and whatever else only owners may do are no longer yours.",
+      say(lang, {
+        en: "You give up being an owner: once this is saved, the people of the organisation and whatever else only owners may do are no longer yours.",
+        nl: "Je bent dan geen eigenaar meer: zodra dit bewaard is, zijn de mensen van de organisatie en al wat alleen eigenaars mogen niet langer van jou.",
+      }),
     );
   }
   if (typed.role === "member" && typed.stationRoles.length === 0) {
-    notes.push(`Without a role at a station, ${mine ? "you see" : `${of.name} sees`} none of the stations.`);
+    notes.push(
+      say(lang, {
+        en: `Without a role at a station, ${mine ? "you see" : `${of.name} sees`} none of the stations.`,
+        nl: `Zonder rol bij een zender ${mine ? "zie je" : `ziet ${of.name}`} geen enkele zender.`,
+      }),
+    );
   }
   return notes;
 }
 
 /** What is asked before somebody is taken out of the organisation. */
-export function removeWords(person: Member, orgName: string): Asked {
+export function removeWords(person: Member, orgName: string, lang: Lang = "en"): Asked {
   return {
-    question: `Remove ${person.name} from ${orgName}?`,
-    said: `${person.name} no longer sees anything of ${orgName}. Their account stays theirs, and an invitation brings them back.`,
-    yes: "Remove",
-    doing: "Removing…",
+    question: say(lang, {
+      en: `Remove ${person.name} from ${orgName}?`,
+      nl: `${person.name} uit ${orgName} verwijderen?`,
+    }),
+    said: say(lang, {
+      en: `${person.name} no longer sees anything of ${orgName}. Their account stays theirs, and an invitation brings them back.`,
+      nl: `${person.name} ziet niets meer van ${orgName}. Het account blijft van hen, en een uitnodiging brengt hen terug.`,
+    }),
+    yes: say(lang, { en: "Remove", nl: "Verwijderen" }),
+    doing: say(lang, { en: "Removing…", nl: "Verwijderen…" }),
   };
 }
 
 /** What is asked before an invitation is taken back. */
-export function takeBackWords(invited: Invited): Asked {
+export function takeBackWords(invited: Invited, lang: Lang = "en"): Asked {
   return {
-    question: `Take the invitation to ${invited.email} back?`,
-    said: "The link in their mail stops working. A new invitation can be sent at any time.",
-    yes: "Take it back",
-    doing: "Taking it back…",
+    question: say(lang, {
+      en: `Take the invitation to ${invited.email} back?`,
+      nl: `De uitnodiging aan ${invited.email} intrekken?`,
+    }),
+    said: say(lang, {
+      en: "The link in their mail stops working. A new invitation can be sent at any time.",
+      nl: "De link in de mail werkt niet meer. Een nieuwe uitnodiging kan altijd verstuurd worden.",
+    }),
+    yes: say(lang, { en: "Take it back", nl: "Intrekken" }),
+    doing: say(lang, { en: "Taking it back…", nl: "Intrekken…" }),
   };
 }

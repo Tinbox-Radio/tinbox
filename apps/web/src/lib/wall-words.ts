@@ -5,6 +5,7 @@ import type { Device, Stream } from "../api/system.ts";
 import { whenWords } from "./clock.ts";
 import { markOf, rowLengthMs, rowStart, titleWords } from "./on-air-words.ts";
 import { deviceWords, labelWords, loudnessWords, streamWords } from "./system-words.ts";
+import { say, type Lang } from "./language.ts";
 import { counted, levelWords, type LevelWords } from "./words.ts";
 
 /**
@@ -64,14 +65,14 @@ export interface Ahead {
  * What the wall counts down to besides the end of the clip: the next entry that starts at a
  * time of its own (the news, an ident), else the end of the hour.
  */
-export function aheadOf(view: OnAir, nowMs: number): Ahead {
+export function aheadOf(view: OnAir, nowMs: number, lang: Lang = "en"): Ahead {
   const fixed = comingOf(view).find(
     (row) => row.start === "fixed" && row.expectedAt !== null && Date.parse(row.expectedAt) > nowMs,
   );
   if (fixed === undefined || fixed.expectedAt === null) {
     return { title: null, at: view.hour.endsAt, leftMs: untilMs(view.hour.endsAt, nowMs) };
   }
-  return { title: titleWords(fixed), at: fixed.expectedAt, leftMs: untilMs(fixed.expectedAt, nowMs) };
+  return { title: titleWords(fixed, lang), at: fixed.expectedAt, leftMs: untilMs(fixed.expectedAt, nowMs) };
 }
 
 /**
@@ -110,22 +111,31 @@ export interface Light extends LevelWords {
  * something plays. A box that is not heard is a warning, not dead air: it plays on from its own
  * disk, and Tinbox does not know what.
  */
-export function onAirLight(view: OnAir): Light {
-  if (view.box === null) return { live: false, tone: "neutral", word: "No box" };
-  if (!view.box.heard) return { live: false, tone: "warning", word: "Box not heard" };
-  if (view.current === null) return { live: false, tone: "warning", word: "Nothing on air" };
-  return { live: true, tone: "neutral", word: "ON AIR" };
+export function onAirLight(view: OnAir, lang: Lang = "en"): Light {
+  if (view.box === null) return { live: false, tone: "neutral", word: say(lang, { en: "No box", nl: "Geen box" }) };
+  if (!view.box.heard) {
+    return { live: false, tone: "warning", word: say(lang, { en: "Box not heard", nl: "Box niet gehoord" }) };
+  }
+  if (view.current === null) {
+    return { live: false, tone: "warning", word: say(lang, { en: "Nothing on air", nl: "Niets op antenne" }) };
+  }
+  return { live: true, tone: "neutral", word: say(lang, { en: "ON AIR", nl: "OP ANTENNE" }) };
 }
 
 /** The wall's second light: the station's open alerts, as bad as the worst of them. */
-export function alertsLight(monitoring: Monitoring): LevelWords {
+export function alertsLight(monitoring: Monitoring, lang: Lang = "en"): LevelWords {
   const open = monitoring.alerts.length;
   if (open > 0) {
     const worst = monitoring.alerts.some((alert) => alert.severity === "error") ? "error" : "warning";
-    return { tone: worst, word: counted(open, "alert", "alerts") };
+    return {
+      tone: worst,
+      word: say(lang, { en: counted(open, "alert", "alerts"), nl: counted(open, "melding", "meldingen") }),
+    };
   }
-  if (monitoring.level === "unknown") return { tone: "neutral", word: "Not looked at lately" };
-  return { tone: "ok", word: "No alerts" };
+  if (monitoring.level === "unknown") {
+    return { tone: "neutral", word: say(lang, { en: "Not looked at lately", nl: "Niet bekeken de laatste tijd" }) };
+  }
+  return { tone: "ok", word: say(lang, { en: "No alerts", nl: "Geen meldingen" }) };
 }
 
 /** The scale of a level meter: from this many dBFS, which is the empty track, up to 0, which is full. */
@@ -151,30 +161,41 @@ export interface Reading {
 }
 
 /** The box on air as a line of the wall. */
-function boxReading(box: NonNullable<OnAir["box"]>, timeZone: string, now: Date): Reading {
+function boxReading(box: NonNullable<OnAir["box"]>, timeZone: string, now: Date, lang: Lang): Reading {
   const lastHeard =
     box.lastSeenAt === null
-      ? "has not spoken to Tinbox yet"
-      : `last heard ${whenWords(new Date(box.lastSeenAt), timeZone, now)}`;
+      ? say(lang, { en: "has not spoken to Tinbox yet", nl: "heeft Tinbox nog niet gesproken" })
+      : say(lang, {
+          en: `last heard ${whenWords(new Date(box.lastSeenAt), timeZone, now, lang)}`,
+          nl: `laatst gehoord ${whenWords(new Date(box.lastSeenAt), timeZone, now, lang)}`,
+        });
+  const onAir = say(lang, { en: "Box on air", nl: "Box op antenne" });
   return {
     key: `box-${box.id}`,
     name: box.name,
-    light: box.heard ? { tone: "ok", word: "Heard" } : { tone: "warning", word: "Not heard" },
-    detail: box.heard ? "Box on air" : `Box on air · ${lastHeard}`,
+    light: box.heard
+      ? { tone: "ok", word: say(lang, { en: "Heard", nl: "Gehoord" }) }
+      : { tone: "warning", word: say(lang, { en: "Not heard", nl: "Niet gehoord" }) },
+    detail: box.heard ? onAir : `${onAir} · ${lastHeard}`,
   };
 }
 
 /** A public stream as a line of the wall: how the last look found it, with its level and when that was. */
-function streamReading(stream: Stream, timeZone: string, now: Date): Reading {
-  const when = stream.checkedAt === null ? null : whenWords(new Date(stream.checkedAt), timeZone, now);
+function streamReading(stream: Stream, timeZone: string, now: Date, lang: Lang): Reading {
+  const when = stream.checkedAt === null ? null : whenWords(new Date(stream.checkedAt), timeZone, now, lang);
   // A stream that could not be reached was not measured, and what was measured long ago says nothing of now.
   const level = stream.state === "ok" || stream.state === "silent" ? stream.levelDbfs : null;
-  let heard = "not listened to yet";
-  if (when !== null) heard = level === null ? `listened to at ${when}` : `${loudnessWords(level)} at ${when}`;
+  let heard = say(lang, { en: "not listened to yet", nl: "nog niet beluisterd" });
+  if (when !== null) {
+    heard =
+      level === null
+        ? say(lang, { en: `listened to at ${when}`, nl: `beluisterd om ${when}` })
+        : say(lang, { en: `${loudnessWords(level)} at ${when}`, nl: `${loudnessWords(level)} om ${when}` });
+  }
   return {
     key: `stream-${stream.id}`,
     name: stream.name,
-    light: streamWords(stream),
+    light: streamWords(stream, lang),
     detail: `Stream · ${heard}`,
     // A stream Tinbox cannot decode has no level to show, now or ever.
     ...(stream.hearsSilence === false ? {} : { level: level === null ? null : levelShare(level) }),
@@ -184,16 +205,20 @@ function streamReading(stream: Stream, timeZone: string, now: Date): Reading {
 const WORSE: Readonly<Record<string, number>> = { error: 2, warning: 1 };
 
 /** A studio device as a line of the wall: as bad as its worst reading, which is named. */
-function deviceReading(device: Device): Reading {
+function deviceReading(device: Device, lang: Lang): Reading {
   const base = { key: `device-${device.id}`, name: device.name };
-  const model = device.model ?? "Studio device";
-  if (device.state !== "answers") return { ...base, light: deviceWords(device), detail: model };
+  const model = device.model ?? say(lang, { en: "Studio device", nl: "Studiotoestel" });
+  if (device.state !== "answers") return { ...base, light: deviceWords(device, lang), detail: model };
   const worst = device.readings
     .filter((reading) => reading.level === "warning" || reading.level === "error")
     .toSorted((one, other) => (WORSE[other.level] ?? 0) - (WORSE[one.level] ?? 0))[0];
   if (worst === undefined) return { ...base, light: { tone: "ok", word: "OK" }, detail: model };
   const label = labelWords(worst.label);
-  return { ...base, light: levelWords(worst.level), detail: worst.text === null ? label : `${label}: ${worst.text}` };
+  return {
+    ...base,
+    light: levelWords(worst.level, lang),
+    detail: worst.text === null ? label : `${label}: ${worst.text}`,
+  };
 }
 
 /** As many streams and as many devices as the wall has lines for; the Devices screen has them all. */
@@ -211,6 +236,7 @@ export function readingsOf(
   devices: readonly Device[],
   timeZone: string,
   now: Date,
+  lang: Lang = "en",
 ): { readings: Reading[]; more: number } {
   const badFirst = (lines: Reading[]): Reading[] =>
     lines
@@ -220,10 +246,10 @@ export function readingsOf(
           Number(other.line.light.tone !== "ok") - Number(one.line.light.tone !== "ok") || one.index - other.index,
       )
       .map(({ line }) => line);
-  const ofStreams = badFirst(streams.map((stream) => streamReading(stream, timeZone, now)));
-  const ofDevices = badFirst(devices.map(deviceReading));
+  const ofStreams = badFirst(streams.map((stream) => streamReading(stream, timeZone, now, lang)));
+  const ofDevices = badFirst(devices.map((device) => deviceReading(device, lang)));
   const readings = [
-    ...(view.box === null ? [] : [boxReading(view.box, timeZone, now)]),
+    ...(view.box === null ? [] : [boxReading(view.box, timeZone, now, lang)]),
     ...ofStreams.slice(0, WALL_STREAMS),
     ...ofDevices.slice(0, WALL_DEVICES),
   ];

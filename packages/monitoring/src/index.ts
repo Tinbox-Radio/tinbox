@@ -85,6 +85,8 @@ export {
   oneLine,
   shown,
   span,
+  spanNl,
   type AlertFacts,
   type AlertWords,
+  type Lang,
 } from "./words.ts";

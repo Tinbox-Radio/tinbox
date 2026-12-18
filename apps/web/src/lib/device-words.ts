@@ -1,5 +1,6 @@
 import type { Box, Device, Driver, NewDevice, SnmpVersion } from "../api/system.ts";
 import type { Asked } from "./box-words.ts";
+import { listed as listedIn, say, type Lang } from "./language.ts";
 import { counted, listed } from "./words.ts";
 
 /**
@@ -64,24 +65,52 @@ const whole = (text: string): number | null => (/^\d{1,9}$/.test(text.trim()) ? 
  * do. `of` is the device the form changes (it has a community stored, and may keep a model
  * Tinbox no longer reads); without it the form is for a new device.
  */
-export function deviceProblems(typed: TypedDevice, drivers: readonly Driver[], of?: Device): DeviceProblems {
+export function deviceProblems(
+  typed: TypedDevice,
+  drivers: readonly Driver[],
+  of?: Device,
+  lang: Lang = "en",
+): DeviceProblems {
   const problems: DeviceProblems = {};
   const name = typed.name.trim();
-  if (name === "") problems.name = "Give the device a name.";
-  else if (name.length > DEVICE_NAME_MAX) problems.name = `A name is ${DEVICE_NAME_MAX} characters at most.`;
+  if (name === "") problems.name = say(lang, { en: "Give the device a name.", nl: "Geef het studiotoestel een naam." });
+  else if (name.length > DEVICE_NAME_MAX)
+    problems.name = say(lang, {
+      en: `A name is ${DEVICE_NAME_MAX} characters at most.`,
+      nl: `Een naam is hoogstens ${DEVICE_NAME_MAX} tekens lang.`,
+    });
   const known = drivers.some((driver) => driver.id === typed.driver);
-  if (!known && typed.driver !== of?.driver) problems.driver = "Pick the model of the device.";
+  if (!known && typed.driver !== of?.driver)
+    problems.driver = say(lang, { en: "Pick the model of the device.", nl: "Kies het model van het studiotoestel." });
   // The API knows which addresses a device can have; a name instead of one shows at a glance.
-  if (!/^[0-9a-f:.]+$/i.test(typed.host.trim())) problems.host = "Give the device's IP address, such as 192.168.1.101.";
+  if (!/^[0-9a-f:.]+$/i.test(typed.host.trim()))
+    problems.host = say(lang, {
+      en: "Give the device's IP address, such as 192.168.1.101.",
+      nl: "Geef het IP-adres van het studiotoestel, zoals 192.168.1.101.",
+    });
   const port = whole(typed.port);
-  if (port === null || port < 1 || port > 65_535) problems.port = "A port is a number from 1 to 65535.";
-  if (typed.community === "" && of === undefined) problems.community = "Give the community the device answers to.";
+  if (port === null || port < 1 || port > 65_535)
+    problems.port = say(lang, {
+      en: "A port is a number from 1 to 65535.",
+      nl: "Een poort is een getal van 1 tot 65535.",
+    });
+  if (typed.community === "" && of === undefined)
+    problems.community = say(lang, {
+      en: "Give the community the device answers to.",
+      nl: "Geef de community waarop het studiotoestel antwoordt.",
+    });
   else if (typed.community.length > COMMUNITY_MAX) {
-    problems.community = `A community is ${COMMUNITY_MAX} characters at most.`;
+    problems.community = say(lang, {
+      en: `A community is ${COMMUNITY_MAX} characters at most.`,
+      nl: `Een community is hoogstens ${COMMUNITY_MAX} tekens lang.`,
+    });
   }
   const pace = whole(typed.pollEveryS);
   if (pace === null || pace < PACE_S.least || pace > PACE_S.most) {
-    problems.pollEveryS = `From ${PACE_S.least} to ${PACE_S.most} seconds.`;
+    problems.pollEveryS = say(lang, {
+      en: `From ${PACE_S.least} to ${PACE_S.most} seconds.`,
+      nl: `Van ${PACE_S.least} tot ${PACE_S.most} seconden.`,
+    });
   }
   return problems;
 }
@@ -126,44 +155,88 @@ export function addressWords(device: Pick<Device, "host" | "port">): string {
 }
 
 /** How often: "every 30 seconds", "every minute", "every 5 minutes". */
-export function paceWords(seconds: number): string {
-  if (seconds % 60 !== 0) return `every ${counted(seconds, "second", "seconds")}`;
+export function paceWords(seconds: number, lang: Lang = "en"): string {
+  if (seconds % 60 !== 0) {
+    return say(lang, {
+      en: `every ${counted(seconds, "second", "seconds")}`,
+      nl: `elke ${counted(seconds, "seconde", "seconden")}`,
+    });
+  }
   const minutes = seconds / 60;
-  return minutes === 1 ? "every minute" : `every ${minutes} minutes`;
+  if (minutes === 1) return say(lang, { en: "every minute", nl: "elke minuut" });
+  return say(lang, { en: `every ${minutes} minutes`, nl: `elke ${minutes} minuten` });
 }
 
 /** How the box asks a device: "every 30 seconds, over SNMP v2c". */
-export const askedWords = (device: Pick<Device, "pollEveryS" | "snmpVersion">): string =>
-  `${paceWords(device.pollEveryS)}, over SNMP ${device.snmpVersion}`;
+export const askedWords = (device: Pick<Device, "pollEveryS" | "snmpVersion">, lang: Lang = "en"): string =>
+  `${paceWords(device.pollEveryS, lang)}, ${say(lang, { en: "over", nl: "via" })} SNMP ${device.snmpVersion}`;
 
 /** The devices in a line: "2 devices · 1 does not answer". */
-export function devicesWords(devices: readonly Device[]): string {
+export function devicesWords(devices: readonly Device[], lang: Lang = "en"): string {
   const silent = devices.filter((device) => device.state === "silent").length;
-  const count = counted(devices.length, "device", "devices");
-  return silent === 0 ? count : `${count} · ${silent} ${silent === 1 ? "does" : "do"} not answer`;
+  const count = say(lang, {
+    en: counted(devices.length, "device", "devices"),
+    nl: counted(devices.length, "studiotoestel", "studiotoestellen"),
+  });
+  if (silent === 0) return count;
+  return say(lang, {
+    en: `${count} · ${silent} ${silent === 1 ? "does" : "do"} not answer`,
+    nl: `${count} · ${silent} ${silent === 1 ? "antwoordt" : "antwoorden"} niet`,
+  });
 }
 
 /** What a model's driver reads, and what of it can raise an alert, for whoever picks the model. */
-export function readsWords(driver: Driver): string {
+export function readsWords(driver: Driver, lang: Lang = "en"): string {
   const labels = driver.readings.map((reading) => reading.label);
   const watched = driver.readings.filter((reading) => reading.watched).map((reading) => reading.label);
-  const reads = `The box reads its ${listed(labels)}.`;
-  if (watched.length === 0) return `${reads} An alert is raised when the device stops answering.`;
-  const from =
-    watched.length === labels.length ? (labels.length === 1 ? "it" : "each of them") : `its ${listed(watched)}`;
-  return `${reads} An alert is raised when the device stops answering, and by ${from}.`;
+  const reads = say(lang, {
+    en: `The box reads its ${listed(labels)}.`,
+    nl: `De box leest uit: ${listedIn(lang, labels)}.`,
+  });
+  if (watched.length === 0) {
+    return say(lang, {
+      en: `${reads} An alert is raised when the device stops answering.`,
+      nl: `${reads} Er komt een melding als het studiotoestel niet meer antwoordt.`,
+    });
+  }
+  const all = watched.length === labels.length;
+  return say(lang, {
+    en: `${reads} An alert is raised when the device stops answering, and by ${
+      all ? (labels.length === 1 ? "it" : "each of them") : `its ${listed(watched)}`
+    }.`,
+    nl: `${reads} Er komt een melding als het studiotoestel niet meer antwoordt, en ${
+      all ? (labels.length === 1 ? "daardoor" : "door elk ervan") : `door ${listedIn(lang, watched)}`
+    }.`,
+  });
 }
 
 /** What is said of a device nothing is known of, by what the station has to read it with. */
-export function unreadWords(device: Pick<Device, "state" | "toldAt">, boxes: readonly Box[]): string | null {
+export function unreadWords(
+  device: Pick<Device, "state" | "toldAt">,
+  boxes: readonly Box[],
+  lang: Lang = "en",
+): string | null {
   if (device.state === "silent")
-    return "It does not answer the box. Check its address, its community and that SNMP is switched on at the device.";
+    return say(lang, {
+      en: "It does not answer the box. Check its address, its community and that SNMP is switched on at the device.",
+      nl: "Het antwoordt de box niet. Controleer het adres, de community en of SNMP aanstaat op het studiotoestel.",
+    });
   if (device.state !== "unknown") return null;
   const reader = readerOf(boxes);
-  if (reader === undefined) return "No box is on air at this station, so nothing asks this device.";
+  if (reader === undefined)
+    return say(lang, {
+      en: "No box is on air at this station, so nothing asks this device.",
+      nl: "Er is geen box op antenne bij deze zender, dus niets vraagt dit studiotoestel uit.",
+    });
   return device.toldAt === null
-    ? `${reader.name} has not asked it yet. It does once it has fetched what to read.`
-    : `${reader.name} has not told about it lately.`;
+    ? say(lang, {
+        en: `${reader.name} has not asked it yet. It does once it has fetched what to read.`,
+        nl: `${reader.name} heeft het nog niet uitgevraagd. Dat gebeurt zodra hij opgehaald heeft wat hij moet uitlezen.`,
+      })
+    : say(lang, {
+        en: `${reader.name} has not told about it lately.`,
+        nl: `${reader.name} heeft er de laatste tijd niets over gemeld.`,
+      });
 }
 
 /** The box that reads a station's devices: the one on air, once a machine has enrolled as it. */
@@ -171,9 +244,12 @@ export const readerOf = (boxes: readonly Box[]): Box | undefined =>
   boxes.find((box) => box.role === "on_air" && box.state === "enrolled");
 
 /** What a person is asked before the box stops reading a device. */
-export const stopWords = (device: Pick<Device, "name">): Asked => ({
-  question: `Stop reading ${device.name}?`,
-  said: "The box no longer asks it, and it leaves the Devices screen. Alerts that are open about it end. To read it again, add it again, with its community.",
-  yes: "Stop reading",
-  doing: "Stopping…",
+export const stopWords = (device: Pick<Device, "name">, lang: Lang = "en"): Asked => ({
+  question: say(lang, { en: `Stop reading ${device.name}?`, nl: `Stoppen met ${device.name} uit te lezen?` }),
+  said: say(lang, {
+    en: "The box no longer asks it, and it leaves the Devices screen. Alerts that are open about it end. To read it again, add it again, with its community.",
+    nl: "De box vraagt het niet meer uit, en het verdwijnt van het scherm Toestellen. Open meldingen erover eindigen. Voeg het opnieuw toe, met zijn community, om het weer uit te lezen.",
+  }),
+  yes: say(lang, { en: "Stop reading", nl: "Stoppen met uitlezen" }),
+  doing: say(lang, { en: "Stopping…", nl: "Stoppen…" }),
 });
