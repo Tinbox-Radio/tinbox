@@ -148,11 +148,10 @@ function BulletinsScreen() {
   const home = useOrgHome();
   const station = useStation();
   const search = bulletinsRoute.useSearch();
-  const lang = useLang();
   const asked = useQuery({ ...bulletinsQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null });
   if (station === null) return <NotFound />;
   return (
-    <StationScreen station={station} steps={[say(lang, { en: "Bulletins", nl: "Bulletins" })]}>
+    <StationScreen station={station} steps={["Bulletins"]}>
       <Reading asked={asked}>{(told) => <Feeds station={station} told={told} wanted={search.feed} />}</Reading>
     </StationScreen>
   );

@@ -90,10 +90,7 @@ export function CuePoints({
     onChange === null ? undefined : (
       <Button
         size="sm"
-        aria-label={say(lang, {
-          en: say(lang, { en: "Change the cue points", nl: "Cuepunten wijzigen" }),
-          nl: "Cuepunten wijzigen",
-        })}
+        aria-label={say(lang, { en: "Change the cue points", nl: "Cuepunten wijzigen" })}
         onClick={onChange}
       >
         {say(lang, { en: "Change", nl: "Wijzigen" })}
@@ -102,8 +99,8 @@ export function CuePoints({
   if (form !== null) {
     return (
       <Panel
-        title={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
-        aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+        title={say(lang, { en: "Cue points", nl: "Cuepunten" })}
+        aria-label={say(lang, { en: "Cue points", nl: "Cuepunten" })}
         padded={false}
       >
         {form}
@@ -167,15 +164,13 @@ export function CuePoints({
   if (item.cues === null) {
     return (
       <Panel
-        title={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
-        aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+        title={say(lang, { en: "Cue points", nl: "Cuepunten" })}
+        aria-label={say(lang, { en: "Cue points", nl: "Cuepunten" })}
         actions={change}
         padded={false}
       >
         {sound}
-        <EmptyState
-          title={say(lang, { en: say(lang, { en: "No cue points", nl: "Geen cuepunten" }), nl: "Geen cuepunten" })}
-        >
+        <EmptyState title={say(lang, { en: "No cue points", nl: "Geen cuepunten" })}>
           {item.audio === null
             ? say(lang, { en: "They come with the audio.", nl: "Ze komen met de audio." })
             : say(lang, {
@@ -191,8 +186,8 @@ export function CuePoints({
   const rows = cueRows({ ...item.cues, ...moved }, lang);
   return (
     <Panel
-      title={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
-      aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}
+      title={say(lang, { en: "Cue points", nl: "Cuepunten" })}
+      aria-label={say(lang, { en: "Cue points", nl: "Cuepunten" })}
       actions={change}
       padded={false}
     >
@@ -201,10 +196,7 @@ export function CuePoints({
           <Alert
             tone="warning"
             quiet
-            title={say(lang, {
-              en: say(lang, { en: "These do not fit the file", nl: "Deze passen niet bij het bestand" }),
-              nl: "Deze passen niet bij het bestand",
-            })}
+            title={say(lang, { en: "These do not fit the file", nl: "Deze passen niet bij het bestand" })}
           >
             {past}
           </Alert>
@@ -218,7 +210,7 @@ export function CuePoints({
         </div>
       )}
       <div className="overflow-x-auto border-t border-line">
-        <Table aria-label={say(lang, { en: say(lang, { en: "Cue points", nl: "Cuepunten" }), nl: "Cuepunten" })}>
+        <Table aria-label={say(lang, { en: "Cue points", nl: "Cuepunten" })}>
           <thead>
             <tr>
               <HeadCell>{say(lang, { en: "At", nl: "Op" })}</HeadCell>
@@ -228,9 +220,7 @@ export function CuePoints({
               </HeadCell>
               {sound !== null && (
                 <HeadCell>
-                  <span className="sr-only">
-                    {say(lang, { en: say(lang, { en: "Listen", nl: "Luisteren" }), nl: "Luisteren" })}
-                  </span>
+                  <span className="sr-only">{say(lang, { en: "Listen", nl: "Luisteren" })}</span>
                 </HeadCell>
               )}
             </tr>
@@ -246,7 +236,7 @@ export function CuePoints({
                 {sound !== null && (
                   <Cell className="text-right">
                     <Button size="sm" aria-label={listenWords(row.key, lang)} onClick={() => listen(row.key)}>
-                      {say(lang, { en: say(lang, { en: "Listen", nl: "Luisteren" }), nl: "Luisteren" })}
+                      {say(lang, { en: "Listen", nl: "Luisteren" })}
                     </Button>
                   </Cell>
                 )}
@@ -343,10 +333,7 @@ function Sound({
         <Alert
           tone="warning"
           quiet
-          title={say(lang, {
-            en: say(lang, { en: "This browser cannot play the file", nl: "Deze browser kan het bestand niet spelen" }),
-            nl: "Deze browser kan het bestand niet spelen",
-          })}
+          title={say(lang, { en: "This browser cannot play the file", nl: "Deze browser kan het bestand niet spelen" })}
         >
           {say(lang, {
             en: "The box plays it all the same. Another browser may know how the file is coded.",

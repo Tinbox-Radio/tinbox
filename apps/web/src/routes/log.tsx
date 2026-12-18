@@ -118,12 +118,7 @@ export function LogPages() {
   const lang = useLang();
   const params = stationRoute.useParams();
   return (
-    <Tabs
-      aria-label={say(lang, {
-        en: say(lang, { en: "The pages of the Log", nl: "De pagina's van het logboek" }),
-        nl: "De pagina's van het logboek",
-      })}
-    >
+    <Tabs aria-label={say(lang, { en: "The pages of the Log", nl: "De pagina's van het logboek" })}>
       <Tab asChild>
         <Link to={LOG} params={params} activeOptions={ANY_DAY}>
           {say(lang, { en: "Plays", nl: "Uitzendingen" })}
@@ -178,10 +173,7 @@ function LogScreen() {
             <Alert
               tone="warning"
               title={say(lang, {
-                en: say(lang, {
-                  en: "The log could not be read just now",
-                  nl: "Het logboek kon net niet gelezen worden",
-                }),
+                en: "The log could not be read just now",
                 nl: "Het logboek kon net niet gelezen worden",
               })}
             >
@@ -276,10 +268,7 @@ function Day({
         <Alert
           tone="warning"
           title={say(lang, {
-            en: say(lang, {
-              en: "This day has more plays than one page shows",
-              nl: "Deze dag heeft meer uitzendingen dan één pagina toont",
-            }),
+            en: "This day has more plays than one page shows",
             nl: "Deze dag heeft meer uitzendingen dan één pagina toont",
           })}
         >
@@ -344,18 +333,13 @@ function Hours({
   }, [chosen]);
   return (
     <Panel
-      title={say(lang, { en: say(lang, { en: "Hours", nl: "Uren" }), nl: "Uren" })}
+      title={say(lang, { en: "Hours", nl: "Uren" })}
       actions={<Mono className="text-text-muted">{hours.length}</Mono>}
       padded={false}
       className="min-w-0"
     >
       <div ref={list} className="relative max-lg:max-h-47 max-lg:overflow-y-auto">
-        <nav
-          aria-label={say(lang, {
-            en: say(lang, { en: "Hours of the day", nl: "Uren van de dag" }),
-            nl: "Uren van de dag",
-          })}
-        >
+        <nav aria-label={say(lang, { en: "Hours of the day", nl: "Uren van de dag" })}>
           <ChoiceList>
             {hours.map((hour) => {
               const toLook = notes.get(hour.key)?.length ?? 0;
@@ -458,7 +442,7 @@ function Hour({
       )}
       <Stats className="border-b border-line">
         <Stat
-          label={say(lang, { en: say(lang, { en: "Logged", nl: "In het logboek" }), nl: "In het logboek" })}
+          label={say(lang, { en: "Logged", nl: "In het logboek" })}
           value={lengthWords(figures.all.ms)}
           note={say(lang, {
             en: counted(figures.all.count, "play", "plays"),
@@ -466,7 +450,7 @@ function Hour({
           })}
         />
         <Stat
-          label={say(lang, { en: say(lang, { en: "Music", nl: "Muziek" }), nl: "Muziek" })}
+          label={say(lang, { en: "Music", nl: "Muziek" })}
           value={lengthWords(figures.music.ms)}
           note={say(lang, {
             en: counted(figures.music.count, "song", "songs"),
@@ -474,21 +458,18 @@ function Hour({
           })}
         />
         <Stat
-          label={say(lang, { en: say(lang, { en: "Ads", nl: "Reclame" }), nl: "Reclame" })}
+          label={say(lang, { en: "Ads", nl: "Reclame" })}
           value={lengthWords(figures.ads.ms)}
           note={counted(figures.ads.count, "spot", "spots")}
         />
         <Stat
-          label={say(lang, {
-            en: say(lang, { en: "Bulletins", nl: "Bulletins" }),
-            nl: say(lang, { en: "Bulletins", nl: "Bulletins" }),
-          })}
+          label={"Bulletins"}
           value={lengthWords(figures.bulletins.ms)}
           note={counted(figures.bulletins.count, "bulletin", "bulletins")}
         />
         {figures.other.count > 0 && (
           <Stat
-            label={say(lang, { en: say(lang, { en: "Other", nl: "Andere" }), nl: "Andere" })}
+            label={say(lang, { en: "Other", nl: "Andere" })}
             value={lengthWords(figures.other.ms)}
             note={counted(figures.other.count, "item", "items")}
           />
@@ -510,10 +491,7 @@ function Hour({
           >
             <ul
               className="m-0 flex list-disc flex-col gap-1 pl-4"
-              aria-label={say(lang, {
-                en: say(lang, { en: "To look at in this hour", nl: "Na te kijken in dit uur" }),
-                nl: "Na te kijken in dit uur",
-              })}
+              aria-label={say(lang, { en: "To look at in this hour", nl: "Na te kijken in dit uur" })}
             >
               {notes.map((note) => (
                 <li key={note}>{note}</li>
@@ -525,10 +503,7 @@ function Hour({
       )}
       {rows.length === 0 ? (
         <EmptyState
-          title={say(lang, {
-            en: say(lang, { en: "Nothing is in the log for this hour", nl: "Het logboek heeft niets voor dit uur" }),
-            nl: "Het logboek heeft niets voor dit uur",
-          })}
+          title={say(lang, { en: "Nothing is in the log for this hour", nl: "Het logboek heeft niets voor dit uur" })}
         >
           {onAir
             ? say(lang, {
@@ -545,7 +520,7 @@ function Hour({
           <Table aria-label={say(lang, { en: `What played ${span}`, nl: `Wat speelde ${span}` })}>
             <thead>
               <tr>
-                <HeadCell>{say(lang, { en: "Start", nl: "Start" })}</HeadCell>
+                <HeadCell>{"Start"}</HeadCell>
                 <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
                 <HeadCell className={WIDE}>{say(lang, { en: "Artist", nl: "Artiest" })}</HeadCell>
                 <HeadCell align="right">{say(lang, { en: "Length", nl: "Duur" })}</HeadCell>

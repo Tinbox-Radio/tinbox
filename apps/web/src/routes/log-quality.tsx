@@ -154,7 +154,7 @@ function QualityScreen() {
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-3">
           <SegmentedControl
-            aria-label={say(lang, { en: say(lang, { en: "How many days", nl: "Hoeveel dagen" }), nl: "Hoeveel dagen" })}
+            aria-label={say(lang, { en: "How many days", nl: "Hoeveel dagen" })}
             value={String(days)}
             onValueChange={(many) => void navigate({ to: QUALITY, params, search: on(until, daysAsked(many)) })}
             options={PERIODS.map((many) => ({
@@ -187,10 +187,7 @@ function QualityScreen() {
             <Alert
               tone="warning"
               title={say(lang, {
-                en: say(lang, {
-                  en: "The report could not be read just now",
-                  nl: "Het rapport kon net niet gelezen worden",
-                }),
+                en: "The report could not be read just now",
                 nl: "Het rapport kon net niet gelezen worden",
               })}
             >
@@ -251,10 +248,7 @@ function Report({ report, days, today }: { report: AirQuality; days: PeriodDays;
         <Alert
           tone="warning"
           title={say(lang, {
-            en: say(lang, {
-              en: "These days hold more plays than one report looks at",
-              nl: "Deze dagen hebben meer uitzendingen dan één rapport bekijkt",
-            }),
+            en: "These days hold more plays than one report looks at",
             nl: "Deze dagen hebben meer uitzendingen dan één rapport bekijkt",
           })}
         >
@@ -265,13 +259,7 @@ function Report({ report, days, today }: { report: AirQuality; days: PeriodDays;
         {read.verdict.text}
       </Alert>
       <p className="m-0 text-label font-normal text-text-muted">{read.reach.join(" ")}</p>
-      <Panel
-        padded={false}
-        aria-label={say(lang, {
-          en: say(lang, { en: "The days in figures", nl: "De dagen in cijfers" }),
-          nl: "De dagen in cijfers",
-        })}
-      >
+      <Panel padded={false} aria-label={say(lang, { en: "The days in figures", nl: "De dagen in cijfers" })}>
         <Stats>
           {read.figures.map((figure) => (
             <Stat key={figure.label} label={figure.label} value={figure.value} note={figure.note} />
@@ -279,19 +267,14 @@ function Report({ report, days, today }: { report: AirQuality; days: PeriodDays;
         </Stats>
       </Panel>
       <Panel
-        title={say(lang, { en: say(lang, { en: "Day by day", nl: "Dag per dag" }), nl: "Dag per dag" })}
+        title={say(lang, { en: "Day by day", nl: "Dag per dag" })}
         actions={<Mono className="text-text-muted">{read.rows.length}</Mono>}
         padded={false}
         className="min-w-0"
-        aria-label={say(lang, { en: say(lang, { en: "Day by day", nl: "Dag per dag" }), nl: "Dag per dag" })}
+        aria-label={say(lang, { en: "Day by day", nl: "Dag per dag" })}
       >
         <div className="relative overflow-x-auto">
-          <Table
-            aria-label={say(lang, {
-              en: say(lang, { en: "The days one by one", nl: "De dagen één voor één" }),
-              nl: "De dagen één voor één",
-            })}
-          >
+          <Table aria-label={say(lang, { en: "The days one by one", nl: "De dagen één voor één" })}>
             <thead>
               <tr>
                 <HeadCell>{say(lang, { en: "Day", nl: "Dag" })}</HeadCell>
@@ -302,7 +285,7 @@ function Report({ report, days, today }: { report: AirQuality; days: PeriodDays;
                 <HeadCell className="whitespace-nowrap max-lg:hidden">
                   {say(lang, { en: "Emergency list", nl: "Noodlijst" })}
                 </HeadCell>
-                <HeadCell className="max-sm:hidden">{say(lang, { en: "Bulletins", nl: "Bulletins" })}</HeadCell>
+                <HeadCell className="max-sm:hidden">{"Bulletins"}</HeadCell>
                 <HeadCell className="whitespace-nowrap max-sm:hidden">
                   {say(lang, { en: "Timed starts", nl: "Vaste starts" })}
                 </HeadCell>
@@ -323,19 +306,16 @@ function Report({ report, days, today }: { report: AirQuality; days: PeriodDays;
         </div>
       </Panel>
       <Panel
-        title={say(lang, { en: say(lang, { en: "What happened", nl: "Wat er gebeurde" }), nl: "Wat er gebeurde" })}
+        title={say(lang, { en: "What happened", nl: "Wat er gebeurde" })}
         actions={<Mono className="text-text-muted">{read.events.length}</Mono>}
         padded={false}
         className="min-w-0"
-        aria-label={say(lang, { en: say(lang, { en: "What happened", nl: "Wat er gebeurde" }), nl: "Wat er gebeurde" })}
+        aria-label={say(lang, { en: "What happened", nl: "Wat er gebeurde" })}
       >
         {shown.length === 0 ? (
           <EmptyState
             title={say(lang, {
-              en: say(lang, {
-                en: "Nothing happened that needs a look",
-                nl: "Er gebeurde niets dat nagekeken moet worden",
-              }),
+              en: "Nothing happened that needs a look",
               nl: "Er gebeurde niets dat nagekeken moet worden",
             })}
           >
@@ -348,7 +328,7 @@ function Report({ report, days, today }: { report: AirQuality; days: PeriodDays;
           <div className="relative overflow-x-auto">
             <Table
               aria-label={say(lang, {
-                en: say(lang, { en: "What happened, the newest first", nl: "Wat er gebeurde, het laatste eerst" }),
+                en: "What happened, the newest first",
                 nl: "Wat er gebeurde, het laatste eerst",
               })}
             >
@@ -357,12 +337,7 @@ function Report({ report, days, today }: { report: AirQuality; days: PeriodDays;
                   <HeadCell>{say(lang, { en: "When", nl: "Wanneer" })}</HeadCell>
                   <HeadCell className="max-sm:hidden">{say(lang, { en: "What", nl: "Wat" })}</HeadCell>
                   <HeadCell>
-                    <span className="sr-only">
-                      {say(lang, {
-                        en: say(lang, { en: "What happened", nl: "Wat er gebeurde" }),
-                        nl: "Wat er gebeurde",
-                      })}
-                    </span>
+                    <span className="sr-only">{say(lang, { en: "What happened", nl: "Wat er gebeurde" })}</span>
                   </HeadCell>
                 </tr>
               </thead>

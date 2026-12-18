@@ -74,7 +74,7 @@ export function placeChoices(
       row.startsAt !== null
         ? toTheSecond(row.startsAt, timeZone)
         : entry.durationMs > 0
-          ? say(lang, { en: "in reserve", nl: "in reserve" })
+          ? "in reserve"
           : say(lang, { en: "empty", nl: "leeg" });
     choices.push({ value: entry.id, label: `${row.title} (${when})${here(entry.id)}` });
   }

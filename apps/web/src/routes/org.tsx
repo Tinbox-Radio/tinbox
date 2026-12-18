@@ -136,7 +136,7 @@ function OrgFrame() {
     <LivePlayerProvider>
       <Frame
         at={at}
-        menuLabel={say(lang, { en: "Menu", nl: "Menu" })}
+        menuLabel={"Menu"}
         head={<Brand />}
         dock={<LiveDock open={station === null ? null : { orgId: org.id, id: station.id, name: station.name }} />}
         sidebar={

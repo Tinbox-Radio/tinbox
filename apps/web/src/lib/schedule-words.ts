@@ -371,8 +371,7 @@ export function hourStats(hour: ScheduleHour, names: Names): HourStats {
 
 /** The words after "Filled": how the plan stands to the hour. */
 export function filledWords(stats: Pick<HourStats, "openMs" | "overMs">, lang: Lang): string {
-  if (stats.openMs > 0)
-    return say(lang, { en: `${lengthWords(stats.openMs)} open`, nl: `${lengthWords(stats.openMs)} open` });
+  if (stats.openMs > 0) return `${lengthWords(stats.openMs)} open`;
   return stats.overMs > 0
     ? say(lang, { en: `runs ${lengthWords(stats.overMs)} over`, nl: `loopt ${lengthWords(stats.overMs)} uit` })
     : say(lang, { en: "the whole hour", nl: "het hele uur" });

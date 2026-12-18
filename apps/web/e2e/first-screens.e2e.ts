@@ -1521,7 +1521,7 @@ test("library: an item is added, changed, given cue points and put away, by who 
   // Changing it: the form starts from the item, and one thing is open at a time.
   const about = page.getByRole("region", { name: "Lantern Street", exact: true });
   await about.getByRole("button", { name: "Change" }).click();
-  await expect(page.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change the cue points" })).toHaveCount(0);
   const change = page.getByRole("form", { name: "Change Lantern Street" });
   await expect(change.getByLabel("Title")).toHaveValue("Lantern Street");
@@ -1592,14 +1592,14 @@ test("library: an item is added, changed, given cue points and put away, by who 
   await expect(factOf(page, "Lantern Row", "On air for")).toHaveText("3:37");
 
   // Put away, it plays nowhere and leaves the list; it is brought back from the same page.
-  await row.getByRole("button", { name: "Put away" }).click();
-  const asked = page.getByRole("region", { name: 'Put "Lantern Row" away?' });
+  await row.getByRole("button", { name: "Archive" }).click();
+  const asked = page.getByRole("region", { name: 'Archive "Lantern Row"?' });
   await expect(asked).toContainText("It keeps its file and can be brought back.");
   await asked.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(asked).toHaveCount(0);
-  await row.getByRole("button", { name: "Put away" }).click();
-  await asked.getByRole("button", { name: "Put it away" }).click();
-  await expect(page.getByText("This item is put away")).toBeVisible();
+  await row.getByRole("button", { name: "Archive" }).click();
+  await asked.getByRole("button", { name: "Archive it" }).click();
+  await expect(page.getByText("This item is archived")).toBeVisible();
   await expect(row.getByRole("button", { name: "Bring back" })).toBeVisible();
   await page.getByRole("navigation", { name: "You are here" }).getByRole("link", { name: "Library" }).click();
   await expect(itemRows(page)).toHaveCount(30);
@@ -1627,20 +1627,20 @@ test("library: an item is added, changed, given cue points and put away, by who 
   const hourOfTheSong = `/o/${scene.org.slug}/s/dune/schedule?day=${next.day}&hour=${next.hour}`;
   const itsPage = page.url();
   const song = page.getByRole("region", { name: "Harbour Wall", exact: true });
-  await song.getByRole("button", { name: "Put away" }).click();
-  const away = page.getByRole("region", { name: 'Put "Harbour Wall" away?' });
-  await expect(away).toContainText("an hour or a break that already has it goes on without it");
-  await away.getByRole("button", { name: "Put it away" }).click();
-  await expect(page.getByText("This item is put away")).toBeVisible();
+  await song.getByRole("button", { name: "Archive" }).click();
+  const away = page.getByRole("region", { name: 'Archive "Harbour Wall"?' });
+  await expect(away).toContainText("an hour or an ad break that already has it goes on without it");
+  await away.getByRole("button", { name: "Archive it" }).click();
+  await expect(page.getByText("This item is archived")).toBeVisible();
   await page.goto(hourOfTheSong);
-  await expect(planRow(page, "Harbour Wall").getByText("Put away", { exact: true })).toBeVisible();
+  await expect(planRow(page, "Harbour Wall").getByText("Archived", { exact: true })).toBeVisible();
   await expect(
     openHour(page)
       .getByRole("list", { name: "To look at in this hour" })
       .getByRole("listitem")
       .filter({ hasText: "Harbour Wall" }),
   ).toHaveText(
-    `“Harbour Wall” at ${next.hh}:20:34 will not play: it is put away in the library. The box goes on with what follows.`,
+    `“Harbour Wall” at ${next.hh}:20:34 will not play: it is archived in the library. The box goes on with what follows.`,
   );
   await shot(page, "schedule-put-away-light");
   await page.goto(itsPage);
@@ -1649,11 +1649,11 @@ test("library: an item is added, changed, given cue points and put away, by who 
     .getByRole("region", { name: 'Bring "Harbour Wall" back?' })
     .getByRole("button", { name: "Bring it back" })
     .click();
-  await expect(page.getByText("This item is put away")).toHaveCount(0);
-  await expect(song.getByRole("button", { name: "Put away" })).toBeVisible();
+  await expect(page.getByText("This item is archived")).toHaveCount(0);
+  await expect(song.getByRole("button", { name: "Archive" })).toBeVisible();
   await page.goto(hourOfTheSong);
   await expect(planRow(page, "Harbour Wall")).toContainText(`${next.hh}:20:34`);
-  await expect(openHour(page).getByText("Put away", { exact: true })).toHaveCount(0);
+  await expect(openHour(page).getByText("Archived", { exact: true })).toHaveCount(0);
 });
 
 test("library: an item's audio is sent in from this computer, and replaced after saying what becomes of its cue points", async ({
@@ -1670,13 +1670,13 @@ test("library: an item's audio is sent in from this computer, and replaced after
   await expect(file.getByText("No audio is stored for this item")).toBeVisible();
 
   // A first file. Nothing is sent without one, and one thing is open at a time.
-  await file.getByRole("button", { name: "Send a file in" }).click();
+  await file.getByRole("button", { name: "Upload a file" }).click();
   await expect(page.getByRole("button", { name: "Change the cue points" })).toHaveCount(0);
   const form = page.getByRole("form", { name: "Audio for Lantern Row" });
   const audio = form.getByLabel("Audio file for Lantern Row");
   await expect(form).toContainText("The cue points it has stay as they are.");
   await form.getByRole("button", { name: "Send it in" }).click();
-  await expect(form.getByRole("alert")).toHaveText("Choose the audio file to send in.");
+  await expect(form.getByRole("alert")).toHaveText("Choose the audio file to upload.");
   // A page saved under a song's name: what is in a file only the API can tell, and it says so.
   await audio.setInputFiles(fileOf("lantern row.mp3", "audio/mpeg", "<html><body>Sign in to download</body></html>"));
   await expect(form.getByRole("alert")).toHaveCount(0);
@@ -1697,7 +1697,7 @@ test("library: an item's audio is sent in from this computer, and replaced after
   };
   page.on("request", noteSent);
   const take = fileOf("lantern row.mp3", "audio/mpeg", "audio: lantern row");
-  await file.getByRole("button", { name: "Send a file in" }).click();
+  await file.getByRole("button", { name: "Upload a file" }).click();
   await audio.setInputFiles(take);
   await form.getByRole("button", { name: "Send it in" }).click();
   await expect(file.getByText("The file is stored, and the item plays it from now on: 0:01 on air.")).toBeVisible();
@@ -1767,7 +1767,7 @@ test("library: who does not programme a station reads the library and changes no
   await expect(heading(page, "Harbour Wall")).toBeVisible();
   await expect(page.getByRole("table", { name: "Cue points" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Change/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Replace the file" })).toHaveCount(0);
   // The address of the form says whose it is.
   await page.goto(`/o/${scene.org.slug}/s/dune/library/new`);
@@ -1802,7 +1802,7 @@ test("clocks: the station's clocks, and one clock place by place as it lies in t
   await expect(clocks.nth(0)).toContainText("144 hours a week");
   await expect(clocks.nth(0)).toHaveAttribute("aria-current", "true");
   await expect(clocks.nth(1)).toContainText("24 hours a week");
-  await expect(clocks.nth(2)).toContainText("Put away");
+  await expect(clocks.nth(2)).toContainText("Archived");
   await expect(clocks.nth(2)).toContainText("1 to look at");
 
   const daytime = page.getByRole("region", { name: "The clock Daytime" });
@@ -1856,7 +1856,7 @@ test("clocks: the station's clocks, and one clock place by place as it lies in t
   // A clock that is put away says so, and what is wrong with it.
   await clocks.nth(2).click();
   const old = page.getByRole("region", { name: "The clock Old breakfast" });
-  await expect(old).toContainText("This clock is put away.");
+  await expect(old).toContainText("This clock is archived.");
   await expect(old.getByRole("list", { name: "To look at in this clock" }).getByRole("listitem")).toHaveText([
     "The places end about 33:56 before the hour does, at 26:04.",
   ]);
@@ -1877,7 +1877,7 @@ test("clocks: the station's clocks, and one clock place by place as it lies in t
   // Who does not programme the station reads the clocks and changes nothing; the form's address says whose it is.
   await expect(page.getByRole("link", { name: "New clock" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);
   await page.goto(`/o/${scene.org.slug}/s/dune/clocks/new`);
   await expect(heading(page, "New clock")).toBeVisible();
   await expect(page.getByText("Making clocks is not yours")).toBeVisible();
@@ -2007,8 +2007,8 @@ test("clocks: a clock is made place by place with its hour sketched as it grows,
   await expect(place(form, 1).getByText("Fixed at 00:00")).toBeVisible();
 
   // The break after it, and a slot for the hits alone: no clock picks from them yet, so the API counts them.
-  await form.getByRole("button", { name: "A break" }).click();
-  await place(form, 2).getByLabel("Kind of break").selectOption({ label: "After the news" });
+  await form.getByRole("button", { name: "An ad break" }).click();
+  await place(form, 2).getByLabel("Break type").selectOption({ label: "After the news" });
   await expect(place(form, 2)).toContainText("03:05");
   await form.getByRole("button", { name: "A slot" }).click();
   // A category is said with what it lies under.
@@ -2052,7 +2052,7 @@ test("clocks: a clock is made place by place with its hour sketched as it grows,
   await form.getByRole("button", { name: "Move place 3 up" }).click();
   await expect(place(form, 2).getByLabel("Picks from")).toBeVisible();
   await expect(place(form, 2)).toContainText("03:05");
-  await expect(place(form, 3).getByLabel("Kind of break")).toHaveValue(/^brk_/);
+  await expect(place(form, 3).getByLabel("Break type")).toHaveValue(/^brk_/);
   await expect(place(form, 3)).toContainText("06:54");
   await expect(form.getByRole("button", { name: "Move place 1 up" })).toBeDisabled();
   await expect(form.getByRole("button", { name: "Move place 4 down" })).toBeDisabled();
@@ -2091,7 +2091,7 @@ test("clocks: a clock is made place by place with its hour sketched as it grows,
   await expect(change.getByLabel("Name")).toHaveValue("Sunday morning");
   await expect(change).toContainText("No day of the week plays this clock, so no hour changes with it.");
   await expect(place(change, 4).getByLabel("At")).toHaveValue("30:00");
-  await expect(made.getByRole("button", { name: "Put away" })).toHaveCount(0);
+  await expect(made.getByRole("button", { name: "Archive" })).toHaveCount(0);
   // The slot picks from Gold alone, the ident waits for the song on air, and another item is chosen and let go.
   await place(change, 2).getByRole("button", { name: "Do not pick from Hits" }).click();
   await expect(place(change, 2)).toContainText("9 songs to pick from");
@@ -2118,8 +2118,8 @@ test("clocks: a clock is made place by place with its hour sketched as it grows,
   await expect(place(change, 4)).toContainText("Time signal");
   await expect(search(place(change, 4), "Item: choose another")).toHaveCount(0);
   // A fixed start before another must come first in the hour: said here, before the API would.
-  await change.getByRole("button", { name: "A break" }).click();
-  await place(change, 5).getByLabel("Kind of break").selectOption({ label: "After the news" });
+  await change.getByRole("button", { name: "An ad break" }).click();
+  await place(change, 5).getByLabel("Break type").selectOption({ label: "After the news" });
   await place(change, 5).getByLabel("Starts").selectOption({ label: "At a fixed time" });
   await place(change, 5).getByLabel("At").fill("15");
   await change.getByRole("button", { name: "Save" }).click();
@@ -2157,17 +2157,17 @@ test("clocks: a clock is made place by place with its hour sketched as it grows,
   await expect(page.getByRole("region", { name: "The clock Sunday morning" })).toBeVisible();
 
   // Put away, after being asked; it says so in the list and can be brought back.
-  await made.getByRole("button", { name: "Put away" }).click();
-  const asked = page.getByRole("region", { name: 'Put "Sunday morning" away?' });
+  await made.getByRole("button", { name: "Archive" }).click();
+  const asked = page.getByRole("region", { name: 'Archive "Sunday morning"?' });
   await expect(asked).toContainText("No day of the week plays it.");
   await shot(page, "clock-away-light");
   await asked.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(asked).toHaveCount(0);
-  await made.getByRole("button", { name: "Put away" }).click();
-  await asked.getByRole("button", { name: "Put it away" }).click();
-  await expect(made).toContainText("This clock is put away.");
+  await made.getByRole("button", { name: "Archive" }).click();
+  await asked.getByRole("button", { name: "Archive it" }).click();
+  await expect(made).toContainText("This clock is archived.");
   await expect(made.getByRole("button", { name: "Bring back" })).toBeVisible();
-  await expect(clocks.filter({ hasText: "Sunday morning" })).toContainText("Put away");
+  await expect(clocks.filter({ hasText: "Sunday morning" })).toContainText("Archived");
   // The clocks the week plays are as they were; the form of one says what saving it would do.
   await expect(clocks.nth(0)).toContainText("144 hours a week");
   await expect(clocks.nth(1)).toContainText("24 hours a week");
@@ -2185,9 +2185,9 @@ test("clocks: a clock is made place by place with its hour sketched as it grows,
   await page.getByRole("link", { name: "New clock" }).click();
   const bare = page.getByRole("form", { name: "New clock" });
   await bare.getByRole("button", { name: "A bulletin" }).click();
-  await bare.getByRole("button", { name: "A break" }).click();
+  await bare.getByRole("button", { name: "An ad break" }).click();
   await expect(place(bare, 1)).toContainText("This station has no feeds yet.");
-  await expect(place(bare, 2)).toContainText("This station has no kinds of break yet.");
+  await expect(place(bare, 2)).toContainText("This station has no break types yet.");
   await bare.getByRole("button", { name: "Leave it as it is" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/polder/clocks`);
   await expect(page.getByText("This station has no clocks yet")).toBeVisible();
@@ -3032,7 +3032,7 @@ test("log: the hours of a day that have started, and the hour on air play by pla
   await expect(hour.getByText("5 songs", { exact: true })).toBeVisible();
   await expect(hour.getByText("2 spots", { exact: true })).toBeVisible();
   await expect(hour.getByText("1 bulletin", { exact: true })).toBeVisible();
-  await expect(hour.getByText("3 clips", { exact: true })).toBeVisible();
+  await expect(hour.getByText("3 items", { exact: true })).toBeVisible();
 
   // Tall enough for the whole hour: the sidebar stands beside all of it in the picture.
   await page.setViewportSize({ width: 1440, height: 1100 });

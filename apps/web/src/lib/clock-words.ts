@@ -211,7 +211,7 @@ export function clockRows(clock: Pick<Clock, "elements">, names: Names, lang: La
       checks.push({ word: say(lang, { en: `Fixed at ${at}`, nl: `Vast op ${at}` }), tone: "neutral" });
     if (element.start.kind === "soft")
       checks.push({ word: say(lang, { en: `Soft at ${at}`, nl: `Zacht op ${at}` }), tone: "neutral" });
-    if (reserve) checks.push({ word: say(lang, { en: "Reserve", nl: "Reserve" }), tone: "neutral" });
+    if (reserve) checks.push({ word: "Reserve", tone: "neutral" });
     // A slot's pick is chosen to fit before a fixed start; what the clock names is cut as it is.
     if (element.kind !== "category" && airMs !== null && lengthMs !== null && lengthMs - airMs >= SECOND_MS) {
       const cut = lengthWords(lengthMs - airMs);

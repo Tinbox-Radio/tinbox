@@ -300,7 +300,7 @@ function Playing({
             </span>
             {intro !== null && (
               <span>
-                {say(lang, { en: "Intro", nl: "Intro" })} <Mono>{intro}</Mono>
+                {"Intro"} <Mono>{intro}</Mono>
               </span>
             )}
             <span>
@@ -392,7 +392,7 @@ function Hour({ view, timeZone, lang }: { view: OnAir; timeZone: string; lang: L
           <Table aria-label={say(lang, { en: `The hour from ${span}`, nl: `Het uur van ${span}` })}>
             <thead>
               <tr>
-                <HeadCell>{say(lang, { en: "Start", nl: "Start" })}</HeadCell>
+                <HeadCell>{"Start"}</HeadCell>
                 <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
                 <HeadCell className="max-md:hidden">{say(lang, { en: "Artist", nl: "Artiest" })}</HeadCell>
                 <HeadCell className="max-md:hidden">{say(lang, { en: "Category", nl: "Categorie" })}</HeadCell>

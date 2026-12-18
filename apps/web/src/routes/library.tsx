@@ -155,15 +155,12 @@ function ItemsScreen() {
       {empty ? (
         <Panel>
           <EmptyState
-            title={say(lang, {
-              en: say(lang, { en: "The library is empty", nl: "De bibliotheek is leeg" }),
-              nl: "De bibliotheek is leeg",
-            })}
+            title={say(lang, { en: "The library is empty", nl: "De bibliotheek is leeg" })}
             action={
               edits ? (
                 <Button asChild variant="primary">
                   <Link to={NEW_ITEM} params={{ org: home.org.slug, station: station.slug }}>
-                    {say(lang, { en: say(lang, { en: "New item", nl: "Nieuw item" }), nl: "Nieuw item" })}
+                    {say(lang, { en: "New item", nl: "Nieuw item" })}
                   </Link>
                 </Button>
               ) : undefined
@@ -214,45 +211,27 @@ function AudioStats({ check }: { check: AudioCheck }) {
       </Link>
     );
   return (
-    <Panel
-      padded={false}
-      aria-label={say(lang, {
-        en: say(lang, { en: "The library's audio", nl: "De audio van de bibliotheek" }),
-        nl: "De audio van de bibliotheek",
-      })}
-    >
+    <Panel padded={false} aria-label={say(lang, { en: "The library's audio", nl: "De audio van de bibliotheek" })}>
       <Stats>
+        <Stat label={"Items"} value={countWords(check.items, lang)} />
         <Stat
-          label={say(lang, {
-            en: say(lang, { en: "Items", nl: "Items" }),
-            nl: say(lang, { en: "Items", nl: "Items" }),
-          })}
-          value={countWords(check.items, lang)}
-        />
-        <Stat
-          label={say(lang, { en: say(lang, { en: "Without audio", nl: "Zonder audio" }), nl: "Zonder audio" })}
+          label={say(lang, { en: "Without audio", nl: "Zonder audio" })}
           value={countWords(check.withoutAudio, lang)}
           note={only("no-audio", check.withoutAudio)}
         />
         <Stat
-          label={say(lang, { en: say(lang, { en: "With a fault", nl: "Met een fout" }), nl: "Met een fout" })}
+          label={say(lang, { en: "With a fault", nl: "Met een fout" })}
           value={countWords(check.withFault, lang)}
           note={only("fault", check.withFault)}
         />
         <Stat
-          label={say(lang, {
-            en: say(lang, { en: "Sharing a file", nl: "Met een gedeeld bestand" }),
-            nl: "Met een gedeeld bestand",
-          })}
+          label={say(lang, { en: "Sharing a file", nl: "Met een gedeeld bestand" })}
           value={countWords(check.sharingAudio, lang)}
           note={only("shared", check.sharingAudio)}
         />
         {check.notAnalysed > 0 && (
           <Stat
-            label={say(lang, {
-              en: say(lang, { en: "Not measured yet", nl: "Nog niet gemeten" }),
-              nl: "Nog niet gemeten",
-            })}
+            label={say(lang, { en: "Not measured yet", nl: "Nog niet gemeten" })}
             value={countWords(check.notAnalysed, lang)}
           />
         )}
@@ -264,7 +243,7 @@ function AudioStats({ check }: { check: AudioCheck }) {
 const ALL = "all";
 const kindOptions = (lang: Lang) =>
   [
-    { value: ALL, label: say(lang, { en: say(lang, { en: "All", nl: "Alles" }), nl: "Alles" }) },
+    { value: ALL, label: say(lang, { en: "All", nl: "Alles" }) },
     ...KIND_ORDER.map((kind) => ({ value: kind, label: kindsWords(kind, lang) })),
   ] as const;
 const showOptions = (lang: Lang) =>
@@ -296,21 +275,15 @@ function Filters({ asked, edits }: { asked: Asked; edits: boolean }) {
       <TextField
         className="w-full sm:w-72"
         type="search"
-        aria-label={say(lang, {
-          en: say(lang, { en: "Search the library", nl: "Zoek in de bibliotheek" }),
-          nl: "Zoek in de bibliotheek",
-        })}
-        placeholder={say(lang, {
-          en: say(lang, { en: "Search title, artist or code", nl: "Zoek titel, artiest of code" }),
-          nl: "Zoek titel, artiest of code",
-        })}
+        aria-label={say(lang, { en: "Search the library", nl: "Zoek in de bibliotheek" })}
+        placeholder={say(lang, { en: "Search title, artist or code", nl: "Zoek titel, artiest of code" })}
         maxLength={100}
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
       />
       <div className="max-w-full overflow-x-auto">
         <SegmentedControl
-          aria-label={say(lang, { en: say(lang, { en: "Kind of item", nl: "Soort item" }), nl: "Soort item" })}
+          aria-label={say(lang, { en: "Kind of item", nl: "Soort item" })}
           value={asked.kind ?? ALL}
           onValueChange={(kind) => ask({ kind: kind === ALL ? null : kind })}
           options={kindOptions(lang)}
@@ -328,12 +301,7 @@ function Filters({ asked, edits }: { asked: Asked; edits: boolean }) {
             <Icon name="chevronDown" />
           </Button>
         </MenuTrigger>
-        <MenuContent
-          aria-label={say(lang, {
-            en: say(lang, { en: "Which items show", nl: "Welke items getoond worden" }),
-            nl: "Welke items getoond worden",
-          })}
-        >
+        <MenuContent aria-label={say(lang, { en: "Which items show", nl: "Welke items getoond worden" })}>
           <MenuChoice
             value={asked.show ?? ALL}
             onValueChange={(show) => ask({ show: show === ALL ? null : show })}
@@ -344,14 +312,14 @@ function Filters({ asked, edits }: { asked: Asked; edits: boolean }) {
       {isNarrowed(asked) && (
         <Button asChild variant="ghost">
           <Link to={LIBRARY} params={params} search={{}}>
-            {say(lang, { en: say(lang, { en: "Show everything", nl: "Alles tonen" }), nl: "Alles tonen" })}
+            {say(lang, { en: "Show everything", nl: "Alles tonen" })}
           </Link>
         </Button>
       )}
       {edits && (
         <Button asChild className="sm:ml-auto">
           <Link to={NEW_ITEM} params={params}>
-            {say(lang, { en: say(lang, { en: "New item", nl: "Nieuw item" }), nl: "Nieuw item" })}
+            {say(lang, { en: "New item", nl: "Nieuw item" })}
           </Link>
         </Button>
       )}
@@ -376,13 +344,13 @@ function Categories({ categories, asked, all }: { categories: readonly Category[
   const of = (category: string | null) => addressOf({ ...asked, page: 1, category });
   return (
     <Panel
-      title={say(lang, { en: say(lang, { en: "Categories", nl: "Categorieën" }), nl: "Categorieën" })}
+      title={say(lang, { en: "Categories", nl: "Categorieën" })}
       actions={<Mono className="text-text-muted">{categories.length}</Mono>}
       padded={false}
       className="min-w-0"
     >
       <div className="max-lg:max-h-47 max-lg:overflow-y-auto">
-        <nav aria-label={say(lang, { en: say(lang, { en: "Categories", nl: "Categorieën" }), nl: "Categorieën" })}>
+        <nav aria-label={say(lang, { en: "Categories", nl: "Categorieën" })}>
           <ChoiceList>
             <Choice asChild chosen={asked.category === null}>
               <Link to={LIBRARY} params={params} search={of(null)} activeOptions={EXACTLY}>
@@ -435,7 +403,7 @@ function Quality({ item, quiet = false }: { item: Pick<LibraryItem, "audio">; qu
 function listTitle(asked: Asked, categories: readonly Category[], lang: Lang): string {
   const category = categories.find((one) => one.id === asked.category);
   if (category !== undefined) return category.name;
-  return asked.kind === null ? say(lang, { en: "Items", nl: "Items" }) : kindsWords(asked.kind, lang);
+  return asked.kind === null ? "Items" : kindsWords(asked.kind, lang);
 }
 
 function ItemList({
@@ -486,10 +454,7 @@ function ItemList({
           <Alert
             tone="warning"
             title={say(lang, {
-              en: say(lang, {
-                en: "The library could not be read just now",
-                nl: "De bibliotheek kon net niet gelezen worden",
-              }),
+              en: "The library could not be read just now",
               nl: "De bibliotheek kon net niet gelezen worden",
             })}
           >
@@ -535,16 +500,14 @@ function ItemList({
               <thead>
                 <tr>
                   <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
-                  <HeadCell className="max-md:hidden">
-                    {say(lang, { en: say(lang, { en: "Category", nl: "Categorie" }), nl: "Categorie" })}
-                  </HeadCell>
+                  <HeadCell className="max-md:hidden">{say(lang, { en: "Category", nl: "Categorie" })}</HeadCell>
                   <HeadCell align="right" className="max-md:hidden">
-                    {say(lang, { en: say(lang, { en: "Year", nl: "Jaar" }), nl: "Jaar" })}
+                    {say(lang, { en: "Year", nl: "Jaar" })}
                   </HeadCell>
                   <HeadCell align="right" className="max-sm:hidden">
-                    {say(lang, { en: say(lang, { en: "Length", nl: "Duur" }), nl: "Duur" })}
+                    {say(lang, { en: "Length", nl: "Duur" })}
                   </HeadCell>
-                  <HeadCell>{say(lang, { en: "Audio", nl: "Audio" })}</HeadCell>
+                  <HeadCell>{"Audio"}</HeadCell>
                 </tr>
               </thead>
               <tbody>
@@ -557,10 +520,7 @@ function ItemList({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
             <Mono className="text-text-muted">{shown}</Mono>
             {(around.before !== null || around.after !== null) && (
-              <nav
-                aria-label={say(lang, { en: say(lang, { en: "Pages", nl: "Pagina's" }), nl: "Pagina's" })}
-                className="flex gap-2"
-              >
+              <nav aria-label={say(lang, { en: "Pages", nl: "Pagina's" })} className="flex gap-2">
                 <PageButton asked={asked} page={around.before}>
                   {say(lang, { en: "Previous", nl: "Vorige" })}
                 </PageButton>
@@ -656,25 +616,17 @@ function OneItem() {
 
   const all = (
     <Link to={LIBRARY} params={{ org: params.org, station: params.station }}>
-      {say(lang, { en: say(lang, { en: "Library", nl: "Bibliotheek" }), nl: "Bibliotheek" })}
+      {say(lang, { en: "Library", nl: "Bibliotheek" })}
     </Link>
   );
   const item = found.data;
   if (item === undefined) {
     const gone = isApiError(found.error) && (found.error.status === 404 || found.error.status === 400);
     return (
-      <StationScreen station={station} steps={[all, say(lang, { en: "Item", nl: "Item" })]}>
+      <StationScreen station={station} steps={[all, "Item"]}>
         {gone ? (
-          <Panel
-            title={say(lang, { en: say(lang, { en: "Item", nl: "Item" }), nl: say(lang, { en: "Item", nl: "Item" }) })}
-            padded={false}
-          >
-            <EmptyState
-              title={say(lang, {
-                en: say(lang, { en: "This item does not exist", nl: "Dit item bestaat niet" }),
-                nl: "Dit item bestaat niet",
-              })}
-            >
+          <Panel title={"Item"} padded={false}>
+            <EmptyState title={say(lang, { en: "This item does not exist", nl: "Dit item bestaat niet" })}>
               {say(lang, {
                 en: "It may belong to another organisation's library.",
                 nl: "Het hoort misschien bij de bibliotheek van een andere organisatie.",
@@ -750,10 +702,7 @@ function OneItem() {
               <Alert
                 tone="warning"
                 quiet
-                title={say(lang, {
-                  en: say(lang, { en: "This item is archived", nl: "Dit item is gearchiveerd" }),
-                  nl: "Dit item is gearchiveerd",
-                })}
+                title={say(lang, { en: "This item is archived", nl: "Dit item is gearchiveerd" })}
               >
                 {say(lang, {
                   en: "It plays nowhere, also where an hour or a break still has it, and shows in the library only when asked for.",
@@ -765,10 +714,7 @@ function OneItem() {
                 <Alert
                   tone="warning"
                   quiet
-                  title={say(lang, {
-                    en: say(lang, { en: "This item cannot go on air", nl: "Dit item kan niet op antenne" }),
-                    nl: "Dit item kan niet op antenne",
-                  })}
+                  title={say(lang, { en: "This item cannot go on air", nl: "Dit item kan niet op antenne" })}
                 >
                   {offAir}{" "}
                   {say(lang, {
@@ -815,58 +761,32 @@ function OneItem() {
                 )}
               </Fact>
               {item.year !== null && (
-                <Fact label={say(lang, { en: say(lang, { en: "Year", nl: "Jaar" }), nl: "Jaar" })}>
+                <Fact label={say(lang, { en: "Year", nl: "Jaar" })}>
                   <Mono>{item.year}</Mono>
                 </Fact>
               )}
-              {item.album !== null && (
-                <Fact
-                  label={say(lang, {
-                    en: say(lang, { en: "Album", nl: "Album" }),
-                    nl: say(lang, { en: "Album", nl: "Album" }),
-                  })}
-                >
-                  {item.album}
-                </Fact>
-              )}
+              {item.album !== null && <Fact label={"Album"}>{item.album}</Fact>}
               {item.code !== null && (
-                <Fact
-                  label={say(lang, {
-                    en: say(lang, { en: "Code", nl: "Code" }),
-                    nl: say(lang, { en: "Code", nl: "Code" }),
-                  })}
-                >
+                <Fact label={"Code"}>
                   <Mono>{item.code}</Mono>
                 </Fact>
               )}
               {dayPart !== undefined && (
-                <Fact label={say(lang, { en: say(lang, { en: "Plays in", nl: "Speelt in" }), nl: "Speelt in" })}>
-                  {dayPart.name}
-                </Fact>
+                <Fact label={say(lang, { en: "Plays in", nl: "Speelt in" })}>{dayPart.name}</Fact>
               )}
               {said.map(({ attribute, value }) => (
                 <Fact key={attribute} label={attribute}>
                   {value}
                 </Fact>
               ))}
-              <Fact
-                label={say(lang, {
-                  en: say(lang, { en: "On air for", nl: "Op antenne gedurende" }),
-                  nl: "Op antenne gedurende",
-                })}
-              >
+              <Fact label={say(lang, { en: "On air for", nl: "Op antenne gedurende" })}>
                 {item.lengthMs === null ? (
                   <span className="text-text-muted">{say(lang, { en: "Not known", nl: "Niet gekend" })}</span>
                 ) : (
                   <Mono>{lengthWords(item.lengthMs)}</Mono>
                 )}
               </Fact>
-              <Fact
-                label={say(lang, {
-                  en: say(lang, { en: "In the library since", nl: "In de bibliotheek sinds" }),
-                  nl: "In de bibliotheek sinds",
-                })}
-              >
+              <Fact label={say(lang, { en: "In the library since", nl: "In de bibliotheek sinds" })}>
                 <Mono>{whenWords(new Date(item.createdAt), zone, now, lang)}</Mono>
               </Fact>
             </Facts>
@@ -911,15 +831,15 @@ function NewItemScreen() {
   if (station === null) return <NotFound />;
   const all = (
     <Link to={LIBRARY} params={params}>
-      {say(lang, { en: say(lang, { en: "Library", nl: "Bibliotheek" }), nl: "Bibliotheek" })}
+      {say(lang, { en: "Library", nl: "Bibliotheek" })}
     </Link>
   );
   return (
     <StationScreen station={station} steps={[all, say(lang, { en: "New item", nl: "Nieuw item" })]}>
       {home.permissions.includes(EDIT_LIBRARY) ? (
         <Panel
-          title={say(lang, { en: say(lang, { en: "New item", nl: "Nieuw item" }), nl: "Nieuw item" })}
-          aria-label={say(lang, { en: say(lang, { en: "New item", nl: "Nieuw item" }), nl: "Nieuw item" })}
+          title={say(lang, { en: "New item", nl: "Nieuw item" })}
+          aria-label={say(lang, { en: "New item", nl: "Nieuw item" })}
         >
           <div className="flex flex-col gap-4">
             <p className="m-0 text-text-secondary">
@@ -932,16 +852,10 @@ function NewItemScreen() {
           </div>
         </Panel>
       ) : (
-        <Panel
-          title={say(lang, { en: say(lang, { en: "New item", nl: "Nieuw item" }), nl: "Nieuw item" })}
-          padded={false}
-        >
+        <Panel title={say(lang, { en: "New item", nl: "Nieuw item" })} padded={false}>
           <EmptyState
             title={say(lang, {
-              en: say(lang, {
-                en: "Adding to the library is not yours",
-                nl: "Toevoegen aan de bibliotheek is niet aan jou",
-              }),
+              en: "Adding to the library is not yours",
               nl: "Toevoegen aan de bibliotheek is niet aan jou",
             })}
             action={
@@ -1003,8 +917,8 @@ function AudioFile({
   if (form !== null) {
     return (
       <Panel
-        title={say(lang, { en: say(lang, { en: "Audio file", nl: "Audiobestand" }), nl: "Audiobestand" })}
-        aria-label={say(lang, { en: say(lang, { en: "Audio file", nl: "Audiobestand" }), nl: "Audiobestand" })}
+        title={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+        aria-label={say(lang, { en: "Audio file", nl: "Audiobestand" })}
         padded={false}
       >
         {form}
@@ -1014,16 +928,13 @@ function AudioFile({
   if (audio === null) {
     return (
       <Panel
-        title={say(lang, { en: say(lang, { en: "Audio file", nl: "Audiobestand" }), nl: "Audiobestand" })}
-        aria-label={say(lang, { en: say(lang, { en: "Audio file", nl: "Audiobestand" }), nl: "Audiobestand" })}
+        title={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+        aria-label={say(lang, { en: "Audio file", nl: "Audiobestand" })}
         actions={send}
         padded={false}
       >
         <EmptyState
-          title={say(lang, {
-            en: say(lang, { en: "No audio is stored for this item", nl: "Er is geen audio opgeslagen voor dit item" }),
-            nl: "Er is geen audio opgeslagen voor dit item",
-          })}
+          title={say(lang, { en: "No audio is stored for this item", nl: "Er is geen audio opgeslagen voor dit item" })}
         >
           {item.sourcePath === null ? (
             say(lang, { en: "It has no file yet.", nl: "Het heeft nog geen bestand." })
@@ -1039,8 +950,8 @@ function AudioFile({
   }
   return (
     <Panel
-      title={say(lang, { en: say(lang, { en: "Audio file", nl: "Audiobestand" }), nl: "Audiobestand" })}
-      aria-label={say(lang, { en: say(lang, { en: "Audio file", nl: "Audiobestand" }), nl: "Audiobestand" })}
+      title={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+      aria-label={say(lang, { en: "Audio file", nl: "Audiobestand" })}
       actions={
         <span className="flex flex-wrap items-center justify-end gap-2">
           <Quality item={item} />
@@ -1053,10 +964,7 @@ function AudioFile({
         {audio.faults.length > 0 && (
           <ul
             className="m-0 flex list-none flex-col gap-2 p-0"
-            aria-label={say(lang, {
-              en: say(lang, { en: "What is wrong with the file", nl: "Wat er mis is met het bestand" }),
-              nl: "Wat er mis is met het bestand",
-            })}
+            aria-label={say(lang, { en: "What is wrong with the file", nl: "Wat er mis is met het bestand" })}
           >
             {audio.faults.map((fault) => {
               const words = faultWords(fault, lang);
@@ -1072,14 +980,14 @@ function AudioFile({
         )}
         {audio.analysed ? (
           <Facts>
-            <Fact label={say(lang, { en: say(lang, { en: "Length", nl: "Duur" }), nl: "Duur" })}>
+            <Fact label={say(lang, { en: "Length", nl: "Duur" })}>
               {audio.durationMs === null ? (
                 <span className="text-text-muted">{say(lang, { en: "Not known", nl: "Niet gekend" })}</span>
               ) : (
                 <Mono>{lengthWords(audio.durationMs)}</Mono>
               )}
             </Fact>
-            <Fact label={say(lang, { en: say(lang, { en: "Loudness", nl: "Luidheid" }), nl: "Luidheid" })}>
+            <Fact label={say(lang, { en: "Loudness", nl: "Luidheid" })}>
               {audio.loudnessLufs === null ? (
                 <span className="text-text-muted">{say(lang, { en: "Not measured", nl: "Niet gemeten" })}</span>
               ) : (
@@ -1087,11 +995,11 @@ function AudioFile({
               )}
             </Fact>
             {audio.format !== null && (
-              <Fact label={say(lang, { en: say(lang, { en: "Coded as", nl: "Gecodeerd als" }), nl: "Gecodeerd als" })}>
+              <Fact label={say(lang, { en: "Coded as", nl: "Gecodeerd als" })}>
                 <Mono>{codingWords(audio.format)}</Mono>
               </Fact>
             )}
-            <Fact label={say(lang, { en: say(lang, { en: "Size", nl: "Grootte" }), nl: "Grootte" })}>
+            <Fact label={say(lang, { en: "Size", nl: "Grootte" })}>
               <Mono>{fileSizeWords(audio.bytes)}</Mono>
             </Fact>
           </Facts>

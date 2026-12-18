@@ -93,12 +93,7 @@ export function Pages({ programme }: { programme: Programme | undefined }) {
   const lang = useLang();
   const params = stationRoute.useParams();
   return (
-    <Tabs
-      aria-label={say(lang, {
-        en: say(lang, { en: "Clocks and the week", nl: "Klokken en de week" }),
-        nl: "Klokken en de week",
-      })}
-    >
+    <Tabs aria-label={say(lang, { en: "Clocks and the week", nl: "Klokken en de week" })}>
       <Tab asChild>
         <Link to={CLOCKS} params={params} activeOptions={ANY_CLOCK}>
           Clocks
@@ -107,7 +102,7 @@ export function Pages({ programme }: { programme: Programme | undefined }) {
       </Tab>
       <Tab asChild>
         <Link to={WEEK} params={params}>
-          {say(lang, { en: "Week", nl: "Week" })}
+          {"Week"}
         </Link>
       </Tab>
     </Tabs>
@@ -138,10 +133,7 @@ export function Reading({
         <Alert
           tone="warning"
           title={say(lang, {
-            en: say(lang, {
-              en: "The clocks could not be read just now",
-              nl: "De klokken konden net niet gelezen worden",
-            }),
+            en: "The clocks could not be read just now",
             nl: "De klokken konden net niet gelezen worden",
           })}
         >
@@ -177,15 +169,12 @@ function ClocksScreen() {
             return (
               <Panel>
                 <EmptyState
-                  title={say(lang, {
-                    en: say(lang, { en: "This station has no clocks yet", nl: "Deze zender heeft nog geen klokken" }),
-                    nl: "Deze zender heeft nog geen klokken",
-                  })}
+                  title={say(lang, { en: "This station has no clocks yet", nl: "Deze zender heeft nog geen klokken" })}
                   action={
                     may ? (
                       <Button asChild variant="primary">
                         <Link to={NEW_CLOCK} params={params}>
-                          {say(lang, { en: say(lang, { en: "New clock", nl: "Nieuwe klok" }), nl: "Nieuwe klok" })}
+                          {say(lang, { en: "New clock", nl: "Nieuwe klok" })}
                         </Link>
                       </Button>
                     ) : undefined
@@ -226,12 +215,12 @@ function ClockList({ programme, chosen, may }: { programme: Programme; chosen: s
   }, [chosen]);
   return (
     <Panel
-      title={say(lang, { en: say(lang, { en: "Clocks", nl: "Klokken" }), nl: "Klokken" })}
+      title={say(lang, { en: "Clocks", nl: "Klokken" })}
       actions={
         may ? (
           <Button asChild size="sm">
             <Link to={NEW_CLOCK} params={params}>
-              {say(lang, { en: say(lang, { en: "New clock", nl: "Nieuwe klok" }), nl: "Nieuwe klok" })}
+              {say(lang, { en: "New clock", nl: "Nieuwe klok" })}
             </Link>
           </Button>
         ) : (
@@ -242,12 +231,7 @@ function ClockList({ programme, chosen, may }: { programme: Programme; chosen: s
       className="min-w-0"
     >
       <div ref={list} className="relative max-lg:max-h-58 max-lg:overflow-y-auto">
-        <nav
-          aria-label={say(lang, {
-            en: say(lang, { en: "Clocks of the station", nl: "Klokken van de zender" }),
-            nl: "Klokken van de zender",
-          })}
-        >
+        <nav aria-label={say(lang, { en: "Clocks of the station", nl: "Klokken van de zender" })}>
           <ChoiceList>
             {programme.clocks.map((clock) => {
               const rows = clockRows(clock, programme, lang);
@@ -391,10 +375,10 @@ function OneClock({
                       <HeadCell align="right" className="max-sm:hidden">
                         {say(lang, { en: "Place", nl: "Plaats" })}
                       </HeadCell>
-                      <HeadCell>{say(lang, { en: "Start", nl: "Start" })}</HeadCell>
+                      <HeadCell>{"Start"}</HeadCell>
                       <HeadCell>{say(lang, { en: "What plays", nl: "Wat speelt" })}</HeadCell>
                       <HeadCell align="right">{say(lang, { en: "Length", nl: "Duur" })}</HeadCell>
-                      <HeadCell>{say(lang, { en: "Timing", nl: "Timing" })}</HeadCell>
+                      <HeadCell>{"Timing"}</HeadCell>
                     </tr>
                   </thead>
                   <tbody>
@@ -475,7 +459,7 @@ function NewClockScreen() {
   if (station === null) return <NotFound />;
   const all = (
     <Link to={CLOCKS} params={params}>
-      {say(lang, { en: say(lang, { en: "Clocks", nl: "Klokken" }), nl: "Klokken" })}
+      {say(lang, { en: "Clocks", nl: "Klokken" })}
     </Link>
   );
   return (
@@ -484,10 +468,10 @@ function NewClockScreen() {
         <Reading asked={asked}>
           {(programme) => (
             <Panel
-              title={say(lang, { en: say(lang, { en: "New clock", nl: "Nieuwe klok" }), nl: "Nieuwe klok" })}
+              title={say(lang, { en: "New clock", nl: "Nieuwe klok" })}
               padded={false}
               className="min-w-0"
-              aria-label={say(lang, { en: say(lang, { en: "New clock", nl: "Nieuwe klok" }), nl: "Nieuwe klok" })}
+              aria-label={say(lang, { en: "New clock", nl: "Nieuwe klok" })}
             >
               <p className="m-0 border-b border-line p-4 text-text-secondary">
                 {say(lang, {
@@ -506,15 +490,9 @@ function NewClockScreen() {
           )}
         </Reading>
       ) : (
-        <Panel
-          title={say(lang, { en: say(lang, { en: "New clock", nl: "Nieuwe klok" }), nl: "Nieuwe klok" })}
-          padded={false}
-        >
+        <Panel title={say(lang, { en: "New clock", nl: "Nieuwe klok" })} padded={false}>
           <EmptyState
-            title={say(lang, {
-              en: say(lang, { en: "Making clocks is not yours", nl: "Klokken maken is niet aan jou" }),
-              nl: "Klokken maken is niet aan jou",
-            })}
+            title={say(lang, { en: "Making clocks is not yours", nl: "Klokken maken is niet aan jou" })}
             action={
               <Button asChild>
                 <Link to={CLOCKS} params={params}>

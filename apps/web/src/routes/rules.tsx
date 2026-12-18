@@ -70,10 +70,7 @@ function RulesScreen() {
             <Alert
               tone="warning"
               title={say(lang, {
-                en: say(lang, {
-                  en: "The rules could not be read just now",
-                  nl: "De regels konden net niet gelezen worden",
-                }),
+                en: "The rules could not be read just now",
                 nl: "De regels konden net niet gelezen worden",
               })}
             >
@@ -98,25 +95,19 @@ function RulesScreen() {
               actions={
                 may ? (
                   <Button size="sm" onClick={() => setOpen(true)}>
-                    {say(lang, {
-                      en: say(lang, { en: "Change the rules", nl: "Regels wijzigen" }),
-                      nl: "Regels wijzigen",
-                    })}
+                    {say(lang, { en: "Change the rules", nl: "Regels wijzigen" })}
                   </Button>
                 ) : undefined
               }
             />
           )}
           <Panel
-            title={say(lang, { en: say(lang, { en: "Always so", nl: "Altijd zo" }), nl: "Altijd zo" })}
-            aria-label={say(lang, { en: say(lang, { en: "Always so", nl: "Altijd zo" }), nl: "Altijd zo" })}
+            title={say(lang, { en: "Always so", nl: "Altijd zo" })}
+            aria-label={say(lang, { en: "Always so", nl: "Altijd zo" })}
           >
             <ul
               className="m-0 flex list-disc flex-col gap-2 pl-4 text-text-secondary"
-              aria-label={say(lang, {
-                en: say(lang, { en: "What the generator always does", nl: "Wat de planner altijd doet" }),
-                nl: "Wat de planner altijd doet",
-              })}
+              aria-label={say(lang, { en: "What the generator always does", nl: "Wat de planner altijd doet" })}
             >
               {alwaysWords(lang).map((line) => (
                 <li key={line}>{line}</li>
@@ -146,11 +137,11 @@ function RulesPanel({
   const lang = useLang();
   return (
     <Panel
-      title={say(lang, { en: say(lang, { en: "Rotation rules", nl: "Rotatieregels" }), nl: "Rotatieregels" })}
+      title={say(lang, { en: "Rotation rules", nl: "Rotatieregels" })}
       actions={actions}
       padded={false}
       className="min-w-0"
-      aria-label={say(lang, { en: say(lang, { en: "Rotation rules", nl: "Rotatieregels" }), nl: "Rotatieregels" })}
+      aria-label={say(lang, { en: "Rotation rules", nl: "Rotatieregels" })}
     >
       {children}
       <div className="overflow-x-auto">
@@ -254,17 +245,11 @@ function RulesEditor({
       className="flex flex-col gap-3 border-b border-line p-4"
       onSubmit={submit}
       noValidate
-      aria-label={say(lang, {
-        en: say(lang, { en: "Change the rules", nl: "Regels wijzigen" }),
-        nl: "Regels wijzigen",
-      })}
+      aria-label={say(lang, { en: "Change the rules", nl: "Regels wijzigen" })}
     >
       <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <FormField
-          label={say(lang, {
-            en: say(lang, { en: "Same artist, minutes apart", nl: "Zelfde artiest, minuten ertussen" }),
-            nl: "Zelfde artiest, minuten ertussen",
-          })}
+          label={say(lang, { en: "Same artist, minutes apart", nl: "Zelfde artiest, minuten ertussen" })}
           inputMode="numeric"
           autoComplete="off"
           value={typed.artist}
@@ -273,10 +258,7 @@ function RulesEditor({
           onChange={(event) => change({ ...typed, artist: event.target.value })}
         />
         <FormField
-          label={say(lang, {
-            en: say(lang, { en: "Same title, minutes apart", nl: "Zelfde titel, minuten ertussen" }),
-            nl: "Zelfde titel, minuten ertussen",
-          })}
+          label={say(lang, { en: "Same title, minutes apart", nl: "Zelfde titel, minuten ertussen" })}
           inputMode="numeric"
           autoComplete="off"
           value={typed.title}
@@ -285,10 +267,7 @@ function RulesEditor({
           onChange={(event) => change({ ...typed, title: event.target.value })}
         />
         <FormField
-          label={say(lang, {
-            en: say(lang, { en: "Rotation spread, percent", nl: "Spreiding van de rotatie, procent" }),
-            nl: "Spreiding van de rotatie, procent",
-          })}
+          label={say(lang, { en: "Rotation spread, percent", nl: "Spreiding van de rotatie, procent" })}
           inputMode="numeric"
           autoComplete="off"
           value={typed.spread}
@@ -298,15 +277,9 @@ function RulesEditor({
         />
         <CheckField
           className="sm:mt-6"
-          label={say(lang, {
-            en: say(lang, { en: "Keep the day parts", nl: "Dagdelen naleven" }),
-            nl: "Dagdelen naleven",
-          })}
+          label={say(lang, { en: "Keep the day parts", nl: "Dagdelen naleven" })}
           hint={say(lang, {
-            en: say(lang, {
-              en: "A song plays only in the hours its day part allows.",
-              nl: "Een nummer speelt alleen in de uren die zijn dagdeel toelaat.",
-            }),
+            en: "A song plays only in the hours its day part allows.",
             nl: "Een nummer speelt alleen in de uren die zijn dagdeel toelaat.",
           })}
           checked={typed.dayParts}
@@ -318,10 +291,7 @@ function RulesEditor({
           tone="warning"
           quiet
           title={say(lang, {
-            en: say(lang, {
-              en: "The rules were changed by somebody else since this form opened",
-              nl: "Iemand anders wijzigde de regels sinds dit formulier openging",
-            }),
+            en: "The rules were changed by somebody else since this form opened",
             nl: "Iemand anders wijzigde de regels sinds dit formulier openging",
           })}
         >

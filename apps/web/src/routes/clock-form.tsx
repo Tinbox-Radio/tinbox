@@ -168,7 +168,7 @@ export function ClockEditor({
       <div className="border-b border-line p-4">
         <FormField
           className="max-w-md"
-          label={say(lang, { en: say(lang, { en: "Name", nl: "Naam" }), nl: "Naam" })}
+          label={say(lang, { en: "Name", nl: "Naam" })}
           hint={
             was === undefined
               ? say(lang, {
@@ -197,10 +197,7 @@ export function ClockEditor({
       ) : (
         <ol
           className="m-0 flex list-none flex-col p-0"
-          aria-label={say(lang, {
-            en: say(lang, { en: "The places of the clock", nl: "De plaatsen van de klok" }),
-            nl: "De plaatsen van de klok",
-          })}
+          aria-label={say(lang, { en: "The places of the clock", nl: "De plaatsen van de klok" })}
         >
           {typed.places.map((place, index) => {
             const key = place.kind === "category" && place.categoryIds.length > 0 ? poolKey(place.categoryIds) : null;
@@ -262,10 +259,7 @@ export function ClockEditor({
             tone="warning"
             quiet
             title={say(lang, {
-              en: say(lang, {
-                en: "This clock was saved by somebody else since this form opened",
-                nl: "Iemand anders bewaarde deze klok sinds dit formulier openging",
-              }),
+              en: "This clock was saved by somebody else since this form opened",
               nl: "Iemand anders bewaarde deze klok sinds dit formulier openging",
             })}
           >
@@ -276,14 +270,7 @@ export function ClockEditor({
           </Alert>
         )}
         {wrong && (
-          <Alert
-            tone="error"
-            quiet
-            title={say(lang, {
-              en: say(lang, { en: "Not saved yet", nl: "Nog niet bewaard" }),
-              nl: "Nog niet bewaard",
-            })}
-          >
+          <Alert tone="error" quiet title={say(lang, { en: "Not saved yet", nl: "Nog niet bewaard" })}>
             {say(lang, {
               en: "Something above is still to be chosen or put right.",
               nl: "Hierboven moet nog iets gekozen of rechtgezet worden.",
@@ -429,10 +416,7 @@ function Place({
           )}
           {place.kind === "item" && (
             <ItemPicker
-              label={say(lang, {
-                en: say(lang, { en: "Item", nl: "Item" }),
-                nl: say(lang, { en: "Item", nl: "Item" }),
-              })}
+              label={"Item"}
               picked={
                 place.itemId === null
                   ? null
@@ -446,7 +430,7 @@ function Place({
           )}
           {place.kind === "bulletin" && (
             <SelectField
-              label={say(lang, { en: say(lang, { en: "Feed", nl: "Rubriek" }), nl: "Rubriek" })}
+              label={say(lang, { en: "Feed", nl: "Rubriek" })}
               hint={
                 nothingToChoose("bulletin", programme, tree.length, lang) ??
                 say(lang, {
@@ -473,7 +457,7 @@ function Place({
           )}
           {place.kind === "break" && (
             <SelectField
-              label={say(lang, { en: say(lang, { en: "Break type", nl: "Bloktype" }), nl: "Bloktype" })}
+              label={say(lang, { en: "Break type", nl: "Bloktype" })}
               hint={
                 nothingToChoose("break", programme, tree.length, lang) ??
                 say(lang, {
@@ -501,7 +485,7 @@ function Place({
         </div>
         <SelectField
           className="min-w-0 grow basis-52"
-          label={say(lang, { en: say(lang, { en: "Starts", nl: "Start" }), nl: "Start" })}
+          label={say(lang, { en: "Starts", nl: "Start" })}
           value={place.starts}
           onChange={(event) => {
             const starts = startsOf(event.target.value);
@@ -517,7 +501,7 @@ function Place({
         {place.starts !== "follow" && (
           <FormField
             className="min-w-0 grow basis-40"
-            label={say(lang, { en: say(lang, { en: "At", nl: "Op" }), nl: "Op" })}
+            label={say(lang, { en: "At", nl: "Op" })}
             placeholder="30:00"
             hint={atHint(place.starts, lang)}
             value={place.at}

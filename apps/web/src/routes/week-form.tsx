@@ -164,7 +164,7 @@ export function DayEditor({
       <div className="border-b border-line p-4">
         <FormField
           className="max-w-md"
-          label={say(lang, { en: say(lang, { en: "Name", nl: "Naam" }), nl: "Naam" })}
+          label={say(lang, { en: "Name", nl: "Naam" })}
           hint={
             was === undefined
               ? say(lang, {
@@ -183,10 +183,7 @@ export function DayEditor({
 
       <ol
         className="m-0 flex list-none flex-col p-0"
-        aria-label={say(lang, {
-          en: say(lang, { en: "The stretches of the day", nl: "De stukken van de dag" }),
-          nl: "De stukken van de dag",
-        })}
+        aria-label={say(lang, { en: "The stretches of the day", nl: "De stukken van de dag" })}
       >
         {typed.stretches.map((stretch, index) => (
           <li key={stretch.key} className="border-b border-line p-4">
@@ -194,16 +191,14 @@ export function DayEditor({
               <legend className="sr-only">Stretch {index + 1}</legend>
               {index === 0 ? (
                 <div className="flex w-24 flex-col gap-1">
-                  <span className={LABEL}>
-                    {say(lang, { en: say(lang, { en: "From", nl: "Vanaf" }), nl: "Vanaf" })}
-                  </span>
+                  <span className={LABEL}>{say(lang, { en: "From", nl: "Vanaf" })}</span>
                   <Mono className={SAID}>{hourWords(0)}</Mono>
                 </div>
               ) : (
                 <SelectField
                   id={fromId(stretch.key)}
                   className="w-24"
-                  label={say(lang, { en: say(lang, { en: "From", nl: "Vanaf" }), nl: "Vanaf" })}
+                  label={say(lang, { en: "From", nl: "Vanaf" })}
                   value={stretch.from}
                   onChange={(event) => {
                     moved.current = stretch.key;
@@ -219,7 +214,7 @@ export function DayEditor({
               )}
               <SelectField
                 className="min-w-48 flex-1 sm:max-w-xs"
-                label={say(lang, { en: say(lang, { en: "Plays", nl: "Speelt" }), nl: "Speelt" })}
+                label={say(lang, { en: "Plays", nl: "Speelt" })}
                 value={stretch.clockId}
                 onChange={(event) => change(withStretchChange(typed, stretch.key, { clockId: event.target.value }))}
               >
@@ -346,7 +341,7 @@ export function WeekEditor({
       className="flex flex-col gap-3 border-b border-line p-4"
       onSubmit={submit}
       noValidate
-      aria-label={say(lang, { en: say(lang, { en: "Change the week", nl: "Week wijzigen" }), nl: "Week wijzigen" })}
+      aria-label={say(lang, { en: "Change the week", nl: "Week wijzigen" })}
     >
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {weekdaysOf(lang).map((weekday, index) => {
@@ -453,10 +448,7 @@ export function SpecialDayEditor({
       noValidate
       aria-label={
         was === undefined
-          ? say(lang, {
-              en: say(lang, { en: "Add a special day", nl: "Speciale dag toevoegen" }),
-              nl: "Speciale dag toevoegen",
-            })
+          ? say(lang, { en: "Add a special day", nl: "Speciale dag toevoegen" })
           : say(lang, { en: `Change ${dayWords(was.day, lang)}`, nl: `${dayWords(was.day, lang)} wijzigen` })
       }
     >
@@ -464,7 +456,7 @@ export function SpecialDayEditor({
         {was === undefined ? (
           <FormField
             type="date"
-            label={say(lang, { en: say(lang, { en: "Date", nl: "Datum" }), nl: "Datum" })}
+            label={say(lang, { en: "Date", nl: "Datum" })}
             min={today}
             value={typed.day}
             onChange={(event) => change({ ...typed, day: event.target.value })}
@@ -473,12 +465,12 @@ export function SpecialDayEditor({
           />
         ) : (
           <div className="flex flex-col gap-1">
-            <span className={LABEL}>{say(lang, { en: say(lang, { en: "Date", nl: "Datum" }), nl: "Datum" })}</span>
+            <span className={LABEL}>{say(lang, { en: "Date", nl: "Datum" })}</span>
             <span className={SAID}>{dayWords(was.day, lang)}</span>
           </div>
         )}
         <SelectField
-          label={say(lang, { en: say(lang, { en: "Plays the day", nl: "Speelt de dag" }), nl: "Speelt de dag" })}
+          label={say(lang, { en: "Plays the day", nl: "Speelt de dag" })}
           value={typed.templateId}
           onChange={(event) => change({ ...typed, templateId: event.target.value })}
           error={shown.templateId}

@@ -169,7 +169,7 @@ export function AddItem({ onMade }: { onMade: (made: LibraryItem) => void }) {
       className="flex flex-col gap-4"
       onSubmit={submit}
       noValidate
-      aria-label={say(lang, { en: say(lang, { en: "New item", nl: "Nieuw item" }), nl: "Nieuw item" })}
+      aria-label={say(lang, { en: "New item", nl: "Nieuw item" })}
     >
       <ItemFields
         typed={typed}
@@ -218,7 +218,7 @@ function ItemFields({
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow-[3] basis-72"
-          label={say(lang, { en: say(lang, { en: "Title", nl: "Titel" }), nl: "Titel" })}
+          label={say(lang, { en: "Title", nl: "Titel" })}
           value={typed.title}
           onChange={(event) => set("title", event.target.value)}
           error={problems.title}
@@ -226,7 +226,7 @@ function ItemFields({
         />
         <SelectField
           className="min-w-0 grow basis-40"
-          label={say(lang, { en: say(lang, { en: "Kind", nl: "Soort" }), nl: "Soort" })}
+          label={say(lang, { en: "Kind", nl: "Soort" })}
           hint={
             of === undefined
               ? say(lang, {
@@ -304,7 +304,7 @@ function ItemFields({
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow basis-24"
-          label={say(lang, { en: say(lang, { en: "Year", nl: "Jaar" }), nl: "Jaar" })}
+          label={say(lang, { en: "Year", nl: "Jaar" })}
           value={typed.year}
           onChange={(event) => set("year", event.target.value)}
           error={problems.year}
@@ -313,10 +313,7 @@ function ItemFields({
         />
         <FormField
           className="min-w-0 grow-[3] basis-56"
-          label={say(lang, {
-            en: say(lang, { en: "Album", nl: "Album" }),
-            nl: say(lang, { en: "Album", nl: "Album" }),
-          })}
+          label={"Album"}
           value={typed.album}
           onChange={(event) => set("album", event.target.value)}
           error={problems.album}
@@ -324,12 +321,9 @@ function ItemFields({
         />
         <FormField
           className="min-w-0 grow basis-32"
-          label={say(lang, { en: say(lang, { en: "Code", nl: "Code" }), nl: say(lang, { en: "Code", nl: "Code" }) })}
+          label={"Code"}
           hint={say(lang, {
-            en: say(lang, {
-              en: "The station's own number for it, such as a spot's.",
-              nl: "Het eigen nummer van de zender ervoor, zoals bij een spot.",
-            }),
+            en: "The station's own number for it, such as a spot's.",
             nl: "Het eigen nummer van de zender ervoor, zoals bij een spot.",
           })}
           value={typed.code}
@@ -344,12 +338,9 @@ function ItemFields({
       {(dayParts.length > 0 || partGone) && (
         <SelectField
           className="max-w-md"
-          label={say(lang, { en: say(lang, { en: "Plays in", nl: "Speelt in" }), nl: "Speelt in" })}
+          label={say(lang, { en: "Plays in", nl: "Speelt in" })}
           hint={say(lang, {
-            en: say(lang, {
-              en: "An item that keeps to a day part is picked only in that part's hours.",
-              nl: "Een item dat bij een dagdeel hoort, wordt alleen in de uren van dat dagdeel gekozen.",
-            }),
+            en: "An item that keeps to a day part is picked only in that part's hours.",
             nl: "Een item dat bij een dagdeel hoort, wordt alleen in de uren van dat dagdeel gekozen.",
           })}
           value={typed.dayPartId}
@@ -581,12 +572,9 @@ export function SendAudio({ item: read, onDone }: { item: LibraryItem; onDone: (
       {asksForCues(item) ? (
         <SelectField
           className="max-w-md"
-          label={say(lang, { en: say(lang, { en: "Its cue points", nl: "De cuepunten" }), nl: "De cuepunten" })}
+          label={say(lang, { en: "Its cue points", nl: "De cuepunten" })}
           hint={say(lang, {
-            en: say(lang, {
-              en: "They were set for the file it has. In another recording they lie elsewhere.",
-              nl: "Ze werden gezet voor het bestand dat het heeft. In een andere opname liggen ze elders.",
-            }),
+            en: "They were set for the file it has. In another recording they lie elsewhere.",
             nl: "Ze werden gezet voor het bestand dat het heeft. In een andere opname liggen ze elders.",
           })}
           value={choice ?? ""}

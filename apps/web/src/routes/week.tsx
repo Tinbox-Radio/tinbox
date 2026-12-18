@@ -83,7 +83,7 @@ function WeekScreen() {
     </Link>
   );
   return (
-    <StationScreen station={station} steps={[all, say(lang, { en: "Week", nl: "Week" })]}>
+    <StationScreen station={station} steps={[all, "Week"]}>
       <Pages programme={asked.data} />
       <Reading asked={asked}>
         {(programme) =>
@@ -110,10 +110,10 @@ function NoDays({ programme, editing }: { programme: Programme; editing: Editing
   if (may && open?.what === "day" && open.id === null) {
     return (
       <Panel
-        title={say(lang, { en: say(lang, { en: "New day", nl: "Nieuwe dag" }), nl: "Nieuwe dag" })}
+        title={say(lang, { en: "New day", nl: "Nieuwe dag" })}
         padded={false}
         className="min-w-0"
-        aria-label={say(lang, { en: say(lang, { en: "Days", nl: "Dagen" }), nl: "Dagen" })}
+        aria-label={say(lang, { en: "Days", nl: "Dagen" })}
       >
         <DayEditor stationId={editing.stationId} programme={programme} onDone={() => onOpen(null)} />
       </Panel>
@@ -123,14 +123,11 @@ function NoDays({ programme, editing }: { programme: Programme; editing: Editing
   return (
     <Panel>
       <EmptyState
-        title={say(lang, {
-          en: say(lang, { en: "No day is set up yet", nl: "Er is nog geen dag ingesteld" }),
-          nl: "Er is nog geen dag ingesteld",
-        })}
+        title={say(lang, { en: "No day is set up yet", nl: "Er is nog geen dag ingesteld" })}
         action={
           !may ? undefined : hasClock ? (
             <Button variant="primary" onClick={() => onOpen({ what: "day", id: null })}>
-              {say(lang, { en: say(lang, { en: "New day", nl: "Nieuwe dag" }), nl: "Nieuwe dag" })}
+              {say(lang, { en: "New day", nl: "Nieuwe dag" })}
             </Button>
           ) : (
             <Button asChild variant="primary">
@@ -235,20 +232,17 @@ function WeekPanel({
         </Alert>
       )}
       <Panel
-        title={say(lang, { en: say(lang, { en: "The week", nl: "De week" }), nl: "De week" })}
+        title={say(lang, { en: "The week", nl: "De week" })}
         actions={actions}
         padded={false}
         className="min-w-0"
-        aria-label={say(lang, { en: say(lang, { en: "The week", nl: "De week" }), nl: "De week" })}
+        aria-label={say(lang, { en: "The week", nl: "De week" })}
       >
         {children}
         <div className="overflow-x-auto">
           <Table
             aria-label={say(lang, {
-              en: say(lang, {
-                en: "Which clock plays in which hour of the week",
-                nl: "Welke klok in welk uur van de week speelt",
-              }),
+              en: "Which clock plays in which hour of the week",
               nl: "Welke klok in welk uur van de week speelt",
             })}
             className="min-w-180"
@@ -364,13 +358,13 @@ function Days({ programme, editing }: { programme: Programme; editing: Editing }
           <Mono className="text-text-muted">{programme.dayTemplates.length}</Mono>
         ) : form ? undefined : (
           <Button size="sm" onClick={() => onOpen({ what: "day", id: null })}>
-            {say(lang, { en: say(lang, { en: "New day", nl: "Nieuwe dag" }), nl: "Nieuwe dag" })}
+            {say(lang, { en: "New day", nl: "Nieuwe dag" })}
           </Button>
         )
       }
       padded={false}
       className="min-w-0"
-      aria-label={say(lang, { en: say(lang, { en: "Days", nl: "Dagen" }), nl: "Dagen" })}
+      aria-label={say(lang, { en: "Days", nl: "Dagen" })}
     >
       {form ? (
         <DayEditor
@@ -395,10 +389,7 @@ function Days({ programme, editing }: { programme: Programme; editing: Editing }
           )}
           <div className="overflow-x-auto">
             <Table
-              aria-label={say(lang, {
-                en: say(lang, { en: "The days a week is made of", nl: "De dagen waaruit een week bestaat" }),
-                nl: "De dagen waaruit een week bestaat",
-              })}
+              aria-label={say(lang, { en: "The days a week is made of", nl: "De dagen waaruit een week bestaat" })}
             >
               <thead>
                 <tr>
@@ -494,7 +485,7 @@ function SpecialDays({ programme, editing }: { programme: Programme; editing: Ed
   const form = formOf !== null && (formOf.day === null || changing !== undefined);
   return (
     <Panel
-      title={say(lang, { en: say(lang, { en: "Special days", nl: "Speciale dagen" }), nl: "Speciale dagen" })}
+      title={say(lang, { en: "Special days", nl: "Speciale dagen" })}
       actions={
         !may ? (
           <Mono className="text-text-muted">{rows.length}</Mono>
@@ -506,7 +497,7 @@ function SpecialDays({ programme, editing }: { programme: Programme; editing: Ed
       }
       padded={false}
       className="min-w-0"
-      aria-label={say(lang, { en: say(lang, { en: "Special days", nl: "Speciale dagen" }), nl: "Speciale dagen" })}
+      aria-label={say(lang, { en: "Special days", nl: "Speciale dagen" })}
     >
       {form && (
         <SpecialDayEditor
@@ -539,10 +530,7 @@ function SpecialDays({ programme, editing }: { programme: Programme; editing: Ed
       ) : (
         <Table
           aria-label={say(lang, {
-            en: say(lang, {
-              en: "Days that play another day than their weekday's",
-              nl: "Dagen die een andere dag spelen dan die van hun weekdag",
-            }),
+            en: "Days that play another day than their weekday's",
             nl: "Dagen die een andere dag spelen dan die van hun weekdag",
           })}
         >

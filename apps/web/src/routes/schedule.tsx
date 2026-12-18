@@ -175,10 +175,7 @@ function ScheduleScreen() {
             <Alert
               tone="warning"
               title={say(lang, {
-                en: say(lang, {
-                  en: "The schedule could not be read just now",
-                  nl: "De planning kon net niet gelezen worden",
-                }),
+                en: "The schedule could not be read just now",
                 nl: "De planning kon net niet gelezen worden",
               })}
             >
@@ -598,7 +595,7 @@ function Hour({
           })}
         />
         <Stat
-          label={say(lang, { en: "Bulletins", nl: "Bulletins" })}
+          label={"Bulletins"}
           value={lengthWords(stats.bulletins.ms)}
           note={say(lang, {
             en: counted(stats.bulletins.count, "bulletin", "bulletins"),
@@ -653,7 +650,7 @@ function Hour({
             <Table aria-label={say(lang, { en: `The plan of ${span}`, nl: `De planning van ${span}` })}>
               <thead>
                 <tr>
-                  <HeadCell>{say(lang, { en: "Start", nl: "Start" })}</HeadCell>
+                  <HeadCell>{"Start"}</HeadCell>
                   <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
                   <HeadCell className={WIDE}>{say(lang, { en: "Artist", nl: "Artiest" })}</HeadCell>
                   <HeadCell className={WIDEST}>{say(lang, { en: "Category", nl: "Categorie" })}</HeadCell>
@@ -1084,14 +1081,11 @@ function AddEntry({
       aria-label={say(lang, { en: `Add an item to ${span}`, nl: `Een item toevoegen aan ${span}` })}
     >
       <p className="m-0 font-semibold">
-        {say(lang, {
-          en: say(lang, { en: `Add an item to ${span}`, nl: `Een item toevoegen aan ${span}` }),
-          nl: `Een item toevoegen aan ${span}`,
-        })}
+        {say(lang, { en: `Add an item to ${span}`, nl: `Een item toevoegen aan ${span}` })}
       </p>
       <div className="flex flex-col gap-2">
         <ItemPicker
-          label={say(lang, { en: "Item", nl: "Item" })}
+          label={"Item"}
           hint={say(lang, {
             en: "Type a few letters of its title, an artist or its code. Any item of the library can be added.",
             nl: "Typ een paar letters van de titel, een artiest of de code. Elk item van de bibliotheek kan toegevoegd worden.",
@@ -1192,9 +1186,7 @@ function MoveEntry({
       noValidate
       aria-label={say(lang, { en: `Move ${said}`, nl: `${said} verplaatsen` })}
     >
-      <p className="m-0 font-semibold">
-        {say(lang, { en: say(lang, { en: `Move ${said}`, nl: `${said} verplaatsen` }), nl: `${said} verplaatsen` })}
-      </p>
+      <p className="m-0 font-semibold">{say(lang, { en: `Move ${said}`, nl: `${said} verplaatsen` })}</p>
       <div className="flex flex-col gap-2">
         <SelectField
           label={say(lang, { en: "Comes after", nl: "Komt na" })}
@@ -1284,12 +1276,10 @@ function SwapEntry({
       noValidate
       aria-label={say(lang, { en: `Replace ${said}`, nl: `${said} vervangen` })}
     >
-      <p className="m-0 font-semibold">
-        {say(lang, { en: say(lang, { en: `Replace ${said}`, nl: `${said} vervangen` }), nl: `${said} vervangen` })}
-      </p>
+      <p className="m-0 font-semibold">{say(lang, { en: `Replace ${said}`, nl: `${said} vervangen` })}</p>
       <div className="flex flex-col gap-2">
         <ItemPicker
-          label={say(lang, { en: "Item", nl: "Item" })}
+          label={"Item"}
           hint={say(lang, {
             en: "Type a few letters of its title, an artist or its code. Any item of the library can stand here.",
             nl: "Typ een paar letters van de titel, een artiest of de code. Elk item van de bibliotheek kan hier staan.",
