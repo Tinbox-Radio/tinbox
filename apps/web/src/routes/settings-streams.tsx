@@ -21,6 +21,8 @@ import { useNow } from "../lib/use-now.ts";
 import { errorWords, issueWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { Ask, Fact, Facts, MANAGE_MONITORING, SettingsScreen, settingsRoute, useStationChanged } from "./settings.tsx";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 
 /**
  * The public streams of a station that Tinbox listens to from outside, as a listener does:
@@ -50,6 +52,7 @@ function StreamsScreen() {
 type Listening = UseMutationResult<Stream, Error, string>;
 
 function Streams({ station }: { station: Station }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const now = useNow(30_000);
@@ -63,33 +66,50 @@ function Streams({ station }: { station: Station }) {
   const streams = asked.data;
   if (streams === undefined) {
     return asked.isError ? (
-      <Alert tone="error" title={errorWords(asked.error)} />
+      <Alert tone="error" title={errorWords(asked.error, lang)} />
     ) : (
-      <p className="m-0 text-text-muted">Reading the streams…</p>
+      <p className="m-0 text-text-muted">{say(lang, { en: "Reading the streams…", nl: "We lezen de streams…" })}</p>
     );
   }
   return (
     <>
       {asked.isError && (
-        <Alert tone="warning" title="The streams could not be read just now">
-          What shows here may have changed since. {errorWords(asked.error)}
+        <Alert
+          tone="warning"
+          title={say(lang, {
+            en: "The streams could not be read just now",
+            nl: "De streams konden nu niet gelezen worden",
+          })}
+        >
+          {say(lang, {
+            en: "What shows here may have changed since.",
+            nl: "Wat hier staat, kan sindsdien veranderd zijn.",
+          })}{" "}
+          {errorWords(asked.error, lang)}
         </Alert>
       )}
       <Panel
-        title="Streams"
+        title={"Streams"}
         actions={
-          streams.length === 0 ? null : <span className="text-label text-text-muted">{streamsWords(streams)}</span>
+          streams.length === 0 ? null : (
+            <span className="text-label text-text-muted">{streamsWords(streams, lang)}</span>
+          )
         }
         padded={false}
-        aria-label="Streams"
+        aria-label={"Streams"}
       >
         {streams.length === 0 ? (
-          <EmptyState title="No stream is listened to">
-            Tinbox can listen to the station's public stream from outside, as a listener does, and raise an alert when
-            it is down or silent. Add its address below.
+          <EmptyState title={say(lang, { en: "No stream is listened to", nl: "Er wordt naar geen stream geluisterd" })}>
+            {say(lang, {
+              en: "Tinbox can listen to the station's public stream from outside, as a listener does, and raise an alert when it is down or silent. Add its address below.",
+              nl: "Tinbox kan van buitenaf naar de publieke stream van de zender luisteren, zoals een luisteraar, en een melding geven als die onbereikbaar of stil is. Voeg het adres hieronder toe.",
+            })}
           </EmptyState>
         ) : (
-          <ul className="m-0 flex list-none flex-col p-0" aria-label="The station's streams">
+          <ul
+            className="m-0 flex list-none flex-col p-0"
+            aria-label={say(lang, { en: "The station's streams", nl: "De streams van de zender" })}
+          >
             {streams.map((stream) => (
               <StreamEntry key={stream.id} station={station} stream={stream} now={now} listen={listen} />
             ))}
@@ -115,6 +135,7 @@ function StreamEntry({
   now: Date;
   listen: Listening;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useStationChanged(station);
@@ -131,11 +152,11 @@ function StreamEntry({
       if (what !== "stop" && what.url !== undefined) listen.mutate(after.id);
     },
   });
-  const light = streamWords(stream);
+  const light = streamWords(stream, lang);
   const listening = listen.isPending && listen.variables === stream.id;
-  const unheard = listening ? null : unheardWords(stream);
+  const unheard = listening ? null : unheardWords(stream, lang);
   const at = (moment: string | null): string | null =>
-    moment === null ? null : whenWords(new Date(moment), station.timezone, now);
+    moment === null ? null : whenWords(new Date(moment), station.timezone, now, lang);
   const start = (what: Open | null) => {
     // What the API said to the last try is about that try.
     change.reset();
@@ -154,13 +175,13 @@ function StreamEntry({
         {open === null && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={listen.isPending} onClick={() => listen.mutate(stream.id)}>
-              {listening ? "Listening…" : "Listen now"}
+              {listening ? "Listening…" : say(lang, { en: "Listen now", nl: "Nu luisteren" })}
             </Button>
             <Button size="sm" onClick={() => start("change")}>
-              Change
+              {say(lang, { en: "Change", nl: "Wijzigen" })}
             </Button>
             <Button size="sm" onClick={() => start("stop")}>
-              Stop listening
+              {say(lang, { en: "Stop listening", nl: "Stoppen met luisteren" })}
             </Button>
           </div>
         )}
@@ -169,19 +190,26 @@ function StreamEntry({
       {stream.trouble !== null && <p className="m-0 text-text-secondary">{stream.trouble}</p>}
       {stream.hearsSilence === false && (
         <p className="m-0 text-text-secondary">
-          Tinbox cannot decode this stream: it knows that the stream is up, not whether there is sound.
+          {say(lang, {
+            en: "Tinbox cannot decode this stream: it knows that the stream is up, not whether there is sound.",
+            nl: "Tinbox kan deze stream niet decoderen: het weet dat de stream bereikbaar is, niet of er geluid is.",
+          })}
         </p>
       )}
       {stream.checkedAt !== null && (
         <Facts>
-          <Fact label="Last listened to">{at(stream.checkedAt)}</Fact>
+          <Fact label={say(lang, { en: "Last listened to", nl: "Laatst beluisterd" })}>{at(stream.checkedAt)}</Fact>
           {stream.levelDbfs !== null && (
-            <Fact label="Loudest">
+            <Fact label={say(lang, { en: "Loudest", nl: "Luidste" })}>
               <Mono>{loudnessWords(stream.levelDbfs)}</Mono>
             </Fact>
           )}
-          {formatWords(stream.format) !== null && <Fact label="Format">{formatWords(stream.format)}</Fact>}
-          {stream.badSince !== null && <Fact label="Wrong since">{at(stream.badSince)}</Fact>}
+          {formatWords(stream.format, lang) !== null && (
+            <Fact label={say(lang, { en: "Format", nl: "Formaat" })}>{formatWords(stream.format, lang)}</Fact>
+          )}
+          {stream.badSince !== null && (
+            <Fact label={say(lang, { en: "Wrong since", nl: "Fout sinds" })}>{at(stream.badSince)}</Fact>
+          )}
         </Facts>
       )}
       {open === "change" && (
@@ -198,16 +226,18 @@ function StreamEntry({
       )}
       {open === "stop" && (
         <Ask
-          asked={stopWords(stream)}
+          asked={stopWords(stream, lang)}
           busy={change.isPending}
           onYes={() => change.mutate("stop")}
           onNo={() => start(null)}
         />
       )}
       {change.isError && issueWords(change.error, "url") === null && (
-        <Alert tone="error" title={errorWords(change.error)} />
+        <Alert tone="error" title={errorWords(change.error, lang)} />
       )}
-      {listen.isError && listen.variables === stream.id && <Alert tone="error" title={errorWords(listen.error)} />}
+      {listen.isError && listen.variables === stream.id && (
+        <Alert tone="error" title={errorWords(listen.error, lang)} />
+      )}
     </li>
   );
 }
@@ -230,10 +260,11 @@ function ChangeStream({
   onSave: (change: StreamChange) => void;
   onLeave: () => void;
 }) {
+  const lang = useLang();
   const [name, setName] = useState(stream.name);
   const [url, setUrl] = useState(stream.url);
   const [tried, setTried] = useState(false);
-  const problems = { name: streamNameProblem(name), url: addressProblem(url) };
+  const problems = { name: streamNameProblem(name, lang), url: addressProblem(url, lang) };
   const save = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -248,7 +279,7 @@ function ChangeStream({
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow basis-48"
-          label={`Name of ${stream.name}`}
+          label={say(lang, { en: `Name of ${stream.name}`, nl: `Naam van ${stream.name}` })}
           value={name}
           onChange={(event) => {
             setName(event.target.value);
@@ -259,8 +290,11 @@ function ChangeStream({
         />
         <FormField
           className="min-w-0 grow-3 basis-80"
-          label={`Address of ${stream.name}`}
-          hint="Another address forgets what was heard at this one."
+          label={say(lang, { en: `Address of ${stream.name}`, nl: `Adres van ${stream.name}` })}
+          hint={say(lang, {
+            en: "Another address forgets what was heard at this one.",
+            nl: "Een ander adres vergeet wat er op dit adres gehoord werd.",
+          })}
           value={url}
           onChange={(event) => {
             setUrl(event.target.value);
@@ -274,10 +308,10 @@ function ChangeStream({
       </div>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" size="sm" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? "Saving…" : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button type="button" size="sm" disabled={busy} onClick={onLeave}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
@@ -286,6 +320,7 @@ function ChangeStream({
 
 /** A new stream: a name and the address a player opens. It is listened to as soon as it is added. */
 function AddStream({ station, onAdded }: { station: Station; onAdded: (stream: Stream) => void }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useStationChanged(station);
@@ -302,7 +337,7 @@ function AddStream({ station, onAdded }: { station: Station; onAdded: (stream: S
       onAdded(made);
     },
   });
-  const problems = { name: streamNameProblem(name), url: addressProblem(url) };
+  const problems = { name: streamNameProblem(name, lang), url: addressProblem(url, lang) };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -315,17 +350,22 @@ function AddStream({ station, onAdded }: { station: Station; onAdded: (stream: S
   };
   const said = issueWords(add.error, "url");
   return (
-    <Panel title="Add a stream" aria-label="Add a stream">
+    <Panel
+      title={say(lang, { en: "Add a stream", nl: "Een stream toevoegen" })}
+      aria-label={say(lang, { en: "Add a stream", nl: "Een stream toevoegen" })}
+    >
       <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
         <p className="m-0 text-text-secondary">
-          Tinbox listens to it every half minute from outside the station, and raises an alert when it is down or silent
-          twice in a row.
+          {say(lang, {
+            en: "Tinbox listens to it every half minute from outside the station, and raises an alert when it is down or silent twice in a row.",
+            nl: "Tinbox luistert er elke halve minuut naar van buiten de zender, en geeft een melding als ze twee keer na elkaar onbereikbaar of stil is.",
+          })}
         </p>
         <div className="flex flex-wrap items-start gap-3">
           <FormField
             className="min-w-0 grow basis-48"
-            label="Name"
-            hint="To tell it by, such as MP3 128."
+            label={say(lang, { en: "Name", nl: "Naam" })}
+            hint={say(lang, { en: "To tell it by, such as MP3 128.", nl: "Om ze te herkennen, zoals MP3 128." })}
             value={name}
             onChange={(event) => {
               setName(event.target.value);
@@ -336,8 +376,11 @@ function AddStream({ station, onAdded }: { station: Station; onAdded: (stream: S
           />
           <FormField
             className="min-w-0 grow-3 basis-80"
-            label="Address"
-            hint="What a player opens to hear it, starting with http:// or https://."
+            label={say(lang, { en: "Address", nl: "Adres" })}
+            hint={say(lang, {
+              en: "What a player opens to hear it, starting with http:// or https://.",
+              nl: "Wat een speler opent om ze te horen, beginnend met http:// of https://.",
+            })}
             value={url}
             onChange={(event) => {
               setUrl(event.target.value);
@@ -349,10 +392,10 @@ function AddStream({ station, onAdded }: { station: Station; onAdded: (stream: S
             spellCheck={false}
           />
         </div>
-        {add.isError && said === null && <Alert tone="error" title={errorWords(add.error)} />}
+        {add.isError && said === null && <Alert tone="error" title={errorWords(add.error, lang)} />}
         <div>
           <Button type="submit" variant="primary" disabled={add.isPending}>
-            {add.isPending ? "Adding…" : "Add the stream"}
+            {add.isPending ? "Adding…" : say(lang, { en: "Add the stream", nl: "Stream toevoegen" })}
           </Button>
         </div>
       </form>

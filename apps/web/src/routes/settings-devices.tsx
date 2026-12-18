@@ -37,6 +37,8 @@ import { useNow } from "../lib/use-now.ts";
 import { errorWords, issueWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { Ask, Fact, Facts, MANAGE_MONITORING, SettingsScreen, settingsRoute, useStationChanged } from "./settings.tsx";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 
 /**
  * The studio devices a station's box on air reads over the station's own network (an encoder,
@@ -60,14 +62,16 @@ export const settingsDevicesRoute = createRoute({
 });
 
 function DevicesScreen() {
+  const lang = useLang();
   return (
-    <SettingsScreen needs={MANAGE_MONITORING} page="Studio devices">
+    <SettingsScreen needs={MANAGE_MONITORING} page={say(lang, { en: "Studio devices", nl: "Studiotoestellen" })}>
       {(station) => <Devices station={station} />}
     </SettingsScreen>
   );
 }
 
 function Devices({ station }: { station: Station }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const now = useNow(30_000);
@@ -80,34 +84,54 @@ function Devices({ station }: { station: Station }) {
   if (devices === undefined || drivers === undefined) {
     const failed = asked.error ?? models.error;
     return failed === null ? (
-      <p className="m-0 text-text-muted">Reading the studio devices…</p>
+      <p className="m-0 text-text-muted">
+        {say(lang, { en: "Reading the studio devices…", nl: "We lezen de studiotoestellen…" })}
+      </p>
     ) : (
-      <Alert tone="error" title={errorWords(failed)} />
+      <Alert tone="error" title={errorWords(failed, lang)} />
     );
   }
   return (
     <>
       {asked.isError && (
-        <Alert tone="warning" title="The studio devices could not be read just now">
-          What shows here may have changed since. {errorWords(asked.error)}
+        <Alert
+          tone="warning"
+          title={say(lang, {
+            en: "The studio devices could not be read just now",
+            nl: "De studiotoestellen konden nu niet gelezen worden",
+          })}
+        >
+          {say(lang, {
+            en: "What shows here may have changed since.",
+            nl: "Wat hier staat, kan sindsdien veranderd zijn.",
+          })}{" "}
+          {errorWords(asked.error, lang)}
         </Alert>
       )}
       <Panel
-        title="Studio devices"
+        title={say(lang, { en: "Studio devices", nl: "Studiotoestellen" })}
         actions={
-          devices.length === 0 ? null : <span className="text-label text-text-muted">{devicesWords(devices)}</span>
+          devices.length === 0 ? null : (
+            <span className="text-label text-text-muted">{devicesWords(devices, lang)}</span>
+          )
         }
         padded={false}
-        aria-label="Studio devices"
+        aria-label={say(lang, { en: "Studio devices", nl: "Studiotoestellen" })}
       >
         {devices.length === 0 ? (
-          <EmptyState title="No studio device is read">
-            The station's box on air can read the devices around it over the station's own network: an encoder, a
-            processor, a transmitter, a UPS. Tinbox raises an alert when one stops answering, or reads something that is
-            wrong. Add one below.
+          <EmptyState
+            title={say(lang, { en: "No studio device is read", nl: "Er wordt geen studiotoestel uitgelezen" })}
+          >
+            {say(lang, {
+              en: "The station's box on air can read the devices around it over the station's own network: an encoder, a processor, a transmitter, a UPS. Tinbox raises an alert when one stops answering, or reads something that is wrong. Add one below.",
+              nl: "De box op antenne kan de toestellen rondom uitlezen via het eigen netwerk van de zender: een encoder, een processor, een zendinstallatie, een UPS. Tinbox geeft een melding als er een niet meer antwoordt of iets fout meldt. Voeg er hieronder een toe.",
+            })}
           </EmptyState>
         ) : (
-          <ul className="m-0 flex list-none flex-col p-0" aria-label="The station's studio devices">
+          <ul
+            className="m-0 flex list-none flex-col p-0"
+            aria-label={say(lang, { en: "The station's studio devices", nl: "De studiotoestellen van de zender" })}
+          >
             {devices.map((device) => (
               <DeviceEntry
                 key={device.id}
@@ -142,6 +166,7 @@ function DeviceEntry({
   boxes: readonly Box[];
   now: Date;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useStationChanged(station);
@@ -153,8 +178,8 @@ function DeviceEntry({
       setOpen(null);
     },
   });
-  const light = deviceWords(device);
-  const unread = unreadWords(device, boxes);
+  const light = deviceWords(device, lang);
+  const unread = unreadWords(device, boxes, lang);
   const start = (what: Open | null) => {
     stop.reset();
     setOpen(what);
@@ -168,34 +193,43 @@ function DeviceEntry({
             <Badge tone={light.tone}>{light.word}</Badge>
           </div>
           <span className="text-label wrap-anywhere text-text-muted">
-            {device.model ?? "A model Tinbox no longer reads"}, at <Mono>{addressWords(device)}</Mono>
+            {device.model ??
+              say(lang, { en: "A model Tinbox no longer reads", nl: "Een model dat Tinbox niet meer uitleest" })}
+            , at <Mono>{addressWords(device)}</Mono>
           </span>
         </div>
         {open === null && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => start("change")}>
-              Change
+              {say(lang, { en: "Change", nl: "Wijzigen" })}
             </Button>
             <Button size="sm" onClick={() => start("stop")}>
-              Stop reading
+              {say(lang, { en: "Stop reading", nl: "Stoppen met uitlezen" })}
             </Button>
           </div>
         )}
       </div>
       {unread !== null && <p className="m-0 text-text-secondary">{unread}</p>}
       <Facts>
-        <Fact label="Asked">{askedWords(device)}</Fact>
+        <Fact label={say(lang, { en: "Asked", nl: "Uitgevraagd" })}>{askedWords(device, lang)}</Fact>
         {device.toldAt !== null && (
-          <Fact label="Last heard of">{whenWords(new Date(device.toldAt), station.timezone, now)}</Fact>
+          <Fact label={say(lang, { en: "Last heard of", nl: "Laatst van gehoord" })}>
+            {whenWords(new Date(device.toldAt), station.timezone, now, lang)}
+          </Fact>
         )}
       </Facts>
       {open === "change" && (
         <ChangeDevice station={station} device={device} drivers={drivers} onDone={() => start(null)} />
       )}
       {open === "stop" && (
-        <Ask asked={stopWords(device)} busy={stop.isPending} onYes={() => stop.mutate()} onNo={() => start(null)} />
+        <Ask
+          asked={stopWords(device, lang)}
+          busy={stop.isPending}
+          onYes={() => stop.mutate()}
+          onNo={() => start(null)}
+        />
       )}
-      {stop.isError && <Alert tone="error" title={errorWords(stop.error)} />}
+      {stop.isError && <Alert tone="error" title={errorWords(stop.error, lang)} />}
     </li>
   );
 }
@@ -222,6 +256,7 @@ function ChangeDevice({
   drivers: readonly Driver[];
   onDone: () => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useStationChanged(station);
@@ -236,7 +271,7 @@ function ChangeDevice({
       onDone();
     },
   });
-  const problems = deviceProblems(typed, drivers, device);
+  const problems = deviceProblems(typed, drivers, device, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -260,16 +295,19 @@ function ChangeDevice({
       />
       {change !== null && startsOver(change) && (
         <p className="m-0 text-text-secondary">
-          The box starts over with this device: what it read of it so far is forgotten.
+          {say(lang, {
+            en: "The box starts over with this device: what it read of it so far is forgotten.",
+            nl: "De box begint opnieuw met dit studiotoestel: wat hij er tot nu van uitlas, wordt vergeten.",
+          })}
         </p>
       )}
-      {save.isError && !hasProblems(said) && <Alert tone="error" title={errorWords(save.error)} />}
+      {save.isError && !hasProblems(said) && <Alert tone="error" title={errorWords(save.error, lang)} />}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" size="sm" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save"}
+          {save.isPending ? "Saving…" : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button type="button" size="sm" disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
@@ -278,6 +316,7 @@ function ChangeDevice({
 
 /** A new device: its name, its model, where the box finds it and what it asks before it answers. */
 function AddDevice({ station, drivers }: { station: Station; drivers: readonly Driver[] }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useStationChanged(station);
@@ -293,7 +332,7 @@ function AddDevice({ station, drivers }: { station: Station; drivers: readonly D
       setTried(false);
     },
   });
-  const problems = deviceProblems(typed, drivers);
+  const problems = deviceProblems(typed, drivers, undefined, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -301,11 +340,16 @@ function AddDevice({ station, drivers }: { station: Station; drivers: readonly D
   };
   const said = saidOf(add.error);
   return (
-    <Panel title="Add a device" aria-label="Add a device">
+    <Panel
+      title={say(lang, { en: "Add a device", nl: "Een studiotoestel toevoegen" })}
+      aria-label={say(lang, { en: "Add a device", nl: "Een studiotoestel toevoegen" })}
+    >
       <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
         <p className="m-0 text-text-secondary">
-          The station's box on air asks the device over the station's own network, so the device needs an address there
-          that stays the same, and SNMP switched on.
+          {say(lang, {
+            en: "The station's box on air asks the device over the station's own network, so the device needs an address there that stays the same, and SNMP switched on.",
+            nl: "De box op antenne vraagt het studiotoestel uit via het eigen netwerk van de zender, dus het studiotoestel heeft daar een vast adres nodig, en SNMP moet aanstaan.",
+          })}
         </p>
         <DeviceFields
           typed={typed}
@@ -316,10 +360,10 @@ function AddDevice({ station, drivers }: { station: Station; drivers: readonly D
             setTyped(next);
           }}
         />
-        {add.isError && !hasProblems(said) && <Alert tone="error" title={errorWords(add.error)} />}
+        {add.isError && !hasProblems(said) && <Alert tone="error" title={errorWords(add.error, lang)} />}
         <div>
           <Button type="submit" variant="primary" disabled={add.isPending}>
-            {add.isPending ? "Adding…" : "Add the device"}
+            {add.isPending ? "Adding…" : say(lang, { en: "Add the device", nl: "Studiotoestel toevoegen" })}
           </Button>
         </div>
       </form>
@@ -347,7 +391,9 @@ function DeviceFields({
   problems: DeviceProblems;
   onTyped: (next: TypedDevice) => void;
 }) {
-  const named = (what: string): string => (of === undefined ? what : `${what} of ${of.name}`);
+  const lang = useLang();
+  const named = (what: string): string =>
+    of === undefined ? what : say(lang, { en: `${what} of ${of.name}`, nl: `${what} van ${of.name}` });
   const set = (field: Exclude<keyof TypedDevice, "snmpVersion">, value: string) =>
     onTyped({ ...typed, [field]: value });
   const driver = drivers.find((one) => one.id === typed.driver);
@@ -358,8 +404,15 @@ function DeviceFields({
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow basis-56"
-          label={named("Name")}
-          hint={of === undefined ? "To tell it by, such as UPS in the rack." : undefined}
+          label={named(say(lang, { en: "Name", nl: "Naam" }))}
+          hint={
+            of === undefined
+              ? say(lang, {
+                  en: "To tell it by, such as UPS in the rack.",
+                  nl: "Om het te herkennen, zoals UPS in het rek.",
+                })
+              : undefined
+          }
           value={typed.name}
           onChange={(event) => set("name", event.target.value)}
           error={problems.name}
@@ -368,17 +421,24 @@ function DeviceFields({
         <SelectField
           className="min-w-0 grow basis-56"
           label={named("Model")}
-          hint="What the box reads follows the model."
+          hint={say(lang, {
+            en: "What the box reads follows the model.",
+            nl: "Wat de box uitleest, hangt af van het model.",
+          })}
           value={typed.driver}
           onChange={(event) => set("driver", event.target.value)}
           error={problems.driver}
         >
           {of === undefined && (
             <option value="" disabled>
-              Pick the model
+              {say(lang, { en: "Pick the model", nl: "Kies het model" })}
             </option>
           )}
-          {gone !== null && <option value={gone}>A model Tinbox no longer reads</option>}
+          {gone !== null && (
+            <option value={gone}>
+              {say(lang, { en: "A model Tinbox no longer reads", nl: "Een model dat Tinbox niet meer uitleest" })}
+            </option>
+          )}
           {drivers.map((one) => (
             <option key={one.id} value={one.id}>
               {one.name}
@@ -389,14 +449,17 @@ function DeviceFields({
       {driver !== undefined && (
         <p className="m-0 text-text-secondary">
           {driver.setup !== "" && `${driver.setup} `}
-          {readsWords(driver)}
+          {readsWords(driver, lang)}
         </p>
       )}
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow basis-56"
-          label={named("Address")}
-          hint="Its IP address on the station's network, such as 192.168.1.101."
+          label={named(say(lang, { en: "Address", nl: "Adres" }))}
+          hint={say(lang, {
+            en: "Its IP address on the station's network, such as 192.168.1.101.",
+            nl: "Het IP-adres op het netwerk van de zender, zoals 192.168.1.101.",
+          })}
           value={typed.host}
           onChange={(event) => set("host", event.target.value)}
           error={problems.host}
@@ -409,8 +472,14 @@ function DeviceFields({
           label={named("Community")}
           hint={
             of === undefined
-              ? "What the device asks before it answers. Tinbox keeps it sealed and never shows it again."
-              : "Leave it empty to keep the one that is stored. Tinbox never shows it."
+              ? say(lang, {
+                  en: "What the device asks before it answers. Tinbox keeps it sealed and never shows it again.",
+                  nl: "Wat het studiotoestel vraagt voor het antwoordt. Tinbox bewaart het verzegeld en toont het nooit meer.",
+                })
+              : say(lang, {
+                  en: "Leave it empty to keep the one that is stored. Tinbox never shows it.",
+                  nl: "Laat het leeg om de bewaarde te houden. Tinbox toont ze nooit.",
+                })
           }
           value={typed.community}
           onChange={(event) => set("community", event.target.value)}
@@ -423,8 +492,11 @@ function DeviceFields({
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow basis-32"
-          label={named("Port")}
-          hint="161, unless the device says otherwise."
+          label={named(say(lang, { en: "Port", nl: "Poort" }))}
+          hint={say(lang, {
+            en: "161, unless the device says otherwise.",
+            nl: "161, tenzij het studiotoestel iets anders zegt.",
+          })}
           value={typed.port}
           onChange={(event) => set("port", event.target.value)}
           error={problems.port}
@@ -433,7 +505,7 @@ function DeviceFields({
         />
         <SelectField
           className="min-w-0 grow basis-32"
-          label={named("SNMP version")}
+          label={named(say(lang, { en: "SNMP version", nl: "SNMP-versie" }))}
           value={typed.snmpVersion}
           onChange={(event) => {
             const version = SnmpVersion.safeParse(event.target.value);
@@ -448,8 +520,15 @@ function DeviceFields({
         </SelectField>
         <FormField
           className="min-w-0 grow basis-32"
-          label={of === undefined ? "Seconds between looks" : `Seconds between looks at ${of.name}`}
-          hint="From 5 to 300."
+          label={
+            of === undefined
+              ? say(lang, { en: "Seconds between looks", nl: "Seconden tussen twee keer kijken" })
+              : say(lang, {
+                  en: `Seconds between looks at ${of.name}`,
+                  nl: `Seconden tussen twee keer kijken naar ${of.name}`,
+                })
+          }
+          hint={say(lang, { en: "From 5 to 300.", nl: "Van 5 tot 300." })}
           value={typed.pollEveryS}
           onChange={(event) => set("pollEveryS", event.target.value)}
           error={problems.pollEveryS}

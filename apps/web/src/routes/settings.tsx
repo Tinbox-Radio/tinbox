@@ -16,7 +16,7 @@ import { useApi } from "../app/context.tsx";
 import { useLang } from "../app/language.tsx";
 import { boxesQuery, stationKey } from "../app/queries.ts";
 import {
-  ACT_WORDS,
+  actWords,
   actsOf,
   addWords,
   askWords,
@@ -95,6 +95,7 @@ const ITSELF = { exact: true } as const;
 
 /** The pages of the settings a person has, side by side. One page alone is no row of pages. */
 function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const boxes = station.permissions.includes(MANAGE_BOXES);
   const watching = station.permissions.includes(MANAGE_MONITORING);
@@ -103,11 +104,11 @@ function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
   // What is watched is three pages; the boxes, the people and the changes are one each.
   if ((boxes ? 1 : 0) + (watching ? 3 : 0) + (people ? 1 : 0) + (changes ? 1 : 0) < 2) return null;
   return (
-    <Tabs aria-label="The pages of Settings">
+    <Tabs aria-label={say(lang, { en: "The pages of Settings", nl: "De pagina's van Instellingen" })}>
       {boxes && (
         <Tab asChild>
           <Link to={SETTINGS} params={params} activeOptions={ITSELF}>
-            Boxes
+            {say(lang, { en: "Boxes", nl: "Boxen" })}
           </Link>
         </Tab>
       )}
@@ -115,17 +116,17 @@ function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
         <>
           <Tab asChild>
             <Link to={SETTINGS_STREAMS} params={params}>
-              Streams
+              {"Streams"}
             </Link>
           </Tab>
           <Tab asChild>
             <Link to={SETTINGS_DEVICES} params={params}>
-              Studio devices
+              {say(lang, { en: "Studio devices", nl: "Studiotoestellen" })}
             </Link>
           </Tab>
           <Tab asChild>
             <Link to={SETTINGS_ALERTS} params={params}>
-              Who is told
+              {say(lang, { en: "Who is told", nl: "Wie verwittigd wordt" })}
             </Link>
           </Tab>
         </>
@@ -133,14 +134,14 @@ function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
       {people && (
         <Tab asChild>
           <Link to={SETTINGS_PEOPLE} params={params}>
-            People
+            {say(lang, { en: "People", nl: "Mensen" })}
           </Link>
         </Tab>
       )}
       {changes && (
         <Tab asChild>
           <Link to={SETTINGS_CHANGES} params={params}>
-            Changes
+            {say(lang, { en: "Changes", nl: "Wijzigingen" })}
           </Link>
         </Tab>
       )}
@@ -150,10 +151,11 @@ function SettingsPages({ station, home }: { station: Station; home: OrgHome }) {
 
 /** The way back to the settings' first page, as a step of the trail. */
 export function SettingsStep() {
+  const lang = useLang();
   const params = stationRoute.useParams();
   return (
     <Link to={SETTINGS} params={params}>
-      Settings
+      {say(lang, { en: "Settings", nl: "Instellingen" })}
     </Link>
   );
 }
@@ -179,11 +181,13 @@ export function SettingsScreen({
   refused?: ReactNode;
   children: (station: Station) => ReactNode;
 }) {
+  const lang = useLang();
   const station = useStation();
   const home = useOrgHome();
   const params = stationRoute.useParams();
   if (station === null) return <NotFound />;
-  const steps = page === undefined ? ["Settings"] : [<SettingsStep key="settings" />, page];
+  const steps =
+    page === undefined ? [say(lang, { en: "Settings", nl: "Instellingen" })] : [<SettingsStep key="settings" />, page];
   const held = (of === "station" ? station.permissions : home.permissions).includes(needs);
   return (
     <StationScreen station={station} steps={steps}>
@@ -195,17 +199,19 @@ export function SettingsScreen({
       ) : (
         <Panel>
           <EmptyState
-            title="The settings are an admin's"
+            title={say(lang, { en: "The settings are an admin's", nl: "De instellingen zijn voor beheerders" })}
             action={
               <Button asChild>
                 <Link to="/o/$org/s/$station/devices" params={params}>
-                  Open the devices
+                  {say(lang, { en: "Open the devices", nl: "Naar de toestellen" })}
                 </Link>
               </Button>
             }
           >
-            Setting up what a station runs on is for its admins. How its boxes, streams and devices fare shows to
-            everybody at the station, on the Devices screen.
+            {say(lang, {
+              en: "Setting up what a station runs on is for its admins. How its boxes, streams and devices fare shows to everybody at the station, on the Devices screen.",
+              nl: "Instellen waarop een zender draait, is voor de beheerders. Hoe de boxen, streams en studiotoestellen het doen, ziet iedereen van de zender op het scherm Toestellen.",
+            })}
           </EmptyState>
         </Panel>
       )}
@@ -226,6 +232,7 @@ function BoxesScreen() {
 }
 
 function Boxes({ station }: { station: Station }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const now = useNow(30_000);
@@ -234,16 +241,26 @@ function Boxes({ station }: { station: Station }) {
   const boxes = asked.data;
   if (boxes === undefined) {
     return asked.isError ? (
-      <Alert tone="error" title={errorWords(asked.error)} />
+      <Alert tone="error" title={errorWords(asked.error, lang)} />
     ) : (
-      <p className="m-0 text-text-muted">Reading the boxes…</p>
+      <p className="m-0 text-text-muted">{say(lang, { en: "Reading the boxes…", nl: "We lezen de boxen…" })}</p>
     );
   }
   return (
     <>
       {asked.isError && (
-        <Alert tone="warning" title="The boxes could not be read just now">
-          What shows here may have changed since. {errorWords(asked.error)}
+        <Alert
+          tone="warning"
+          title={say(lang, {
+            en: "The boxes could not be read just now",
+            nl: "De boxen konden nu niet gelezen worden",
+          })}
+        >
+          {say(lang, {
+            en: "What shows here may have changed since.",
+            nl: "Wat hier staat, kan sindsdien veranderd zijn.",
+          })}{" "}
+          {errorWords(asked.error, lang)}
         </Alert>
       )}
       {given !== null && (
@@ -259,18 +276,25 @@ function Boxes({ station }: { station: Station }) {
         />
       )}
       <Panel
-        title="Boxes"
-        actions={boxes.length === 0 ? null : <span className="text-label text-text-muted">{boxesWords(boxes)}</span>}
+        title={say(lang, { en: "Boxes", nl: "Boxen" })}
+        actions={
+          boxes.length === 0 ? null : <span className="text-label text-text-muted">{boxesWords(boxes, lang)}</span>
+        }
         padded={false}
-        aria-label="Boxes"
+        aria-label={say(lang, { en: "Boxes", nl: "Boxen" })}
       >
         {boxes.length === 0 ? (
-          <EmptyState title="No box yet">
-            A box is the machine at the station that plays what is planned here, also when the line is down. Add one
-            below, then enrol the machine with the code it gets.
+          <EmptyState title={say(lang, { en: "No box yet", nl: "Nog geen box" })}>
+            {say(lang, {
+              en: "A box is the machine at the station that plays what is planned here, also when the line is down. Add one below, then enrol the machine with the code it gets.",
+              nl: "Een box is de machine bij de zender die speelt wat hier gepland is, ook als de lijn plat ligt. Voeg er hieronder een toe en meld de machine dan aan met de code die ze krijgt.",
+            })}
           </EmptyState>
         ) : (
-          <ul className="m-0 flex list-none flex-col p-0" aria-label="The station's boxes">
+          <ul
+            className="m-0 flex list-none flex-col p-0"
+            aria-label={say(lang, { en: "The station's boxes", nl: "De boxen van de zender" })}
+          >
             {listedBoxes(boxes).map((box) => (
               <BoxEntry key={box.id} station={station} box={box} boxes={boxes} now={now} onCode={setGiven} />
             ))}
@@ -307,45 +331,67 @@ function CodeGiven({
   now: Date;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const { name, codeExpiresAt } = given.box;
-  const until = codeExpiresAt === null ? null : whenWords(new Date(codeExpiresAt), timeZone, now);
+  const until = codeExpiresAt === null ? null : whenWords(new Date(codeExpiresAt), timeZone, now, lang);
   return (
     <Panel
-      title={`The code for ${name}`}
+      title={say(lang, { en: `The code for ${name}`, nl: `De code voor ${name}` })}
       actions={
         <Button size="sm" onClick={onDone}>
-          {standing === "out" ? "I have it" : "Close"}
+          {standing === "out"
+            ? say(lang, { en: "I have it", nl: "Ik heb ze" })
+            : say(lang, { en: "Close", nl: "Sluiten" })}
         </Button>
       }
-      aria-label="The code"
+      aria-label={say(lang, { en: "The code", nl: "De code" })}
     >
       {standing === "used" ? (
-        <Alert tone="ok" title={`A machine has enrolled as ${name}`}>
-          The code is used up. How the box fares shows on the Devices screen from its first report on.
+        <Alert
+          tone="ok"
+          title={say(lang, {
+            en: `A machine has enrolled as ${name}`,
+            nl: `Een machine heeft zich aangemeld als ${name}`,
+          })}
+        >
+          {say(lang, {
+            en: "The code is used up. How the box fares shows on the Devices screen from its first report on.",
+            nl: "De code is gebruikt. Hoe de box het doet, staat op het scherm Toestellen vanaf zijn eerste melding.",
+          })}
         </Alert>
       ) : standing === "over" ? (
-        <Alert tone="warning" title="This code no longer works">
-          It ran out, another code was made since, or the box's access was taken away. A box that still needs a machine
-          gets a new code below.
+        <Alert tone="warning" title={say(lang, { en: "This code no longer works", nl: "Deze code werkt niet meer" })}>
+          {say(lang, {
+            en: "It ran out, another code was made since, or the box's access was taken away. A box that still needs a machine gets a new code below.",
+            nl: "Ze is verlopen, er is sindsdien een andere code gemaakt, of de toegang van de box werd ingetrokken. Een box die nog een machine nodig heeft, krijgt hieronder een nieuwe code.",
+          })}
         </Alert>
       ) : (
         <div className="flex flex-col gap-4">
           <p className="m-0">
-            <Mono className="text-display" aria-label="Enrolment code">
+            <Mono className="text-display" aria-label={say(lang, { en: "Enrolment code", nl: "Aanmeldcode" })}>
               {given.code}
             </Mono>
           </p>
           <p className="m-0 text-text-secondary">
-            It works once{until === null ? "" : `, until ${until}`}, and it shows only now: Tinbox keeps no copy of it.
-            A code that got lost is replaced by a new one.
+            It works once{until === null ? "" : say(lang, { en: `, until ${until}`, nl: `, tot ${until}` })}, and it
+            shows only now: Tinbox keeps no copy of it. A code that got lost is replaced by a new one.
           </p>
           <div className="flex flex-col gap-2">
-            <ol className="m-0 flex list-decimal flex-col gap-1 pl-5" aria-label="What to do with the code">
-              {enrolSteps(name).map((step) => (
+            <ol
+              className="m-0 flex list-decimal flex-col gap-1 pl-5"
+              aria-label={say(lang, { en: "What to do with the code", nl: "Wat je met de code doet" })}
+            >
+              {enrolSteps(name, lang).map((step) => (
                 <li key={step}>{step}</li>
               ))}
             </ol>
-            <p className="m-0 text-text-secondary">A machine that asks where its Tinbox is wants this address:</p>
+            <p className="m-0 text-text-secondary">
+              {say(lang, {
+                en: "A machine that asks where its Tinbox is wants this address:",
+                nl: "Een machine die vraagt waar haar Tinbox is, wil dit adres:",
+              })}
+            </p>
             <p className="m-0 rounded-control bg-subtle p-3">
               <Mono className="wrap-anywhere">{window.location.origin}</Mono>
             </p>
@@ -385,6 +431,7 @@ function BoxEntry({
   now: Date;
   onCode: (given: Given) => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useStationChanged(station);
@@ -406,12 +453,12 @@ function BoxEntry({
       setOpen(null);
     },
   });
-  const setup = setupWords(box, station.timezone, now);
+  const setup = setupWords(box, station.timezone, now, lang);
   const at = (moment: string | null): string | null =>
-    moment === null ? null : whenWords(new Date(moment), station.timezone, now);
+    moment === null ? null : whenWords(new Date(moment), station.timezone, now, lang);
   const acts = actsOf(box);
-  const newSystem = newSystemWords(box, station.timezone, now);
-  const update = systemUpdateWords(box, now);
+  const newSystem = newSystemWords(box, station.timezone, now, lang);
+  const update = systemUpdateWords(box, now, lang);
   const gone = box.state === "revoked";
   const start = (act: BoxAct) => {
     change.reset();
@@ -422,14 +469,14 @@ function BoxEntry({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h3 className={`m-0 text-body font-semibold wrap-anywhere${gone ? " text-text-muted" : ""}`}>{box.name}</h3>
-          {!gone && <Badge tone={box.role === "on_air" ? "selected" : "neutral"}>{roleWords(box.role)}</Badge>}
+          {!gone && <Badge tone={box.role === "on_air" ? "selected" : "neutral"}>{roleWords(box.role, lang)}</Badge>}
           <Badge tone={setup.tone}>{setup.badge}</Badge>
         </div>
         {open === null && acts.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {acts.map((act) => (
               <Button key={act} size="sm" onClick={() => start(act)}>
-                {ACT_WORDS[act]}
+                {actWords(act, lang)}
               </Button>
             ))}
           </div>
@@ -438,25 +485,31 @@ function BoxEntry({
       {setup.said !== null && <p className="m-0 text-text-secondary">{setup.said}</p>}
       {!gone && (
         <Facts>
-          <Fact label="Last heard">{at(box.lastSeenAt) ?? <span className="text-text-muted">Never</span>}</Fact>
-          <Fact label="Machine enrolled">{at(box.enrolledAt) ?? <span className="text-text-muted">Not yet</span>}</Fact>
+          <Fact label={say(lang, { en: "Last heard", nl: "Laatst gehoord" })}>
+            {at(box.lastSeenAt) ?? <span className="text-text-muted">{say(lang, { en: "Never", nl: "Nooit" })}</span>}
+          </Fact>
+          <Fact label={say(lang, { en: "Machine enrolled", nl: "Machine aangemeld" })}>
+            {at(box.enrolledAt) ?? (
+              <span className="text-text-muted">{say(lang, { en: "Not yet", nl: "Nog niet" })}</span>
+            )}
+          </Fact>
           {box.agentVersion !== null && (
-            <Fact label="Software">
+            <Fact label={"Software"}>
               <Mono>{box.agentVersion}</Mono>
             </Fact>
           )}
           {box.systemVersion !== null && (
-            <Fact label="System">
+            <Fact label={say(lang, { en: "System", nl: "Systeem" })}>
               <Mono>{box.systemVersion}</Mono>
             </Fact>
           )}
-          {newSystem !== null && <Fact label="New system">{newSystem}</Fact>}
-          {update !== null && <Fact label="Update">{update}</Fact>}
+          {newSystem !== null && <Fact label={say(lang, { en: "New system", nl: "Nieuw systeem" })}>{newSystem}</Fact>}
+          {update !== null && <Fact label={"Update"}>{update}</Fact>}
         </Facts>
       )}
       {gone && box.revokedAt !== null && (
         <Facts>
-          <Fact label="Taken away">{at(box.revokedAt)}</Fact>
+          <Fact label={say(lang, { en: "Taken away", nl: "Ingetrokken" })}>{at(box.revokedAt)}</Fact>
         </Facts>
       )}
       {open === "rename" && (
@@ -469,13 +522,13 @@ function BoxEntry({
       )}
       {open !== null && open !== "rename" && (
         <Ask
-          asked={askWords(open, box, boxes)}
+          asked={askWords(open, box, boxes, lang)}
           busy={change.isPending}
           onYes={() => change.mutate({ act: open })}
           onNo={() => setOpen(null)}
         />
       )}
-      {change.isError && <Alert tone="error" title={errorWords(change.error)} />}
+      {change.isError && <Alert tone="error" title={errorWords(change.error, lang)} />}
     </li>
   );
 }
@@ -526,9 +579,10 @@ function Rename({
   onSave: (name: string) => void;
   onLeave: () => void;
 }) {
+  const lang = useLang();
   const [name, setName] = useState(box.name);
   const [tried, setTried] = useState(false);
-  const problem = nameProblem(name);
+  const problem = nameProblem(name, lang);
   const save = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -540,7 +594,7 @@ function Rename({
     <form className="flex flex-wrap items-end gap-3 rounded-control bg-subtle p-3" onSubmit={save} noValidate>
       <FormField
         className="min-w-0 grow basis-64"
-        label={`Another name for ${box.name}`}
+        label={say(lang, { en: `Another name for ${box.name}`, nl: `Een andere naam voor ${box.name}` })}
         value={name}
         onChange={(event) => setName(event.target.value)}
         error={tried ? problem : null}
@@ -548,10 +602,10 @@ function Rename({
       />
       <div className="flex gap-2">
         <Button type="submit" variant="primary" size="sm" disabled={busy}>
-          {busy ? "Saving…" : "Save the name"}
+          {busy ? "Saving…" : say(lang, { en: "Save the name", nl: "Naam bewaren" })}
         </Button>
         <Button type="button" size="sm" disabled={busy} onClick={onLeave}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
@@ -568,6 +622,7 @@ function AddBox({
   boxes: readonly Box[];
   onCode: (given: Given) => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useStationChanged(station);
@@ -585,31 +640,37 @@ function AddBox({
       setTried(false);
     },
   });
-  const problem = nameProblem(name);
+  const problem = nameProblem(name, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
     if (problem === null) add.mutate(name.trim());
   };
   return (
-    <Panel title="Add a box" aria-label="Add a box">
+    <Panel
+      title={say(lang, { en: "Add a box", nl: "Een box toevoegen" })}
+      aria-label={say(lang, { en: "Add a box", nl: "Een box toevoegen" })}
+    >
       <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-        <p className="m-0 text-text-secondary">{addWords(boxes)}</p>
+        <p className="m-0 text-text-secondary">{addWords(boxes, lang)}</p>
         <div className="flex flex-wrap items-start gap-3">
           <FormField
             className="min-w-0 grow basis-64"
-            label="Name"
-            hint="After where the machine stands, such as Studio rack or Mast."
+            label={say(lang, { en: "Name", nl: "Naam" })}
+            hint={say(lang, {
+              en: "After where the machine stands, such as Studio rack or Mast.",
+              nl: "Naar waar de machine staat, zoals Studiorek of Mast.",
+            })}
             value={name}
             onChange={(event) => setName(event.target.value)}
             error={tried ? problem : null}
             autoComplete="off"
           />
         </div>
-        {add.isError && <Alert tone="error" title={errorWords(add.error)} />}
+        {add.isError && <Alert tone="error" title={errorWords(add.error, lang)} />}
         <div>
           <Button type="submit" variant="primary" disabled={add.isPending}>
-            {add.isPending ? "Adding…" : "Add the box"}
+            {add.isPending ? "Adding…" : say(lang, { en: "Add the box", nl: "Box toevoegen" })}
           </Button>
         </div>
       </form>

@@ -4,10 +4,10 @@ import type { Station } from "../api/orgs.ts";
 import type { Invited, Member, Standing } from "../api/people.ts";
 import {
   ORG_ROLES,
-  ORG_ROLE_MAY,
-  ORG_ROLE_WORDS,
-  ROLE_MAY,
-  ROLE_WORDS,
+  orgRoleMay,
+  orgRoleWords,
+  roleMay,
+  roleWords,
   STATION_ROLES,
   againNote,
   againOf,
@@ -72,16 +72,16 @@ const invited: Invited = {
 
 describe("the people of an organisation", () => {
   test("every role has its word and what it is for, the one that may do most first", () => {
-    expect(STATION_ROLES.map((role) => ROLE_WORDS[role])).toEqual([
+    expect(STATION_ROLES.map((role) => roleWords(role))).toEqual([
       "Admin",
       "Programmer",
       "Ad sales",
       "Bulletin editor",
       "Viewer",
     ]);
-    for (const role of STATION_ROLES) expect(ROLE_MAY[role]).toEndWith(".");
-    expect(ORG_ROLES.map((role) => ORG_ROLE_WORDS[role])).toEqual(["Member", "Owner"]);
-    expect(ORG_ROLE_MAY.owner).toContain("everything at every station");
+    for (const role of STATION_ROLES) expect(roleMay(role)).toEndWith(".");
+    expect(ORG_ROLES.map((role) => orgRoleWords(role))).toEqual(["Member", "Owner"]);
+    expect(orgRoleMay("owner")).toContain("everything at every station");
   });
 
   test("what somebody may do: a line per station in the stations' order, the roles in theirs", () => {

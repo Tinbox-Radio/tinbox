@@ -8,7 +8,7 @@ import { useApi } from "../app/context.tsx";
 import { recipientsQuery } from "../app/queries.ts";
 import {
   WANTS,
-  WANTS_WORDS,
+  wantsWords,
   chosenOf,
   choicesOf,
   defaultWords,
@@ -21,6 +21,8 @@ import {
 import { errorWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { MANAGE_MONITORING, SettingsScreen, settingsRoute } from "./settings.tsx";
+import { useLang } from "../app/language.tsx";
+import { say, type Lang } from "../lib/language.ts";
 
 /**
  * Who is told about a station's alerts: one choice per person who can see the station, saved
@@ -37,19 +39,22 @@ export const settingsAlertsRoute = createRoute({
 });
 
 function WhoIsToldScreen() {
+  const lang = useLang();
   return (
-    <SettingsScreen needs={MANAGE_MONITORING} page="Who is told">
+    <SettingsScreen needs={MANAGE_MONITORING} page={say(lang, { en: "Who is told", nl: "Wie verwittigd wordt" })}>
       {(station) => <WhoIsTold station={station} />}
     </SettingsScreen>
   );
 }
 
-const OPTIONS = WANTS.map((wants) => ({
-  value: wants,
-  label: <span className="whitespace-nowrap">{WANTS_WORDS[wants]}</span>,
-}));
+const optionsOf = (lang: Lang) =>
+  WANTS.map((wants) => ({
+    value: wants,
+    label: <span className="whitespace-nowrap">{wantsWords(wants, lang)}</span>,
+  }));
 
 function WhoIsTold({ station }: { station: Station }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const queryClient = useQueryClient();
@@ -68,27 +73,29 @@ function WhoIsTold({ station }: { station: Station }) {
   const reply = asked.data;
   if (reply === undefined) {
     return asked.isError ? (
-      <Alert tone="error" title={errorWords(asked.error)} />
+      <Alert tone="error" title={errorWords(asked.error, lang)} />
     ) : (
-      <p className="m-0 text-text-muted">Reading who is told…</p>
+      <p className="m-0 text-text-muted">
+        {say(lang, { en: "Reading who is told…", nl: "We lezen wie verwittigd wordt…" })}
+      </p>
     );
   }
   const stands = choicesOf(reply);
   const form: Choice[] = stands.map((choice) => ({ ...choice, wants: picked[choice.userId] ?? choice.wants }));
   const changed = !sameChoices(form, stands);
-  const byDefault = defaultWords(reply);
+  const byDefault = defaultWords(reply, lang);
   // While nobody is chosen, saving what shows is a change too: it fixes who is told.
   const worthSaving = changed || (byDefault !== null && chosenOf(form).length > 0);
-  const emptied = changed ? savingWords(form) : null;
+  const emptied = changed ? savingWords(form, lang) : null;
   const pick = (userId: string, wants: Wants) => {
     save.reset();
     setPicked((before) => ({ ...before, [userId]: wants }));
   };
   return (
     <Panel
-      title="Who is told"
-      actions={<span className="text-label text-text-muted">{toldWords(reply)}</span>}
-      aria-label="Who is told"
+      title={say(lang, { en: "Who is told", nl: "Wie verwittigd wordt" })}
+      actions={<span className="text-label text-text-muted">{toldWords(reply, lang)}</span>}
+      aria-label={say(lang, { en: "Who is told", nl: "Wie verwittigd wordt" })}
     >
       <div className="flex flex-col gap-4">
         <p className="m-0 text-text-secondary">
@@ -96,7 +103,10 @@ function WhoIsTold({ station }: { station: Station }) {
           is over. Anyone who can see the station can be told.
         </p>
         {byDefault !== null && <p className="m-0">{byDefault}</p>}
-        <ul className="m-0 flex list-none flex-col p-0" aria-label="Who can be told">
+        <ul
+          className="m-0 flex list-none flex-col p-0"
+          aria-label={say(lang, { en: "Who can be told", nl: "Wie verwittigd kan worden" })}
+        >
           {form.map((choice) => (
             <li
               key={choice.userId}
@@ -106,8 +116,11 @@ function WhoIsTold({ station }: { station: Station }) {
               <span className="min-w-0 font-semibold wrap-anywhere">{choice.name}</span>
               <div className="relative max-w-full overflow-x-auto">
                 <SegmentedControl
-                  aria-label={`What ${choice.name} is told`}
-                  options={OPTIONS}
+                  aria-label={say(lang, {
+                    en: `What ${choice.name} is told`,
+                    nl: `Waarover ${choice.name} verwittigd wordt`,
+                  })}
+                  options={optionsOf(lang)}
                   value={choice.wants}
                   onValueChange={(wants) => pick(choice.userId, wants)}
                 />
@@ -116,26 +129,28 @@ function WhoIsTold({ station }: { station: Station }) {
           ))}
         </ul>
         {emptied !== null && <p className="m-0">{emptied}</p>}
-        {save.isError && <Alert tone="error" title={errorWords(save.error)} />}
+        {save.isError && <Alert tone="error" title={errorWords(save.error, lang)} />}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="primary"
             disabled={!worthSaving || save.isPending}
             onClick={() => save.mutate(chosenOf(form))}
           >
-            {save.isPending ? "Saving…" : "Save"}
+            {save.isPending ? "Saving…" : say(lang, { en: "Save", nl: "Bewaren" })}
           </Button>
           {changed && (
             <Button disabled={save.isPending} onClick={() => setPicked({})}>
-              Undo the changes
+              {say(lang, { en: "Undo the changes", nl: "Wijzigingen ongedaan maken" })}
             </Button>
           )}
           {byDefault === null && !changed && (
             <Button disabled={save.isPending} onClick={() => save.mutate([])}>
-              Leave it to the owners and admins
+              {say(lang, { en: "Leave it to the owners and admins", nl: "Laat het aan de eigenaars en beheerders" })}
             </Button>
           )}
-          {save.isSuccess && !changed && <output className="text-text-secondary">Saved.</output>}
+          {save.isSuccess && !changed && (
+            <output className="text-text-secondary">{say(lang, { en: "Saved.", nl: "Bewaard." })}</output>
+          )}
         </div>
       </div>
     </Panel>

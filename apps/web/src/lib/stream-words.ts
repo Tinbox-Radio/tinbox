@@ -1,6 +1,7 @@
 import type { Stream } from "../api/system.ts";
 import type { Asked } from "./box-words.ts";
 import { counted } from "./words.ts";
+import { say, type Lang } from "./language.ts";
 
 /**
  * What the settings say about a station's public streams as things to set up: what is wrong
@@ -14,25 +15,44 @@ export const STREAM_NAME_MAX = 80;
 export const ADDRESS_MAX = 2000;
 
 /** What is wrong with a name for a stream; null when it will do. */
-export function streamNameProblem(typed: string): string | null {
+export function streamNameProblem(typed: string, lang: Lang = "en"): string | null {
   const name = typed.trim();
-  if (name === "") return "Give the stream a name.";
-  return name.length > STREAM_NAME_MAX ? `A name is ${STREAM_NAME_MAX} characters at most.` : null;
+  if (name === "") return say(lang, { en: "Give the stream a name.", nl: "Geef de stream een naam." });
+  return name.length > STREAM_NAME_MAX
+    ? say(lang, {
+        en: `A name is ${STREAM_NAME_MAX} characters at most.`,
+        nl: `Een naam is hoogstens ${STREAM_NAME_MAX} tekens lang.`,
+      })
+    : null;
 }
 
 const parsed = (text: string): URL | null => (URL.canParse(text) ? new URL(text) : null);
 
 /** What is wrong with an address for a stream, as far as it shows without asking; null when it will do. */
-export function addressProblem(typed: string): string | null {
+export function addressProblem(typed: string, lang: Lang = "en"): string | null {
   const text = typed.trim();
-  if (text === "") return "Give the address a player opens to hear the stream.";
-  if (text.length > ADDRESS_MAX) return `An address is ${ADDRESS_MAX} characters at most.`;
+  if (text === "")
+    return say(lang, {
+      en: "Give the address a player opens to hear the stream.",
+      nl: "Geef het adres dat een speler opent om de stream te horen.",
+    });
+  if (text.length > ADDRESS_MAX)
+    return say(lang, {
+      en: `An address is ${ADDRESS_MAX} characters at most.`,
+      nl: `Een adres is hoogstens ${ADDRESS_MAX} tekens lang.`,
+    });
   const url = parsed(text);
   if (url === null || (url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") {
-    return "An address starts with http:// or https://.";
+    return say(lang, {
+      en: "An address starts with http:// or https://.",
+      nl: "Een adres begint met http:// of https://.",
+    });
   }
   if (url.username !== "" || url.password !== "") {
-    return "Leave the name and password out: a public stream has none.";
+    return say(lang, {
+      en: "Leave the name and password out: a public stream has none.",
+      nl: "Laat de naam en het wachtwoord weg: een publieke stream heeft er geen.",
+    });
   }
   return null;
 }
@@ -57,24 +77,37 @@ export function streamChange(
 }
 
 /** The streams in a line: "2 streams · 1 is not well". */
-export function streamsWords(streams: readonly Stream[]): string {
+export function streamsWords(streams: readonly Stream[], lang: Lang = "en"): string {
   const wrong = streams.filter((stream) => stream.state === "down" || stream.state === "silent").length;
   const count = counted(streams.length, "stream", "streams");
-  return wrong === 0 ? count : `${count} · ${wrong} ${wrong === 1 ? "is" : "are"} not well`;
+  if (wrong === 0) return count;
+  return say(lang, {
+    en: `${count} · ${wrong} ${wrong === 1 ? "is" : "are"} not well`,
+    nl: `${count} · ${wrong} ${wrong === 1 ? "doet" : "doen"} het niet goed`,
+  });
 }
 
 /** What is said of a stream that has no look to show: null once it was listened to lately. */
-export function unheardWords(stream: Pick<Stream, "state" | "checkedAt">): string | null {
+export function unheardWords(stream: Pick<Stream, "state" | "checkedAt">, lang: Lang = "en"): string | null {
   if (stream.state !== "unknown") return null;
   return stream.checkedAt === null
-    ? "Tinbox has not listened to it yet. It does within half a minute, and at once when asked."
-    : "Tinbox has not listened to it lately, so nothing can be said of it now.";
+    ? say(lang, {
+        en: "Tinbox has not listened to it yet. It does within half a minute, and at once when asked.",
+        nl: "Tinbox heeft er nog niet naar geluisterd. Dat gebeurt binnen een halve minuut, en meteen als je erom vraagt.",
+      })
+    : say(lang, {
+        en: "Tinbox has not listened to it lately, so nothing can be said of it now.",
+        nl: "Tinbox heeft er de laatste tijd niet naar geluisterd, dus er valt nu niets over te zeggen.",
+      });
 }
 
 /** What a person is asked before Tinbox stops listening to a stream. */
-export const stopWords = (stream: Pick<Stream, "name">): Asked => ({
-  question: `Stop listening to ${stream.name}?`,
-  said: "Tinbox no longer listens to it, and it leaves the Devices screen. An alert that is open about it ends. To listen again, add it again.",
-  yes: "Stop listening",
-  doing: "Stopping…",
+export const stopWords = (stream: Pick<Stream, "name">, lang: Lang = "en"): Asked => ({
+  question: say(lang, { en: `Stop listening to ${stream.name}?`, nl: `Stoppen met luisteren naar ${stream.name}?` }),
+  said: say(lang, {
+    en: "Tinbox no longer listens to it, and it leaves the Devices screen. An alert that is open about it ends. To listen again, add it again.",
+    nl: "Tinbox luistert er niet meer naar, en ze verdwijnt van het scherm Toestellen. Een open melding erover eindigt. Voeg ze opnieuw toe om weer te luisteren.",
+  }),
+  yes: say(lang, { en: "Stop listening", nl: "Stoppen met luisteren" }),
+  doing: say(lang, { en: "Stopping…", nl: "Stoppen…" }),
 });
