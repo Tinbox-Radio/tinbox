@@ -10,20 +10,21 @@ import {
   type SavedCampaign,
 } from "../api/ads.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import {
-  CAMPAIGN_BOOKING,
-  CAMPAIGN_SAVING,
   MOST,
-  SPOT_NOT_THEIRS,
   blankCampaign,
   campaignBodyOf,
+  campaignBooking,
   campaignProblems,
   campaignSaveWords,
+  campaignSaving,
   clientChoices,
   hasCampaignProblems,
   isCampaignChanged,
   runSaid,
   sharesOf,
+  spotNotTheirs,
   spotsSaid,
   typedCampaignOf,
   withClient,
@@ -31,9 +32,12 @@ import {
   type TypedCampaign,
 } from "../lib/campaign-form-words.ts";
 import { byAnother } from "../lib/clock-form-words.ts";
-import { errorWords, issueWords } from "../lib/words.ts";
+import { say } from "../lib/language.ts";
+import { LEAVE_IT, errorWords, issueWords } from "../lib/words.ts";
 import { Part, useAdsChanged } from "./ads-advertiser-form.tsx";
 import { useOrgHome } from "./org.tsx";
+
+const ADVERTISER = { en: "Advertiser", nl: "Adverteerder" } as const;
 
 /** What a form says of something it does not let change: its name and what it is. */
 const LABEL = "text-label font-medium text-text-secondary";
@@ -41,13 +45,13 @@ const SAID = "flex h-(--tb-size-control) items-center";
 
 /**
  * The form that books a campaign or changes one: whose it is, its name, the days it runs,
- * which spots it keeps out of its breaks, and which of the client's spots it plays, each with
+ * which spots it keeps out of its ad breaks, and which of the advertiser's spots it plays, each with
  * its share. Its rules and words are in `src/lib/campaign-form-words.ts`.
  *
  * A campaign is sent whole, and saving replaces its spots and its rules with what is sent. This
- * form says nothing of the rules, so it sends them as the campaign has them now, and whether
- * it is cancelled with them. A form that says what the campaign says sends nothing. The client
- * of a campaign that exists stays: its spots are theirs.
+ * form says nothing of the airing plans (rules), so it sends them as the campaign has them now,
+ * and whether it is cancelled with them. A form that says what the campaign says sends nothing.
+ * The advertiser of a campaign that exists stays: its spots are theirs.
  */
 export function CampaignEditor({
   campaign,
@@ -58,9 +62,9 @@ export function CampaignEditor({
 }: {
   /** The campaign that is changed, as it is read now; none for a new one. */
   campaign?: Campaign;
-  /** For a new campaign: the client it is opened for, when one is known. */
+  /** For a new campaign: the advertiser it is opened for, when one is known. */
   clientId?: string | null;
-  /** The organisation's clients and spots, as they are read now. */
+  /** The organisation's advertisers and spots, as they are read now. */
   book: AdsBook;
   /** Today at the station, to say of the days whether they have passed. */
   today: string;
@@ -70,10 +74,11 @@ export function CampaignEditor({
   const api = useApi();
   const home = useOrgHome();
   const changed = useAdsChanged();
+  const lang = useLang();
   // The form is about the campaign as it was when it opened, whatever is read of it since.
   const [was] = useState(campaign);
   const [typed, setTyped] = useState(() =>
-    was === undefined ? blankCampaign(clientId, book) : typedCampaignOf(was, book),
+    was === undefined ? blankCampaign(clientId, book, lang) : typedCampaignOf(was, book, lang),
   );
   const [tried, setTried] = useState(false);
 
@@ -86,7 +91,7 @@ export function CampaignEditor({
     },
   });
 
-  const all = campaignProblems(typed);
+  const all = campaignProblems(typed, lang);
   const problems = tried ? all : {};
   const change = (next: TypedCampaign) => {
     // What the API said to the last try is about that try.
@@ -102,22 +107,22 @@ export function CampaignEditor({
       onDone();
       return;
     }
-    // Its rules, and whether it is cancelled, are the campaign's as it is read now.
+    // Its airing plans, and whether it is cancelled, are the campaign's as it is read now.
     const now = campaign ?? was;
     save.mutate(campaignBodyOf(typed, now?.rules ?? [], now?.status === "cancelled"));
   };
 
   const client = book.advertisers.find((one) => one.id === typed.client);
   const shares = sharesOf(typed);
-  const run = runSaid(typed, today);
+  const run = runSaid(typed, today, lang);
   const notTheirs = issueWords(save.error, "spots") !== null;
-  // A campaign without a rule is planned nowhere, so saving it says nothing of planning.
-  const saving = was === undefined ? CAMPAIGN_BOOKING : was.rules.length > 0 ? CAMPAIGN_SAVING : null;
+  // A campaign without an airing plan is planned nowhere, so saving it says nothing of planning.
+  const saving = was === undefined ? campaignBooking(lang) : was.rules.length > 0 ? campaignSaving(lang) : null;
   // Somebody else's change shows as a campaign that no longer says what this form opened with.
   const since =
     was !== undefined &&
     campaign !== undefined &&
-    isCampaignChanged(campaign, typedCampaignOf(was, book)) &&
+    isCampaignChanged(campaign, typedCampaignOf(was, book, lang)) &&
     byAnother(save.status);
 
   return (
@@ -125,19 +130,26 @@ export function CampaignEditor({
       className="flex flex-col gap-6"
       onSubmit={submit}
       noValidate
-      aria-label={was === undefined ? "New campaign" : `Change ${was.name}`}
+      aria-label={
+        was === undefined
+          ? say(lang, { en: "New campaign", nl: "Nieuwe campagne" })
+          : say(lang, { en: `Change ${was.name}`, nl: `${was.name} wijzigen` })
+      }
     >
       <div className="flex flex-col gap-3">
         {was === undefined ? (
           <SelectField
             className="max-w-xl"
-            label="Client"
-            hint="Whose spots it plays. A client is added under Advertisers."
+            label={say(lang, ADVERTISER)}
+            hint={say(lang, {
+              en: "Whose spots it plays. An advertiser is added under Advertisers.",
+              nl: "Wiens spots ze speelt. Een adverteerder voeg je toe onder Adverteerders.",
+            })}
             value={typed.client}
-            onChange={(event) => change(withClient(typed, event.target.value, book))}
+            onChange={(event) => change(withClient(typed, event.target.value, book, lang))}
             error={problems.client}
           >
-            <option value="">Choose a client…</option>
+            <option value="">{say(lang, { en: "Choose an advertiser…", nl: "Kies een adverteerder…" })}</option>
             {clientChoices(book).map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
@@ -146,14 +158,23 @@ export function CampaignEditor({
           </SelectField>
         ) : (
           <div className="flex flex-col gap-1">
-            <span className={LABEL}>Client</span>
-            <span className={SAID}>{client?.name ?? "A client that is gone"}</span>
+            <span className={LABEL}>{say(lang, ADVERTISER)}</span>
+            <span className={SAID}>
+              {client?.name ?? say(lang, { en: "An advertiser that is gone", nl: "Een adverteerder die er niet meer is" })}
+            </span>
           </div>
         )}
         <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <FormField
-            label="Name"
-            hint={was === undefined ? "What the station calls it, such as the offer it is about." : undefined}
+            label={say(lang, { en: "Name", nl: "Naam" })}
+            hint={
+              was === undefined
+                ? say(lang, {
+                    en: "What the station calls it, such as the offer it is about.",
+                    nl: "Hoe de zender ze noemt, zoals het aanbod waarover ze gaat.",
+                  })
+                : undefined
+            }
             maxLength={MOST.name}
             autoComplete="off"
             value={typed.name}
@@ -161,8 +182,8 @@ export function CampaignEditor({
             error={problems.name}
           />
           <FormField
-            label="Reference"
-            hint="The station's own number for it."
+            label={say(lang, { en: "Reference", nl: "Referentie" })}
+            hint={say(lang, { en: "The station's own number for it.", nl: "Het eigen nummer van de zender ervoor." })}
             maxLength={MOST.reference}
             autoComplete="off"
             value={typed.reference}
@@ -173,14 +194,14 @@ export function CampaignEditor({
         <div className="grid max-w-xl items-start gap-3 sm:grid-cols-2">
           <FormField
             type="date"
-            label="First day"
+            label={say(lang, { en: "First day", nl: "Eerste dag" })}
             value={typed.from}
             onChange={(event) => set({ from: event.target.value })}
             error={problems.from}
           />
           <FormField
             type="date"
-            label="Last day"
+            label={say(lang, { en: "Last day", nl: "Laatste dag" })}
             min={typed.from === "" ? undefined : typed.from}
             value={typed.to}
             onChange={(event) => set({ to: event.target.value })}
@@ -192,7 +213,10 @@ export function CampaignEditor({
 
       <Part legend="Spots">
         {typed.spots.length > 0 && (
-          <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="The client's spots">
+          <ul
+            className="m-0 flex list-none flex-col gap-3 p-0"
+            aria-label={say(lang, { en: "The advertiser's spots", nl: "De spots van de adverteerder" })}
+          >
             {typed.spots.map((spot) => {
               const wrong = problems.spots?.[spot.itemId];
               const part = shares.get(spot.itemId);
@@ -207,26 +231,36 @@ export function CampaignEditor({
                     {spot.plays && (
                       <div className="grid max-w-3xl items-start gap-3 pl-7 sm:grid-cols-3">
                         <FormField
-                          label="Share"
+                          label={say(lang, { en: "Share", nl: "Aandeel" })}
                           inputMode="numeric"
                           maxLength={3}
                           autoComplete="off"
-                          hint={part === undefined ? undefined : `${part}% of the plays`}
+                          hint={
+                            part === undefined
+                              ? undefined
+                              : say(lang, { en: `${part}% of the plays`, nl: `${part}% van de uitzendingen` })
+                          }
                           value={spot.share}
                           onChange={(event) => change(withSpot(typed, spot.itemId, { share: event.target.value }))}
                           error={wrong?.share}
                         />
                         <FormField
                           type="date"
-                          label="From"
-                          hint="Empty: the campaign's first day."
+                          label={say(lang, { en: "From", nl: "Vanaf" })}
+                          hint={say(lang, {
+                            en: "Empty: the campaign's first day.",
+                            nl: "Leeg: de eerste dag van de campagne.",
+                          })}
                           value={spot.from}
                           onChange={(event) => change(withSpot(typed, spot.itemId, { from: event.target.value }))}
                         />
                         <FormField
                           type="date"
-                          label="Until"
-                          hint="Empty: the campaign's last day."
+                          label={say(lang, { en: "Until", nl: "Tot" })}
+                          hint={say(lang, {
+                            en: "Empty: the campaign's last day.",
+                            nl: "Leeg: de laatste dag van de campagne.",
+                          })}
                           value={spot.to}
                           onChange={(event) => change(withSpot(typed, spot.itemId, { to: event.target.value }))}
                           error={wrong?.days}
@@ -239,25 +273,34 @@ export function CampaignEditor({
             })}
           </ul>
         )}
-        <p className="m-0 max-w-3xl text-label text-text-muted">{spotsSaid(typed)}</p>
-        {notTheirs && <Alert tone="error" quiet title={SPOT_NOT_THEIRS} />}
+        <p className="m-0 max-w-3xl text-label text-text-muted">{spotsSaid(typed, lang)}</p>
+        {notTheirs && <Alert tone="error" quiet title={spotNotTheirs(lang)} />}
       </Part>
 
-      <Part legend="In a break">
+      <Part legend={say(lang, { en: "In an ad break", nl: "In een reclameblok" })}>
         <CheckField
-          label="No second spot of the same client"
+          label={say(lang, { en: "No second spot of the same advertiser", nl: "Geen tweede spot van dezelfde adverteerder" })}
           checked={typed.apart.advertiser}
           onChange={(event) => set({ apart: { ...typed.apart, advertiser: event.target.checked } })}
         />
         <CheckField
-          label="No spot of another client in the same sector"
-          hint="A client without a sector is kept apart from no other client."
+          label={say(lang, {
+            en: "No spot of another advertiser in the same sector",
+            nl: "Geen spot van een andere adverteerder uit dezelfde sector",
+          })}
+          hint={say(lang, {
+            en: "An advertiser without a sector is kept apart from no other advertiser.",
+            nl: "Een adverteerder zonder sector wordt van geen enkele andere adverteerder gescheiden.",
+          })}
           checked={typed.apart.sector}
           onChange={(event) => set({ apart: { ...typed.apart, sector: event.target.checked } })}
         />
         <CheckField
-          label="No spot with the same voice"
-          hint="By who speaks a spot, as its client's page says."
+          label={say(lang, { en: "No spot with the same voice", nl: "Geen spot met dezelfde stem" })}
+          hint={say(lang, {
+            en: "By who speaks a spot, as its advertiser's page says.",
+            nl: "Volgens wie een spot inspreekt, zoals de pagina van de adverteerder zegt.",
+          })}
           checked={typed.apart.voice}
           onChange={(event) => set({ apart: { ...typed.apart, voice: event.target.checked } })}
         />
@@ -265,8 +308,11 @@ export function CampaignEditor({
 
       <TextAreaField
         className="max-w-3xl"
-        label="Notes"
-        hint="For the station only: who may see the campaigns reads them."
+        label={say(lang, { en: "Notes", nl: "Notities" })}
+        hint={say(lang, {
+          en: "For the station only: who may see the campaigns reads them.",
+          nl: "Alleen voor de zender: wie de campagnes mag zien, leest ze.",
+        })}
         rows={3}
         maxLength={MOST.notes}
         autoComplete="off"
@@ -277,19 +323,29 @@ export function CampaignEditor({
 
       <div className="flex flex-col gap-3">
         {since && (
-          <Alert tone="warning" quiet title="This campaign was changed by somebody else since this form opened">
-            Saving puts what this form says in its place. Its rules stay as they are now.
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: "This campaign was changed by somebody else since this form opened",
+              nl: "Iemand anders wijzigde deze campagne sinds dit formulier openging",
+            })}
+          >
+            {say(lang, {
+              en: "Saving puts what this form says in its place. Its airing plans stay as they are now.",
+              nl: "Bewaren zet wat dit formulier zegt in de plaats. Haar uitzendplannen blijven zoals ze nu zijn.",
+            })}
           </Alert>
         )}
-        {save.isError && !notTheirs && <Alert tone="error" title={errorWords(save.error)} />}
+        {save.isError && !notTheirs && <Alert tone="error" title={errorWords(save.error, lang)} />}
         {saving !== null && <p className="m-0 max-w-3xl text-label text-text-muted">{saving}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-            {campaignSaveWords(was === undefined, save.isPending)}
+            {campaignSaveWords(was === undefined, save.isPending, lang)}
           </Button>
           {was !== undefined && (
             <Button disabled={save.isPending} onClick={() => onDone()}>
-              Leave it as it is
+              {say(lang, LEAVE_IT)}
             </Button>
           )}
         </div>

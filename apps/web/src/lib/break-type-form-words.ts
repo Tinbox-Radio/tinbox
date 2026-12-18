@@ -3,7 +3,8 @@ import type { BreakType, BreakTypeBody } from "../api/programme.ts";
 import { MAX_NAME, type Asked } from "./clock-form-words.ts";
 import { problemOf } from "./item-picker-words.ts";
 import { lengthWords } from "./on-air-words.ts";
-import { counted, NOT_PLAYABLE } from "./words.ts";
+import { say, type Lang } from "./language.ts";
+import { counted, notPlayableWords } from "./words.ts";
 
 /**
  * The words and rules of the form that makes and changes a break type: a kind of ad break the
@@ -35,18 +36,21 @@ export interface TypedBreakType {
   mostTime: string;
   opens: TypedTune | null;
   closes: TypedTune | null;
-  /** The places in a break a campaign's rule may ask for. */
+  /** The places in a break a campaign's airing plan may ask for. */
   positions: readonly string[];
 }
 
-/** The places a rule may ask for, in the order of a break. */
-export const POSITION_CHOICES = [
-  { id: "first", name: "First" },
-  { id: "second", name: "Second" },
-  { id: "last", name: "Last" },
+/** The places an airing plan may ask for, in the order of a break. */
+const POSITIONS = [
+  { id: "first", name: { en: "First", nl: "Eerste" } },
+  { id: "second", name: { en: "Second", nl: "Tweede" } },
+  { id: "last", name: { en: "Last", nl: "Laatste" } },
 ] as const;
 
-const ORDER: readonly string[] = POSITION_CHOICES.map((choice) => choice.id);
+export const positionChoices = (lang: Lang): { id: string; name: string }[] =>
+  POSITIONS.map((choice) => ({ id: choice.id, name: say(lang, choice.name) }));
+
+const ORDER: readonly string[] = POSITIONS.map((choice) => choice.id);
 
 /** The places in the order of a break; one this page does not know yet comes after them. */
 const inOrder = (positions: readonly string[]): string[] =>
@@ -101,10 +105,14 @@ export const tuneOf = (
 });
 
 /** Said under a tune that cannot go on air as it is: the break plays, the tune does not. */
-export const tuneNote = (tune: TypedTune | null): string | null =>
-  tune === null || tune.problem === null
-    ? null
-    : `It will not play as it is: ${NOT_PLAYABLE[tune.problem].said}. A break then plays without it.`;
+export const tuneNote = (tune: TypedTune | null, lang: Lang = "en"): string | null => {
+  if (tune === null || tune.problem === null) return null;
+  const why = notPlayableWords(tune.problem, lang).said;
+  return say(lang, {
+    en: `It will not play as it is: ${why}. An ad break then plays without it.`,
+    nl: `Zo speelt hij niet: ${why}. Een reclameblok speelt dan zonder.`,
+  });
+};
 
 /** The form with a place ticked or not. */
 export const withPosition = (typed: TypedBreakType, position: string, on: boolean): TypedBreakType => ({
@@ -145,23 +153,43 @@ export interface BreakTypeProblems {
 }
 
 /** What keeps a break type from being saved. A name another type has is the API's to refuse. */
-export function breakTypeProblems(typed: TypedBreakType): BreakTypeProblems {
+export function breakTypeProblems(typed: TypedBreakType, lang: Lang): BreakTypeProblems {
   const name = typed.name.trim();
   const mostTime = typed.mostTime.trim() === "" ? undefined : spanOf(typed.mostTime);
   return {
     ...(name === ""
-      ? { name: "Give the break type a name." }
+      ? { name: say(lang, { en: "Give the break type a name.", nl: "Geef het bloktype een naam." }) }
       : name.length > MAX_NAME
-        ? { name: `A name has at most ${MAX_NAME} signs.` }
+        ? {
+            name: say(lang, {
+              en: `A name has at most ${MAX_NAME} signs.`,
+              nl: `Een naam heeft hoogstens ${MAX_NAME} tekens.`,
+            }),
+          }
         : {}),
     ...(spanOf(typed.usual) === null
-      ? { usual: "Give a length as minutes and seconds, such as 2:00, or minutes alone. At most an hour." }
+      ? {
+          usual: say(lang, {
+            en: "Give a length as minutes and seconds, such as 2:00, or minutes alone. At most an hour.",
+            nl: "Geef een duur in minuten en seconden, zoals 2:00, of alleen minuten. Hoogstens een uur.",
+          }),
+        }
       : {}),
     ...(typed.mostSpots.trim() !== "" && spotsOf(typed.mostSpots) === null
-      ? { mostSpots: "Give a whole number from 1 to 100, or leave it empty for no limit." }
+      ? {
+          mostSpots: say(lang, {
+            en: "Give a whole number from 1 to 100, or leave it empty for no limit.",
+            nl: "Geef een geheel getal van 1 tot 100, of laat het leeg voor geen grens.",
+          }),
+        }
       : {}),
     ...(mostTime === null || mostTime === 0
-      ? { mostTime: "Give a length such as 3:00, or leave it empty for no limit. At most an hour." }
+      ? {
+          mostTime: say(lang, {
+            en: "Give a length such as 3:00, or leave it empty for no limit. At most an hour.",
+            nl: "Geef een duur zoals 3:00, of laat het leeg voor geen grens. Hoogstens een uur.",
+          }),
+        }
       : {}),
   };
 }
@@ -176,11 +204,14 @@ export const hasBreakTypeProblems = (problems: BreakTypeProblems): boolean =>
  * Said under the lengths when a break usually holds more than it may: nothing forbids it, but
  * the hours are then planned with a break that the campaigns cannot fill that far.
  */
-export function limitNote(typed: TypedBreakType): string | null {
+export function limitNote(typed: TypedBreakType, lang: Lang): string | null {
   const usual = spanOf(typed.usual);
   const most = typed.mostTime.trim() === "" ? null : spanOf(typed.mostTime);
   if (usual === null || most === null || most === 0 || usual <= most) return null;
-  return `Its spots usually take ${lengthWords(usual)}, which is more than the ${lengthWords(most)} they may: an hour is planned with a break that cannot be filled that far.`;
+  return say(lang, {
+    en: `Its spots usually take ${lengthWords(usual)}, which is more than the ${lengthWords(most)} they may: an hour is planned with an ad break that cannot be filled that far.`,
+    nl: `De spots duren gewoonlijk ${lengthWords(usual)}, meer dan de ${lengthWords(most)} die mag: een uur wordt gepland met een reclameblok dat niet zo ver gevuld kan worden.`,
+  });
 }
 
 /** What the form says, read: null while something of it is missing or cannot be read. */
@@ -227,34 +258,67 @@ export function breakTypeChange(was: BreakType, typed: TypedBreakType): BreakTyp
 }
 
 /** The button that saves: what it says, and what it says while it is being done. */
-export const typeSaveWords = (was: BreakType | undefined, saving: boolean): string =>
-  was === undefined ? (saving ? "Making the break type…" : "Make the break type") : saving ? "Saving…" : "Save";
+export const typeSaveWords = (was: BreakType | undefined, saving: boolean, lang: Lang): string =>
+  was === undefined
+    ? saving
+      ? say(lang, { en: "Making the break type…", nl: "Bloktype maken…" })
+      : say(lang, { en: "Make the break type", nl: "Bloktype maken" })
+    : saving
+      ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+      : say(lang, { en: "Save", nl: "Bewaren" });
 
-/** What saving a break type does to the breaks, said beside the button. */
-export const BREAK_TYPE_SAVING =
-  "Saving plans the campaigns again from today on, so the breaks to come follow what stands here. Hours that have started stay as they are.";
+/** What saving a break type does to the ad breaks, said beside the button. */
+export const breakTypeSaving = (lang: Lang): string =>
+  say(lang, {
+    en: "Saving plans the campaigns again from today on, so the ad breaks to come follow what stands here. Hours that have started stay as they are.",
+    nl: "Bewaren plant de campagnes opnieuw in vanaf vandaag, zodat de komende reclameblokken volgen wat hier staat. Uren die begonnen zijn, blijven zoals ze zijn.",
+  });
 
 /**
- * What is asked before a break type is put away or brought back. `aWeek` is how many breaks
+ * What is asked before a break type is archived or brought back. `aWeek` is how many breaks
  * of it the normal week has.
  */
-export function awayTypeWords(type: Pick<BreakType, "name" | "archived" | "adSourceId">, aWeek: number): Asked {
+export function awayTypeWords(
+  type: Pick<BreakType, "name" | "archived" | "adSourceId">,
+  aWeek: number,
+  lang: Lang,
+): Asked {
   if (type.archived) {
     return {
-      question: `Bring "${type.name}" back?`,
+      question: say(lang, { en: `Bring "${type.name}" back?`, nl: `"${type.name}" terugzetten?` }),
       said:
         type.adSourceId === null
-          ? "Campaigns are planned into its breaks again, from today on."
-          : "It stands among the station's break types again, for a clock to name.",
-      yes: "Bring it back",
-      doing: "Bringing it back…",
+          ? say(lang, {
+              en: "Campaigns are planned into its ad breaks again, from today on.",
+              nl: "Campagnes worden weer in de reclameblokken ingepland, vanaf vandaag.",
+            })
+          : say(lang, {
+              en: "It stands among the station's break types again, for a clock to name.",
+              nl: "Het staat weer tussen de bloktypes van de zender, voor een klok om te gebruiken.",
+            }),
+      yes: say(lang, { en: "Bring it back", nl: "Terugzetten" }),
+      doing: say(lang, { en: "Bringing it back…", nl: "Terugzetten…" }),
     };
   }
   const said =
     type.adSourceId !== null
-      ? "Another planner fills its breaks and goes on doing so. A clock that does not have it is no longer offered it."
+      ? say(lang, {
+          en: "Another planner fills its ad breaks and goes on doing so. A clock that does not have it is no longer offered it.",
+          nl: "Een andere planner vult de reclameblokken en blijft dat doen. Een klok die het niet heeft, krijgt het niet meer aangeboden.",
+        })
       : aWeek > 0
-        ? `The week has ${counted(aWeek, "break", "breaks")} of it. They stay in their clocks, but no campaign is planned into them while it is put away: they play nothing.`
-        : "No clock of the week has a break of it. No campaign is planned into it while it is put away.";
-  return { question: `Put "${type.name}" away?`, said, yes: "Put it away", doing: "Putting it away…" };
+        ? say(lang, {
+            en: `The week has ${counted(aWeek, "ad break", "ad breaks")} of it. They stay in their clocks, but no campaign is planned into them while it is archived: they play nothing.`,
+            nl: `De week heeft er ${counted(aWeek, "reclameblok", "reclameblokken")} van. Die blijven in hun klokken, maar zolang het gearchiveerd is, wordt er geen campagne in ingepland: ze spelen niets.`,
+          })
+        : say(lang, {
+            en: "No clock of the week has an ad break of it. No campaign is planned into it while it is archived.",
+            nl: "Geen klok van de week heeft er een reclameblok van. Zolang het gearchiveerd is, wordt er geen campagne in ingepland.",
+          });
+  return {
+    question: say(lang, { en: `Archive "${type.name}"?`, nl: `"${type.name}" archiveren?` }),
+    said,
+    yes: say(lang, { en: "Archive it", nl: "Archiveren" }),
+    doing: say(lang, { en: "Archiving it…", nl: "Archiveren…" }),
+  };
 }

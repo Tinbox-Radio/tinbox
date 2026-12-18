@@ -3,11 +3,11 @@ import { Alert, Button, FormField, SelectField, TextAreaField } from "@tinbox/ui
 import { useState, type FormEvent, type ReactNode } from "react";
 import { changeAdvertiser, makeAdvertiser, makeSector, type Advertiser, type Sector } from "../api/ads.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { orgQuery } from "../app/queries.ts";
 import {
   MOST,
   NEW_SECTOR,
-  SECTOR_HINT,
   advertiserBodyOf,
   advertiserChange,
   advertiserProblems,
@@ -18,19 +18,21 @@ import {
   newSectorHint,
   sectorAsked,
   sectorChoices,
+  sectorHint,
   typedAdvertiserOf,
   type TypedAdvertiser,
 } from "../lib/advertiser-form-words.ts";
 import type { Standing } from "../lib/advertiser-words.ts";
 import { byAnother, nameRefused } from "../lib/clock-form-words.ts";
-import { errorWords, issueWords } from "../lib/words.ts";
+import { say } from "../lib/language.ts";
+import { LEAVE_IT, errorWords, issueWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 
-/** What it takes to add or change a client: an organisation permission, as seeing them is. */
+/** What it takes to add or change an advertiser: an organisation permission, as seeing them is. */
 export const EDIT_CLIENTS = "ads.edit";
 
 /**
- * After a change to the clients everything read about the organisation is asked again: the
+ * After a change to the advertisers everything read about the organisation is asked again: the
  * book every station's Ads pages are told from, and the stations' breaks, which another sector
  * for a client moves.
  */
@@ -52,11 +54,11 @@ export function Part({ legend, children }: { legend: string; children: ReactNode
 }
 
 /**
- * The form that adds a client or changes one: who they are, the sector they are in, how to
+ * The form that adds an advertiser or changes one: who they are, the sector they are in, how to
  * reach them and what the station keeps about them. Its rules and words are in
  * `src/lib/advertiser-form-words.ts`.
  *
- * A new client is sent whole; a change sends only what differs, and a form that says what is
+ * A new advertiser is sent whole; a change sends only what differs, and a form that says what is
  * known already sends nothing. A sector the organisation does not have yet is made first, by
  * a call of its own: from then on it exists and the form names it, whatever becomes of the
  * client, so a second try never makes it twice.
@@ -78,6 +80,7 @@ export function AdvertiserEditor({
   const api = useApi();
   const home = useOrgHome();
   const changed = useAdsChanged();
+  const lang = useLang();
   // The form is about the client as they were when it opened, whatever is read of them since.
   const [was] = useState(client);
   const [typed, setTyped] = useState(() => (was === undefined ? blankAdvertiser() : typedAdvertiserOf(was)));
@@ -109,7 +112,7 @@ export function AdvertiserEditor({
   });
   const busy = sector.isPending || save.isPending;
 
-  const all = advertiserProblems(typed);
+  const all = advertiserProblems(typed, lang);
   const problems = tried ? all : {};
   const set = (next: Partial<TypedAdvertiser>) => {
     // What the API said to the last try is about that try.
@@ -137,7 +140,7 @@ export function AdvertiserEditor({
   const sectorGone = issueWords(save.error, "sectorId") ?? issueWords(save.error, "") ?? undefined;
   const sectorTaken = nameRefused(sector.error);
   const placed = nameTaken !== undefined || mailRefused !== undefined || sectorGone !== undefined;
-  const saving = advertiserSavingWords(was, typed, known, standing);
+  const saving = advertiserSavingWords(was, typed, known, standing, lang);
   // Somebody else's change shows as a client that no longer says what this form opened with.
   const since =
     was !== undefined &&
@@ -150,13 +153,24 @@ export function AdvertiserEditor({
       className="flex flex-col gap-6"
       onSubmit={submit}
       noValidate
-      aria-label={was === undefined ? "New advertiser" : `Change ${was.name}`}
+      aria-label={
+        was === undefined
+          ? say(lang, { en: "New advertiser", nl: "Nieuwe adverteerder" })
+          : say(lang, { en: `Change ${was.name}`, nl: `${was.name} wijzigen` })
+      }
     >
       <div className="flex flex-col gap-3">
         <FormField
           className="max-w-xl"
-          label="Name"
-          hint={was === undefined ? "As the station knows them, such as the name on their shop." : undefined}
+          label={say(lang, { en: "Name", nl: "Naam" })}
+          hint={
+            was === undefined
+              ? say(lang, {
+                  en: "As the station knows them, such as the name on their shop.",
+                  nl: "Zoals de zender hen kent, zoals de naam op hun winkel.",
+                })
+              : undefined
+          }
           maxLength={MOST.name}
           autoComplete="off"
           value={typed.name}
@@ -166,23 +180,23 @@ export function AdvertiserEditor({
         <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-2">
           <SelectField
             label="Sector"
-            hint={SECTOR_HINT}
+            hint={sectorHint(lang)}
             value={typed.sector}
             onChange={(event) => set({ sector: event.target.value })}
             error={sectorGone}
           >
-            <option value="">No sector</option>
-            {sectorChoices(known, typed).map((one) => (
+            <option value="">{say(lang, { en: "No sector", nl: "Geen sector" })}</option>
+            {sectorChoices(known, typed, lang).map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
               </option>
             ))}
-            <option value={NEW_SECTOR}>A new sector…</option>
+            <option value={NEW_SECTOR}>{say(lang, { en: "A new sector…", nl: "Een nieuwe sector…" })}</option>
           </SelectField>
           {typed.sector === NEW_SECTOR && (
             <FormField
-              label="Name of the new sector"
-              hint={newSectorHint(typed, known)}
+              label={say(lang, { en: "Name of the new sector", nl: "Naam van de nieuwe sector" })}
+              hint={newSectorHint(typed, known, lang)}
               maxLength={MOST.newSector}
               autoComplete="off"
               value={typed.newSector}
@@ -193,11 +207,11 @@ export function AdvertiserEditor({
         </div>
       </div>
 
-      <Part legend="How to reach them">
+      <Part legend={say(lang, { en: "How to reach them", nl: "Hoe je hen bereikt" })}>
         <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-2">
           <FormField
             label="Contact"
-            hint="Who the station talks to."
+            hint={say(lang, { en: "Who the station talks to.", nl: "Met wie de zender praat." })}
             maxLength={MOST.contact}
             autoComplete="off"
             value={typed.contact}
@@ -205,7 +219,7 @@ export function AdvertiserEditor({
             error={problems.contact}
           />
           <FormField
-            label="Phone"
+            label={say(lang, { en: "Phone", nl: "Telefoon" })}
             type="tel"
             maxLength={MOST.phone}
             autoComplete="off"
@@ -226,7 +240,7 @@ export function AdvertiserEditor({
         />
         <TextAreaField
           className="max-w-xl"
-          label="Address"
+          label={say(lang, { en: "Address", nl: "Adres" })}
           maxLength={MOST.address}
           autoComplete="off"
           value={typed.address}
@@ -235,10 +249,10 @@ export function AdvertiserEditor({
         />
       </Part>
 
-      <Part legend="For the station's books">
+      <Part legend={say(lang, { en: "For the station's books", nl: "Voor de boekhouding van de zender" })}>
         <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-3">
           <FormField
-            label="VAT number"
+            label={say(lang, { en: "VAT number", nl: "Btw-nummer" })}
             maxLength={MOST.vat}
             autoComplete="off"
             value={typed.vat}
@@ -246,8 +260,8 @@ export function AdvertiserEditor({
             error={problems.vat}
           />
           <FormField
-            label="Reference"
-            hint="The station's own number for them."
+            label={say(lang, { en: "Reference", nl: "Referentie" })}
+            hint={say(lang, { en: "The station's own number for them.", nl: "Het eigen nummer van de zender voor hen." })}
             maxLength={MOST.reference}
             autoComplete="off"
             value={typed.reference}
@@ -255,8 +269,8 @@ export function AdvertiserEditor({
             error={problems.reference}
           />
           <FormField
-            label="Looked after by"
-            hint="Who at the station sells to them."
+            label={say(lang, { en: "Looked after by", nl: "Opgevolgd door" })}
+            hint={say(lang, { en: "Who at the station sells to them.", nl: "Wie bij de zender aan hen verkoopt." })}
             maxLength={MOST.manager}
             autoComplete="off"
             value={typed.manager}
@@ -266,8 +280,8 @@ export function AdvertiserEditor({
         </div>
         <TextAreaField
           className="max-w-3xl"
-          label="Notes"
-          hint="For the station only: who may see the advertisers reads them."
+          label={say(lang, { en: "Notes", nl: "Notities" })}
+          hint={say(lang, { en: "For the station only: who may see the advertisers reads them.", nl: "Alleen voor de zender: wie de adverteerders mag zien, leest ze." })}
           rows={4}
           maxLength={MOST.notes}
           autoComplete="off"
@@ -279,20 +293,30 @@ export function AdvertiserEditor({
 
       <div className="flex flex-col gap-3">
         {since && (
-          <Alert tone="warning" quiet title="This advertiser was changed by somebody else since this form opened">
-            Saving changes what differs here from what it was when the form opened.
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: "This advertiser was changed by somebody else since this form opened",
+              nl: "Iemand anders wijzigde deze adverteerder sinds dit formulier openging",
+            })}
+          >
+            {say(lang, {
+              en: "Saving changes what differs here from what it was when the form opened.",
+              nl: "Bewaren wijzigt wat hier anders is dan toen het formulier openging.",
+            })}
           </Alert>
         )}
-        {sector.isError && sectorTaken === undefined && <Alert tone="error" title={errorWords(sector.error)} />}
-        {save.isError && !placed && <Alert tone="error" title={errorWords(save.error)} />}
+        {sector.isError && sectorTaken === undefined && <Alert tone="error" title={errorWords(sector.error, lang)} />}
+        {save.isError && !placed && <Alert tone="error" title={errorWords(save.error, lang)} />}
         {saving !== null && <p className="m-0 text-label text-text-muted">{saving}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={busy || save.isSuccess}>
-            {advertiserSaveWords(was === undefined, busy)}
+            {advertiserSaveWords(was === undefined, busy, lang)}
           </Button>
           {was !== undefined && (
             <Button disabled={busy} onClick={() => onDone()}>
-              Leave it as it is
+              {say(lang, LEAVE_IT)}
             </Button>
           )}
         </div>

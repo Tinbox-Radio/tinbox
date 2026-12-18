@@ -1,11 +1,12 @@
 import type { AdsBook, Advertiser, Breaks, Campaign, CampaignRule, Spot } from "../api/ads.ts";
 import { lengthWords } from "./on-air-words.ts";
 import { dayAsked, dayFrom } from "./schedule-words.ts";
+import { LOCALES, listed, say, type Lang } from "./language.ts";
 import { counted } from "./words.ts";
 
 /**
- * What the Ads screens say about campaigns: who a campaign is for, how it stands, what its rules
- * ask and where its plays landed in a week. The API books and plans; nothing here decides when
+ * What the Ads screens say about campaigns: who a campaign is for, how it stands, what its airing
+ * plans ask and where its plays landed in a week. The API books and plans; nothing here decides when
  * a spot plays. These are the words and the sums of what it told.
  */
 
@@ -22,22 +23,22 @@ export function mondayOf(day: string): string {
   return dayFrom(day, -weekday);
 }
 
-function parts(day: string): { day: string; month: string; year: string } {
-  const format = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+function parts(day: string, lang: Lang): { day: string; month: string; year: string } {
+  const format = new Intl.DateTimeFormat(LOCALES[lang], { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
   const found: Record<string, string> = {};
   for (const part of format.formatToParts(new Date(noon(day)))) found[part.type] = part.value;
   return { day: found["day"] ?? "", month: found["month"] ?? "", year: found["year"] ?? "" };
 }
 
 /** A date in a line of text: "11 Dec", with the year when it is not this one. */
-export function dateWords(day: string, today: string): string {
-  const at = parts(day);
-  return at.year === parts(today).year ? `${at.day} ${at.month}` : `${at.day} ${at.month} ${at.year}`;
+export function dateWords(day: string, today: string, lang: Lang = "en"): string {
+  const at = parts(day, lang);
+  return at.year === parts(today, lang).year ? `${at.day} ${at.month}` : `${at.day} ${at.month} ${at.year}`;
 }
 
 /** A day of a week in a line: "Mon 14 Dec". */
-export function weekDayWords(day: string): string {
-  const format = new Intl.DateTimeFormat("en-GB", {
+export function weekDayWords(day: string, lang: Lang = "en"): string {
+  const format = new Intl.DateTimeFormat(LOCALES[lang], {
     timeZone: "UTC",
     weekday: "short",
     day: "numeric",
@@ -49,9 +50,9 @@ export function weekDayWords(day: string): string {
 }
 
 /** First to last day: "1 Jan – 31 Dec 2026", "14 Dec 2026 – 12 Feb 2027", "24 Dec 2026" for a single day. */
-export function runsWords(from: string, to: string): string {
-  const first = parts(from);
-  const last = parts(to);
+export function runsWords(from: string, to: string, lang: Lang = "en"): string {
+  const first = parts(from, lang);
+  const last = parts(to, lang);
   const whole = (at: typeof first): string => `${at.day} ${at.month} ${at.year}`;
   if (from === to) return whole(first);
   return first.year === last.year ? `${first.day} ${first.month} – ${whole(last)}` : `${whole(first)} – ${whole(last)}`;
@@ -59,7 +60,7 @@ export function runsWords(from: string, to: string): string {
 
 // ---------- Whose, and how it stands ----------
 
-/** The book's clients, sectors and spots by id. */
+/** The book's advertisers, sectors and spots by id. */
 export interface BookNames {
   advertisers: ReadonlyMap<string, Advertiser>;
   sectors: ReadonlyMap<string, string>;
@@ -75,18 +76,24 @@ export const namesOf = (book: Pick<AdsBook, "advertisers" | "sectors" | "spots">
 export interface ClientWords {
   name: string;
   sector: string | null;
-  /** The client is put away: its campaigns that are over still say whose they were. */
+  /** The advertiser is archived: its campaigns that are over still say whose they were. */
   archived: boolean;
 }
 
-export function clientWords(campaign: Pick<Campaign, "advertiserId">, names: BookNames): ClientWords {
+export function clientWords(campaign: Pick<Campaign, "advertiserId">, names: BookNames, lang: Lang): ClientWords {
   const client = names.advertisers.get(campaign.advertiserId);
-  if (client === undefined) return { name: "A client that is gone", sector: null, archived: false };
+  if (client === undefined) {
+    return {
+      name: say(lang, { en: "An advertiser that is gone", nl: "Een adverteerder die er niet meer is" }),
+      sector: null,
+      archived: false,
+    };
+  }
   const sector = client.sectorId === null ? undefined : names.sectors.get(client.sectorId);
   return { name: client.name, sector: sector ?? null, archived: client.archived };
 }
 
-/** A campaign that runs and ends within so many days ends soon: time to ask the client about the next one. */
+/** A campaign that runs and ends within so many days ends soon: time to ask the advertiser about the next one. */
 export const ENDING_SOON_DAYS = 30;
 
 export interface CampaignState {
@@ -97,22 +104,36 @@ export interface CampaignState {
 }
 
 /** That a last day is near: "Ends in 17 days", "Ends tomorrow", "Ends today"; null when it lies further off. */
-export function endsSoonWords(endsOn: string, today: string): string | null {
+export function endsSoonWords(endsOn: string, today: string, lang: Lang): string | null {
   const left = daysFromTo(today, endsOn);
   if (left > ENDING_SOON_DAYS) return null;
-  return left <= 0 ? "Ends today" : left === 1 ? "Ends tomorrow" : `Ends in ${left} days`;
+  if (left <= 0) return say(lang, { en: "Ends today", nl: "Eindigt vandaag" });
+  if (left === 1) return say(lang, { en: "Ends tomorrow", nl: "Eindigt morgen" });
+  return say(lang, { en: `Ends in ${left} days`, nl: `Eindigt over ${left} dagen` });
 }
 
 /** How a campaign stands today. The API says which of the four; this adds the dates in words. */
-export function stateOf(campaign: Pick<Campaign, "status" | "startsOn" | "endsOn">, today: string): CampaignState {
-  if (campaign.status === "cancelled") return { word: "Cancelled", tone: "neutral", ends: null };
+export function stateOf(
+  campaign: Pick<Campaign, "status" | "startsOn" | "endsOn">,
+  today: string,
+  lang: Lang,
+): CampaignState {
+  if (campaign.status === "cancelled") {
+    return { word: say(lang, { en: "Cancelled", nl: "Geannuleerd" }), tone: "neutral", ends: null };
+  }
   if (campaign.status === "finished") {
-    return { word: `Ended ${dateWords(campaign.endsOn, today)}`, tone: "neutral", ends: null };
+    const on = dateWords(campaign.endsOn, today, lang);
+    return { word: say(lang, { en: `Ended ${on}`, nl: `Geëindigd op ${on}` }), tone: "neutral", ends: null };
   }
   if (campaign.status === "planned") {
-    return { word: `Starts ${dateWords(campaign.startsOn, today)}`, tone: "neutral", ends: null };
+    const on = dateWords(campaign.startsOn, today, lang);
+    return { word: say(lang, { en: `Starts ${on}`, nl: `Start op ${on}` }), tone: "neutral", ends: null };
   }
-  return { word: "Running", tone: "ok", ends: endsSoonWords(campaign.endsOn, today) };
+  return {
+    word: say(lang, { en: "Running", nl: "Loopt" }),
+    tone: "ok",
+    ends: endsSoonWords(campaign.endsOn, today, lang),
+  };
 }
 
 // ---------- The list ----------
@@ -121,12 +142,14 @@ export function stateOf(campaign: Pick<Campaign, "status" | "startsOn" | "endsOn
 export const SHOWS = ["live", "ending", "over", "all"] as const;
 export type Show = (typeof SHOWS)[number];
 
-export const SHOW_WORDS: Readonly<Record<Show, string>> = {
-  live: "Running and to come",
-  ending: "Ending soon",
-  over: "Over",
-  all: "All",
+const SHOW_SAID: Readonly<Record<Show, { en: string; nl: string }>> = {
+  live: { en: "Running and to come", nl: "Lopend en gepland" },
+  ending: { en: "Ending soon", nl: "Eindigt binnenkort" },
+  over: { en: "Over", nl: "Afgelopen" },
+  all: { en: "All", nl: "Alle" },
 };
+
+export const showWords = (show: Show, lang: Lang): string => say(lang, SHOW_SAID[show]);
 
 /** What the address asks to see; anything else is the campaigns that run or are to come. */
 export const showAsked = (asked: string | undefined): Show => SHOWS.find((show) => show === asked) ?? "live";
@@ -180,13 +203,22 @@ export function shownCampaigns(campaigns: readonly Campaign[], show: Show, today
     });
 }
 
-// ---------- A rule ----------
+// ---------- An airing plan ----------
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+/*
+ * An airing plan is what the API calls a campaign's rule: at which station, how often, in which
+ * hours and ad breaks. The code keeps the API's name; a person reads "airing plan".
+ */
 
-/** The hours of the day a rule may play in, on each day of the week, Monday first. */
+const WEEKDAYS: Readonly<Record<Lang, readonly string[]>> = {
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  nl: ["ma", "di", "wo", "do", "vr", "za", "zo"],
+};
+const SEVEN = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/** The hours of the day an airing plan may play in, on each day of the week, Monday first. */
 export function hoursOf(rule: Pick<CampaignRule, "hours">): number[][] {
-  return WEEKDAYS.map((_, day) => {
+  return SEVEN.map((day) => {
     const hours: number[] = [];
     for (let hour = 0; hour < 24; hour++) if (rule.hours[day * 24 + hour] === "1") hours.push(hour);
     return hours;
@@ -194,30 +226,33 @@ export function hoursOf(rule: Pick<CampaignRule, "hours">): number[][] {
 }
 
 /**
- * How often a rule plays on each day of the week, Monday first. A rule that plays once in every
- * hour it names plays as often as it names hours; any other says so itself.
+ * How often an airing plan plays on each day of the week, Monday first. One that plays once in
+ * every hour it names plays as often as it names hours; any other says so itself.
  */
 export function playsOf(rule: Pick<CampaignRule, "spread" | "playsPerDay" | "hours">): number[] {
   if (rule.spread === "every_hour") return hoursOf(rule).map((hours) => hours.length);
-  return WEEKDAYS.map((_, day) => rule.playsPerDay[day] ?? 0);
+  return SEVEN.map((day) => rule.playsPerDay[day] ?? 0);
 }
 
 /** "4 a day", "4 on weekdays, 2 at the weekend", "18 a week": how often, in as few words as say it. */
-export function oftenWords(perDay: readonly number[]): string {
+export function oftenWords(perDay: readonly number[], lang: Lang): string {
   const [first = 0] = perDay;
   const week = perDay.reduce((sum, plays) => sum + plays, 0);
-  if (week === 0) return "No plays";
-  if (perDay.every((plays) => plays === first)) return `${first} a day`;
+  if (week === 0) return say(lang, { en: "No plays", nl: "Geen uitzendingen" });
+  if (perDay.every((plays) => plays === first)) return say(lang, { en: `${first} a day`, nl: `${first} per dag` });
   const weekdays = perDay.slice(0, 5);
   const weekend = perDay.slice(5);
   const [work = 0] = weekdays;
   const [rest = 0] = weekend;
   if (weekdays.every((plays) => plays === work) && weekend.every((plays) => plays === rest)) {
-    if (rest === 0) return `${work} on weekdays`;
-    if (work === 0) return `${rest} at the weekend`;
-    return `${work} on weekdays, ${rest} at the weekend`;
+    if (rest === 0) return say(lang, { en: `${work} on weekdays`, nl: `${work} op weekdagen` });
+    if (work === 0) return say(lang, { en: `${rest} at the weekend`, nl: `${rest} in het weekend` });
+    return say(lang, {
+      en: `${work} on weekdays, ${rest} at the weekend`,
+      nl: `${work} op weekdagen, ${rest} in het weekend`,
+    });
   }
-  return `${week} a week`;
+  return say(lang, { en: `${week} a week`, nl: `${week} per week` });
 }
 
 const two = (hour: number): string => String(hour).padStart(2, "0");
@@ -237,56 +272,68 @@ export function hourList(hours: readonly number[]): string {
   return said.join(" ");
 }
 
+const NO_HOURS = { en: "No hours", nl: "Geen uren" } as const;
+const ALL_DAY = { en: "All day", nl: "Hele dag" } as const;
+
 /**
- * The hours a rule may play in, in a line. The days it plays on are compared; when they do not
+ * The hours an airing plan may play in, in a line. The days it plays on are compared; when they do not
  * all name the same hours, that is what it says.
  */
-export function hoursWords(rule: Pick<CampaignRule, "spread" | "playsPerDay" | "hours">): string {
+export function hoursWords(rule: Pick<CampaignRule, "spread" | "playsPerDay" | "hours">, lang: Lang): string {
   const plays = playsOf(rule);
   const days = hoursOf(rule).filter((_, day) => (plays[day] ?? 0) > 0);
   const [first] = days;
-  if (first === undefined || first.length === 0) return "No hours";
-  if (days.some((hours) => hours.join() !== first.join())) return "Hours differ by day";
-  return first.length === 24 ? "All day" : hourList(first);
+  if (first === undefined || first.length === 0) return say(lang, NO_HOURS);
+  if (days.some((hours) => hours.join() !== first.join())) {
+    return say(lang, { en: "Hours differ by day", nl: "Uren verschillen per dag" });
+  }
+  return first.length === 24 ? say(lang, ALL_DAY) : hourList(first);
 }
 
 export type BreakTypeNames = Readonly<Record<string, { name: string }>>;
 
-/** The breaks a rule may play in: "After the news", "After the news or Mid-hour", "Any break". */
-export function breaksWords(rule: Pick<CampaignRule, "breakTypeIds">, breakTypes: BreakTypeNames): string {
-  if (rule.breakTypeIds === null) return "Any break";
-  return rule.breakTypeIds.map((id) => breakTypes[id]?.name ?? "a break type that is gone").join(" or ");
+/** The ad breaks an airing plan may play in: "After the news", "After the news or Mid-hour", "Any ad break". */
+export function breaksWords(rule: Pick<CampaignRule, "breakTypeIds">, breakTypes: BreakTypeNames, lang: Lang): string {
+  if (rule.breakTypeIds === null) return say(lang, { en: "Any ad break", nl: "Elk reclameblok" });
+  const gone = say(lang, { en: "a break type that is gone", nl: "een bloktype dat er niet meer is" });
+  return rule.breakTypeIds.map((id) => breakTypes[id]?.name ?? gone).join(say(lang, { en: " or ", nl: " of " }));
 }
 
-/** A rule in a line of a list: "4 a day · After the news". */
-export const ruleWords = (rule: CampaignRule, breakTypes: BreakTypeNames): string =>
-  `${oftenWords(playsOf(rule))} · ${breaksWords(rule, breakTypes)}`;
+/** An airing plan in a line of a list: "4 a day · After the news". */
+export const ruleWords = (rule: CampaignRule, breakTypes: BreakTypeNames, lang: Lang): string =>
+  `${oftenWords(playsOf(rule), lang)} · ${breaksWords(rule, breakTypes, lang)}`;
 
-const PLACES: Readonly<Record<string, string>> = {
-  any: "Any place in the break",
-  first: "First in the break",
-  second: "Second in the break",
-  last: "Last in the break",
+const PLACES: Readonly<Record<string, { en: string; nl: string }>> = {
+  any: { en: "Any place in the ad break", nl: "Om het even waar in het reclameblok" },
+  first: { en: "First in the ad break", nl: "Eerste in het reclameblok" },
+  second: { en: "Second in the ad break", nl: "Tweede in het reclameblok" },
+  last: { en: "Last in the ad break", nl: "Laatste in het reclameblok" },
 };
 
-const SPREADS: Readonly<Record<string, string>> = {
-  even: "Spread evenly over its hours, in other hours each day",
-  random: "In hours drawn by lot",
-  every_hour: "Once in every hour it names",
+const SPREADS: Readonly<Record<string, { en: string; nl: string }>> = {
+  even: {
+    en: "Spread evenly over its hours, in other hours each day",
+    nl: "Gelijk gespreid over zijn uren, elke dag in andere uren",
+  },
+  random: { en: "In hours drawn by lot", nl: "In uren die bij loting gekozen worden" },
+  every_hour: { en: "Once in every hour it names", nl: "Eén keer in elk uur dat het noemt" },
 };
 
-export function weeksWords(weeks: CampaignRule["weeks"]): string {
+export function weeksWords(weeks: CampaignRule["weeks"], lang: Lang): string {
   if (weeks.kind === "cycle") {
-    return `Week ${weeks.week} of every ${weeks.length}, counted from the campaign's first week`;
+    return say(lang, {
+      en: `Week ${weeks.week} of every ${weeks.length}, counted from the campaign's first week`,
+      nl: `Week ${weeks.week} van elke ${weeks.length}, geteld vanaf de eerste week van de campagne`,
+    });
   }
-  if (weeks.kind === "even") return "Even weeks";
-  if (weeks.kind === "odd") return "Odd weeks";
-  return "Every week";
+  if (weeks.kind === "even") return say(lang, { en: "Even weeks", nl: "Even weken" });
+  if (weeks.kind === "odd") return say(lang, { en: "Odd weeks", nl: "Oneven weken" });
+  return say(lang, { en: "Every week", nl: "Elke week" });
 }
 
 export interface RuleDetail {
   id: string;
-  /** "Rule 1 · 4 a day · After the news". */
+  /** "Airing plan 1 · 4 a day · After the news". */
   heading: string;
   /**
    * Each day of the week, Monday first: how often it plays, which of the day's 24 hours it may
@@ -302,39 +349,72 @@ export interface RuleDetail {
   weeks: string;
 }
 
-/** A rule in full, as one campaign's page shows it. A place or spread this page does not know is still said. */
-export function ruleDetail(rule: CampaignRule, nr: number, breakTypes: BreakTypeNames): RuleDetail {
+/** An airing plan in full, as one campaign's page shows it. A place or spread this page does not know is still said. */
+export function ruleDetail(rule: CampaignRule, nr: number, breakTypes: BreakTypeNames, lang: Lang): RuleDetail {
   const plays = playsOf(rule);
   const hours = hoursOf(rule);
+  const plan = say(lang, { en: "Airing plan", nl: "Uitzendplan" });
   return {
     id: rule.id,
-    heading: `Rule ${nr} · ${ruleWords(rule, breakTypes)}`,
-    perDay: WEEKDAYS.map((day, index) => {
+    heading: `${plan} ${nr} · ${ruleWords(rule, breakTypes, lang)}`,
+    perDay: WEEKDAYS[lang].map((day, index) => {
       const named = hours[index] ?? [];
       return {
         day,
         plays: plays[index] ?? 0,
         hours: Array.from({ length: 24 }, (_, hour) => named.includes(hour)),
-        said: named.length === 0 ? "No hours" : named.length === 24 ? "All day" : hourList(named),
+        said: named.length === 0 ? say(lang, NO_HOURS) : named.length === 24 ? say(lang, ALL_DAY) : hourList(named),
       };
     }),
     aWeek: plays.reduce((sum, count) => sum + count, 0),
-    hoursWords: hoursWords(rule),
-    breaks: breaksWords(rule, breakTypes),
-    place: PLACES[rule.position] ?? "A place in the break this page does not know yet",
-    spread: SPREADS[rule.spread] ?? "In a way this page does not know yet",
-    weeks: weeksWords(rule.weeks),
+    hoursWords: hoursWords(rule, lang),
+    breaks: breaksWords(rule, breakTypes, lang),
+    place: say(
+      lang,
+      PLACES[rule.position] ?? {
+        en: "A place in the ad break this page does not know yet",
+        nl: "Een plaats in het reclameblok die deze pagina nog niet kent",
+      },
+    ),
+    spread: say(
+      lang,
+      SPREADS[rule.spread] ?? { en: "In a way this page does not know yet", nl: "Op een manier die deze pagina nog niet kent" },
+    ),
+    weeks: weeksWords(rule.weeks, lang),
   };
 }
 
 /** Which spots a campaign's may not share a break with, in sentences. */
-export function apartWords(campaign: Pick<Campaign, "separation">): string[] {
+export function apartWords(campaign: Pick<Campaign, "separation">, lang: Lang): string[] {
   const said = [
-    ...(campaign.separation.advertiser ? ["No second spot of the same client in a break"] : []),
-    ...(campaign.separation.sector ? ["No spot of another client in the same sector in a break"] : []),
-    ...(campaign.separation.voice ? ["No spot with the same voice in a break"] : []),
+    ...(campaign.separation.advertiser
+      ? [
+          say(lang, {
+            en: "No second spot of the same advertiser in an ad break",
+            nl: "Geen tweede spot van dezelfde adverteerder in een reclameblok",
+          }),
+        ]
+      : []),
+    ...(campaign.separation.sector
+      ? [
+          say(lang, {
+            en: "No spot of another advertiser in the same sector in an ad break",
+            nl: "Geen spot van een andere adverteerder uit dezelfde sector in een reclameblok",
+          }),
+        ]
+      : []),
+    ...(campaign.separation.voice
+      ? [
+          say(lang, {
+            en: "No spot with the same voice in an ad break",
+            nl: "Geen spot met dezelfde stem in een reclameblok",
+          }),
+        ]
+      : []),
   ];
-  return said.length === 0 ? ["Shares a break with any spot"] : said;
+  return said.length === 0
+    ? [say(lang, { en: "Shares an ad break with any spot", nl: "Deelt een reclameblok met elke spot" })]
+    : said;
 }
 
 // ---------- Its spots ----------
@@ -352,14 +432,16 @@ export interface CampaignSpotRow {
   problem: string | null;
 }
 
-const GONE = "A spot that is gone";
+const NO_AUDIO = { en: "No audio", nl: "Geen audio" } as const;
+
+const GONE = { en: "A spot that is gone", nl: "Een spot die er niet meer is" } as const;
 
 /** A campaign's spots, the one that plays most first; those that play as often by their titles. */
-function heldSpots(campaign: Pick<Campaign, "spots">, names: BookNames) {
+function heldSpots(campaign: Pick<Campaign, "spots">, names: BookNames, lang: Lang) {
   return campaign.spots
     .map((held) => {
       const spot = names.spots.get(held.itemId);
-      return { held, spot, title: spot?.title ?? GONE };
+      return { held, spot, title: spot?.title ?? say(lang, GONE) };
     })
     .toSorted(
       (a, b) =>
@@ -368,16 +450,21 @@ function heldSpots(campaign: Pick<Campaign, "spots">, names: BookNames) {
 }
 
 /** A campaign's spots with the share of its plays each takes, the largest share first. */
-export function spotRows(campaign: Pick<Campaign, "spots">, names: BookNames, today: string): CampaignSpotRow[] {
+export function spotRows(
+  campaign: Pick<Campaign, "spots">,
+  names: BookNames,
+  today: string,
+  lang: Lang,
+): CampaignSpotRow[] {
   const all = campaign.spots.reduce((sum, spot) => sum + spot.share, 0);
-  return heldSpots(campaign, names).map(({ held, spot, title }) => {
+  return heldSpots(campaign, names, lang).map(({ held, spot, title }) => {
     const runs =
       held.startsOn !== null && held.endsOn !== null
-        ? runsWords(held.startsOn, held.endsOn)
+        ? runsWords(held.startsOn, held.endsOn, lang)
         : held.startsOn !== null
-          ? `from ${dateWords(held.startsOn, today)}`
+          ? say(lang, { en: "from ", nl: "vanaf " }) + dateWords(held.startsOn, today, lang)
           : held.endsOn !== null
-            ? `until ${dateWords(held.endsOn, today)}`
+            ? say(lang, { en: "until ", nl: "tot " }) + dateWords(held.endsOn, today, lang)
             : null;
     return {
       itemId: held.itemId,
@@ -386,18 +473,26 @@ export function spotRows(campaign: Pick<Campaign, "spots">, names: BookNames, to
       lengthMs: spot?.durationMs ?? null,
       share: all === 0 ? 0 : Math.round((held.share / all) * 100),
       runs,
-      problem: spot === undefined ? "Gone" : spot.archived ? "Put away" : spot.hasAudio ? null : "No audio",
+      problem:
+        spot === undefined
+          ? say(lang, { en: "Gone", nl: "Weg" })
+          : spot.archived
+            ? say(lang, { en: "Archived", nl: "Gearchiveerd" })
+            : spot.hasAudio
+              ? null
+              : say(lang, NO_AUDIO),
     };
   });
 }
 
 /** A campaign's spots in a line of a list, by the one that plays most: "Winter service · 0:30 and 2 more". */
-export function spotsWords(campaign: Pick<Campaign, "spots">, names: BookNames): string {
-  const [first, ...more] = heldSpots(campaign, names);
-  if (first === undefined) return "No spot yet";
+export function spotsWords(campaign: Pick<Campaign, "spots">, names: BookNames, lang: Lang): string {
+  const [first, ...more] = heldSpots(campaign, names, lang);
+  if (first === undefined) return say(lang, { en: "No spot yet", nl: "Nog geen spot" });
   const length = first.spot?.durationMs ?? null;
   const said = `${first.title}${length === null ? "" : ` · ${lengthWords(length)}`}`;
-  return more.length === 0 ? said : `${said} and ${more.length} more`;
+  if (more.length === 0) return said;
+  return say(lang, { en: `${said} and ${more.length} more`, nl: `${said} en nog ${more.length}` });
 }
 
 // ---------- Its plays in a week ----------
@@ -495,21 +590,38 @@ export function weekGrid(view: Pick<Breaks, "breaks">, campaignId: string, from:
 }
 
 /** The week's plays under its heading: "28 plays · 12 still to come", "No plays in this week". */
-export function weekWords(grid: Pick<WeekGrid, "plays" | "toCome" | "gaveUp">): string {
-  if (grid.plays === 0) return "No plays in this week";
-  const said = [counted(grid.plays, "play", "plays")];
-  if (grid.toCome > 0 && grid.toCome < grid.plays) said.push(`${grid.toCome} still to come`);
-  if (grid.gaveUp > 0) said.push(`${grid.gaveUp} gave up a wish to get a place`);
+export function weekWords(grid: Pick<WeekGrid, "plays" | "toCome" | "gaveUp">, lang: Lang): string {
+  if (grid.plays === 0) return say(lang, { en: "No plays in this week", nl: "Geen uitzendingen in deze week" });
+  const said = [
+    say(lang, {
+      en: counted(grid.plays, "play", "plays"),
+      nl: counted(grid.plays, "uitzending", "uitzendingen"),
+    }),
+  ];
+  if (grid.toCome > 0 && grid.toCome < grid.plays) {
+    said.push(say(lang, { en: `${grid.toCome} still to come`, nl: `${grid.toCome} nog te gaan` }));
+  }
+  if (grid.gaveUp > 0) {
+    said.push(
+      say(lang, {
+        en: `${grid.gaveUp} gave up a wish to get a place`,
+        nl: `${grid.gaveUp} lieten een wens los om een plaats te krijgen`,
+      }),
+    );
+  }
   return said.join(" · ");
 }
 
-/** A campaign under its name: "Bike shops · 14 Dec 2026 – 12 Feb 2027 · 1 spot · 1 rule here". */
-export function campaignLine(campaign: Campaign, client: ClientWords, rulesHere: number): string {
+/** A campaign under its name: "Bike shops · 14 Dec 2026 – 12 Feb 2027 · 1 spot · 1 airing plan at this station". */
+export function campaignLine(campaign: Campaign, client: ClientWords, rulesHere: number, lang: Lang): string {
   return [
     ...(client.sector === null ? [] : [client.sector]),
-    runsWords(campaign.startsOn, campaign.endsOn),
+    runsWords(campaign.startsOn, campaign.endsOn, lang),
     counted(campaign.spots.length, "spot", "spots"),
-    `${counted(rulesHere, "rule", "rules")} at this station`,
+    say(lang, {
+      en: `${counted(rulesHere, "airing plan", "airing plans")} at this station`,
+      nl: `${counted(rulesHere, "uitzendplan", "uitzendplannen")} op deze zender`,
+    }),
   ].join(" · ");
 }
 
@@ -529,30 +641,60 @@ export interface CampaignNote {
 export function campaignNotes(
   campaign: Pick<Campaign, "status" | "spots" | "rules">,
   names: BookNames,
+  lang: Lang,
 ): CampaignNote[] {
   if (isOver(campaign)) return [];
   const notes: CampaignNote[] = [];
-  if (campaign.spots.length === 0) notes.push({ badge: "No spot", said: "It has no spot yet, so it plays nothing." });
+  if (campaign.spots.length === 0) {
+    notes.push({
+      badge: say(lang, { en: "No spot", nl: "Geen spot" }),
+      said: say(lang, {
+        en: "It has no spot yet, so it plays nothing.",
+        nl: "Ze heeft nog geen spot, dus ze speelt niets.",
+      }),
+    });
+  }
   if (campaign.rules.length === 0) {
-    notes.push({ badge: "No rule", said: "It asks nothing of any station yet, so it plays nothing." });
+    notes.push({
+      badge: say(lang, { en: "No airing plan", nl: "Geen uitzendplan" }),
+      said: say(lang, {
+        en: "It has no airing plan yet: add one to say where and how often it plays.",
+        nl: "Ze heeft nog geen uitzendplan: voeg er een toe om te zeggen waar en hoe vaak ze speelt.",
+      }),
+    });
   }
   for (const held of campaign.spots) {
     const spot = names.spots.get(held.itemId);
     if (spot === undefined) {
-      notes.push({ badge: "Spot gone", said: "One of its spots is no longer a spot of this client." });
+      notes.push({
+        badge: say(lang, { en: "Spot gone", nl: "Spot weg" }),
+        said: say(lang, {
+          en: "One of its spots is no longer a spot of this advertiser.",
+          nl: "Een van haar spots is geen spot van deze adverteerder meer.",
+        }),
+      });
     } else if (spot.archived) {
-      notes.push({ badge: "Spot put away", said: `${spot.title} is put away, so it plays nowhere.` });
+      notes.push({
+        badge: say(lang, { en: "Spot archived", nl: "Spot gearchiveerd" }),
+        said: say(lang, {
+          en: `${spot.title} is archived, so it plays nowhere.`,
+          nl: `${spot.title} is gearchiveerd, dus die speelt nergens.`,
+        }),
+      });
     } else if (!spot.hasAudio) {
       notes.push({
-        badge: "No audio",
-        said: `${spot.title} has no audio yet: its plays are planned, and a break plays on without it until the audio is there.`,
+        badge: say(lang, NO_AUDIO),
+        said: say(lang, {
+          en: `${spot.title} has no audio yet: its plays are planned, and an ad break plays on without it until the audio is there.`,
+          nl: `${spot.title} heeft nog geen audio: de uitzendingen zijn gepland, en een reclameblok speelt zonder de spot tot de audio er is.`,
+        }),
       });
     }
   }
   return notes;
 }
 
-/** The rules a campaign has at one station, in the order it holds them. */
+/** The airing plans a campaign has at one station, in the order it holds them. */
 export const rulesAt = (campaign: Pick<Campaign, "rules">, stationId: string): CampaignRule[] =>
   campaign.rules.filter((rule) => rule.stationId === stationId);
 
@@ -568,18 +710,27 @@ export function elsewhereWords(
   campaign: Pick<Campaign, "rules">,
   stationId: string,
   stations: StationNames,
+  lang: Lang,
 ): string | null {
   const others = [...new Set(campaign.rules.map((rule) => rule.stationId))].filter((id) => id !== stationId);
   if (others.length === 0) return null;
   const named = others.flatMap((id) => stations.find((station) => station.id === id)?.name ?? []);
   const unnamed = others.length - named.length;
-  const all = [
+  const all = listed(lang, [
     ...named,
-    ...(unnamed === 0 ? [] : [counted(unnamed, "station you do not see", "stations you do not see")]),
-  ];
-  const last = all.pop() ?? "";
+    ...(unnamed === 0
+      ? []
+      : [
+          say(lang, {
+            en: counted(unnamed, "station you do not see", "stations you do not see"),
+            nl: counted(unnamed, "zender die je niet ziet", "zenders die je niet ziet"),
+          }),
+        ]),
+  ]);
   const here = campaign.rules.some((rule) => rule.stationId === stationId);
-  return `${here ? "Also plays" : "Plays"} at ${all.length === 0 ? last : `${all.join(", ")} and ${last}`}`;
+  return here
+    ? say(lang, { en: `Also plays at ${all}`, nl: `Speelt ook op ${all}` })
+    : say(lang, { en: `Plays at ${all}`, nl: `Speelt op ${all}` });
 }
 
 export interface CampaignRow {
@@ -588,7 +739,7 @@ export interface CampaignRow {
   client: ClientWords;
   /** "Winter service · 0:30". */
   spots: string;
-  /** What it asks of this station, rule by rule: "11 a day · After the news" and "08–18". */
+  /** What it asks of this station, airing plan by airing plan: "11 a day · After the news" and "08–18". */
   rules: { id: string; asks: string; hours: string }[];
   /** Where else it plays (`elsewhereWords`); null when nowhere else, or when the stations were not given. */
   elsewhere: string | null;
@@ -614,24 +765,25 @@ export function campaignRows(
     /** The reader's stations, for a list that also holds campaigns of other stations. */
     stations?: StationNames;
   },
+  lang: Lang,
 ): CampaignRow[] {
   return shownCampaigns(campaigns, show, at.today).map((campaign) => {
     const plays = at.plays.get(campaign.id) ?? 0;
     return {
       id: campaign.id,
       name: campaign.name,
-      client: clientWords(campaign, at.names),
-      spots: spotsWords(campaign, at.names),
+      client: clientWords(campaign, at.names, lang),
+      spots: spotsWords(campaign, at.names, lang),
       rules: rulesAt(campaign, at.stationId).map((rule) => ({
         id: rule.id,
-        asks: ruleWords(rule, at.breakTypes),
-        hours: hoursWords(rule),
+        asks: ruleWords(rule, at.breakTypes, lang),
+        hours: hoursWords(rule, lang),
       })),
-      elsewhere: at.stations === undefined ? null : elsewhereWords(campaign, at.stationId, at.stations),
+      elsewhere: at.stations === undefined ? null : elsewhereWords(campaign, at.stationId, at.stations, lang),
       plays: plays > 0 || campaign.status === "running" ? plays : null,
-      runs: runsWords(campaign.startsOn, campaign.endsOn),
-      state: stateOf(campaign, at.today),
-      notes: campaignNotes(campaign, at.names),
+      runs: runsWords(campaign.startsOn, campaign.endsOn, lang),
+      state: stateOf(campaign, at.today, lang),
+      notes: campaignNotes(campaign, at.names, lang),
     };
   });
 }
@@ -664,7 +816,7 @@ export function bookStats(
     endingSoon: ending.length,
     firstEnds: ending[0]?.endsOn ?? null,
     plays: campaigns.reduce((sum, campaign) => sum + (plays.get(campaign.id) ?? 0), 0),
-    toLookAt: campaigns.filter((campaign) => campaignNotes(campaign, names).length > 0).length,
+    toLookAt: campaigns.filter((campaign) => campaignNotes(campaign, names, "en").length > 0).length,
   };
 }
 
@@ -678,10 +830,14 @@ export const weekInAddress = (monday: string, today: string): string | undefined
   monday === mondayOf(today) ? undefined : monday;
 
 /** A week as a heading: "Week of 14 Dec". */
-export const weekHeading = (monday: string, today: string): string => `Week of ${dateWords(monday, today)}`;
+export const weekHeading = (monday: string, today: string, lang: Lang = "en"): string =>
+  say(lang, { en: "Week of ", nl: "Week van " }) + dateWords(monday, today, lang);
 
 /** How a week stands to this one, in a word or two; null for any other week. */
-export function weekNearWords(monday: string, today: string): string | null {
+export function weekNearWords(monday: string, today: string, lang: Lang = "en"): string | null {
   const weeks = daysFromTo(mondayOf(today), monday) / 7;
-  return weeks === 0 ? "This week" : weeks === 1 ? "Next week" : weeks === -1 ? "Last week" : null;
+  if (weeks === 0) return say(lang, { en: "This week", nl: "Deze week" });
+  if (weeks === 1) return say(lang, { en: "Next week", nl: "Volgende week" });
+  if (weeks === -1) return say(lang, { en: "Last week", nl: "Vorige week" });
+  return null;
 }

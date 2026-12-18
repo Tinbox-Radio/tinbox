@@ -20,6 +20,7 @@ import type { Campaign } from "../api/ads.ts";
 import type { Station } from "../api/orgs.ts";
 import { changeBreakType, type Programme } from "../api/programme.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { adsBookQuery, programmeQuery } from "../app/queries.ts";
 import { awayTypeWords } from "../lib/break-type-form-words.ts";
 import {
@@ -34,6 +35,7 @@ import {
   type TypeRow,
 } from "../lib/break-setup-words.ts";
 import { pastTheHour } from "../lib/clock-words.ts";
+import { say } from "../lib/language.ts";
 import { counted, errorWords } from "../lib/words.ts";
 import { AdsStep } from "./ads-campaigns.tsx";
 import { AdsPages, SEE_CLIENTS, adsRoute } from "./ads.tsx";
@@ -54,7 +56,7 @@ import { StationScreen, stationRoute, useStation } from "./station.tsx";
  * that may play in each type (`src/lib/break-setup-words.ts`).
  *
  * Who holds `programming.edit` at the station makes a break type, changes one
- * (`break-type-form.tsx`) and puts one away or brings it back, after being asked; one of those
+ * (`break-type-form.tsx`) and archives one or brings it back, after being asked; one of those
  * is open at a time (`Open`), inside the panel of the break types. A break is moved in its clock.
  */
 export const adsSetupRoute = createRoute({
@@ -72,31 +74,56 @@ function SetupScreen() {
   const sees = home.permissions.includes(SEE_CLIENTS);
   const asked = useQuery({ ...programmeQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null });
   const book = useQuery({ ...adsBookQuery(api, home.org.id), enabled: station !== null && sees });
+  const lang = useLang();
   if (station === null) return <NotFound />;
 
   return (
-    <StationScreen station={station} steps={[<AdsStep key="ads" />, "Break setup"]}>
+    <StationScreen station={station} steps={[<AdsStep key="ads" />, say(lang, { en: "Break setup", nl: "Blokinstellingen" })]}>
       <AdsPages station={station} />
       {/* The page waits for the book only while it may still come: without it the campaigns are not counted. */}
       {asked.data === undefined || (sees && book.isPending) ? (
         asked.isError ? (
-          <Alert tone="error" title={errorWords(asked.error)} />
+          <Alert tone="error" title={errorWords(asked.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the break setup…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the break setup…", nl: "De blokinstellingen worden gelezen…" })}
+          </p>
         )
       ) : (
         <>
           {asked.isError && (
-            <Alert tone="warning" title="The break setup could not be read just now">
-              What shows here may have changed since. {errorWords(asked.error)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: "The break setup could not be read just now",
+                nl: "De blokinstellingen konden net niet gelezen worden",
+              })}
+            >
+              {say(lang, {
+                en: "What shows here may have changed since.",
+                nl: "Wat je hier ziet, kan intussen veranderd zijn.",
+              })}{" "}
+              {errorWords(asked.error, lang)}
             </Alert>
           )}
           {book.isError && (
-            <Alert tone="warning" title="What is booked could not be read just now">
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: "What is booked could not be read just now",
+                nl: "Wat geboekt is, kon net niet gelezen worden",
+              })}
+            >
               {book.data === undefined
-                ? "The campaigns of each break type are not counted."
-                : "The campaigns of each break type may have changed since."}{" "}
-              {errorWords(book.error)}
+                ? say(lang, {
+                    en: "The campaigns of each break type are not counted.",
+                    nl: "De campagnes per bloktype worden niet geteld.",
+                  })
+                : say(lang, {
+                    en: "The campaigns of each break type may have changed since.",
+                    nl: "De campagnes per bloktype kunnen intussen veranderd zijn.",
+                  })}{" "}
+              {errorWords(book.error, lang)}
             </Alert>
           )}
           <Setup station={station} programme={asked.data} campaigns={sees ? (book.data?.campaigns ?? null) : null} />
@@ -106,7 +133,7 @@ function SetupScreen() {
   );
 }
 
-/** What is open among the break types: a type's form (`id` null for a new one), or the question before one is put away or brought back. */
+/** What is open among the break types: a type's form (`id` null for a new one), or the question before one is archived or brought back. */
 type Open = { what: "type"; id: string | null } | { what: "away"; id: string };
 
 interface Editing {
@@ -128,17 +155,18 @@ function Setup({
   campaigns: readonly Campaign[] | null;
 }) {
   const [open, setOpen] = useState<Open | null>(null);
+  const lang = useLang();
   const editing: Editing = {
     stationId: station.id,
     may: station.permissions.includes(EDIT_CLOCKS),
     open,
     onOpen: setOpen,
   };
-  const rows = typeRows(programme, campaigns, station.id);
+  const rows = typeRows(programme, campaigns, station.id, lang);
   if (rows.length === 0) {
     if (editing.may && open?.what === "type") {
       return (
-        <Panel title="New break type" padded={false} className="min-w-0" aria-label="Break types">
+        <Panel title={say(lang, NEW_TYPE)} padded={false} className="min-w-0" aria-label={say(lang, TYPES)}>
           <BreakTypeEditor stationId={station.id} onDone={() => setOpen(null)} />
         </Panel>
       );
@@ -146,48 +174,79 @@ function Setup({
     return (
       <Panel>
         <EmptyState
-          title="This station has no break types yet"
+          title={say(lang, { en: "This station has no break types yet", nl: "Deze zender heeft nog geen bloktypes" })}
           action={
             editing.may ? (
               <Button variant="primary" onClick={() => setOpen({ what: "type", id: null })}>
-                New break type
+                {say(lang, NEW_TYPE)}
               </Button>
             ) : undefined
           }
         >
-          A break type is a kind of ad break the station names itself, such as one after the news and one inside the
-          hour. It says how much a break may hold, and the clocks say where its breaks lie. Break types come in with the
-          import from the system the station ran on{editing.may ? ", or are made here." : "."}
+          {editing.may
+            ? say(lang, {
+                en: "A break type is a kind of ad break the station names itself, such as one after the news and one inside the hour. It says how much an ad break may hold, and the clocks say where its ad breaks lie. Break types come in with the import from the system the station ran on, or are made here.",
+                nl: "Een bloktype is een soort reclameblok dat de zender zelf benoemt, zoals een na het nieuws en een midden in het uur. Het zegt hoeveel een reclameblok mag bevatten, en de klokken zeggen waar de reclameblokken liggen. Bloktypes komen binnen met de import uit het systeem waarop de zender draaide, of je maakt ze hier.",
+              })
+            : say(lang, {
+                en: "A break type is a kind of ad break the station names itself, such as one after the news and one inside the hour. It says how much an ad break may hold, and the clocks say where its ad breaks lie. Break types come in with the import from the system the station ran on.",
+                nl: "Een bloktype is een soort reclameblok dat de zender zelf benoemt, zoals een na het nieuws en een midden in het uur. Het zegt hoeveel een reclameblok mag bevatten, en de klokken zeggen waar de reclameblokken liggen. Bloktypes komen binnen met de import uit het systeem waarop de zender draaide.",
+              })}
         </EmptyState>
       </Panel>
     );
   }
-  const stats = setupStats(programme);
-  const notes = setupNotes(programme, campaigns, station.id);
+  const stats = setupStats(programme, lang);
+  const notes = setupNotes(programme, campaigns, station.id, lang);
   return (
     <>
-      <Panel padded={false} aria-label="The break setup in figures">
+      <Panel
+        padded={false}
+        aria-label={say(lang, { en: "The break setup in figures", nl: "De blokinstellingen in cijfers" })}
+      >
         <Stats>
           <Stat
-            label="Break types"
+            label={say(lang, TYPES)}
             value={stats.types}
-            note={stats.putAway === 0 ? "none put away" : `${stats.putAway} put away`}
+            note={
+              stats.putAway === 0
+                ? say(lang, { en: "none archived", nl: "geen gearchiveerd" })
+                : say(lang, { en: `${stats.putAway} archived`, nl: `${stats.putAway} gearchiveerd` })
+            }
           />
           <Stat
-            label="Breaks a day"
+            label={say(lang, { en: "Ad breaks a day", nl: "Reclameblokken per dag" })}
             value={stats.perDay}
-            note={stats.aWeek === 0 ? "no clock of the week has one" : `${stats.aWeek} a week`}
+            note={
+              stats.aWeek === 0
+                ? say(lang, { en: "no clock of the week has one", nl: "geen klok van de week heeft er een" })
+                : say(lang, { en: `${stats.aWeek} a week`, nl: `${stats.aWeek} per week` })
+            }
           />
           <Stat
-            label="Clocks with a break"
-            value={`${stats.clocksWith} of ${stats.clocks}`}
-            note={stats.clocks === 0 ? "no clock yet" : "of the clocks in use"}
+            label={say(lang, { en: "Clocks with an ad break", nl: "Klokken met een reclameblok" })}
+            value={say(lang, { en: `${stats.clocksWith} of ${stats.clocks}`, nl: `${stats.clocksWith} van ${stats.clocks}` })}
+            note={
+              stats.clocks === 0
+                ? say(lang, { en: "no clock yet", nl: "nog geen klok" })
+                : say(lang, { en: "of the clocks in use", nl: "van de gebruikte klokken" })
+            }
           />
         </Stats>
       </Panel>
       {notes.length > 0 && (
-        <Alert tone="warning" quiet title={`${counted(notes.length, "thing", "things")} to look at in the break setup`}>
-          <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label="To look at in the break setup">
+        <Alert
+          tone="warning"
+          quiet
+          title={say(lang, {
+            en: `${counted(notes.length, "thing", "things")} to look at in the break setup`,
+            nl: `${counted(notes.length, "punt", "punten")} om na te kijken in de blokinstellingen`,
+          })}
+        >
+          <ul
+            className="m-0 flex list-disc flex-col gap-1 pl-4"
+            aria-label={say(lang, { en: "To look at in the break setup", nl: "Na te kijken in de blokinstellingen" })}
+          >
             {notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
@@ -201,10 +260,16 @@ function Setup({
   );
 }
 
-/** The station's break types, a row each; for who may, the ways to make one, change one and put one away. */
+const NEW_TYPE = { en: "New break type", nl: "Nieuw bloktype" } as const;
+const TYPES = { en: "Break types", nl: "Bloktypes" } as const;
+const CHANGE = { en: "Change", nl: "Wijzigen" } as const;
+const ARCHIVED = { en: "Archived", nl: "Gearchiveerd" } as const;
+
+/** The station's break types, a row each; for who may, the ways to make one, change one and archive one. */
 function Types({ rows, programme, editing }: { rows: readonly TypeRow[]; programme: Programme; editing: Editing }) {
   const api = useApi();
   const home = useOrgHome();
+  const lang = useLang();
   const { stationId, may, open, onOpen } = editing;
   const changed = useProgrammeChanged(stationId);
   const away = useMutation({
@@ -229,19 +294,25 @@ function Types({ rows, programme, editing }: { rows: readonly TypeRow[]; program
   const asked = asking === undefined ? undefined : programme.breakTypes[asking.id];
   return (
     <Panel
-      title={!form ? "Break types" : changing === undefined ? "New break type" : `Change ${changing.name}`}
+      title={
+        !form
+          ? say(lang, TYPES)
+          : changing === undefined
+            ? say(lang, NEW_TYPE)
+            : say(lang, { en: `Change ${changing.name}`, nl: `${changing.name} wijzigen` })
+      }
       actions={
         !may ? (
           <Mono className="text-text-muted">{rows.length}</Mono>
         ) : form ? undefined : (
           <Button size="sm" onClick={() => onOpen({ what: "type", id: null })}>
-            New break type
+            {say(lang, NEW_TYPE)}
           </Button>
         )
       }
       padded={false}
       className="min-w-0"
-      aria-label="Break types"
+      aria-label={say(lang, TYPES)}
     >
       {form ? (
         <BreakTypeEditor
@@ -255,37 +326,41 @@ function Types({ rows, programme, editing }: { rows: readonly TypeRow[]; program
           {asking !== undefined && asked !== undefined && (
             <div className="flex flex-col gap-3 border-b border-line p-4">
               <Ask
-                asked={awayTypeWords(asked, asking.aWeek)}
+                asked={awayTypeWords(asked, asking.aWeek, lang)}
                 busy={away.isPending}
                 onYes={() => away.mutate({ id: asking.id, archived: !asked.archived })}
                 onNo={leave}
               />
-              {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+              {away.isError && <Alert tone="error" title={errorWords(away.error, lang)} />}
             </div>
           )}
           <div className="relative overflow-x-auto">
-            <Table aria-label="The break types of the station">
+            <Table aria-label={say(lang, { en: "The break types of the station", nl: "De bloktypes van de zender" })}>
               <thead>
                 <tr>
-                  <HeadCell>Break type</HeadCell>
+                  <HeadCell>{say(lang, { en: "Break type", nl: "Bloktype" })}</HeadCell>
                   <HeadCell align="right" className="whitespace-nowrap">
-                    Most spots
+                    {say(lang, { en: "Most spots", nl: "Max. spots" })}
                   </HeadCell>
                   <HeadCell align="right" className="whitespace-nowrap">
-                    Most time
+                    {say(lang, { en: "Most time", nl: "Max. duur" })}
                   </HeadCell>
                   <HeadCell align="right" className="whitespace-nowrap max-lg:hidden">
-                    Usual length
+                    {say(lang, { en: "Usual length", nl: "Gewone duur" })}
                   </HeadCell>
-                  <HeadCell className="max-md:hidden">Opens and closes with</HeadCell>
-                  <HeadCell className="max-lg:hidden">A rule may ask for</HeadCell>
+                  <HeadCell className="max-md:hidden">
+                    {say(lang, { en: "Opens and closes with", nl: "Opent en sluit met" })}
+                  </HeadCell>
+                  <HeadCell className="max-lg:hidden">
+                    {say(lang, { en: "An airing plan may ask for", nl: "Een uitzendplan kan vragen om" })}
+                  </HeadCell>
                   <HeadCell align="right" className="whitespace-nowrap">
-                    A day
+                    {say(lang, { en: "A day", nl: "Per dag" })}
                   </HeadCell>
-                  {booked && <HeadCell align="right">Campaigns</HeadCell>}
+                  {booked && <HeadCell align="right">{say(lang, { en: "Campaigns", nl: "Campagnes" })}</HeadCell>}
                   {may && (
                     <HeadCell>
-                      <span className="sr-only">Change it</span>
+                      <span className="sr-only">{say(lang, { en: "Change it", nl: "Wijzigen" })}</span>
                     </HeadCell>
                   )}
                 </tr>
@@ -311,8 +386,10 @@ function Types({ rows, programme, editing }: { rows: readonly TypeRow[]; program
             </Table>
           </div>
           <p className="m-0 border-t border-line p-4 text-text-secondary">
-            A campaign&rsquo;s rule names the break types it may play in, and a clock says where a break lies. Move a
-            break in its clock and every campaign follows it.
+            {say(lang, {
+              en: "A campaign's airing plan names the break types it may play in, and a clock says where an ad break lies. Move an ad break in its clock and every campaign follows it.",
+              nl: "Het uitzendplan van een campagne noemt de bloktypes waarin ze mag spelen, en een klok zegt waar een reclameblok ligt. Verplaats een reclameblok in zijn klok en elke campagne volgt.",
+            })}
           </p>
         </>
       )}
@@ -320,7 +397,6 @@ function Types({ rows, programme, editing }: { rows: readonly TypeRow[]; program
   );
 }
 
-const NO_LIMIT = <span className="text-text-muted">No limit</span>;
 
 function TypeLine({
   row,
@@ -334,6 +410,8 @@ function TypeLine({
   onChange?: () => void;
   onAway?: () => void;
 }) {
+  const lang = useLang();
+  const noLimit = <span className="text-text-muted">{say(lang, { en: "No limit", nl: "Geen grens" })}</span>;
   return (
     <Row>
       <Cell>
@@ -353,18 +431,18 @@ function TypeLine({
           )}
         </span>
       </Cell>
-      <Cell align="right">{row.mostSpots === null ? NO_LIMIT : <Mono>{row.mostSpots}</Mono>}</Cell>
-      <Cell align="right">{row.mostTime === null ? NO_LIMIT : <Mono>{row.mostTime}</Mono>}</Cell>
+      <Cell align="right">{row.mostSpots === null ? noLimit : <Mono>{row.mostSpots}</Mono>}</Cell>
+      <Cell align="right">{row.mostTime === null ? noLimit : <Mono>{row.mostTime}</Mono>}</Cell>
       <Cell align="right" className="max-lg:hidden">
         <Mono>{row.usual}</Mono>
       </Cell>
       <Cell className="max-md:hidden">
         {row.opens === null && row.closes === null ? (
-          <span className="text-text-muted">No tune</span>
+          <span className="text-text-muted">{say(lang, { en: "No tune", nl: "Geen tune" })}</span>
         ) : (
           <span className="flex flex-col gap-0.5 py-1">
-            {row.opens !== null && <Tune does="Opens with" tune={row.opens} />}
-            {row.closes !== null && <Tune does="Closes with" tune={row.closes} />}
+            {row.opens !== null && <Tune does={say(lang, { en: "Opens with", nl: "Opent met" })} tune={row.opens} />}
+            {row.closes !== null && <Tune does={say(lang, { en: "Closes with", nl: "Sluit met" })} tune={row.closes} />}
           </span>
         )}
       </Cell>
@@ -382,16 +460,20 @@ function TypeLine({
       {onChange !== undefined && onAway !== undefined && (
         <Cell align="right">
           <span className="flex justify-end gap-2 py-1">
-            <Button size="sm" aria-label={`Change ${row.name}`} onClick={onChange}>
-              Change
+            <Button size="sm" aria-label={say(lang, { en: `Change ${row.name}`, nl: `${row.name} wijzigen` })} onClick={onChange}>
+              {say(lang, CHANGE)}
             </Button>
             <Button
               size="sm"
               className="whitespace-nowrap"
-              aria-label={row.archived ? `Bring ${row.name} back` : `Put ${row.name} away`}
+              aria-label={
+                row.archived
+                  ? say(lang, { en: `Bring ${row.name} back`, nl: `${row.name} terugzetten` })
+                  : say(lang, { en: `Archive ${row.name}`, nl: `${row.name} archiveren` })
+              }
               onClick={onAway}
             >
-              {row.archived ? "Bring back" : "Put away"}
+              {row.archived ? say(lang, { en: "Bring back", nl: "Terugzetten" }) : say(lang, { en: "Archive", nl: "Archiveren" })}
             </Button>
           </span>
         </Cell>
@@ -412,22 +494,33 @@ function Tune({ does, tune }: { does: string; tune: TuneWords }) {
   );
 }
 
-/** Where the breaks lie: every clock in use that has one, with its hour as a strip. */
+/** Where the ad breaks lie: every clock in use that has one, with its hour as a strip. */
 function Clocks({ programme }: { programme: Programme }) {
-  const { withBreaks, without } = clockSetups(programme);
-  const said = withoutWords(without);
+  const lang = useLang();
+  const { withBreaks, without } = clockSetups(programme, lang);
+  const said = withoutWords(without, lang);
+  const title = say(lang, { en: "Where the ad breaks lie", nl: "Waar de reclameblokken liggen" });
   return (
     <Panel
-      title="Where the breaks lie"
-      actions={<span className="text-text-muted">{counted(withBreaks.length, "clock", "clocks")}</span>}
+      title={title}
+      actions={
+        <span className="text-text-muted">
+          {say(lang, {
+            en: counted(withBreaks.length, "clock", "clocks"),
+            nl: counted(withBreaks.length, "klok", "klokken"),
+          })}
+        </span>
+      }
       padded={false}
       className="min-w-0"
-      aria-label="Where the breaks lie"
+      aria-label={title}
     >
       {withBreaks.length === 0 ? (
-        <EmptyState title="No clock has a break yet">
-          A break is a place in a clock, like the news and the slots for songs. Once a clock has one, its hours get ad
-          breaks.
+        <EmptyState title={say(lang, { en: "No clock has an ad break yet", nl: "Nog geen klok heeft een reclameblok" })}>
+          {say(lang, {
+            en: "An ad break is a place in a clock, like the news and the slots for songs. Once a clock has one, its hours get ad breaks.",
+            nl: "Een reclameblok is een plaats in een klok, zoals het nieuws en de plaatsen voor nummers. Zodra een klok er een heeft, krijgen haar uren reclameblokken.",
+          })}
         </EmptyState>
       ) : (
         <ul className="m-0 flex list-none flex-col p-0">
@@ -445,20 +538,27 @@ function Clocks({ programme }: { programme: Programme }) {
 
 function ClockEntry({ clock }: { clock: ClockSetup }) {
   const params = stationRoute.useParams();
+  const lang = useLang();
   return (
-    <li className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0" aria-label={`The clock ${clock.name}`}>
+    <li
+      className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0"
+      aria-label={say(lang, { en: `The clock ${clock.name}`, nl: `De klok ${clock.name}` })}
+    >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-medium wrap-anywhere">{clock.name}</span>
         <span className="text-text-muted">
           {clock.words} · {clock.plays}
         </span>
-        {clock.archived && <Badge>Put away</Badge>}
+        {clock.archived && <Badge>{say(lang, ARCHIVED)}</Badge>}
         <Link to={CLOCKS} params={params} search={{ clock: clock.id }} className="ml-auto whitespace-nowrap">
-          Open in Clocks
+          {say(lang, { en: "Open in Clocks", nl: "Openen in Klokken" })}
         </Link>
       </div>
       <HourBar parts={clock.parts} />
-      <ol className="m-0 flex list-none flex-col gap-1 p-0" aria-label={`The breaks of ${clock.name}`}>
+      <ol
+        className="m-0 flex list-none flex-col gap-1 p-0"
+        aria-label={say(lang, { en: `The ad breaks of ${clock.name}`, nl: `De reclameblokken van ${clock.name}` })}
+      >
         {clock.breaks.map((one) => (
           <li key={one.place} className="flex flex-wrap items-baseline gap-x-3">
             <Mono className="w-12 flex-none text-text-muted">
@@ -473,11 +573,13 @@ function ClockEntry({ clock }: { clock: ClockSetup }) {
   );
 }
 
-/** Who fills the breaks: Tinbox's own planner, and the other planners the station takes a file from. */
+/** Who fills the ad breaks: Tinbox's own planner, and the other planners the station takes a file from. */
 function Sources({ programme }: { programme: Programme }) {
-  const rows = sourceRows(programme);
+  const lang = useLang();
+  const rows = sourceRows(programme, lang);
+  const title = say(lang, { en: "Where spots come from", nl: "Waar spots vandaan komen" });
   return (
-    <Panel title="Where spots come from" padded={false} className="min-w-0" aria-label="Where spots come from">
+    <Panel title={title} padded={false} className="min-w-0" aria-label={title}>
       <ul className="m-0 flex list-none flex-col p-0">
         {rows.map((row) => (
           <li
@@ -491,7 +593,10 @@ function Sources({ programme }: { programme: Programme }) {
         ))}
       </ul>
       <p className="m-0 p-4 text-text-secondary">
-        A break type takes its spots from one place only, so the same ads are never planned twice.
+        {say(lang, {
+          en: "A break type takes its spots from one place only, so the same ads are never planned twice.",
+          nl: "Een bloktype haalt zijn spots uit één plaats, zodat dezelfde reclame nooit twee keer ingepland wordt.",
+        })}
       </p>
     </Panel>
   );

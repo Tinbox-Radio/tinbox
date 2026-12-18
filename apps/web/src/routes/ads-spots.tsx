@@ -16,12 +16,12 @@ import {
 import { useState, type FormEvent } from "react";
 import { dropSpot, saveSpot, type AdsBook, type Advertiser, type Spot } from "../api/ads.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { clientSpotRows, type ClientSpotRow, type Standing } from "../lib/advertiser-words.ts";
+import { say } from "../lib/language.ts";
 import { lengthWords } from "../lib/on-air-words.ts";
 import {
   MOST_VOICE,
-  SPOTS_NOTE,
-  VOICE_SAVING,
   blankSpot,
   canTakeAway,
   spotItemOf,
@@ -30,24 +30,29 @@ import {
   movesFromWords,
   spotProblems,
   spotSaveWords,
+  spotsNote,
   takeAwayWords,
   voiceHint,
   voiceOf,
   voiceProblem,
+  voiceSaving,
   type SpotProblems,
   type TypedSpot,
 } from "../lib/spot-form-words.ts";
-import { errorWords } from "../lib/words.ts";
+import { LEAVE_IT, errorWords } from "../lib/words.ts";
 import { EDIT_CLIENTS, useAdsChanged } from "./ads-advertiser-form.tsx";
 import { ItemPicker } from "./item-picker.tsx";
 import { useOrgHome } from "./org.tsx";
 import { Ask } from "./settings.tsx";
 
+const ADD_SPOT = { en: "Add a spot", nl: "Spot toevoegen" } as const;
+const VOICE = { en: "Voice", nl: "Stem" } as const;
+
 /** What is open in the panel: the form that adds a spot, the one that says who speaks one, or a question. */
 type Open = { what: "add" } | { what: "voice"; itemId: string } | { what: "away"; itemId: string } | null;
 
 /**
- * A client's spots: the items of the library that are theirs. Who may change the clients
+ * An advertiser's spots: the items of the library that are theirs. Who may change the advertisers
  * (`ads.edit`) adds one, says anew who speaks one and takes one away that no campaign names;
  * one of those is open at a time, and nobody else is shown a button. The words and rules are
  * in `src/lib/spot-form-words.ts`.
@@ -56,6 +61,7 @@ export function ClientSpots({ client, standing, book }: { client: Advertiser; st
   const api = useApi();
   const home = useOrgHome();
   const changed = useAdsChanged();
+  const lang = useLang();
   const [open, setOpen] = useState<Open>(null);
   const away = useMutation({
     mutationFn: (itemId: string) => dropSpot(api, home.org.id, itemId),
@@ -69,7 +75,7 @@ export function ClientSpots({ client, standing, book }: { client: Advertiser; st
     setOpen(what);
   };
   const may = home.permissions.includes(EDIT_CLIENTS);
-  const rows = clientSpotRows(client.id, book, standing);
+  const rows = clientSpotRows(client.id, book, standing, lang);
   const theirs = (itemId: string): Spot | undefined =>
     book.spots.find((spot) => spot.itemId === itemId && spot.advertiserId === client.id);
   // A spot that went while its form or its question was open has neither any more.
@@ -79,11 +85,17 @@ export function ClientSpots({ client, standing, book }: { client: Advertiser; st
   const form = adding || speaking !== undefined;
   return (
     <Panel
-      title={adding ? "Add a spot" : speaking !== undefined ? `Who speaks ${speaking.title}` : "Spots"}
+      title={
+        adding
+          ? say(lang, ADD_SPOT)
+          : speaking !== undefined
+            ? say(lang, { en: `Who speaks ${speaking.title}`, nl: `Wie ${speaking.title} inspreekt` })
+            : "Spots"
+      }
       actions={
         form ? undefined : may ? (
           <Button size="sm" onClick={() => start({ what: "add" })}>
-            Add a spot
+            {say(lang, ADD_SPOT)}
           </Button>
         ) : (
           <Mono className="text-text-muted">{rows.length}</Mono>
@@ -102,32 +114,36 @@ export function ClientSpots({ client, standing, book }: { client: Advertiser; st
           {asking !== undefined && (
             <div className="flex flex-col gap-3 border-b border-line p-4">
               <Ask
-                asked={takeAwayWords(asking, client)}
+                asked={takeAwayWords(asking, client, lang)}
                 busy={away.isPending}
                 onYes={() => away.mutate(asking.itemId)}
                 onNo={() => start(null)}
               />
-              {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+              {away.isError && <Alert tone="error" title={errorWords(away.error, lang)} />}
             </div>
           )}
           {rows.length === 0 ? (
-            <EmptyState title="No spot yet">
-              A client&rsquo;s spots are the library&rsquo;s items that are theirs; a campaign plays the spots it is
-              given.
+            <EmptyState title={say(lang, { en: "No spot yet", nl: "Nog geen spot" })}>
+              {say(lang, {
+                en: "An advertiser's spots are the library's items that are theirs; a campaign plays the spots it is given.",
+                nl: "De spots van een adverteerder zijn de items uit de bibliotheek die van hen zijn; een campagne speelt de spots die ze krijgt.",
+              })}
             </EmptyState>
           ) : (
             <>
               <div className="relative overflow-x-auto">
-                <Table aria-label={`The spots of ${client.name}`}>
+                <Table aria-label={say(lang, { en: `The spots of ${client.name}`, nl: `De spots van ${client.name}` })}>
                   <thead>
                     <tr>
                       <HeadCell>Spot</HeadCell>
-                      <HeadCell className="max-sm:hidden">Voice</HeadCell>
-                      <HeadCell align="right">Length</HeadCell>
-                      <HeadCell className={may ? undefined : "w-full"}>Plays</HeadCell>
+                      <HeadCell className="max-sm:hidden">{say(lang, VOICE)}</HeadCell>
+                      <HeadCell align="right">{say(lang, { en: "Length", nl: "Duur" })}</HeadCell>
+                      <HeadCell className={may ? undefined : "w-full"}>
+                        {say(lang, { en: "Plays", nl: "Uitzendingen" })}
+                      </HeadCell>
                       {may && (
                         <HeadCell className="w-full">
-                          <span className="sr-only">Change it</span>
+                          <span className="sr-only">{say(lang, { en: "Change it", nl: "Wijzigen" })}</span>
                         </HeadCell>
                       )}
                     </tr>
@@ -150,7 +166,7 @@ export function ClientSpots({ client, standing, book }: { client: Advertiser; st
                   </tbody>
                 </Table>
               </div>
-              {may && <p className="m-0 border-t border-line p-4 text-text-secondary">{SPOTS_NOTE}</p>}
+              {may && <p className="m-0 border-t border-line p-4 text-text-secondary">{spotsNote(lang)}</p>}
             </>
           )}
         </>
@@ -165,10 +181,11 @@ function SpotLine({
   onAway,
 }: {
   row: ClientSpotRow;
-  /** For who may change the clients: the way into the form, and into the question where one may be asked. */
+  /** For who may change the advertisers: the way into the form, and into the question where one may be asked. */
   onVoice?: () => void;
   onAway?: () => void;
 }) {
+  const lang = useLang();
   return (
     <Row>
       <Cell>
@@ -198,14 +215,19 @@ function SpotLine({
             <Button
               size="sm"
               className="whitespace-nowrap"
-              aria-label={`Change who speaks ${row.title}`}
+              aria-label={say(lang, { en: `Change who speaks ${row.title}`, nl: `Wijzigen wie ${row.title} inspreekt` })}
               onClick={onVoice}
             >
-              Change
+              {say(lang, { en: "Change", nl: "Wijzigen" })}
             </Button>
             {onAway !== undefined && (
-              <Button size="sm" className="whitespace-nowrap" aria-label={`Take ${row.title} away`} onClick={onAway}>
-                Take away
+              <Button
+                size="sm"
+                className="whitespace-nowrap"
+                aria-label={say(lang, { en: `Take ${row.title} away`, nl: `${row.title} weghalen` })}
+                onClick={onAway}
+              >
+                {say(lang, { en: "Take away", nl: "Weghalen" })}
               </Button>
             )}
           </span>
@@ -215,11 +237,12 @@ function SpotLine({
   );
 }
 
-/** The form that makes an item of the library a spot of the client. */
+/** The form that makes an item of the library a spot of the advertiser. */
 function AddSpot({ client, book, onDone }: { client: Advertiser; book: AdsBook; onDone: () => void }) {
   const api = useApi();
   const home = useOrgHome();
   const changed = useAdsChanged();
+  const lang = useLang();
   const [typed, setTyped] = useState<TypedSpot>(blankSpot);
   const [tried, setTried] = useState(false);
   const save = useMutation({
@@ -230,7 +253,7 @@ function AddSpot({ client, book, onDone }: { client: Advertiser; book: AdsBook; 
       onDone();
     },
   });
-  const all = spotProblems(typed, client.id, book);
+  const all = spotProblems(typed, client.id, book, lang);
   // Before the form is sent only what is wrong with the chosen item shows, as soon as it is
   // chosen: nothing more can be typed about it.
   const problems: SpotProblems = tried ? all : typed.item !== null && all.item !== undefined ? { item: all.item } : {};
@@ -245,13 +268,21 @@ function AddSpot({ client, book, onDone }: { client: Advertiser; book: AdsBook; 
     if (typed.item === null || hasSpotProblems(all)) return;
     save.mutate(typed.item.id);
   };
-  const moves = movesFromWords(typed, client.id, book);
+  const moves = movesFromWords(typed, client.id, book, lang);
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit} noValidate aria-label={`Add a spot to ${client.name}`}>
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Add a spot to ${client.name}`, nl: `Spot toevoegen aan ${client.name}` })}
+    >
       <div className="flex max-w-xl flex-col gap-2">
         <ItemPicker
           label="Spot"
-          hint="Type a few letters of its title or its code. Only a spot or a promo of the library can be a client's spot."
+          hint={say(lang, {
+            en: "Type a few letters of its title or its code. Only a spot or a promo of the library can be an advertiser's spot.",
+            nl: "Typ een paar letters van de titel of de code. Alleen een spot of een promo uit de bibliotheek kan een spot van een adverteerder zijn.",
+          })}
           picked={
             typed.item === null
               ? null
@@ -264,21 +295,21 @@ function AddSpot({ client, book, onDone }: { client: Advertiser; book: AdsBook; 
       </div>
       <FormField
         className="max-w-xl"
-        label="Voice"
-        hint={voiceHint(book)}
+        label={say(lang, VOICE)}
+        hint={voiceHint(book, lang)}
         maxLength={MOST_VOICE}
         autoComplete="off"
         value={typed.voice}
         onChange={(event) => set({ voice: event.target.value })}
         error={problems.voice}
       />
-      {save.isError && <Alert tone="error" title={errorWords(save.error)} />}
+      {save.isError && <Alert tone="error" title={errorWords(save.error, lang)} />}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-          {spotSaveWords(true, save.isPending)}
+          {spotSaveWords(true, save.isPending, lang)}
         </Button>
         <Button disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, LEAVE_IT)}
         </Button>
       </div>
     </form>
@@ -290,6 +321,7 @@ function ChangeVoice({ spot, book, onDone }: { spot: Spot; book: AdsBook; onDone
   const api = useApi();
   const home = useOrgHome();
   const changed = useAdsChanged();
+  const lang = useLang();
   // The form is about the spot as it was when it opened, whatever is read of it since.
   const [was] = useState(spot);
   const [voice, setVoice] = useState(was.voice ?? "");
@@ -301,7 +333,7 @@ function ChangeVoice({ spot, book, onDone }: { spot: Spot; book: AdsBook; onDone
       onDone();
     },
   });
-  const problem = voiceProblem(voice);
+  const problem = voiceProblem(voice, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -310,11 +342,16 @@ function ChangeVoice({ spot, book, onDone }: { spot: Spot; book: AdsBook; onDone
     else onDone();
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit} noValidate aria-label={`Who speaks ${was.title}`}>
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Who speaks ${was.title}`, nl: `Wie ${was.title} inspreekt` })}
+    >
       <FormField
         className="max-w-xl"
-        label="Voice"
-        hint={voiceHint(book)}
+        label={say(lang, VOICE)}
+        hint={voiceHint(book, lang)}
         maxLength={MOST_VOICE}
         autoComplete="off"
         value={voice}
@@ -324,14 +361,14 @@ function ChangeVoice({ spot, book, onDone }: { spot: Spot; book: AdsBook; onDone
         }}
         error={tried ? (problem ?? undefined) : undefined}
       />
-      {save.isError && <Alert tone="error" title={errorWords(save.error)} />}
-      <p className="m-0 text-label text-text-muted">{VOICE_SAVING}</p>
+      {save.isError && <Alert tone="error" title={errorWords(save.error, lang)} />}
+      <p className="m-0 text-label text-text-muted">{voiceSaving(lang)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-          {spotSaveWords(false, save.isPending)}
+          {spotSaveWords(false, save.isPending, lang)}
         </Button>
         <Button disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, LEAVE_IT)}
         </Button>
       </div>
     </form>

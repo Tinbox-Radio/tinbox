@@ -107,6 +107,9 @@ export const levelWords = (level: Level, lang: Lang = "en"): LevelWords => ({
 });
 
 /** "1 alert", "3 alerts": a count with its noun. */
+/** The button that leaves a form or a question without changing anything. */
+export const LEAVE_IT: Said = { en: "Leave it as it is", nl: "Laat het zoals het is" };
+
 export const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 /** Things in a row, as a sentence names them: "Ada", "Ada and Bo", "Ada, Bo and Cy". */

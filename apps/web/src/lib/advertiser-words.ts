@@ -9,12 +9,13 @@ import {
   type BookNames,
   type CampaignState,
 } from "./campaign-words.ts";
+import { say, type Lang } from "./language.ts";
 import { counted } from "./words.ts";
 
 /**
- * What the Ads screens say about the clients: who they are, what each has booked and until
- * when, and who has nothing booked. A client is the organisation's, as its campaigns are: how a
- * client stands is told from all its campaigns, wherever they play. Only the plays of a week
+ * What the Ads screens say about the advertisers (the code's clients): who they are, what each
+ * has booked and until when, and who has nothing booked. An advertiser is the organisation's, as
+ * its campaigns are: how one stands is told from all its campaigns, wherever they play. Only the plays of a week
  * are one station's.
  */
 
@@ -78,16 +79,19 @@ export const endsSoon = (standing: Pick<Standing, "running" | "bookedUntil">, to
   standing.running > 0 && standing.bookedUntil !== null && daysFromTo(today, standing.bookedUntil) <= ENDING_SOON_DAYS;
 
 /** How a client stands, in the words and colours a campaign's state has. */
-export function clientState(standing: Standing, today: string): CampaignState {
+export function clientState(standing: Standing, today: string, lang: Lang): CampaignState {
   if (standing.running > 0) {
-    const ends = standing.bookedUntil === null ? null : endsSoonWords(standing.bookedUntil, today);
-    return { word: "Running", tone: "ok", ends };
+    const ends = standing.bookedUntil === null ? null : endsSoonWords(standing.bookedUntil, today, lang);
+    return { word: say(lang, { en: "Running", nl: "Loopt" }), tone: "ok", ends };
   }
   if (standing.startsOn !== null) {
-    return { word: `Starts ${dateWords(standing.startsOn, today)}`, tone: "neutral", ends: null };
+    const on = dateWords(standing.startsOn, today, lang);
+    return { word: say(lang, { en: `Starts ${on}`, nl: `Start op ${on}` }), tone: "neutral", ends: null };
   }
-  return { word: "Nothing booked", tone: "neutral", ends: null };
+  return { word: say(lang, NOTHING_BOOKED), tone: "neutral", ends: null };
 }
+
+const NOTHING_BOOKED = { en: "Nothing booked", nl: "Niets geboekt" } as const;
 
 // ---------- The list ----------
 
@@ -95,18 +99,20 @@ export function clientState(standing: Standing, today: string): CampaignState {
 export const CLIENT_SHOWS = ["booked", "ending", "idle", "all"] as const;
 export type ClientShow = (typeof CLIENT_SHOWS)[number];
 
-export const CLIENT_SHOW_WORDS: Readonly<Record<ClientShow, string>> = {
-  booked: "Booked",
-  ending: "Ending soon",
-  idle: "Nothing booked",
-  all: "All",
+const CLIENT_SHOW_SAID: Readonly<Record<ClientShow, { en: string; nl: string }>> = {
+  booked: { en: "Booked", nl: "Geboekt" },
+  ending: { en: "Ending soon", nl: "Eindigt binnenkort" },
+  idle: NOTHING_BOOKED,
+  all: { en: "All", nl: "Alle" },
 };
+
+export const clientShowWords = (show: ClientShow, lang: Lang): string => say(lang, CLIENT_SHOW_SAID[show]);
 
 /** What the address asks to see; anything else is the clients with something booked. */
 export const clientShowAsked = (asked: string | undefined): ClientShow =>
   CLIENT_SHOWS.find((show) => show === asked) ?? "booked";
 
-/** A client that is put away shows with all, and for as long as something of theirs is still booked. */
+/** A client that is archived shows with all, and for as long as something of theirs is still booked. */
 const inShow = (client: Client, show: ClientShow, today: string): boolean => {
   if (show === "all") return true;
   if (show === "booked") return client.standing.live.length > 0;
@@ -120,14 +126,14 @@ export function clientShowCounts(clients: readonly Client[], today: string): Rec
   return { booked: count("booked"), ending: count("ending"), idle: count("idle"), all: count("all") };
 }
 
-/** Where a client stands in a list: on air, to come, booked before, never booked, put away. */
+/** Where a client stands in a list: on air, to come, booked before, never booked, archived. */
 const group = ({ one, standing }: Client): number =>
   standing.running > 0 ? 0 : standing.live.length > 0 ? 1 : one.archived ? 4 : standing.over.length > 0 ? 2 : 3;
 
 /**
  * The clients of a choice, in the order a list reads well: who is on air first (whose booking
  * ends soonest on top), then who is to come by the first day, then who was booked before (the
- * latest first), who never was, and last who is put away.
+ * latest first), who never was, and last who is archived.
  */
 export function shownClients(clients: readonly Client[], show: ClientShow, today: string): Client[] {
   return clients
@@ -162,7 +168,7 @@ export const clientPlays = (standing: Pick<Standing, "live" | "over">, plays: Re
 
 /** How many of a client's campaigns that run or are to come have something in their way. */
 export const clientToLookAt = (standing: Pick<Standing, "live">, names: BookNames): number =>
-  standing.live.filter((campaign) => campaignNotes(campaign, names).length > 0).length;
+  standing.live.filter((campaign) => campaignNotes(campaign, names, "en").length > 0).length;
 
 /**
  * The campaign that says most of a client in one line: the first that runs or is to come, else
@@ -200,6 +206,7 @@ export function clientRows(
     /** The spots each campaign has in this station's breaks of the week (`playCounts`). */
     plays: ReadonlyMap<string, number>;
   },
+  lang: Lang,
 ): ClientRow[] {
   return shownClients(clients, show, at.today).map(({ one, standing }) => {
     const lead = leadOf(standing);
@@ -214,15 +221,15 @@ export function clientRows(
       lead: lead === undefined ? null : { id: lead.id, name: lead.name, over: standing.live.length === 0 },
       more: Math.max(0, standing.live.length - 1),
       plays: plays > 0 || standing.running > 0 ? plays : null,
-      until: until === null ? null : dateWords(until, at.today),
-      state: clientState(standing, at.today),
+      until: until === null ? null : dateWords(until, at.today, lang),
+      state: clientState(standing, at.today, lang),
       toLookAt: clientToLookAt(standing, at.names),
     };
   });
 }
 
 export interface ClientStats {
-  /** Clients that are not put away. */
+  /** Clients that are not archived. */
   clients: number;
   /** The sectors those clients are in. */
   sectors: number;
@@ -233,7 +240,7 @@ export interface ClientStats {
   endingSoon: number;
   /** The day the first of those bookings ends; null when none ends soon. */
   firstEnds: string | null;
-  /** Not put away, and nothing booked. */
+  /** Not archived, and nothing booked. */
   idle: number;
   /** Of those, the clients that never had a campaign. */
   neverBooked: number;
@@ -261,15 +268,19 @@ export function clientStats(clients: readonly Client[], today: string): ClientSt
 // ---------- One client ----------
 
 /** A client under its name: "Bakeries · 2 running · 1 to come · 1 over · 3 spots". */
-export function clientLine(sector: string | null, standing: Standing, spots: number): string {
+export function clientLine(sector: string | null, standing: Standing, spots: number, lang: Lang): string {
   const campaigns = [
-    ...(standing.running === 0 ? [] : [`${standing.running} running`]),
-    ...(standing.toCome === 0 ? [] : [`${standing.toCome} to come`]),
-    ...(standing.over.length === 0 ? [] : [`${standing.over.length} over`]),
+    ...(standing.running === 0
+      ? []
+      : [say(lang, { en: `${standing.running} running`, nl: `${standing.running} lopend` })]),
+    ...(standing.toCome === 0 ? [] : [say(lang, { en: `${standing.toCome} to come`, nl: `${standing.toCome} gepland` })]),
+    ...(standing.over.length === 0
+      ? []
+      : [say(lang, { en: `${standing.over.length} over`, nl: `${standing.over.length} afgelopen` })]),
   ];
   return [
     ...(sector === null ? [] : [sector]),
-    ...(campaigns.length === 0 ? ["No campaign yet"] : campaigns),
+    ...(campaigns.length === 0 ? [say(lang, { en: "No campaign yet", nl: "Nog geen campagne" })] : campaigns),
     counted(spots, "spot", "spots"),
   ].join(" · ");
 }
@@ -289,10 +300,16 @@ export interface ClientSpotRow {
 
 /**
  * A client's spots: those a campaign that runs or is to come plays first, then the others, and
- * last what is put away; each by its title.
+ * last what is archived; each by its title.
  */
-export function clientSpotRows(clientId: string, book: Pick<AdsBook, "spots">, standing: Standing): ClientSpotRow[] {
-  const rank = (row: ClientSpotRow): number => (row.problem === "Put away" ? 2 : row.inUse ? 0 : 1);
+export function clientSpotRows(
+  clientId: string,
+  book: Pick<AdsBook, "spots">,
+  standing: Standing,
+  lang: Lang,
+): ClientSpotRow[] {
+  const archived = new Set(book.spots.filter((spot) => spot.archived).map((spot) => spot.itemId));
+  const rank = (row: ClientSpotRow): number => (archived.has(row.itemId) ? 2 : row.inUse ? 0 : 1);
   return book.spots
     .filter((spot) => spot.advertiserId === clientId)
     .map((spot) => {
@@ -303,9 +320,19 @@ export function clientSpotRows(clientId: string, book: Pick<AdsBook, "spots">, s
         code: spot.code,
         voice: spot.voice,
         lengthMs: spot.durationMs,
-        used: uses.length === 0 ? "In no campaign" : `In ${counted(uses.length, "campaign", "campaigns")}`,
+        used:
+          uses.length === 0
+            ? say(lang, { en: "In no campaign", nl: "In geen campagne" })
+            : say(lang, {
+                en: `In ${counted(uses.length, "campaign", "campaigns")}`,
+                nl: `In ${counted(uses.length, "campagne", "campagnes")}`,
+              }),
         inUse: uses.length > 0,
-        problem: spot.archived ? "Put away" : spot.hasAudio ? null : "No audio",
+        problem: spot.archived
+          ? say(lang, { en: "Archived", nl: "Gearchiveerd" })
+          : spot.hasAudio
+            ? null
+            : say(lang, { en: "No audio", nl: "Geen audio" }),
       };
     })
     .toSorted((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title) || a.itemId.localeCompare(b.itemId));

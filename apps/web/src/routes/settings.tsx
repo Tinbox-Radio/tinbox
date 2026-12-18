@@ -13,6 +13,7 @@ import {
   type BoxWithCode,
 } from "../api/system.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { boxesQuery, stationKey } from "../app/queries.ts";
 import {
   ACT_WORDS,
@@ -31,9 +32,10 @@ import {
   type CodedBox,
 } from "../lib/box-words.ts";
 import { whenWords } from "../lib/clock.ts";
+import { say } from "../lib/language.ts";
 import { roleWords, systemUpdateWords } from "../lib/system-words.ts";
 import { useNow } from "../lib/use-now.ts";
-import { errorWords } from "../lib/words.ts";
+import { LEAVE_IT, errorWords } from "../lib/words.ts";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { StationScreen, stationRoute, useStation } from "./station.tsx";
@@ -490,6 +492,7 @@ export function Ask({
   onYes: () => void;
   onNo: () => void;
 }) {
+  const lang = useLang();
   return (
     <section
       className="flex flex-wrap items-end justify-between gap-3 rounded-control bg-subtle p-3"
@@ -504,7 +507,7 @@ export function Ask({
           {busy ? asked.doing : asked.yes}
         </Button>
         <Button size="sm" disabled={busy} onClick={onNo}>
-          Leave it as it is
+          {say(lang, LEAVE_IT)}
         </Button>
       </div>
     </section>
