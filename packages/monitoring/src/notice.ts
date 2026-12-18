@@ -1,5 +1,5 @@
 import { SEVERITIES, type Severity } from "./model.ts";
-import { clockTime, describe, oneLine, type AlertFacts } from "./words.ts";
+import { clockTime, describe, oneLine, type AlertFacts, type Lang } from "./words.ts";
 
 /**
  * Who is told about an alert, and in which words.
@@ -45,6 +45,8 @@ export interface NoticeInput {
   at: number;
   /** Where people open Tinbox. */
   link: string;
+  /** The language of whoever is told; English when left out. */
+  lang?: Lang;
 }
 
 export interface NoticeText {
@@ -52,30 +54,43 @@ export interface NoticeText {
   text: string;
 }
 
-const LABEL: Record<Severity, string> = { warning: "Warning", error: "Error" };
+const LABEL: Record<Lang, Record<Severity, string>> = {
+  en: { warning: "Warning", error: "Error" },
+  nl: { warning: "Waarschuwing", error: "Fout" },
+};
 /** A subject line longer than this is cut: mail programs show far less. */
 const SUBJECT_MOST = 250;
 
 /** The words of a notice, short enough to read on a lock screen. */
 export function noticeText(input: NoticeInput): NoticeText {
   const { alert, at } = input;
+  const lang = input.lang ?? "en";
+  const nl = lang === "nl";
   const station = { name: oneLine(input.station.name), timeZone: input.station.timeZone };
-  const words = describe(alert, at, station.timeZone);
-  const when = clockTime(at, at, station.timeZone);
+  const words = describe(alert, at, station.timeZone, lang);
+  const when = clockTime(at, at, station.timeZone, lang);
+  const began = clockTime(alert.openedAt, at, station.timeZone, lang);
   if (input.event === "resolved") {
     return {
-      subject: oneLine(`[${station.name}] Over: ${words.resolved}`, SUBJECT_MOST),
+      subject: oneLine(`[${station.name}] ${nl ? "Voorbij" : "Over"}: ${words.resolved}`, SUBJECT_MOST),
       text: [
-        `${words.resolved}, at ${when} (${station.timeZone}).`,
-        `It began at ${clockTime(alert.openedAt, at, station.timeZone)}: ${words.title}.`,
+        nl
+          ? `${words.resolved}, om ${when} (${station.timeZone}).`
+          : `${words.resolved}, at ${when} (${station.timeZone}).`,
+        nl ? `Het begon om ${began}: ${words.title}.` : `It began at ${began}: ${words.title}.`,
         "",
         input.link,
       ].join("\n"),
     };
   }
-  const opening = input.event === "worse" ? `This was a warning and is now an error (${when}).` : null;
+  const opening =
+    input.event === "worse"
+      ? nl
+        ? `Dit was een waarschuwing en is nu een fout (${when}).`
+        : `This was a warning and is now an error (${when}).`
+      : null;
   return {
-    subject: oneLine(`[${station.name}] ${LABEL[alert.severity]}: ${words.title}`, SUBJECT_MOST),
+    subject: oneLine(`[${station.name}] ${LABEL[lang][alert.severity]}: ${words.title}`, SUBJECT_MOST),
     text: [
       `${words.title}.`,
       words.text,

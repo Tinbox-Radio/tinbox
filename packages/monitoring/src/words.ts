@@ -14,6 +14,9 @@ export interface AlertFacts {
   detail: unknown;
 }
 
+/** The languages Tinbox speaks. */
+export type Lang = "en" | "nl";
+
 export interface AlertWords {
   /** One line: what is wrong. */
   title: string;
@@ -37,10 +40,11 @@ export function oneLine(text: string, most = 200): string {
 }
 
 /** A moment on the station's clock: "09:55", and with its date unless it is the same day as `now`. */
-export function clockTime(at: number, now: number, timeZone: string): string {
+export function clockTime(at: number, now: number, timeZone: string, lang: Lang = "en"): string {
   const wall = wallTime(at, timeZone);
   const time = `${two(wall.hour)}:${two(wall.minute)}`;
-  return wall.day === wallTime(now, timeZone).day ? time : `${time} on ${wall.day}`;
+  if (wall.day === wallTime(now, timeZone).day) return time;
+  return lang === "nl" ? `${time} op ${wall.day}` : `${time} on ${wall.day}`;
 }
 
 const PLAYS: Record<Extract<AlertDetail, { code: "bulletin_late" }>["plays"], string> = {
@@ -80,8 +84,21 @@ export function span(ms: number): string {
   return counted(Math.round(seconds / 86_400), "day");
 }
 
+const DOWN_NL: Record<StreamDownReason, string> = {
+  not_allowed: "Het adres staat niet op het publieke internet, dus Tinbox luistert er niet naar.",
+  unreachable: "De server van de stream is niet bereikbaar.",
+  timeout: "De server van de stream doet te lang over een antwoord.",
+  not_found:
+    "De server van de stream zegt dat er op dit adres geen stream is. Dat zegt een server zolang er geen encoder naar stuurt.",
+  refused: "De server van de stream weigert ze te spelen.",
+  no_sound: "De server van de stream antwoordt, en stuurt dan geen geluid.",
+  not_a_stream: "Het adres geeft iets dat geen stream is waar Tinbox naar kan luisteren.",
+  bad_response: "De server van de stream geeft een antwoord dat Tinbox niet begrijpt.",
+};
+
 /** Why a stream cannot be listened to, in words for whoever looks after it. */
-export const downWords = (reason: StreamDownReason | null): string => DOWN[reason ?? "bad_response"];
+export const downWords = (reason: StreamDownReason | null, lang: Lang = "en"): string =>
+  (lang === "nl" ? DOWN_NL : DOWN)[reason ?? "bad_response"];
 
 /** A device's number as people read it, with its unit: "47.5 W", "98 %", "61 °C". */
 export function shown(value: number, unit: string, decimals: number): string {
@@ -100,7 +117,8 @@ const KIND_WORDS: Record<DeviceKind, string> = {
   other: "Device",
 };
 
-export function describe(alert: AlertFacts, now: number, timeZone: string): AlertWords {
+export function describe(alert: AlertFacts, now: number, timeZone: string, lang: Lang = "en"): AlertWords {
+  if (lang === "nl") return describeNl(alert, now, timeZone);
   const name = oneLine(alert.subjectName);
   const parsed = AlertDetail.safeParse(alert.detail);
   const detail = parsed.success && parsed.data.code === alert.code ? parsed.data : null;
@@ -241,5 +259,180 @@ export function describe(alert: AlertFacts, now: number, timeZone: string): Aler
       `The last ${detail.failures} looks at where this feed's bulletin comes from failed.` +
       (detail.error === null ? "" : ` The last one said: ${detail.error}`),
     resolved: `Tinbox reads the source of "${name}" again`,
+  };
+}
+
+const PLAYS_NL: Record<Extract<AlertDetail, { code: "bulletin_late" }>["plays"], string> = {
+  bulletin: "De plaats speelt het bulletin dat er is.",
+  stale_bulletin: "Tenzij er een binnenkomt, speelt de plaats het laatste bulletin dat er is, hoe oud ook.",
+  item: "Tenzij er een binnenkomt, speelt de plaats het vervangitem van de rubriek.",
+  nothing: "Tenzij er een binnenkomt, wordt de plaats overgeslagen.",
+};
+
+const KIND_NL: Record<DeviceKind, string> = {
+  encoder: "Encoder",
+  processor: "Processor",
+  transmitter: "Zendinstallatie",
+  receiver: "Ontvanger",
+  ups: "UPS",
+  link: "Verbinding",
+  other: "Studiotoestel",
+};
+
+const countedNl = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** A length of time in Dutch, in its biggest unit: "7 seconden", "3 minuten", "2 uur", "5 dagen". */
+export function spanNl(ms: number): string {
+  const seconds = Math.round(Math.abs(ms) / 1000);
+  if (seconds < 120) return countedNl(seconds, "seconde", "seconden");
+  if (seconds < 7200) return countedNl(Math.round(seconds / 60), "minuut", "minuten");
+  if (seconds < 172_800) return countedNl(Math.round(seconds / 3600), "uur", "uur");
+  return countedNl(Math.round(seconds / 86_400), "dag", "dagen");
+}
+
+/** An alert in Dutch: the same facts, the same order, as `describe` says them in English. */
+function describeNl(alert: AlertFacts, now: number, timeZone: string): AlertWords {
+  const name = oneLine(alert.subjectName);
+  const at = (moment: number): string => clockTime(moment, now, timeZone, "nl");
+  const parsed = AlertDetail.safeParse(alert.detail);
+  const detail = parsed.success && parsed.data.code === alert.code ? parsed.data : null;
+  if (detail === null) {
+    return {
+      title: `Er is iets mis met "${name}"`,
+      text: "Tinbox kan er niet meer over zeggen. Bekijk het in Tinbox.",
+      resolved: `"${name}" is weer in orde`,
+    };
+  }
+  if (detail.code === "box_silent") {
+    const which = detail.role === "on_air" ? "de box op antenne" : "de stand-bybox";
+    const heard =
+      detail.lastSeenAt === null
+        ? "Er is niets meer van gehoord sinds hij aangemeld werd."
+        : `Hij werd het laatst gehoord om ${at(detail.lastSeenAt)}.`;
+    return {
+      title: `Tinbox hoort niets van ${which} "${name}"`,
+      text:
+        `${heard} Een box speelt verder van zijn eigen schijf zonder internet, dus dit zegt niet dat de ` +
+        `zender uit de lucht is: het zegt dat Tinbox de box niet ziet, en dat niets wat sindsdien in Tinbox veranderde hem bereikt heeft.`,
+      resolved: `Tinbox hoort weer van ${which} "${name}"`,
+    };
+  }
+  if (detail.code === "bulletin_late") {
+    return {
+      title: `Geen actueel bulletin voor "${name}"`,
+      text:
+        `Het bulletin dat om ${at(detail.airsAt)} uitgezonden wordt, moest binnen zijn om ` +
+        `${at(detail.deadline)} en is er niet. ${PLAYS_NL[detail.plays]}`,
+      resolved: `Er is een actueel bulletin voor "${name}"`,
+    };
+  }
+  if (detail.code === "stream_off") {
+    const resolved = `De stream "${name}" is weer te horen`;
+    if (detail.state === "silent") {
+      const level =
+        detail.levelDbfs === null
+          ? "er is helemaal geen signaal"
+          : `het niveau is ${Math.round(detail.levelDbfs)} dBFS`;
+      return {
+        title: `De stream "${name}" is stil`,
+        text: `De stream speelt, maar zonder geluid: ${level}. Wie ernaar luistert, hoort niets.`,
+        resolved,
+      };
+    }
+    return {
+      title: `De stream "${name}" is niet te horen`,
+      text: `${downWords(detail.reason, "nl")} Wie ernaar probeert te luisteren, krijgt niets.`,
+      resolved,
+    };
+  }
+  if (detail.code === "box_disk_low") {
+    return {
+      title: `De schijf van box "${name}" is bijna vol`,
+      text:
+        `${amount(detail.freeBytes)} van ${amount(detail.totalBytes)} is vrij. Een box zonder ruimte ` +
+        `haalt geen audio meer op: komende dagen komen aan met ontbrekende bestanden, en die items worden op antenne overgeslagen.`,
+      resolved: `De schijf van box "${name}" heeft weer ruimte`,
+    };
+  }
+  if (detail.code === "box_memory_low") {
+    return {
+      title: `Box "${name}" heeft bijna geen geheugen meer`,
+      text:
+        `Er is nog ${amount(detail.availableBytes)} van ${amount(detail.totalBytes)} beschikbaar. Een machine zonder ` +
+        `geheugen stopt programma's om er te krijgen, en het programma dat speelt kan erbij zijn.`,
+      resolved: `Box "${name}" heeft weer geheugen genoeg`,
+    };
+  }
+  if (detail.code === "box_hot") {
+    return {
+      title: `Box "${name}" wordt te warm`,
+      text:
+        `De warmste sensor meet ${Math.round(detail.celsius)} °C. Een processor vertraagt zichzelf bij 100 °C ` +
+        `en schakelt daarboven uit. Kijk waar de box staat: lucht eromheen, stof, de warmte van de ruimte zelf.`,
+      resolved: `Box "${name}" is afgekoeld`,
+    };
+  }
+  if (detail.code === "box_restarted") {
+    return {
+      title: `Box "${name}" is opnieuw gestart`,
+      text:
+        `De machine startte om ${at(detail.upSince)}: de stroom viel weg, iemand herstartte ` +
+        `ze, of ze stopte vanzelf. Zolang ze uit stond, speelde er niets.`,
+      resolved: `Box "${name}" draait door sinds hij opnieuw startte`,
+    };
+  }
+  if (detail.code === "box_sound_card_gone") {
+    const which = detail.role === "on_air" ? "De box op antenne" : "De stand-bybox";
+    return {
+      title: `${which} "${name}" heeft geen geluidskaart meer`,
+      text:
+        `Hij meldde er het laatst een om ${at(detail.lastHadAt)}. Een box speelt via een geluidskaart ` +
+        `op USB en via niets anders: hij houdt de tijd bij en speelt verder, en niemand hoort hem tot er weer een kaart is. ` +
+        `Kijk naar de kabel van de kaart en of de kaart stroom heeft; de box neemt een kaart vanzelf weer op.`,
+      resolved: `${which} "${name}" heeft weer een geluidskaart`,
+    };
+  }
+  if (detail.code === "device_silent") {
+    const device = `${KIND_NL[detail.kind]} "${name}"`;
+    return {
+      title: `${device} antwoordt de box niet`,
+      text:
+        `De box vraagt het uit via het netwerk van de zender en krijgt geen antwoord. Het kan uitgeschakeld of losgekoppeld zijn, ` +
+        `of het adres of de SNMP-instelling is veranderd. Dit zegt niet dat het studiotoestel niet meer werkt: het zegt dat ` +
+        `Tinbox niet kan zien hoe het ervoor staat.`,
+      resolved: `${device} antwoordt de box weer`,
+    };
+  }
+  if (detail.code === "device_reading") {
+    const device = `${KIND_NL[detail.kind]} "${name}"`;
+    const label = oneLine(detail.label);
+    const reads =
+      detail.state === null ? shown(detail.value, oneLine(detail.unit), detail.decimals) : oneLine(detail.state);
+    return {
+      title: `${device}: ${label} is ${reads}`,
+      text:
+        `Het studiotoestel meldt dit over zichzelf; de box leest het ongeveer elke halve minuut uit. ` +
+        `Tinbox meldt het omdat de driver van dit model de waarde een probleem noemt.`,
+      resolved: `${device}: ${label} is weer in orde`,
+    };
+  }
+  if (detail.code === "box_clock_off") {
+    const way = detail.offsetMs < 0 ? "achter" : "voor";
+    const heard = detail.offsetMs < 0 ? "later" : "vroeger";
+    return {
+      title: `De klok van box "${name}" loopt niet juist`,
+      text:
+        `Ze loopt ${spanNl(detail.offsetMs)} ${way}. Alles wat de box op de klok start (het nieuws aan het begin van ` +
+        `het uur, een reclameblok op zijn tijd) is zoveel ${heard} te horen. Een box zet zijn klok gelijk via het internet; ` +
+        `kijk of hij een tijdserver kan bereiken.`,
+      resolved: `De klok van box "${name}" loopt weer juist`,
+    };
+  }
+  return {
+    title: `Tinbox kan de bron van "${name}" niet ophalen`,
+    text:
+      `De laatste ${detail.failures} keer dat Tinbox keek waar het bulletin van deze rubriek vandaan komt, mislukte het.` +
+      (detail.error === null ? "" : ` De laatste keer zei: ${detail.error}`),
+    resolved: `Tinbox haalt de bron van "${name}" weer op`,
   };
 }

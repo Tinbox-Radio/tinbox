@@ -18,6 +18,7 @@ import {
   readRecipients,
   writeRecipients,
 } from "../services/monitoring.ts";
+import { langOf } from "../language.ts";
 
 /**
  * `/api/orgs/:orgId/stations/:stationId/monitoring`: what is wrong at the station, and who hears
@@ -36,21 +37,31 @@ export const monitoringRoutes = (deps: AppDeps) =>
     .get("/", async (c) => {
       const { orgId } = c.get("principal");
       const station = c.get("station");
-      return c.json(await deps.db.withOrg(orgId, (tx) => monitoringOverview(tx, orgId, station, deps.now())));
+      return c.json(
+        await deps.db.withOrg(orgId, (tx) =>
+          monitoringOverview(tx, orgId, station, deps.now(), langOf(c.req.header("accept-language"))),
+        ),
+      );
     })
 
     .get("/alerts", queryParams(AlertsQuery), async (c) => {
       const { orgId } = c.get("principal");
       const station = c.get("station");
       const query = c.req.valid("query");
-      return c.json(await deps.db.withOrg(orgId, (tx) => listAlerts(tx, orgId, station, query, deps.now())));
+      return c.json(
+        await deps.db.withOrg(orgId, (tx) =>
+          listAlerts(tx, orgId, station, query, deps.now(), langOf(c.req.header("accept-language"))),
+        ),
+      );
     })
 
     .get("/alerts/:alertId", async (c) => {
       const { orgId } = c.get("principal");
       const station = c.get("station");
       const alertId = idParam(c, "alertId", "alert");
-      const found = await deps.db.withOrg(orgId, (tx) => findAlert(tx, orgId, station, alertId, deps.now()));
+      const found = await deps.db.withOrg(orgId, (tx) =>
+        findAlert(tx, orgId, station, alertId, deps.now(), langOf(c.req.header("accept-language"))),
+      );
       if (found === null) throw notFound();
       return c.json(found);
     })
@@ -61,7 +72,15 @@ export const monitoringRoutes = (deps: AppDeps) =>
       requireAtStation(principal, "alerts.acknowledge", station.id);
       const alertId = idParam(c, "alertId", "alert");
       const seen = await deps.db.withOrg(principal.orgId, (tx) =>
-        acknowledgeAlert(tx, principal.orgId, station, principal, alertId, deps.now()),
+        acknowledgeAlert(
+          tx,
+          principal.orgId,
+          station,
+          principal,
+          alertId,
+          deps.now(),
+          langOf(c.req.header("accept-language")),
+        ),
       );
       if (seen === null) throw notFound();
       return c.json(seen);

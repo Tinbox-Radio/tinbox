@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Lang } from "../lib/language.ts";
 
 /** One thing wrong with one field of what was sent. */
 export interface Issue {
@@ -79,6 +80,15 @@ function refusal(status: number, text: string): ApiError {
   }
   return new ApiError(status, "unexpected", wordsFor(status));
 }
+
+let spoken: Lang = "en";
+
+/** The language the API answers in from now on: its own messages, an alert's words. */
+export function speak(lang: Lang): void {
+  spoken = lang;
+}
+
+const accepted = (): string => (spoken === "nl" ? "nl-BE, nl;q=0.9, en;q=0.5" : "en");
 
 /** How a request leaves: `fetch` in the browser, the API itself in a test. */
 export type Fetcher = (path: string, init: RequestInit) => Promise<Response>;
@@ -164,13 +174,22 @@ export function createApi(fetcher: Fetcher, away: Fetcher = (address, init) => f
 
   return {
     get: (path, reply, options) =>
-      call(path, { method: "GET", headers: { accept: "application/json" } }, reply, options),
+      call(
+        path,
+        { method: "GET", headers: { accept: "application/json", "accept-language": accepted() } },
+        reply,
+        options,
+      ),
     send: (method, path, body, reply, options) =>
       call(
         path,
         {
           method,
-          headers: { accept: "application/json", "content-type": "application/json" },
+          headers: {
+            accept: "application/json",
+            "accept-language": accepted(),
+            "content-type": "application/json",
+          },
           body: JSON.stringify(body),
         },
         reply,
@@ -183,6 +202,7 @@ export function createApi(fetcher: Fetcher, away: Fetcher = (address, init) => f
           method,
           headers: {
             accept: "application/json",
+            "accept-language": accepted(),
             "content-type": "application/octet-stream",
             // A header carries plain letters only; a name with others goes as the API reads it back.
             "x-file-name": encodeURIComponent(name),
