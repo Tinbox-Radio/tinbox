@@ -1,5 +1,6 @@
 import type { Alert, Monitoring, Notice } from "../api/monitoring.ts";
 import { lastedWords, whenWords } from "./clock.ts";
+import { say, type Lang } from "./language.ts";
 import { counted } from "./words.ts";
 
 /**
@@ -22,11 +23,13 @@ export function standingWords(monitoring: Monitoring, stationName: string, timeZ
 }
 
 /** What the overview says about a station's alerts: the worst one by its title, and how many more. */
-export function alertsWords(monitoring: Monitoring): string {
+export function alertsWords(monitoring: Monitoring, lang: Lang = "en"): string {
   const [worst] = monitoring.alerts;
-  if (worst === undefined) return "None";
+  if (worst === undefined) return say(lang, { en: "None", nl: "Geen" });
   const more = monitoring.alerts.length - 1;
-  return more === 0 ? worst.title : `${worst.title}, and ${more} more`;
+  return more === 0
+    ? worst.title
+    : say(lang, { en: `${worst.title}, and ${more} more`, nl: `${worst.title}, en nog ${more}` });
 }
 
 /** The name of someone on record, who may have left since. */

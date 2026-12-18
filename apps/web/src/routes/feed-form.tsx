@@ -3,30 +3,32 @@ import { Alert, Button, CheckField, FormField, SelectField } from "@tinbox/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { changeFeed, makeFeed, type FeedSettings } from "../api/feeds.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { byAnother, nameRefused } from "../lib/clock-form-words.ts";
 import {
   blankFeed,
-  FEED_SAVING,
   feedChange,
   feedProblems,
   feedRefusedWords,
   feedSaveWords,
+  feedSaving,
   feedTuneNote,
-  FRESH_CHOICES,
+  freshChoices,
   hasFeedProblems,
-  KIND_CHOICES,
+  kindChoices,
   lengthNote,
   minutesHint,
   newFeedOf,
   passwordHint,
   passwordStanding,
-  SOURCE_CHOICES,
+  sourceChoices,
   startsOver,
   typedFeedOf,
-  WITHOUT_CHOICES,
+  withoutChoices,
   type FeedTunes,
   type TypedFeed,
 } from "../lib/feed-form-words.ts";
+import { say } from "../lib/language.ts";
 import { errorWords, issueWords } from "../lib/words.ts";
 import { TuneField } from "./break-type-form.tsx";
 import { useProgrammeChanged } from "./clock-form.tsx";
@@ -73,6 +75,11 @@ export function FeedEditor({
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(stationId);
+  const lang = useLang();
+  const KIND_CHOICES = kindChoices(lang);
+  const SOURCE_CHOICES = sourceChoices(lang);
+  const FRESH_CHOICES = freshChoices(lang);
+  const WITHOUT_CHOICES = withoutChoices(lang);
   // The form is about the feed as it was when it opened, whatever is read of it since.
   const [was] = useState(feed === undefined || tunes === undefined ? undefined : { feed, tunes });
   const [typed, setTyped] = useState(() => (was === undefined ? blankFeed() : typedFeedOf(was.feed, was.tunes)));
@@ -94,7 +101,7 @@ export function FeedEditor({
       onDone(made);
     },
   });
-  const all = feedProblems(typed);
+  const all = feedProblems(typed, lang);
   const refused = feedRefusedWords(save.error);
   const problems = { ...refused, ...(tried ? all : {}) };
   const set = (next: Partial<TypedFeed>) => {
@@ -113,7 +120,7 @@ export function FeedEditor({
   const signsIn = typed.from === "ftp" || (typed.from === "http" && typed.account.trim() !== "");
   const stored = passwordStanding(was?.feed, typed);
   const over = was !== undefined && startsOver(feedChange(was.feed, typed));
-  const length = lengthNote(typed);
+  const length = lengthNote(typed, lang);
   // Somebody else's change shows as a feed that no longer says what this form opened with.
   const since =
     was !== undefined &&
@@ -126,13 +133,24 @@ export function FeedEditor({
       className="flex flex-col gap-6 p-4"
       onSubmit={submit}
       noValidate
-      aria-label={was === undefined ? "New feed" : `Change ${was.feed.name}`}
+      aria-label={
+        was === undefined
+          ? say(lang, { en: "New feed", nl: "Nieuwe rubriek" })
+          : say(lang, { en: `Change ${was.feed.name}`, nl: `${was.feed.name} wijzigen` })
+      }
     >
       <div className="flex flex-col gap-3">
         <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <FormField
-            label="Name"
-            hint={was === undefined ? "What the clocks call it, such as News or Weather." : undefined}
+            label={say(lang, { en: "Name", nl: "Naam" })}
+            hint={
+              was === undefined
+                ? say(lang, {
+                    en: "What the clocks call it, such as News or Weather.",
+                    nl: "Hoe de klokken ze noemen, zoals Nieuws of Weer.",
+                  })
+                : undefined
+            }
             maxLength={200}
             autoComplete="off"
             value={typed.name}
@@ -140,7 +158,7 @@ export function FeedEditor({
             error={problems.name ?? nameTaken}
           />
           <SelectField
-            label="Kind"
+            label={say(lang, { en: "Kind", nl: "Soort" })}
             value={typed.kind}
             onChange={(event) => set({ kind: chosenOf(KIND_CHOICES, event.target.value, typed.kind) })}
           >
@@ -151,8 +169,11 @@ export function FeedEditor({
             ))}
           </SelectField>
           <FormField
-            label="A bulletin usually takes"
-            hint="As 3:00. An hour is planned with this."
+            label={say(lang, { en: "A bulletin usually takes", nl: "Een bulletin duurt meestal" })}
+            hint={say(lang, {
+              en: "As 3:00. An hour is planned with this.",
+              nl: "Als 3:00. Een uur wordt hiermee gepland.",
+            })}
             autoComplete="off"
             value={typed.usual}
             onChange={(event) => set({ usual: event.target.value })}
@@ -162,32 +183,44 @@ export function FeedEditor({
         {length !== null && <Alert tone="warning" quiet title={length} />}
         <div className="grid max-w-3xl items-start gap-4 md:grid-cols-2">
           <TuneField
-            label="Opens with"
-            hint="Type a few letters of the tune's title or its code. Left empty, a bulletin has none."
-            none="Open without a tune"
+            label={say(lang, { en: "Opens with", nl: "Opent met" })}
+            hint={say(lang, {
+              en: "Type a few letters of the tune's title or its code. Left empty, a bulletin has none.",
+              nl: "Typ een paar letters van de titel of de code van de tune. Leeg: een bulletin heeft er geen.",
+            })}
+            none={say(lang, { en: "Open without a tune", nl: "Openen zonder tune" })}
             tune={typed.opens}
-            note={feedTuneNote(typed.opens, "tune")}
+            note={feedTuneNote(typed.opens, "tune", lang)}
             onChange={(opens) => set({ opens })}
           />
           <TuneField
-            label="Closes with"
-            hint="Type a few letters of the tune's title or its code. Left empty, a bulletin has none."
-            none="Close without a tune"
+            label={say(lang, { en: "Closes with", nl: "Sluit af met" })}
+            hint={say(lang, {
+              en: "Type a few letters of the tune's title or its code. Left empty, a bulletin has none.",
+              nl: "Typ een paar letters van de titel of de code van de tune. Leeg: een bulletin heeft er geen.",
+            })}
+            none={say(lang, { en: "Close without a tune", nl: "Afsluiten zonder tune" })}
             tune={typed.closes}
-            note={feedTuneNote(typed.closes, "tune")}
+            note={feedTuneNote(typed.closes, "tune", lang)}
             onChange={(closes) => set({ closes })}
           />
         </div>
       </div>
 
-      <Part legend="Where its bulletins come from">
+      <Part legend={say(lang, { en: "Where its bulletins come from", nl: "Waar de bulletins vandaan komen" })}>
         <SelectField
           className="max-w-md"
-          label="Comes from"
+          label={say(lang, { en: "Comes from", nl: "Komt van" })}
           hint={
             typed.from === "upload"
-              ? "Whoever edits the bulletins sends a file in on this page, as often as there is a new one."
-              : "A file can still be sent in on this page: it plays until the source brings another."
+              ? say(lang, {
+                  en: "Whoever edits the bulletins uploads a file on this page, as often as there is a new one.",
+                  nl: "Wie de bulletins verzorgt, uploadt een bestand op deze pagina, telkens er een nieuw is.",
+                })
+              : say(lang, {
+                  en: "A file can still be uploaded on this page: it plays until the source brings another.",
+                  nl: "Je kunt op deze pagina nog altijd een bestand uploaden: het speelt tot de bron een ander brengt.",
+                })
           }
           value={typed.from}
           onChange={(event) => set({ from: chosenOf(SOURCE_CHOICES, event.target.value, typed.from) })}
@@ -201,8 +234,11 @@ export function FeedEditor({
         {typed.from === "http" && (
           <FormField
             className="max-w-3xl"
-            label="Web address"
-            hint="The address of the audio file itself. A link shared from Dropbox or Google Drive works too."
+            label={say(lang, { en: "Web address", nl: "Webadres" })}
+            hint={say(lang, {
+              en: "The address of the audio file itself. A link shared from Dropbox or Google Drive works too.",
+              nl: "Het adres van het audiobestand zelf. Een gedeelde link van Dropbox of Google Drive werkt ook.",
+            })}
             type="url"
             autoComplete="off"
             autoCapitalize="none"
@@ -215,8 +251,8 @@ export function FeedEditor({
         {typed.from === "ftp" && (
           <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <FormField
-              label="Server"
-              hint="Its name, such as ftp.example.com."
+              label={say(lang, { en: "Server", nl: "Server" })}
+              hint={say(lang, { en: "Its name, such as ftp.example.com.", nl: "De naam, zoals ftp.example.com." })}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -225,8 +261,8 @@ export function FeedEditor({
               error={problems.server}
             />
             <FormField
-              label="Port"
-              hint="21 unless the server says otherwise."
+              label={say(lang, { en: "Port", nl: "Poort" })}
+              hint={say(lang, { en: "21 unless the server says otherwise.", nl: "21, tenzij de server anders zegt." })}
               inputMode="numeric"
               autoComplete="off"
               value={typed.port}
@@ -235,8 +271,11 @@ export function FeedEditor({
             />
             <FormField
               className="sm:col-span-2"
-              label="File on the server"
-              hint="The file that is replaced with every new bulletin, such as news/latest.mp3."
+              label={say(lang, { en: "File on the server", nl: "Bestand op de server" })}
+              hint={say(lang, {
+                en: "The file that is replaced with every new bulletin, such as news/latest.mp3.",
+                nl: "Het bestand dat bij elk nieuw bulletin vervangen wordt, zoals nieuws/laatste.mp3.",
+              })}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -249,11 +288,17 @@ export function FeedEditor({
         {typed.from !== "upload" && (
           <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-2">
             <FormField
-              label="Name to sign in with"
+              label={say(lang, { en: "Name to sign in with", nl: "Naam om mee aan te melden" })}
               hint={
                 typed.from === "ftp"
-                  ? "Empty for a server that takes anybody."
-                  : "Only for an address that asks for a name and password."
+                  ? say(lang, {
+                      en: "Empty for a server that takes anybody.",
+                      nl: "Leeg voor een server die iedereen toelaat.",
+                    })
+                  : say(lang, {
+                      en: "Only for an address that asks for a name and password.",
+                      nl: "Alleen voor een adres dat een naam en wachtwoord vraagt.",
+                    })
               }
               autoComplete="off"
               autoCapitalize="none"
@@ -264,8 +309,8 @@ export function FeedEditor({
             />
             {signsIn && (
               <FormField
-                label="Password"
-                hint={passwordHint(was?.feed, typed)}
+                label={say(lang, { en: "Password", nl: "Wachtwoord" })}
+                hint={passwordHint(was?.feed, typed, lang)}
                 type="password"
                 autoComplete="new-password"
                 value={typed.password}
@@ -277,14 +322,17 @@ export function FeedEditor({
         )}
         {signsIn && stored === "kept" && typed.password === "" && (
           <CheckField
-            label="Forget the password that is kept"
+            label={say(lang, { en: "Forget the password that is kept", nl: "Vergeet het bewaarde wachtwoord" })}
             checked={typed.forget}
             onChange={(event) => set({ forget: event.target.checked })}
           />
         )}
         {typed.from === "ftp" && (
           <CheckField
-            label="Ask the server for encryption, and do not read without it"
+            label={say(lang, {
+              en: "Ask the server for encryption, and do not fetch without it",
+              nl: "Vraag de server om versleuteling, en haal niets op zonder",
+            })}
             checked={typed.secure}
             onChange={(event) => set({ secure: event.target.checked })}
           />
@@ -292,8 +340,16 @@ export function FeedEditor({
         {typed.from !== "upload" && (
           <FormField
             className="max-w-xs"
-            label="Read every, in minutes"
-            hint={minutesHint(typed.every, 1440, "Tinbox takes a bulletin in when the file has changed.")}
+            label={say(lang, { en: "Fetch every, in minutes", nl: "Ophalen om de, in minuten" })}
+            hint={minutesHint(
+              typed.every,
+              1440,
+              say(lang, {
+                en: "Tinbox takes a bulletin in when the file has changed.",
+                nl: "Tinbox neemt een bulletin binnen als het bestand veranderd is.",
+              }),
+              lang,
+            )}
             inputMode="numeric"
             autoComplete="off"
             value={typed.every}
@@ -303,15 +359,20 @@ export function FeedEditor({
         )}
         {over && (
           <p className="m-0 text-text-secondary">
-            Tinbox starts over with this source: it reads it at once, and how the last looks went is forgotten.
+            {say(lang, {
+              en: "Tinbox starts over with this source: it fetches it at once, and how the last tries went is forgotten.",
+              nl: "Tinbox begint opnieuw met deze bron: ze wordt meteen opgehaald, en hoe de vorige pogingen liepen, wordt vergeten.",
+            })}
           </p>
         )}
       </Part>
 
-      <Part legend="When a bulletin is good to air">
+      <Part
+        legend={say(lang, { en: "When a bulletin is good to air", nl: "Wanneer een bulletin uitgezonden mag worden" })}
+      >
         <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-2">
           <SelectField
-            label="Counts as fresh"
+            label={say(lang, { en: "Counts as fresh", nl: "Telt als actueel" })}
             value={typed.fresh}
             onChange={(event) => set({ fresh: chosenOf(FRESH_CHOICES, event.target.value, typed.fresh) })}
           >
@@ -323,8 +384,16 @@ export function FeedEditor({
           </SelectField>
           {typed.fresh === "max_age" && (
             <FormField
-              label="Fresh for, in minutes"
-              hint={minutesHint(typed.maxAge, 10_080, "Counted from when Tinbox had it until it airs.")}
+              label={say(lang, { en: "Fresh for, in minutes", nl: "Actueel gedurende, in minuten" })}
+              hint={minutesHint(
+                typed.maxAge,
+                10_080,
+                say(lang, {
+                  en: "Counted from when Tinbox had it until it airs.",
+                  nl: "Geteld van wanneer Tinbox het had tot de uitzending.",
+                }),
+                lang,
+              )}
               inputMode="numeric"
               autoComplete="off"
               value={typed.maxAge}
@@ -335,8 +404,19 @@ export function FeedEditor({
         </div>
         <FormField
           className="max-w-xs"
-          label="Has to be in, minutes before it airs"
-          hint={minutesHint(typed.lead, 1440, "Past that without a fresh one, the station is told it is late.")}
+          label={say(lang, {
+            en: "Has to be in, minutes before it airs",
+            nl: "Moet binnen zijn, minuten voor de uitzending",
+          })}
+          hint={minutesHint(
+            typed.lead,
+            1440,
+            say(lang, {
+              en: "Past that without a fresh one, the station is told it is late.",
+              nl: "Is er daarna nog geen actueel bulletin, dan krijgt de zender een melding dat het te laat is.",
+            }),
+            lang,
+          )}
           inputMode="numeric"
           autoComplete="off"
           value={typed.lead}
@@ -345,7 +425,7 @@ export function FeedEditor({
         />
         <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-2">
           <SelectField
-            label="Without a fresh one"
+            label={say(lang, { en: "Without a fresh one", nl: "Zonder actueel bulletin" })}
             value={typed.without}
             onChange={(event) => set({ without: chosenOf(WITHOUT_CHOICES, event.target.value, typed.without) })}
           >
@@ -357,10 +437,13 @@ export function FeedEditor({
           </SelectField>
           {typed.without === "item" && (
             <TuneField
-              label="Plays instead"
-              hint="Type a few letters of its title or its code."
+              label={say(lang, { en: "Plays instead", nl: "Speelt in de plaats" })}
+              hint={say(lang, {
+                en: "Type a few letters of its title or its code.",
+                nl: "Typ een paar letters van de titel of de code.",
+              })}
               tune={typed.instead}
-              note={feedTuneNote(typed.instead, "instead")}
+              note={feedTuneNote(typed.instead, "instead", lang)}
               error={problems.instead}
               onChange={(instead) => set({ instead })}
             />
@@ -370,24 +453,37 @@ export function FeedEditor({
 
       <div className="flex flex-col gap-3">
         {since && (
-          <Alert tone="warning" quiet title="This feed was changed by somebody else since this form opened">
-            Saving changes what differs here from what it was when the form opened.
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: "This feed was changed by somebody else since this form opened",
+              nl: "Iemand anders wijzigde deze rubriek sinds dit formulier openging",
+            })}
+          >
+            {say(lang, {
+              en: "Saving changes what differs here from what it was when the form opened.",
+              nl: "Bewaren wijzigt wat hier verschilt van hoe het was toen het formulier openging.",
+            })}
           </Alert>
         )}
         {save.isError && nameTaken === undefined && !hasFeedProblems(refused) && (
-          <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error)} />
+          <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error, lang)} />
         )}
         <p className="m-0 text-label text-text-muted">
           {was === undefined
-            ? "A feed plays once a clock has a place for it: give it one on the Clocks screen."
-            : FEED_SAVING}
+            ? say(lang, {
+                en: "A feed plays once a clock has a place for it: give it one on the Clocks screen.",
+                nl: "Een rubriek speelt zodra een klok er een plaats voor heeft: geef ze er een op het scherm Klokken.",
+              })
+            : feedSaving(lang)}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-            {feedSaveWords(was === undefined, save.isPending)}
+            {feedSaveWords(was === undefined, save.isPending, lang)}
           </Button>
           <Button disabled={save.isPending} onClick={() => onDone()}>
-            Leave it as it is
+            {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
           </Button>
         </div>
       </div>

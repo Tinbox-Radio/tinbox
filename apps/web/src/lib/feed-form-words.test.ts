@@ -173,7 +173,7 @@ describe("what shows to be wrong before anything is sent", () => {
 
   test("a web address is one, without a name and password in it", () => {
     const at = addressSaid;
-    expect(at("")).toBe("Give the address the bulletin is read from.");
+    expect(at("")).toBe("Give the address the bulletin is fetched from.");
     expect(at("files.agency.test/news.mp3")).toBe("An address starts with http:// or https://.");
     expect(at("ftp://files.agency.test/news.mp3")).toBe("An address starts with http:// or https://.");
     expect(at("https://dune:secret@files.agency.test/news.mp3")).toBe(
@@ -256,34 +256,37 @@ describe("what shows to be wrong before anything is sent", () => {
 
 describe("what the form says beside its fields", () => {
   test("minutes are said as people say them, from an hour on", () => {
-    expect(minutesHint("45", 1440, "In minutes.")).toBe("In minutes.");
-    expect(minutesHint("90", 1440, "In minutes.")).toBe("1 h 30 min. In minutes.");
-    expect(minutesHint("2880", 10_080, "In minutes.")).toBe("2 days. In minutes.");
-    expect(minutesHint("soon", 1440, "In minutes.")).toBe("In minutes.");
+    expect(minutesHint("45", 1440, "In minutes.", "en")).toBe("In minutes.");
+    expect(minutesHint("90", 1440, "In minutes.", "en")).toBe("1 h 30 min. In minutes.");
+    expect(minutesHint("2880", 10_080, "In minutes.", "en")).toBe("2 days. In minutes.");
+    expect(minutesHint("soon", 1440, "In minutes.", "en")).toBe("In minutes.");
   });
 
   test("a bulletin that takes no time has no place in an hour", () => {
-    expect(lengthNote(typed(feed(), { usual: "0:00" }))).toBe(
+    expect(lengthNote(typed(feed(), { usual: "0:00" }), "en")).toBe(
       "A bulletin that takes no time holds no place in an hour: the clocks leave this feed out until it has a length.",
     );
-    expect(lengthNote(typed())).toBeNull();
-    expect(lengthNote(typed(feed(), { usual: "" }))).toBeNull();
+    expect(lengthNote(typed(), "en")).toBeNull();
+    expect(lengthNote(typed(feed(), { usual: "" }), "en")).toBeNull();
   });
 
   test("a tune that cannot go on air says what follows", () => {
-    expect(feedTuneNote(tune(), "tune")).toBeNull();
-    expect(feedTuneNote(null, "tune")).toBeNull();
-    expect(feedTuneNote(tune({ problem: "no_audio" }), "tune")).toBe(
+    expect(feedTuneNote(tune(), "tune", "en")).toBeNull();
+    expect(feedTuneNote(null, "tune", "en")).toBeNull();
+    expect(feedTuneNote(tune({ problem: "no_audio" }), "tune", "en")).toBe(
       "It will not play as it is: no audio is stored for it. A bulletin then plays without it.",
     );
-    expect(feedTuneNote(tune({ problem: "archived" }), "instead")).toBe(
-      "It will not play as it is: it is put away in the library. The slot is then skipped.",
+    expect(feedTuneNote(tune({ problem: "archived" }), "instead", "en")).toBe(
+      "It will not play as it is: it is archived in the library. Nothing plays then: the moment is skipped.",
     );
   });
 
   test("the button says what it does", () => {
-    expect([feedSaveWords(true, false), feedSaveWords(true, true)]).toEqual(["Make the feed", "Making the feed…"]);
-    expect([feedSaveWords(false, false), feedSaveWords(false, true)]).toEqual(["Save", "Saving…"]);
+    expect([feedSaveWords(true, false, "en"), feedSaveWords(true, true, "en")]).toEqual([
+      "Make the feed",
+      "Making the feed…",
+    ]);
+    expect([feedSaveWords(false, false, "en"), feedSaveWords(false, true, "en")]).toEqual(["Save", "Saving…"]);
   });
 });
 
@@ -318,16 +321,16 @@ describe("a source's password", () => {
 
   test("the field says what becomes of the one that is kept", () => {
     const was = fromServer();
-    expect(passwordHint(was, typed(was))).toBe(
+    expect(passwordHint(was, typed(was), "en")).toBe(
       "A password is kept. Leave this empty to keep it. Tinbox never shows it.",
     );
-    expect(passwordHint(was, typed(was, { server: "ftp.other.test" }))).toBe(
+    expect(passwordHint(was, typed(was, { server: "ftp.other.test" }), "en")).toBe(
       "The password that is kept was given for another server or name and is not sent to this one. Type the one for this, or leave it empty for none.",
     );
-    expect(passwordHint(undefined, typed(feed(), { from: "ftp" }))).toBe(
+    expect(passwordHint(undefined, typed(feed(), { from: "ftp" }), "en")).toBe(
       "Leave it empty when the server asks for none. Tinbox keeps it sealed and never shows it again.",
     );
-    expect(passwordHint(undefined, typed(feed(), { from: "ftp", account: "dune" }))).toBe(
+    expect(passwordHint(undefined, typed(feed(), { from: "ftp", account: "dune" }), "en")).toBe(
       "Tinbox keeps it sealed and never shows it again.",
     );
   });
@@ -438,37 +441,37 @@ describe("what is sent", () => {
   });
 });
 
-describe("what is asked before a feed is put away or brought back", () => {
+describe("what is asked before a feed is archived or brought back", () => {
   const news = { name: "News", archived: false, fetched: true, standsIn: false };
 
-  test("putting away says what stops, and which clocks still have it", () => {
-    expect(awayFeedWords(news, ["Daytime", "Night"])).toEqual({
-      question: 'Put "News" away?',
-      said: 'Tinbox stops reading its source, and its bulletins no longer go to the box. "Daytime" and "Night" still have it: its place in an hour is planned all the same and plays nothing. Take it out of the clocks as well.',
-      yes: "Put it away",
-      doing: "Putting it away…",
+  test("archiving says what stops, and which clocks still have it", () => {
+    expect(awayFeedWords(news, ["Daytime", "Night"], "en")).toEqual({
+      question: 'Archive "News"?',
+      said: 'Tinbox stops fetching its source, and its bulletins no longer go to the box. "Daytime" and "Night" still have it: its place in an hour is planned all the same and plays nothing. Take it out of the clocks as well.',
+      yes: "Archive it",
+      doing: "Archiving it…",
     });
-    expect(awayFeedWords({ ...news, fetched: false, standsIn: true }, ["Daytime"]).said).toBe(
-      'Its bulletins no longer go to the box, and none can be sent in. "Daytime" still has it: its place in an hour is planned all the same and plays the item that stands in for a bulletin. Take it out of the clock as well.',
+    expect(awayFeedWords({ ...news, fetched: false, standsIn: true }, ["Daytime"], "en").said).toBe(
+      'Its bulletins no longer go to the box, and none can be uploaded. "Daytime" still has it: its place in an hour is planned all the same and plays the item that stands in for a bulletin. Take it out of the clock as well.',
     );
-    expect(awayFeedWords(news, []).said).toBe(
-      "Tinbox stops reading its source, and its bulletins no longer go to the box. No clock has it.",
+    expect(awayFeedWords(news, [], "en").said).toBe(
+      "Tinbox stops fetching its source, and its bulletins no longer go to the box. No clock has it.",
     );
     // Until the clocks are read, nothing is said of them.
-    expect(awayFeedWords(news, undefined).said).toBe(
-      "Tinbox stops reading its source, and its bulletins no longer go to the box.",
+    expect(awayFeedWords(news, undefined, "en").said).toBe(
+      "Tinbox stops fetching its source, and its bulletins no longer go to the box.",
     );
   });
 
   test("bringing back says what starts again", () => {
-    expect(awayFeedWords({ ...news, archived: true }, undefined)).toEqual({
+    expect(awayFeedWords({ ...news, archived: true }, undefined, "en")).toEqual({
       question: 'Bring "News" back?',
-      said: "Tinbox reads its source again, and its bulletins go to the box again.",
+      said: "Tinbox fetches its source again, and its bulletins go to the box again.",
       yes: "Bring it back",
       doing: "Bringing it back…",
     });
-    expect(awayFeedWords({ ...news, archived: true, fetched: false }, undefined).said).toBe(
-      "Bulletins can be sent in for it again, and they go to the box again.",
+    expect(awayFeedWords({ ...news, archived: true, fetched: false }, undefined, "en").said).toBe(
+      "Bulletins can be uploaded for it again, and they go to the box again.",
     );
   });
 });

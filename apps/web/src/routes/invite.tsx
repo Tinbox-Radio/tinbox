@@ -4,11 +4,13 @@ import { Alert, Button, FormField, Stage } from "@tinbox/ui";
 import { useState, type FormEvent } from "react";
 import { isApiError, isSignedOut } from "../api/client.ts";
 import { acceptInvitation, type Invitation } from "../api/invitations.ts";
-import { PASSWORD_MAX, PASSWORD_MIN, signOut, type Me } from "../api/session.ts";
+import { chooseLanguage, PASSWORD_MAX, PASSWORD_MIN, signOut, type Me } from "../api/session.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { invitationQuery, meQuery } from "../app/queries.ts";
+import { say } from "../lib/language.ts";
 import { errorWords } from "../lib/words.ts";
-import { rootRoute } from "./root.tsx";
+import { LanguageSwitch, rootRoute } from "./root.tsx";
 
 /** The link of an invitation mail. Needs nobody signed in: the token is the key. */
 export const inviteRoute = createRoute({
@@ -36,33 +38,38 @@ function Invite() {
   const invitation = useQuery({ ...invitationQuery(api, token), retry: false });
   // Being signed out is one of the answers here, not a failure.
   const me = useQuery({ ...meQuery(api), retry: false });
+  const lang = useLang();
+  const yours = say(lang, { en: "Your invitation", nl: "Je uitnodiging" });
 
   if (invitation.isPending || (me.isPending && me.fetchStatus !== "idle")) {
-    return <Stage title="Your invitation" lead="One moment…" />;
+    return <Stage title={yours} lead={say(lang, { en: "One moment…", nl: "Een ogenblik…" })} />;
   }
   if (invitation.isError) {
     if (isApiError(invitation.error) && invitation.error.status === 404) {
       return (
         <Stage
-          title="This invitation no longer works"
-          lead="It was used already, taken back, or it is more than seven days old. Ask whoever invited you to send a new one."
+          title={say(lang, { en: "This invitation no longer works", nl: "Deze uitnodiging werkt niet meer" })}
+          lead={say(lang, {
+            en: "It was used already, taken back, or it is more than seven days old. Ask whoever invited you to send a new one.",
+            nl: "Ze werd al gebruikt, ingetrokken, of is ouder dan zeven dagen. Vraag wie je uitnodigde om een nieuwe te sturen.",
+          })}
         >
           <p className="text-text-secondary">
-            <Link to="/sign-in">Sign in</Link>
+            <Link to="/sign-in">{say(lang, { en: "Sign in", nl: "Aanmelden" })}</Link>
           </p>
         </Stage>
       );
     }
     return (
-      <Stage title="Your invitation">
-        <Alert tone="error" title={errorWords(invitation.error)} />
+      <Stage title={yours}>
+        <Alert tone="error" title={errorWords(invitation.error, lang)} />
       </Stage>
     );
   }
   if (me.isError && !isSignedOut(me.error)) {
     return (
-      <Stage title="Your invitation">
-        <Alert tone="error" title={errorWords(me.error)} />
+      <Stage title={yours}>
+        <Alert tone="error" title={errorWords(me.error, lang)} />
       </Stage>
     );
   }
@@ -76,9 +83,14 @@ function Accept({ token, invitation, me }: { token: string; invitation: Invitati
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const how = inviteCase(invitation, me);
+  const lang = useLang();
 
   const accepting = useMutation({
-    mutationFn: (account?: { name: string; password: string }) => acceptInvitation(api, token, account),
+    mutationFn: async (account?: { name: string; password: string }) => {
+      await acceptInvitation(api, token, account);
+      // A new account starts in the language its person read the invitation in.
+      if (account !== undefined) await chooseLanguage(api, lang).catch(() => undefined);
+    },
     onSuccess: async () => {
       // A new account, or one more organisation: who I am has changed.
       queryClient.clear();
@@ -92,9 +104,12 @@ function Accept({ token, invitation, me }: { token: string; invitation: Invitati
     },
   });
 
-  const title = `Join ${invitation.orgName} on Tinbox`;
+  const title = say(lang, {
+    en: `Join ${invitation.orgName} on Tinbox`,
+    nl: `Word lid van ${invitation.orgName} op Tinbox`,
+  });
   const failed = accepting.isError ? accepting.error : leaving.isError ? leaving.error : null;
-  const problem = failed === null ? null : <Alert tone="error" title={errorWords(failed)} />;
+  const problem = failed === null ? null : <Alert tone="error" title={errorWords(failed, lang)} />;
 
   if (how === "new-account") {
     const submit = (event: FormEvent) => {
@@ -104,12 +119,15 @@ function Accept({ token, invitation, me }: { token: string; invitation: Invitati
     return (
       <Stage
         title={title}
-        lead={`You were invited as ${invitation.email}. Choose a name and a password to make your account.`}
+        lead={say(lang, {
+          en: `You were invited as ${invitation.email}. Choose a name and a password to make your account.`,
+          nl: `Je werd uitgenodigd als ${invitation.email}. Kies een naam en een wachtwoord om je account te maken.`,
+        })}
       >
         {problem}
         <form className="flex flex-col gap-4" onSubmit={submit}>
           <FormField
-            label="Your name"
+            label={say(lang, { en: "Your name", nl: "Je naam" })}
             name="name"
             autoComplete="name"
             required
@@ -118,32 +136,43 @@ function Accept({ token, invitation, me }: { token: string; invitation: Invitati
             onChange={(event) => setName(event.target.value)}
           />
           <FormField
-            label="Password"
+            label={say(lang, { en: "Password", nl: "Wachtwoord" })}
             type="password"
             name="password"
             autoComplete="new-password"
             required
             minLength={PASSWORD_MIN}
             maxLength={PASSWORD_MAX}
-            hint={`${PASSWORD_MIN} characters or more.`}
+            hint={say(lang, { en: `${PASSWORD_MIN} characters or more.`, nl: `${PASSWORD_MIN} tekens of meer.` })}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
           <Button type="submit" variant="primary" disabled={accepting.isPending}>
-            {accepting.isPending ? "Making your account…" : "Make my account and join"}
+            {accepting.isPending
+              ? say(lang, { en: "Making your account…", nl: "Je account wordt gemaakt…" })
+              : say(lang, { en: "Make my account and join", nl: "Maak mijn account en word lid" })}
           </Button>
         </form>
+        <LanguageSwitch />
       </Stage>
     );
   }
 
   if (how === "join") {
     return (
-      <Stage title={title} lead={`You are signed in as ${invitation.email}.`}>
+      <Stage
+        title={title}
+        lead={say(lang, {
+          en: `You are signed in as ${invitation.email}.`,
+          nl: `Je bent aangemeld als ${invitation.email}.`,
+        })}
+      >
         {problem}
         <div>
           <Button variant="primary" disabled={accepting.isPending} onClick={() => accepting.mutate(undefined)}>
-            {accepting.isPending ? "Joining…" : `Join ${invitation.orgName}`}
+            {accepting.isPending
+              ? say(lang, { en: "Joining…", nl: "Lid worden…" })
+              : say(lang, { en: `Join ${invitation.orgName}`, nl: `Word lid van ${invitation.orgName}` })}
           </Button>
         </div>
       </Stage>
@@ -152,11 +181,17 @@ function Accept({ token, invitation, me }: { token: string; invitation: Invitati
 
   if (how === "sign-in") {
     return (
-      <Stage title={title} lead={`${invitation.email} has an account already. Sign in to it to accept.`}>
+      <Stage
+        title={title}
+        lead={say(lang, {
+          en: `${invitation.email} has an account already. Sign in to it to accept.`,
+          nl: `${invitation.email} heeft al een account. Meld je ermee aan om te aanvaarden.`,
+        })}
+      >
         <div>
           <Button asChild variant="primary">
             <Link to="/sign-in" search={{ next: `/invite/${token}` }}>
-              Sign in to accept
+              {say(lang, { en: "Sign in to accept", nl: "Meld je aan om te aanvaarden" })}
             </Link>
           </Button>
         </div>
@@ -167,12 +202,17 @@ function Accept({ token, invitation, me }: { token: string; invitation: Invitati
   return (
     <Stage
       title={title}
-      lead={`This invitation is for ${invitation.email}, and you are signed in as ${me?.user.email ?? "somebody else"}. Sign out, then sign in as ${invitation.email} to accept.`}
+      lead={say(lang, {
+        en: `This invitation is for ${invitation.email}, and you are signed in as ${me?.user.email ?? "somebody else"}. Sign out, then sign in as ${invitation.email} to accept.`,
+        nl: `Deze uitnodiging is voor ${invitation.email}, en je bent aangemeld als ${me?.user.email ?? "iemand anders"}. Meld je af, en meld je dan aan als ${invitation.email} om te aanvaarden.`,
+      })}
     >
       {problem}
       <div>
         <Button variant="primary" disabled={leaving.isPending} onClick={() => leaving.mutate()}>
-          {leaving.isPending ? "Signing out…" : "Sign out"}
+          {leaving.isPending
+            ? say(lang, { en: "Signing out…", nl: "Afmelden…" })
+            : say(lang, { en: "Sign out", nl: "Afmelden" })}
         </Button>
       </div>
     </Stage>

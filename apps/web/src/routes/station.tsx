@@ -2,9 +2,11 @@ import { Outlet, createRoute, notFound, redirect } from "@tanstack/react-router"
 import { Mono, Page, TopBar, Trail } from "@tinbox/ui";
 import type { ReactNode } from "react";
 import type { Station } from "../api/orgs.ts";
+import { useLang } from "../app/language.tsx";
 import { FIRST_PAGE } from "../app/pages.ts";
 import { orgQuery } from "../app/queries.ts";
 import { wallClock } from "../lib/clock.ts";
+import { say, type Lang } from "../lib/language.ts";
 import { useNow } from "../lib/use-now.ts";
 import { NotFound } from "./root.tsx";
 import { orgRoute, useOrgHome } from "./org.tsx";
@@ -39,11 +41,12 @@ export function useStation(): Station | null {
 
 /** The station's own date and time, ticking. */
 function StationClock({ timeZone }: { timeZone: string }) {
-  const { day, time } = wallClock(useNow(1000), timeZone);
+  const lang = useLang();
+  const { day, time } = wallClock(useNow(1000), timeZone, lang);
   return (
     <span
       className="flex items-center gap-2 text-label text-text-secondary"
-      title={`The station's clock (${timeZone})`}
+      title={say(lang, { en: `The station's clock (${timeZone})`, nl: `De klok van de zender (${timeZone})` })}
     >
       {day}
       <Mono className="text-text">{time}</Mono>
@@ -67,10 +70,11 @@ export function StationScreen({
   children: ReactNode;
 }) {
   const home = useOrgHome();
+  const lang = useLang();
   return (
     <>
       <TopBar
-        trail={<Trail steps={[home.org.name, station.name, ...steps]} />}
+        trail={<Trail steps={[home.org.name, station.name, ...steps]} label={trailLabel(lang)} />}
         actions={
           <>
             {actions}
@@ -82,3 +86,6 @@ export function StationScreen({
     </>
   );
 }
+
+/** What a screen's trail is to a screen reader. */
+export const trailLabel = (lang: Lang): string => say(lang, { en: "You are here", nl: "Je bent hier" });

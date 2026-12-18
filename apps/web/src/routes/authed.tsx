@@ -1,5 +1,10 @@
 import { Outlet, createRoute, redirect } from "@tanstack/react-router";
+import { useCallback } from "react";
 import { isSignedOut } from "../api/client.ts";
+import { chooseLanguage } from "../api/session.ts";
+import { useApi } from "../app/context.tsx";
+import { useAccountLang } from "../app/language.tsx";
+import type { Lang } from "../lib/language.ts";
 import { meQuery } from "../app/queries.ts";
 import { rootRoute } from "./root.tsx";
 
@@ -18,5 +23,23 @@ export const authedRoute = createRoute({
       throw error;
     }
   },
-  component: Outlet,
+  component: Authed,
 });
+
+/**
+ * Somebody signed in reads Tinbox in the language their account says; an account that says none
+ * yet keeps the one they signed in with.
+ */
+function Authed() {
+  const api = useApi();
+  const { me } = authedRoute.useRouteContext();
+  // Best effort: an account that could not keep it now is given it at the next sign-in.
+  const keep = useCallback(
+    (lang: Lang) => {
+      void chooseLanguage(api, lang).catch(() => undefined);
+    },
+    [api],
+  );
+  useAccountLang(me.language, keep);
+  return <Outlet />;
+}

@@ -17,6 +17,7 @@ import {
   contrastPairs,
   contrastRatio,
   EmptyState,
+  FileDrop,
   FileField,
   FormField,
   Frame,
@@ -586,6 +587,13 @@ function Forms() {
             <option value="other">Any SNMP device</option>
           </SelectField>
           <FileField label="Audio file" name="bulletin" accept="audio/*" hint="MP3, WAV or FLAC, 100 MB at most." />
+          <FileDrop
+            label="Drop the news here"
+            choose="Choose a file"
+            accept="audio/*"
+            hint="MP3, WAV or FLAC, 100 MB at most. It airs from 11:00 on."
+            onFile={() => undefined}
+          />
           <TextAreaField
             label="Address"
             name="address"

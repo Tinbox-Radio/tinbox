@@ -94,12 +94,19 @@ describe("words", () => {
     expect(errorWords("a string")).toBe(other);
   });
 
-  test("a wrong password has words of its own; everything else keeps the API's", () => {
+  test("a wrong password has words of its own; anything else is said by what happened, in either language", () => {
     expect(signInWords(new ApiError(401, "INVALID_EMAIL_OR_PASSWORD", "Sign in first."))).toBe(
       "That address and password do not go together.",
     );
-    expect(signInWords(new ApiError(429, "unexpected", "That was tried too often."))).toBe("That was tried too often.");
-    expect(signInWords(new ApiError(0, "unreachable", "Tinbox cannot be reached."))).toBe("Tinbox cannot be reached.");
+    expect(signInWords(new ApiError(401, "INVALID_EMAIL_OR_PASSWORD", "Sign in first."), "nl")).toBe(
+      "Dat adres en dat wachtwoord horen niet bij elkaar.",
+    );
+    expect(signInWords(new ApiError(429, "unexpected", "That was tried too often."))).toBe(
+      "That was tried too often. Wait a minute and try again.",
+    );
+    expect(signInWords(new ApiError(0, "unreachable", "Tinbox cannot be reached."))).toBe(
+      "Tinbox cannot be reached. Check the connection and try again.",
+    );
   });
 
   test("a link that is used up is told apart from other refusals", () => {

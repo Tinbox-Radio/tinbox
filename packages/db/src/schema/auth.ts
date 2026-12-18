@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, index, pgPolicy, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, pgEnum, pgPolicy, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { appRole } from "../roles.ts";
 import { currentOrg, systemOnlyPolicies } from "../tenancy.ts";
 import { createdAt, timestamptz, updatedAt } from "./columns.ts";
@@ -9,6 +9,11 @@ import { createdAt, timestamptz, updatedAt } from "./columns.ts";
  * Better Auth's field names; do not rename them. A request (tinbox_app) cannot read sessions,
  * accounts or verifications at all, and sees a user only if that user is a member of its organisation.
  */
+/** The languages Tinbox speaks. Adding one is a migration (a new value) and its words in the web app. */
+export const LANGUAGES = ["en", "nl"] as const;
+export type Language = (typeof LANGUAGES)[number];
+export const language = pgEnum("language", LANGUAGES);
+
 export const authUser = pgTable(
   "auth_user",
   {
@@ -18,6 +23,11 @@ export const authUser = pgTable(
     email: text("email").notNull(),
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
+    /**
+     * The language the person chose for Tinbox; null until they choose one, when the web app
+     * follows their browser. Not one of Better Auth's fields: only `/api/me` reads and writes it.
+     */
+    language: language("language"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

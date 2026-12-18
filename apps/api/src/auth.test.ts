@@ -41,6 +41,21 @@ describe("sign-in", () => {
     });
   });
 
+  test("a person chooses the language of Tinbox, and only for themselves", async () => {
+    const { cookie } = await api.signIn(owner.email);
+    const asked = { cookie: cookie ?? undefined };
+    expect(await api.call("GET", "/api/me", asked)).toMatchObject({ status: 200, body: { language: null } });
+
+    const chose = await api.call("PUT", "/api/me/language", { ...asked, body: { language: "nl" } });
+    expect(chose).toMatchObject({ status: 200, body: { language: "nl" } });
+    expect(await api.call("GET", "/api/me", asked)).toMatchObject({ body: { language: "nl" } });
+
+    // A language Tinbox does not speak, or no session, changes nothing.
+    expect((await api.call("PUT", "/api/me/language", { ...asked, body: { language: "fr" } })).status).toBe(400);
+    expect((await api.call("PUT", "/api/me/language", { body: { language: "en" } })).status).toBe(401);
+    expect(await api.call("GET", "/api/me", asked)).toMatchObject({ body: { language: "nl" } });
+  });
+
   test("a wrong password is refused", async () => {
     const reply = await api.signIn(owner.email, "not the password");
     expect(reply.status).toBe(401);
