@@ -13,6 +13,8 @@ import { wallClock } from "../lib/clock.ts";
 import {
   artistWords,
   categoryWords,
+  gettingWords,
+  heardWords,
   hourWords,
   kindWords,
   lengthWords,
@@ -37,6 +39,7 @@ import {
 } from "../lib/wall-words.ts";
 import { errorWords } from "../lib/words.ts";
 import { ClipSound } from "./clip-sound.tsx";
+import { useFollowHeard } from "./live-player.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
 import { stationRoute, useStation } from "./station.tsx";
@@ -145,7 +148,7 @@ function WallScreen() {
               <Mono>{wallClock(new Date(view.now), station.timezone).time}</Mono>. {errorWords(asked.error)}
             </p>
           )}
-          <Now view={view} nowMs={nowMs} timeZone={station.timezone} />
+          <Now stationId={station.id} view={view} nowMs={nowMs} timeZone={station.timezone} />
           <Hour view={view} nowMs={nowMs} timeZone={station.timezone} />
           <div className="grid flex-1 items-start gap-wall-gap lg:grid-cols-[3fr_2fr]">
             <Coming view={view} timeZone={station.timezone} />
@@ -195,8 +198,20 @@ function Said({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The clip on air, with the time it has left. */
-function Now({ view, nowMs, timeZone }: { view: OnAir; nowMs: number; timeZone: string }) {
+function Now({
+  stationId,
+  view,
+  nowMs,
+  timeZone,
+}: {
+  stationId: string;
+  view: OnAir;
+  nowMs: number;
+  timeZone: string;
+}) {
   const { box, current } = view;
+  // While the live player plays the box here, the wall shows what is heard, a few seconds late.
+  const followed = useFollowHeard(stationId, current, nowMs);
   if (box === null) {
     return (
       <WallPart title="Now">
@@ -208,9 +223,12 @@ function Now({ view, nowMs, timeZone }: { view: OnAir; nowMs: number; timeZone: 
   }
   const unheard = unheardWords(box, timeZone, new Date(view.now));
   if (current === null) {
+    const getting = gettingWords(box);
     return (
       <WallPart title="Now">
-        {unheard === null ? (
+        {unheard === null && getting !== null ? (
+          <Said title={getting.title}>{getting.text}</Said>
+        ) : unheard === null ? (
           <Said title={`${box.name} has not said what is on air`}>
             A box tells Tinbox when something goes on air. Between two clips this shows for a moment; when it stays, the
             box is not playing.
@@ -221,14 +239,25 @@ function Now({ view, nowMs, timeZone }: { view: OnAir; nowMs: number; timeZone: 
       </WallPart>
     );
   }
+  const clip = followed?.clip ?? current;
+  const behindMs = unheard === null ? (followed?.behindMs ?? null) : null;
   return (
-    <WallPart title={unheard === null ? "Now" : "On air when the box last spoke"} aside={<Kind current={current} />}>
+    <WallPart
+      title={
+        unheard === null
+          ? behindMs === null
+            ? "Now"
+            : `Now · ${heardWords(behindMs)}`
+          : "On air when the box last spoke"
+      }
+      aside={<Kind current={clip} />}
+    >
       {unheard !== null && (
         <p className="m-0 text-warning">
           {unheard.title}. {unheard.text}
         </p>
       )}
-      <Playing current={current} heard={box.heard} nowMs={nowMs} timeZone={timeZone} />
+      <Playing current={clip} heard={box.heard} nowMs={followed?.atMs ?? nowMs} timeZone={timeZone} />
     </WallPart>
   );
 }

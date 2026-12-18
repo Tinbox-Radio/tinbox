@@ -1,0 +1,1 @@
+ALTER TABLE "live_part" ADD COLUMN "played_at" timestamp with time zone;

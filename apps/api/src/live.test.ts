@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { Challenge, LiveAsk, TokenReply } from "@tinbox/contract";
+import { Challenge, LIVE_PLAYED_AT_HEADER, LiveAsk, TokenReply } from "@tinbox/contract";
 import { z } from "zod";
 import { LIVE, pruneLiveParts } from "./services/live.ts";
 import { createTestApp, newBoxKey, TEST_PUBLIC_URL, type Person, type Reply, type TestApp } from "./testing.ts";
@@ -58,14 +58,23 @@ describe("listening to a station live", () => {
     return LiveAsk.parse(await reply.json()).send;
   };
   /** A part the box sends; the answer says whether to go on. */
-  const send = async (sound: Uint8Array, token = rack.token, type = "audio/mpeg"): Promise<Response> =>
+  const send = async (
+    sound: Uint8Array,
+    token = rack.token,
+    type = "audio/mpeg",
+    playedAt: string | null = null,
+  ): Promise<Response> =>
     await api.app.request("/box/v1/live", {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": type },
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": type,
+        ...(playedAt === null ? {} : { [LIVE_PLAYED_AT_HEADER]: playedAt }),
+      },
       body: sound,
     });
-  const sent = async (sound: Uint8Array): Promise<boolean> => {
-    const reply = await send(sound);
+  const sent = async (sound: Uint8Array, playedAt: string | null = null): Promise<boolean> => {
+    const reply = await send(sound, rack.token, "audio/mpeg", playedAt);
     expect(reply.status).toBe(200);
     return LiveAsk.parse(await reply.json()).send;
   };
@@ -143,8 +152,8 @@ describe("listening to a station live", () => {
     expect(lead.status).toBe(200);
     expect(lead.headers.get("content-type")).toBe("audio/mpeg");
     const start = await heard();
-    // The newest three it has in hand.
-    expect(start.sound).toEqual(new Uint8Array([...part(12), ...part(13), ...part(14)]));
+    // The newest two it has in hand.
+    expect(start.sound).toEqual(new Uint8Array([...part(13), ...part(14)]));
 
     // Nothing new: nothing given, and it asks from the same place.
     const none = await heard(start.last);
@@ -163,7 +172,35 @@ describe("listening to a station live", () => {
     const from = (await heard()).last;
     for (let n = 0; n < LIVE.mostParts + 2; n += 1) await sent(part(100 + n, 100));
     const caught = await heard(from);
-    expect(caught.sound).toEqual(new Uint8Array([...part(119, 100), ...part(120, 100), ...part(121, 100)]));
+    expect(caught.sound).toEqual(new Uint8Array([...part(120, 100), ...part(121, 100)]));
+  });
+
+  test("an answer says when the end of its sound played at the box: when its last part came in", async () => {
+    const from = (await heard()).last;
+    await sent(part(31));
+    api.advance(1000);
+    await sent(part(32));
+    const playedUntil = api.now().toISOString();
+    api.advance(300);
+    const reply = await ask(from);
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get("x-live-at")).toBe(playedUntil);
+    const last = reply.headers.get("x-live-last") ?? "";
+    const none = await ask(last);
+    expect(none.status).toBe(204);
+    expect(none.headers.get("x-live-at")).toBeNull();
+    // A box that does not say when its sound played: nothing is made up.
+    expect(reply.headers.get("x-live-from")).toBeNull();
+  });
+
+  test("a box that says when each part played has the start of an answer's sound said by its clock", async () => {
+    const from = (await heard()).last;
+    await sent(part(41), "2027-01-11T08:00:00.250Z");
+    await sent(part(42), "2027-01-11T08:00:00.750+00:00");
+    const reply = await ask(from);
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get("x-live-from")).toBe("2027-01-11T08:00:00.250Z");
+    expect(await send(part(43), rack.token, "audio/mpeg", "a while ago")).toMatchObject({ status: 400 });
   });
 
   test("asking says the box should go on, without a write at every ask", async () => {

@@ -20,6 +20,7 @@ const SETTINGS: Settings = Settings {
     cut_fade: 100,
     min_play: 50,
     min_fill: 80,
+    fit_slack: 100,
 };
 
 fn follow(clip: Clip) -> Entry {
@@ -32,6 +33,13 @@ fn fixed(at: u64, clip: Clip) -> Entry {
 
 fn soft(at: u64, clip: Clip) -> Entry {
     entry(Start::Soft(t(at)), clip)
+}
+
+fn reserve(clip: Clip) -> Entry {
+    Entry {
+        reserve: true,
+        ..follow(clip)
+    }
 }
 
 /// A player, the audio it made and what it said.
@@ -910,32 +918,61 @@ fn a_new_version_of_the_log_goes_on_after_what_is_on_air() {
 }
 
 #[test]
-fn the_log_coming_back_fades_the_emergency_list_out_under_its_first_entry() {
+fn the_log_coming_back_lets_the_emergency_song_play_to_its_segue_point() {
+    // A box that has just been given its days: the song of the emergency list on air is
+    // not cut at once, as "Stir It Up" was on the test box after 29 seconds.
     let mut shelf = Shelf::new();
-    let filler = vec![shelf.level("x", 0.125, 20_000)];
+    let filler = vec![shelf.level("x", 0.125, 5_000)];
     shelf.set_filler(filler);
     let entries = vec![
         follow(shelf.level("a", 0.5, 2_000)),
         follow(shelf.level("b", 0.5, 5_000)),
         follow(shelf.level("c", 0.25, 3_000)),
+        follow(shelf.level("d", 0.25, 3_000)),
     ];
     let mut rig = Rig::new(shelf, Vec::new());
     rig.run(3_000);
-    // By the clock "a" is over and "b" is on air: neither is played from its middle.
     rig.player.load_entries(entries, t(0), t(3_000));
-    rig.run(3_500);
+    rig.run(5_500);
+    // By the clock "a" and "b" are over when the song ends: the log goes on with "c".
+    // Neither is played from its middle.
     assert_eq!(
         rig.story(),
         [
             "0 start x filler",
-            "3000 end x 3000 trimmed",
-            "3000 start c"
+            "5000 end x 5000 complete",
+            "5000 start c"
         ]
     );
-    assert_eq!(bits(rig.left(2_999)), bits(0.125));
-    assert_eq!(bits(rig.left(3_000)), bits(0.375));
-    assert!(close(rig.left(3_050), 0.25 + 0.125 * 0.5));
-    assert_eq!(bits(rig.left(3_100)), bits(0.25));
+    assert_eq!(bits(rig.left(3_000)), bits(0.125));
+    assert_eq!(bits(rig.left(4_500)), bits(0.125));
+    assert_eq!(bits(rig.left(5_000)), bits(0.25));
+}
+
+#[test]
+fn a_fixed_start_in_the_log_that_comes_back_still_cuts_the_emergency_song() {
+    let mut shelf = Shelf::new();
+    let filler = vec![shelf.level("x", 0.125, 20_000)];
+    shelf.set_filler(filler);
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 2_000)),
+        fixed(4_000, shelf.level("news", 0.25, 3_000)),
+    ];
+    let mut rig = Rig::new(shelf, Vec::new());
+    rig.run(3_000);
+    rig.player.load_entries(entries, t(0), t(3_000));
+    rig.run(4_500);
+    assert_eq!(
+        rig.story(),
+        [
+            "0 start x filler",
+            "4000 end x 4000 trimmed",
+            "4000 start news"
+        ]
+    );
+    assert_eq!(bits(rig.left(3_500)), bits(0.125));
+    assert!(close(rig.left(3_950), 0.125 * 0.5));
+    assert_eq!(bits(rig.left(4_000)), bits(0.25));
 }
 
 #[test]
@@ -1118,6 +1155,75 @@ fn the_last_song_of_a_day_runs_into_the_next_day() {
             "12000 start news",
         ]
     );
+}
+
+#[test]
+fn a_reserve_that_would_be_cut_gives_way_to_a_later_one_that_fits() {
+    // The test box ran late into the reserves and "One Day" was cut after 39 seconds by
+    // the top of the hour, while a shorter reserve could have ended by it.
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 6_000)),
+        reserve(shelf.level("long", 0.25, 3_000)),
+        reserve(shelf.level("longer", 0.25, 4_000)),
+        reserve(shelf.level("fits", 0.125, 2_050)),
+        reserve(shelf.level("after", 0.125, 1_000)),
+        fixed(8_000, shelf.level("news", 0.0625, 1_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(8_500);
+    assert_eq!(
+        rig.story(),
+        [
+            "0 start a",
+            "6000 end a 6000 complete",
+            "6000 skip long overtaken",
+            "6000 skip longer overtaken",
+            "6000 start fits",
+            "8000 end fits 2000 trimmed",
+            "8000 skip after overtaken",
+            "8000 start news",
+        ]
+    );
+    assert_eq!(bits(rig.left(6_000)), bits(0.125));
+}
+
+#[test]
+fn a_reserve_that_would_be_cut_still_plays_when_none_fits() {
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 6_000)),
+        reserve(shelf.level("long", 0.25, 3_000)),
+        reserve(shelf.level("longer", 0.25, 4_000)),
+        fixed(8_000, shelf.level("news", 0.0625, 1_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(8_500);
+    assert_eq!(
+        rig.story(),
+        [
+            "0 start a",
+            "6000 end a 6000 complete",
+            "6000 start long",
+            "8000 end long 2000 trimmed",
+            "8000 skip longer overtaken",
+            "8000 start news",
+        ]
+    );
+}
+
+#[test]
+fn a_planned_entry_that_would_be_cut_is_not_passed_over_for_a_reserve() {
+    let mut shelf = Shelf::new();
+    let entries = vec![
+        follow(shelf.level("a", 0.5, 6_000)),
+        follow(shelf.level("planned", 0.25, 3_000)),
+        reserve(shelf.level("fits", 0.125, 1_000)),
+        fixed(8_000, shelf.level("news", 0.0625, 1_000)),
+    ];
+    let mut rig = Rig::new(shelf, entries);
+    rig.run(8_500);
+    assert_eq!(rig.story()[2], "6000 start planned");
 }
 
 #[test]

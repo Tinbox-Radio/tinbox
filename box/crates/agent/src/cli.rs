@@ -36,8 +36,8 @@ use crate::{
     snmp::Snmp,
     store::{Disk, Media, RealDisk, StateFolder},
     sync::{Settings, Step, Sync},
-    systems::{self, NewSystems},
-    vitals::{Health, LinuxMachine, Machine},
+    systems::{self, NewSystems, SystemProgress},
+    vitals::{AudioCount, Health, LinuxMachine, Machine},
 };
 
 pub const USAGE: &str = "\
@@ -305,14 +305,23 @@ fn keep(
             ShellRecorder::new(command),
         )
     });
-    // `run` always has something to report: how the box is doing. `sync` only reports
-    // what aired, so without a journal it leaves the outbox alone.
+    // `run` always has something to report: how the box is doing, and how much of the
+    // audio it is to play it has. `sync` only reports what aired, so without a journal it
+    // leaves the outbox alone.
+    let (audio_told, audio) = watch::channel(None);
+    // And where it is with a new system, on a box that takes one.
+    let (system_told, system) = watch::channel(None);
+    let bundles = systems
+        .as_ref()
+        .map(|folder| Media::new(folder.join(systems::BUNDLES)));
     let reporting = (!once || journal.is_some()).then(|| Reporting {
         cloud: cloud.clone(),
         identity: identity.clone(),
         data: data.to_owned(),
         journal,
         machine: (!once).then(|| LinuxMachine::new(&media)),
+        audio: (!once).then_some(audio),
+        system: bundles.filter(|_| !once).map(|bundles| (system, bundles)),
     });
     writeln!(
         out,
@@ -333,8 +342,14 @@ fn keep(
         settings,
         Box::new(random),
     );
+    if !once {
+        sync.tell_audio(audio_told);
+        sync.tell_system(system_told);
+    }
     if let Some(folder) = systems {
-        sync.take_systems(NewSystems::new(folder, systems::TRIED, running, boot_id()));
+        sync.take_systems(
+            NewSystems::new(folder, systems::TRIED, running, boot_id()).with_trial(on_trial()),
+        );
     }
     let runtime = runtime()?;
     if once {
@@ -417,6 +432,15 @@ async fn keep_running(
         },
         None => work.await,
     }
+}
+
+/// Whether GRUB started this machine on trial of the system it runs (`tinbox.trial=this` on
+/// the kernel's command line, `box/image`'s start.cfg).
+fn on_trial() -> bool {
+    std::fs::read_to_string("/proc/cmdline").is_ok_and(|line| {
+        line.split_whitespace()
+            .any(|word| word == "tinbox.trial=this")
+    })
 }
 
 /// This start of the machine, as the kernel names it: empty where it does not.
@@ -570,6 +594,11 @@ pub struct Reporting<C> {
     pub journal: Option<PathBuf>,
     /// The machine to measure. Without it how the box is doing is not reported.
     pub machine: Option<LinuxMachine>,
+    /// How much of the audio is here, as the sync tells it; reported with the machine's
+    /// numbers.
+    pub audio: Option<watch::Receiver<Option<AudioCount>>>,
+    /// Where the box is with a new system, as the sync tells it, and where its bundles are.
+    pub system: Option<(watch::Receiver<Option<SystemProgress>>, Media)>,
 }
 
 impl<C: Cloud + Clone> Reporting<C> {
@@ -614,7 +643,14 @@ impl<C: Cloud + Clone> Reporting<C> {
             self.journal.clone(),
         );
         if let Some(machine) = &self.machine {
-            reports.watch_health(Health::new(Box::new(machine.clone())));
+            let mut health = Health::new(Box::new(machine.clone()));
+            if let Some(audio) = &self.audio {
+                health = health.with_audio(audio.clone());
+            }
+            if let Some((system, bundles)) = &self.system {
+                health = health.with_system(system.clone(), bundles.clone());
+            }
+            reports.watch_health(health);
         }
         Ok(Ok(reports))
     }
@@ -1092,6 +1128,8 @@ mod tests {
             data: scratch.join("data"),
             journal: Some(scratch.join("journal")),
             machine: None,
+            audio: None,
+            system: None,
         };
         let sync = Sync::new(
             Session::new(cloud.clone(), identity),
@@ -1349,6 +1387,8 @@ mod tests {
         let reporting = Reporting {
             journal: None,
             machine: Some(LinuxMachine::under(scratch.path(), scratch.path())),
+            audio: None,
+            system: None,
             ..reporting
         };
         let mut out = Vec::new();

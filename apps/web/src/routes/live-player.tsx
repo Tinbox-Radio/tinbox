@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MiniPlayer } from "@tinbox/ui";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { livePartsAddress } from "../api/live.ts";
-import { canFeed, feedLive } from "../app/live-feed.ts";
+import type { OnAirNow } from "../api/on-air.ts";
+import { canFeed, feedLive, type Fed } from "../app/live-feed.ts";
 import { useApi } from "../app/context.tsx";
 import { liveQuery, onAirQuery, streamsQuery } from "../app/queries.ts";
 import {
@@ -13,6 +14,8 @@ import {
   type Listening,
   type LiveSource,
 } from "../lib/live-words.ts";
+import { followHeard, gettingWords, rememberClip, screenNow, type Followed } from "../lib/on-air-words.ts";
+import { useNow } from "../lib/use-now.ts";
 
 /** A station as the player needs it. */
 export interface LiveStation {
@@ -27,6 +30,11 @@ interface LivePlayer {
   listening: Listening;
   start: (station: LiveStation) => void;
   stop: () => void;
+  /**
+   * While the box's sound plays: the moment, on the API's clock, that the box played what is
+   * heard now. Null for a public stream, or while nothing plays.
+   */
+  heardAt: () => number | null;
 }
 
 const LiveContext = createContext<LivePlayer | null>(null);
@@ -62,13 +70,13 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
   /** Counts every start and stop, so that an answer to an older one changes nothing. */
   const turn = useRef(0);
   const boxEnds = useRef(0);
-  /** What stops the feed of the box's sound, while it is fed. */
-  const feed = useRef<(() => void) | null>(null);
+  /** The feed of the box's sound, while it is fed. */
+  const feed = useRef<Fed | null>(null);
 
   const silence = (): void => {
     const element = audio.current;
     now.current.source = null;
-    feed.current?.();
+    feed.current?.stop();
     feed.current = null;
     if (element === null) return;
     element.pause();
@@ -80,9 +88,11 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
     const element = audio.current;
     const playing = now.current.station;
     if (element === null || playing === null) return;
-    feed.current?.();
+    feed.current?.stop();
     feed.current = null;
     now.current.source = source;
+    // A feed that caught up left it faster; every source starts as it should sound.
+    element.playbackRate = 1;
     if (source.kind === "box") {
       feed.current = feedLive({
         element,
@@ -153,7 +163,7 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
   // A player taken off the page leaves nothing playing.
   useEffect(
     () => () => {
-      feed.current?.();
+      feed.current?.stop();
       const element = audio.current;
       if (element === null) return;
       element.pause();
@@ -173,6 +183,7 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
       listening,
       start: (chosen: LiveStation) => acts.current.start(chosen),
       stop: () => acts.current.stop(),
+      heardAt: () => feed.current?.heardAt() ?? null,
     }),
     [station, listening],
   );
@@ -197,6 +208,27 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
 }
 
 /**
+ * The clip on air as a screen of `stationId` shows it, counted at `nowMs` (the API's clock):
+ * while the player plays this station's box, what the listener hears, which comes a few seconds
+ * late (`followHeard`); else what plays now. Keeps the last few clips seen, so that the one
+ * still heard can be shown once the box has gone on to the next.
+ */
+export function useFollowHeard(stationId: string | null, current: OnAirNow | null, nowMs: number): Followed | null {
+  const player = useContext(LiveContext);
+  // Each clip the screen is told of joins those seen, once (React's way to keep what came before).
+  const [seen, setSeen] = useState<{ last: OnAirNow | null; clips: readonly OnAirNow[] }>({ last: null, clips: [] });
+  if (current !== null && seen.last !== current) setSeen({ last: current, clips: rememberClip(seen.clips, current) });
+  if (current === null) return null;
+  const heardAt = player !== null && stationId !== null && player.station?.id === stationId ? player.heardAt() : null;
+  return followHeard(rememberClip(seen.clips, current), current, nowMs, heardAt);
+}
+
+/** How often the dock looks again at what is heard, while it plays. */
+const DOCK_TICK_MS = 1_000;
+/** And while it is still: there is nothing to follow then. */
+const IDLE_TICK_MS = 60_000;
+
+/**
  * The player as the sidebar shows it: for the station it plays, else the station that is
  * open; nothing on a screen of no station while it is still.
  */
@@ -204,12 +236,20 @@ export function LiveDock({ open }: { open: LiveStation | null }) {
   const api = useApi();
   const { station, listening, start, stop } = useLivePlayer();
   const shown = listening.stage !== "idle" && station !== null ? station : open;
-  const onAir = useQuery({
-    ...onAirQuery(api, shown?.orgId ?? "", shown?.id ?? ""),
-    enabled: shown !== null && listening.stage === "playing",
-  });
+  const playing = shown !== null && listening.stage === "playing";
+  const onAir = useQuery({ ...onAirQuery(api, shown?.orgId ?? "", shown?.id ?? ""), enabled: playing });
+  // The title follows what is heard, which the box played a few seconds ago.
+  const browserNow = useNow(playing ? DOCK_TICK_MS : IDLE_TICK_MS).getTime();
+  const view = onAir.data ?? null;
+  const nowMs = view === null ? browserNow : screenNow(browserNow, view, onAir.dataUpdatedAt);
+  const followed = useFollowHeard(shown?.id ?? null, view?.current ?? null, nowMs);
   if (shown === null) return null;
-  const words = playerWords(listening, shown.name, onAir.data ?? null);
+  const words = playerWords(
+    listening,
+    shown.name,
+    followed?.clip ?? null,
+    gettingWords(view?.box ?? null)?.count ?? null,
+  );
   const going = listening.stage === "asking" || listening.stage === "starting" || listening.stage === "playing";
   return (
     <MiniPlayer

@@ -21,6 +21,8 @@ const Health = z.object({
   load1m: z.number().nullable(),
   upSince: z.string().nullable(),
   usbSoundCards: z.number().nullable(),
+  audioFilesWanted: z.number().nullable(),
+  audioFilesMissing: z.number().nullable(),
 });
 const Box = z.object({
   id: z.string(),
@@ -51,7 +53,10 @@ const Overview = z.object({
 /** Numbers by the name of what they measure; the names a box uses are those of `BoxMetric`. */
 type Values = Readonly<Record<string, number>>;
 
-/** A box that is well: a quarter of a terabyte half full, memory to spare, cool, up for a week, its sound card in. */
+/**
+ * A box that is well: a quarter of a terabyte half full, memory to spare, cool, up for a week,
+ * its sound card in, all its audio here.
+ */
 const WELL: Record<BoxMetric, number> = {
   disk_free_bytes: 120 * GIB,
   disk_total_bytes: 238 * GIB,
@@ -61,6 +66,11 @@ const WELL: Record<BoxMetric, number> = {
   load_1m: 0.4,
   uptime_s: 7 * 86_400,
   usb_sound_cards: 1,
+  audio_files_wanted: 840,
+  audio_files_missing: 0,
+  system_step: 0,
+  system_bytes_here: 0,
+  system_bytes: 0,
 };
 
 /** The time of day at the station, as an alert words it. */
@@ -228,6 +238,8 @@ describe("how a box itself is doing", () => {
           // To the minute.
           upSince: new Date(Math.floor((now - 2 * SECOND - (3 * 3600 + 20) * SECOND) / MINUTE) * MINUTE).toISOString(),
           usbSoundCards: 1,
+          audioFilesWanted: 840,
+          audioFilesMissing: 0,
         },
         clock: { offsetMs: 0, checkedAt: api.now().toISOString() },
       });

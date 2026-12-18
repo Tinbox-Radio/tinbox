@@ -90,7 +90,9 @@ Playing a log:
   entry starts on the frame; a clip that ends by the cut on its own is not turned down; nothing
   starts when it would be cut within `min_play`. A bulletin slot is filled when it comes up: intro,
   bulletin, outro, or the slot's own clip, or nothing. When nothing of the log may play, the
-  emergency list does. Three files in a row that do not open are passed over at once; from the
+  emergency list does; a log that comes back lets its song play to the segue point, and only a
+  fixed start cuts it. A reserve that a fixed start would cut gives way to a later reserve that
+  ends by it (`Settings::fit_slack`, 10 s); with none, it plays and is cut. Three files in a row that do not open are passed over at once; from the
   fourth on each keeps its place in time, so a box without its files does not run through the day.
 - `render.rs`, `cli.rs`: rendering to a WAV file, and the commands above.
 - Everything the player keeps is bounded: tails (`TAILS`), events (`EVENTS`, the oldest is pushed
@@ -227,6 +229,11 @@ real folder and tokio's paused clock.
   (`box_sound_card_gone`): the box says a count and nothing about what it means.
   The box measures and never judges: every limit is the cloud's (`@tinbox/monitoring`
   `health.ts`), so one can change without a box update. Names are the contract's `BoxMetric`.
+  How much of the audio it plays is here (`AudioCount`: `audio_files_wanted`,
+  `audio_files_missing`) comes from the sync (`Sync::tell_audio`, a `watch` worked out at every
+  step of `work`) through `Health::with_audio`, looked at every step: it goes up when it moved
+  and ten seconds passed (`AUDIO_EVERY`), at once when nothing is missing any more. A day plays
+  only once all its files are here, so the web app tells from this why a new box is silent.
 - `devices.rs`: the station's studio devices (an encoder, a transmitter, a UPS). The manifest
   lists what to read (`Manifest.devices`); `Sync::adopt` takes that list out of the manifest at
   once and hands it on as `Plans` (`tell_devices`, a `watch` channel), so nothing else of the
@@ -294,9 +301,13 @@ real folder and tokio's paused clock.
 - `live.rs`: what the box plays, sent to who listens in the web app (`keep_live`, beside the
   work in `run`, not in `sync`). The agent asks `GET /box/v1/live` every five seconds; while
   the answer says `send` it runs the `--live-sound` command (on a box
-  `/usr/lib/tinbox/live-sound`: `pw-cat` records the sink, `lame` makes MP3 at 128 kbit/s) and
-  posts its output in parts of 16 KiB (`POST /box/v1/live`, `audio/mpeg`), whose answers say
-  whether to go on. Nobody listening, a command that stays quiet for ten seconds, more than
+  `/usr/lib/tinbox/live-sound`: `pw-cat` records the sink, `lame --flush` makes MP3 at 128
+  kbit/s, a frame at a time) and posts its output in parts of 8 KiB, half a second
+  (`POST /box/v1/live`, `audio/mpeg`), whose answers say whether to go on. Each part carries
+  `x-tinbox-played-at` (`PLAYED_AT_HEADER`): when its first byte came, by the box's clock, so
+  that a listener's screen shows what they hear. The command is read on while a part is on its
+  way (`read_into` beside the send in a `select!`), so the stamp never holds the upload; a
+  part whose oldest bytes had to go carries none. Nobody listening, a command that stays quiet for ten seconds, more than
   256 KiB behind or three failed posts stop it; the command's whole process group is killed
   (`ShellSound`). A lost part is not sent again. Nothing is sent while nobody listens.
   Tests: the unit tests on a paused clock, `tests/live_sound.rs` (a real command) and
@@ -647,7 +658,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   - `/efi` is the firmware's partition, mounted when something asks for it and put away
     half a minute later (`etc/fstab`). Nothing asks at a start without a trial.
   - `build.sh --keyring <certificate>` lays the certificate in (`image/keyring.pem` when
-    there is one and nothing is said; there is none yet, so a box takes no new system).
+    nothing is said: the root's certificate, committed 14 Dec 2026; a disk from before takes none).
     `--bundle <file> --cert <pem> --key <pem>` cuts `system-a` out of the disk just built,
     signs it, and hands the bundle out only when it verifies against the keyring. The key
     is named by its file and never read or shown.
@@ -734,9 +745,7 @@ whole, by RAUC (see "A new system" below); how one reaches a box from the cloud 
   stays off), a real card's level and real-time
   priority tried on it, the moment of a new system put off by a programme on air (today it is the cloud's
   `installAt` alone: by default 04:00 a week after the release, or at once when someone
-  presses "Update now"), the root's
-  certificate in the repository (until Stijn commits `image/keyring.pem`, a box from
-  today's stick takes no new system),
+  presses "Update now"),
   Secure Boot and a seal on the system partition (it is not checked for damage when it is
   started), a data partition that is lost for good made new (today the box starts again once
   a minute and says why), the audio on a second disk, and the player in versioned folders

@@ -132,7 +132,7 @@ read -r up rest < "$TINBOX_SYSTEM_ROOT/proc/uptime"
 printf '%s.37 1.00\n' "$((${up%%.*} + $1))" > "$TINBOX_SYSTEM_ROOT/proc/uptime"
 if [ -x "$TEST_NOTES/on-sleep" ]; then "$TEST_NOTES/on-sleep" "$n"; fi"#,
         );
-        for name in ["sh", "sed"] {
+        for name in ["sh", "sed", "mkdir", "mv"] {
             let real = ["/usr/bin", "/bin"]
                 .iter()
                 .map(|folder| Path::new(folder).join(name))
@@ -387,6 +387,11 @@ fn a_station_s_box_keeps_a_new_system_once_it_has_reached_its_cloud_from_it() {
     assert_eq!(machine.waited(), 275);
     assert_eq!(machine.told("rauc"), ["status mark-good"]);
     assert_eq!(machine.kept().get("TRIAL"), None);
+    // The start that kept it is written where the agent reads it, to tell the cloud.
+    assert_eq!(
+        read(&machine.root().join("var/lib/tinbox/system/kept")),
+        format!("{BOOT}\n")
+    );
     assert_eq!(
         machine.screen(),
         [

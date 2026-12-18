@@ -47,7 +47,13 @@ const Row = z.strictObject({
 const OnAir = z.strictObject({
   now: z.string(),
   box: z
-    .strictObject({ id: z.string(), name: z.string(), lastSeenAt: z.string().nullable(), heard: z.boolean() })
+    .strictObject({
+      id: z.string(),
+      name: z.string(),
+      lastSeenAt: z.string().nullable(),
+      heard: z.boolean(),
+      audio: z.strictObject({ wanted: z.number(), missing: z.number(), at: z.string() }).nullable(),
+    })
     .nullable(),
   current: z
     .strictObject({
@@ -475,9 +481,15 @@ describe("what a station plays now", () => {
     rackKey = box.key;
     token = box.token;
     const seen = await look();
-    expect(seen.box).toEqual({ id: rack, name: "Rack at the mast", lastSeenAt: t(0), heard: true });
+    expect(seen.box).toEqual({ id: rack, name: "Rack at the mast", lastSeenAt: t(0), heard: true, audio: null });
     expect(seen.current).toBeNull();
     expect(new Set(seen.hour.rows.map((row) => row.state))).toEqual(new Set(["queued"]));
+  });
+
+  test("a new box says how far it is in fetching what it plays, which is why it is silent", async () => {
+    const reading = (metric: string, value: number) => ({ kind: "reading", at: t(500), source: "box", metric, value });
+    await says(reading("audio_files_wanted", 840), reading("audio_files_missing", 528));
+    expect((await look()).box?.audio).toEqual({ wanted: 840, missing: 528, at: t(500) });
   });
 
   test("the clip the box says went on air is on air, with its end and what comes after it", async () => {

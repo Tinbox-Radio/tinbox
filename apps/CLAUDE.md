@@ -24,7 +24,9 @@
   `.../alerts/$alertId` one alert with who was told. The alert's own words come from the API;
   what the screens add is in `src/lib/alert-words.ts`, on the station's clock.
 - A station's devices (`src/routes/devices.tsx`, `.../devices`): its boxes with what they
-  measure about themselves, the public streams as they were last heard and the studio devices
+  measure about themselves (with "Audio": "312 of 840 files here" while a box fetches what it
+  plays, `audioFilesWords`; On air, the wall and the mini player say the same when the box on
+  air plays nothing yet, from the On air reply's `box.audio`, `gettingWords`), the public streams as they were last heard and the studio devices
   with what the box read, for anyone who sees the station; changing them belongs to the
   settings, which a station that lacks a box, a stream or a device points to for who may add
   one. The screen holds no limit: a box's light is the worst open alert about it
@@ -82,7 +84,13 @@
   keeps playing from screen to screen. The box's sound is fed to it part by part
   (`feedLive` of `src/app/live-feed.ts`): every second a short ask for the parts since the
   last (`.../live/parts?after=`), appended in `sequence` mode; what lies more than 30 s
-  behind is given back, and a player more than 6 s behind jumps ahead (`feedMoves`, `FEED`).
+  behind is given back; a player that holds more than 2.5 s ahead plays at 1.05 until it holds
+  1.5 s, and one more than 4 s behind jumps (`feedMoves`, `FEED`). Each answer says when its
+  sound played (`x-live-from`, the box's stamp; else `x-live-at`, when it came in), from which
+  the feed knows the moment heard (`heardOffset`, `heardAt()`). On air, the wall and the mini
+  player show the clip heard, not the one playing now, while the box's sound plays
+  (`useFollowHeard`, `followHeard` and `rememberClip` of on-air-words: the last 4 clips seen),
+  and say "As you hear it, N s behind"; past 30 s behind they show what plays.
   No part within 15 asks, or 10 asks without one later, stops the feed: it is started again
   `BOX_AGAIN_MOST` times, then the next source is tried. While it plays it shows what is on
   air (`onAirQuery`), and the red dot only for the box's own sound. On a phone it is folded
@@ -1158,12 +1166,13 @@
 - Listening live: `GET .../stations/:stationId/live` (whether the station has a box on air
   that is heard) and `GET .../live/parts?after=` (`routes/live.ts`, `services/live.ts`), for
   anyone who sees the station: what the box on air plays, a few MP3 parts at a time. Each ask
-  answers at once (the parts after `after`, or the newest three without it; 204 while nothing
-  new came; the part to ask after next in `x-live-last`), so no request stays open and Cloud
+  answers at once (the parts after `after`, or the newest two without it; 204 while nothing
+  new came; the part to ask after next in `x-live-last`; when the first part's sound played,
+  as the box said, in `x-live-from`, and when the last came in in `x-live-at`), so no request stays open and Cloud
   Run works milliseconds for every second of listening. Each ask moves `box.listen_until` 20 s
   on, written only when it lies less than 15 s ahead (`listenTo`); the box asks
   `GET /box/v1/live` and, while that is ahead, posts its sound in parts (`POST /box/v1/live`,
-  `audio/mpeg`, 256 KiB at most), which are kept in `live_part` for a minute (Postgres, so
+  `audio/mpeg`, 256 KiB at most, with `x-tinbox-played-at`, kept as `played_at`), which are kept in `live_part` for a minute (Postgres, so
   any instance of the API can hand them out) and only while somebody listens. A listener more
   than `LIVE.mostParts` behind starts again at the newest. The watch prunes what is older
   (`pruneLiveParts`). A standby box is never asked.
@@ -1231,6 +1240,18 @@
   `--feeds` says (kept per station in `station_watch`). The watch does not listen to streams
   itself: it reads what the worker's stream loop wrote. It lives here and not in the worker because it needs the API's services.
   The timer and the signal listener of a rest belong to `restFor`, which takes both away.
+- Keeping every station scheduled ahead (`src/schedule-ahead.ts`, run by
+  `scripts/schedule-ahead.ts` next to the API, a round a minute): `scheduleAheadOnce` asks
+  `generateSchedule` of every station that is not archived for its today and the `AHEAD_DAYS`
+  (7) days after it, with `replace: false`, so only what is missing is made: the hour on air
+  when it has no schedule, and every hour to come that has none. What a person planned or
+  changed stays, an hour that started is never touched, and the station's advisory lock lets
+  several run side by side. With `waitForClock` an hour the week gives no clock is left
+  without a schedule (a station without a week gets nothing), and a stored hour without a
+  clock that has not started is generated once the week gives it one. A round that made
+  hours writes `schedule.generate` to the trail as a job (`actor` system, `schedule-ahead`).
+  A station whose round breaks is reported by id and the others go on. A station that is
+  scheduled ahead costs a lock and one query a round.
 - A sub-app mounted at a path answers every path under it, so mount the more specific one first
   (`.../schedule` before `.../stations/:stationId`): its checks then run once.
 - A route under `/api/orgs/:orgId` reads `c.get("principal")`: the member and their station roles.
@@ -1288,8 +1309,9 @@
   the loops' one gigabyte. Every round logs how many files are left
   (`analyses: 10 measured again, 0 failed, 18230 left, more to come`).
 - `scripts/loops.ts` is what a deployment runs beside the API: the watch
-  (`apps/api/scripts/watch.ts`), the feed reader, the stream listener and the analyses again
-  as four programs in one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,
+  (`apps/api/scripts/watch.ts`), what keeps the stations scheduled ahead
+  (`apps/api/scripts/schedule-ahead.ts`), the feed reader, the stream listener and the
+  analyses again as five programs in one container (`runTogether` of `src/together.ts`). Told to stop, it asks each to stop,
   gives them eight seconds and ends what is left; when one ends by itself, however it ends,
   it stops the others and ends with an error, so that whatever runs the container starts all
   of it again and never a set with one loop missing.

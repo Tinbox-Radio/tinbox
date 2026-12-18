@@ -22,6 +22,9 @@ export const BoxHealth = z.object({
   upSince: When.nullable(),
   /** How many sound cards on USB it has; null when the box does not tell. */
   usbSoundCards: z.number().nullable(),
+  /** How many files it is to hold for what it plays, and how many of them it is still to fetch. */
+  audioFilesWanted: z.number().nullable(),
+  audioFilesMissing: z.number().nullable(),
 });
 export type BoxHealth = z.infer<typeof BoxHealth>;
 
@@ -43,6 +46,19 @@ export const Box = z.object({
    * is none for it. `asked`: a person had it take it now.
    */
   newSystem: z.object({ version: z.string(), installAt: When, asked: z.boolean() }).nullable(),
+  /**
+   * Where the box is with a new system, as it last said; null when nothing is under way. `version`
+   * is the system it is about; `bytesHere` of `bytes` is how much of its bundle the box has.
+   */
+  systemUpdate: z
+    .object({
+      step: z.enum(["fetching", "waiting", "installing", "on_trial", "kept", "given_up"]),
+      version: z.string().nullable(),
+      bytesHere: z.number().nullable(),
+      bytes: z.number().nullable(),
+      at: When,
+    })
+    .nullable(),
   health: BoxHealth.nullable(),
   /** How far the box's clock is ahead of Tinbox's (behind when negative). */
   clock: z.object({ offsetMs: z.number(), checkedAt: When }).nullable(),

@@ -45,6 +45,56 @@ export function soundCardWords(count: number): string {
   return cards === 1 ? "On USB" : `${cards} on USB`;
 }
 
+/**
+ * How much of the audio a box plays is on it: "312 of 840 files here" while it fetches (a
+ * day plays once all its files are there), "All 840 files here" once it has them.
+ */
+export function audioFilesWords(wanted: number | null, missing: number | null): string | null {
+  if (wanted === null || missing === null) return null;
+  const all = Math.max(wanted, missing);
+  if (missing <= 0) return `All ${String(all)} files here`;
+  return `${String(all - missing)} of ${String(all)} files here`;
+}
+
+/** A box that says nothing for this long while it puts a system on is taken to be starting again. */
+export const RESTART_AFTER_MS = 30_000;
+
+/**
+ * Where a box is with a new system, in a line: fetching it (how much is here), here and waiting,
+ * being put on or starting again from it, on trial, or given up. Null when nothing is under way:
+ * also once the trial kept it, when the box's system says which it is.
+ */
+export function systemUpdateWords(box: Pick<Box, "systemUpdate" | "lastSeenAt" | "state">, now: Date): string | null {
+  const update = box.systemUpdate;
+  if (update === null || box.state === "revoked") return null;
+  const system = update.version === null ? "the new system" : `system ${update.version}`;
+  const Of = system.replace(/^\p{Ll}/u, (first) => first.toUpperCase());
+  switch (update.step) {
+    case "fetching": {
+      if (update.bytesHere === null || update.bytes === null || update.bytes <= 0) return `Fetching ${system}`;
+      const part = Math.min(100, Math.floor((100 * update.bytesHere) / update.bytes));
+      return `Fetching ${system}: ${sizeWords(update.bytesHere)} of ${sizeWords(update.bytes)} (${String(part)}%)`;
+    }
+    case "waiting":
+      return `${Of} is on the box and waits for its moment`;
+    case "installing": {
+      const heard = box.lastSeenAt === null ? null : Date.parse(box.lastSeenAt);
+      if (heard !== null && now.getTime() - Math.max(heard, Date.parse(update.at)) > RESTART_AFTER_MS) {
+        return `Starting again from ${system}`;
+      }
+      return `Putting ${system} on; then the box starts again from it`;
+    }
+    case "on_trial":
+      return `On trial on ${system}: kept once it has played for a minute and reached Tinbox`;
+    case "kept":
+      return null;
+    case "given_up":
+      return `${Of} did not work; the box went back to the system it had`;
+    default:
+      return null;
+  }
+}
+
 /** How loud, in dBFS: "−12.4 dBFS". */
 export const loudnessWords = (dbfs: number): string => `${signed(dbfs, 1)} dBFS`;
 

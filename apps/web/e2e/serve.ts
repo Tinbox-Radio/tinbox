@@ -24,6 +24,7 @@ import {
   boxPlaysAfterAnOutage,
   boxFallsSilent,
   boxPlaysTo,
+  boxGetsItsAudio,
   boxTells,
   look,
   lookAtFeeds,
@@ -183,6 +184,11 @@ async function control(request: Request, url: URL): Promise<Response> {
     // The first station's box sends what it plays (a tone) whenever somebody listens, as a
     // real box's agent does, from now on.
     live ??= await boxGoesLive(app, scene, await Bun.file(TONE).bytes());
+    return told();
+  }
+  if (what === "POST /__test/getting") {
+    // The first station's box says how many of the files it plays it is still to fetch.
+    await boxGetsItsAudio(app, scene, Number(url.searchParams.get("missing") ?? "0"));
     return told();
   }
   if (what === "POST /__test/quiet") {

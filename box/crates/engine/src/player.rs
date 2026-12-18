@@ -13,7 +13,8 @@
 //!   and the fixed entry starts on that frame.
 //! - A file ends before its segue point, or breaks: the next entry starts on that frame.
 //! - Nothing of the log may play (it ran out before a fixed start, a day without a log, a
-//!   run of files that do not open): the emergency list plays, and is cut like anything else.
+//!   run of files that do not open): the emergency list plays. A fixed start cuts it like
+//!   anything else; a log that comes back without one waits for the song's segue point.
 
 use std::{collections::VecDeque, fmt, sync::Arc};
 
@@ -56,6 +57,8 @@ pub struct Settings {
     pub min_play: u64,
     /// A gap shorter than this stays silent; a longer one gets the emergency list.
     pub min_fill: u64,
+    /// A reserve fits before a fixed start when it would be cut by no more than this.
+    pub fit_slack: u64,
 }
 
 impl Default for Settings {
@@ -65,6 +68,8 @@ impl Default for Settings {
             cut_fade: second * 3 / 2,
             min_play: second * 3 / 4,
             min_fill: second,
+            // The schedule generator's own tolerance for a song that fits.
+            fit_slack: second * 10,
         }
     }
 }
@@ -104,8 +109,7 @@ pub struct Aired {
 pub enum Ending {
     /// It reached its segue point, or the end of its audio before that.
     Complete,
-    /// It was cut: by a fixed start, by the engine being stopped, or (the emergency list)
-    /// by the log coming back.
+    /// It was cut: by a fixed start, or by the engine being stopped.
     Trimmed,
     /// Its file broke while it played.
     Failed,
@@ -221,12 +225,6 @@ struct OnAir {
     voice: Voice,
     what: Aired,
     started: FrameTime,
-}
-
-impl OnAir {
-    const fn is_filler(&self) -> bool {
-        matches!(self.what.part, Part::Filler)
-    }
 }
 
 /// A part of the entry on air that has not started.
@@ -509,7 +507,10 @@ impl<L: Library> Player<L> {
 
     /// Starts what the log says starts now, when nothing of the log is on air.
     fn ask_the_log(&mut self, now: FrameTime) {
-        if self.on_air.as_ref().is_some_and(|on| !on.is_filler()) {
+        // A song of the emergency list is not cut when the log comes back (a box that has
+        // just been given its days, a day log that arrives late): the log goes on at the
+        // song's segue point. Only a fixed start cuts it, as it cuts anything on air.
+        if self.on_air.is_some() {
             return;
         }
         let fixed_due = self.sequencer.next_cut().is_some_and(|cut| cut <= now);
@@ -543,6 +544,7 @@ impl<L: Library> Player<L> {
                     return;
                 }
                 Step::Play { index } => {
+                    let index = self.reserve_that_fits(index, now);
                     let needs = self
                         .sequencer
                         .entries()
@@ -553,13 +555,40 @@ impl<L: Library> Player<L> {
                         return;
                     }
                     self.begin(index, now);
-                    let started = self.on_air.as_ref().is_some_and(|on| !on.is_filler());
-                    if started || self.hold.is_some() {
+                    if self.on_air.is_some() || self.hold.is_some() {
                         return;
                     }
                 }
             }
         }
+    }
+
+    /// A reserve that a fixed start would cut gives way to the first reserve after it that
+    /// ends by that start (give or take [`Settings::fit_slack`]); the ones passed over are
+    /// said to be overtaken. When none fits, the first plays and is cut. Only reserves are
+    /// passed over: they are planned past the hour's end to be dropped, entries before them
+    /// are not.
+    fn reserve_that_fits(&self, index: usize, now: FrameTime) -> usize {
+        let entries = self.sequencer.entries();
+        let Some(cut) = self.sequencer.cut_after(index) else {
+            return index;
+        };
+        let room = cut.since(now).saturating_add(self.settings.fit_slack);
+        let song = |entry: &Entry| entry.reserve && matches!(entry.content, Content::Clip(_));
+        let fits = |entry: &Entry| entry.expected() <= room;
+        match entries.get(index) {
+            Some(entry) if song(entry) && !fits(entry) => {}
+            _ => return index,
+        }
+        for (later, entry) in entries.iter().enumerate().skip(index + 1) {
+            if !song(entry) || self.sequencer.cut_after(later) != Some(cut) {
+                break;
+            }
+            if fits(entry) {
+                return later;
+            }
+        }
+        index
     }
 
     /// Takes the entry at `index` from the log and starts its first part.
@@ -764,9 +793,10 @@ impl<L: Library> Player<L> {
     }
 
     fn put_on_air(&mut self, voice: Voice, what: Aired, now: FrameTime) {
-        // Only the emergency list can still be on air here: the log is back.
-        if let Some(filler) = self.on_air.take() {
-            self.retire(filler, now, Ending::Trimmed, Some(self.settings.cut_fade));
+        // Nothing is on air here: what was has reached its segue point or been cut. Should
+        // that ever change, the old clip fades out rather than stopping dead.
+        if let Some(old) = self.on_air.take() {
+            self.retire(old, now, Ending::Trimmed, Some(self.settings.cut_fade));
         }
         self.emit(Event::Started {
             at: now,

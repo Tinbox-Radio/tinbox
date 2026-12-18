@@ -2257,7 +2257,9 @@ describe("the web app and the API", () => {
     const seen = await readOnAir(owner, scene.orgId, dune.id);
     const now = Date.parse(seen.now);
     expect(seen.now).toBe(at(23 * minute + 7 * second));
-    expect(seen.box).toEqual({ id: scene.boxId, name: "Studio rack", lastSeenAt: seen.now, heard: true });
+    // All its audio here, as the scene's box last told.
+    expect(seen.box).toMatchObject({ id: scene.boxId, name: "Studio rack", lastSeenAt: seen.now, heard: true });
+    expect(seen.box?.audio).toMatchObject({ wanted: 840, missing: 0 });
     expect(seen.hour).toMatchObject({ startsAt: at(0), endsAt: at(60 * minute), scheduled: true });
 
     // The fifth song is on air, two minutes and forty-one seconds in.

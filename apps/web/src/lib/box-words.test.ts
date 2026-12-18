@@ -30,6 +30,7 @@ const box = (id: string, over: Partial<Box> = {}): Box => ({
   agentVersion: "0.1.0",
   systemVersion: null,
   newSystem: null,
+  systemUpdate: null,
   health: null,
   clock: null,
   ...over,

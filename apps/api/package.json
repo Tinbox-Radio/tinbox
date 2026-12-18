@@ -12,6 +12,7 @@
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
     "watch": "bun scripts/watch.ts",
+    "schedule-ahead": "bun scripts/schedule-ahead.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

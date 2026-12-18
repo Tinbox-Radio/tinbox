@@ -307,6 +307,34 @@ async fn an_empty_box_fetches_everything_and_gives_it_to_the_engine_as_it_become
 }
 
 #[tokio::test(start_paused = true)]
+async fn how_much_of_the_audio_is_here_is_told_as_it_comes() {
+    let mut rig = Rig::new("audio-count");
+    Station::on(&rig.cloud);
+    let (tell, audio) = tokio::sync::watch::channel(None);
+    rig.sync.tell_audio(tell);
+    let mut seen = Vec::new();
+    loop {
+        let wall = rig.wall();
+        rig.cloud.inner().now = wall;
+        let step = rig.sync.step(wall, &mut |_| {}).await;
+        if let Some(count) = *audio.borrow()
+            && seen.last() != Some(&count)
+        {
+            seen.push(count);
+        }
+        if step != Step::Again {
+            break;
+        }
+    }
+    let count = |missing| crate::vitals::AudioCount { wanted: 5, missing };
+    // Five files listed; one fewer to fetch after each.
+    assert_eq!(
+        seen,
+        [count(5), count(4), count(3), count(2), count(1), count(0)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_box_in_step_only_asks_whether_anything_changed() {
     let mut rig = Rig::new("idle");
     let _station = Station::on(&rig.cloud);
@@ -1206,6 +1234,14 @@ const ASKED: &str = "system 20261218.bbbbbbb is here: asked to install it and st
 async fn a_new_system_is_fetched_after_what_plays_and_asked_for_at_its_moment() {
     let mut rig = Rig::new("system");
     rig.take_systems("20261201.aaaaaaa");
+    let (tell, progress) = tokio::sync::watch::channel(None);
+    rig.sync.tell_system(tell);
+    let step_now = || {
+        progress
+            .borrow()
+            .as_ref()
+            .map(|told: &crate::systems::SystemProgress| told.step)
+    };
     let station = Station::on(&rig.cloud);
     let bundle = song(&rig.cloud, 7, 20_000);
     let at = t0() + TimeDelta::hours(2);
@@ -1242,6 +1278,8 @@ async fn a_new_system_is_fetched_after_what_plays_and_asked_for_at_its_moment() 
     // Not in the media folder: a bundle never plays.
     assert_eq!(rig.media(&bundle.0), None);
     assert!(!systems.join("install").exists());
+    // Whole, and waiting for its moment: so the cloud is told.
+    assert_eq!(step_now(), Some(crate::systems::SystemStep::Waiting));
 
     // Until its moment the box only asks whether anything changed.
     tokio::time::advance(Duration::from_hours(1)).await;
@@ -1252,6 +1290,7 @@ async fn a_new_system_is_fetched_after_what_plays_and_asked_for_at_its_moment() 
     tokio::time::advance(Duration::from_hours(1)).await;
     let (notes, _) = rig.run().await;
     assert_eq!(notes, [ASKED]);
+    assert_eq!(step_now(), Some(crate::systems::SystemStep::Installing));
     assert_eq!(
         fs::read_to_string(systems.join("install")).unwrap(),
         format!("{} 20261218.bbbbbbb\n", bundle.0.as_str())

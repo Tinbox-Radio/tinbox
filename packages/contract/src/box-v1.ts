@@ -259,11 +259,16 @@ export const BoxMetric = z
     "load_1m",
     "uptime_s",
     "usb_sound_cards",
+    "audio_files_missing",
+    "audio_files_wanted",
+    "system_step",
+    "system_bytes_here",
+    "system_bytes",
   ])
   .meta({
     id: "BoxMetric",
     description:
-      "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started; usb_sound_cards is how many sound cards on USB its kernel has, and a box plays out of no other kind.",
+      "What a box measures about itself (source 'box'). disk_* is the file system its audio is on; memory_available_bytes is what programs can still get without swapping; temperature_c is the hottest of its sensors; load_1m is the load average over a minute; uptime_s counts since the machine started; usb_sound_cards is how many sound cards on USB its kernel has, and a box plays out of no other kind. audio_files_wanted is how many files the box is to hold for what it plays (the days, the bulletins and the emergency list its manifest lists) and audio_files_missing how many of them it is still to fetch: a day plays only once all its files are here, so a new box is silent until the first day is whole. system_step says where the box is with a new system (SystemStep: 0 nothing under way, 1 fetching its bundle, 2 the bundle is here and waits for its moment, 3 being put on, after which the box starts again, 4 started from it and on trial, 5 kept after its trial, 6 given up: it did not work or would not go on, and the box is back on the system it had); system_bytes_here is how much of the bundle is on the box and system_bytes how big it is, while it is fetched or waits.",
   });
 
 export const ReadingEntry = z
@@ -334,8 +339,11 @@ export const LiveAsk = z
   .meta({
     id: "LiveAsk",
     description:
-      "GET /box/v1/live, and the answer to each part of POST /box/v1/live: whether someone listens to the box now, so that it should send what it plays. A part is the box's output as MP3, as it comes from the encoder, in the request's body (audio/mpeg); parts are sent in order and a part that is lost is not sent again.",
+      "GET /box/v1/live, and the answer to each part of POST /box/v1/live: whether someone listens to the box now, so that it should send what it plays. A part is the box's output as MP3, as it comes from the encoder, in the request's body (audio/mpeg); parts are sent in order and a part that is lost is not sent again. A part says when its first byte came from the encoder, which is when that sound played, in the header x-tinbox-played-at (RFC 3339 UTC, by the box's clock); a part without it is taken to have played as it came in.",
   });
+
+/** The header of a live part that says when its sound played (see `LiveAsk`); the agent's `PLAYED_AT_HEADER`. */
+export const LIVE_PLAYED_AT_HEADER = "x-tinbox-played-at";
 
 export type EnrolRequest = z.infer<typeof EnrolRequest>;
 export type EnrolReply = z.infer<typeof EnrolReply>;

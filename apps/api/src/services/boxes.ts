@@ -77,6 +77,11 @@ export interface BoxView {
    * is none for it. `asked` says whether a person chose that moment.
    */
   newSystem: { version: string; installAt: string; asked: boolean } | null;
+  /**
+   * Where the box is with a new system, as it last said (`system_step`); null when nothing is
+   * under way, or it never said.
+   */
+  systemUpdate: SystemUpdateView | null;
   /** What the box last measured about itself; null when it has told nothing yet. */
   health: BoxHealthView | null;
   /** How far the box's clock is ahead of Tinbox's (behind when negative), and when that was measured. */
@@ -101,6 +106,49 @@ export interface BoxHealthView {
   upSince: string | null;
   /** How many sound cards on USB it has: the only kind a box plays out of. */
   usbSoundCards: number | null;
+  /** How many files it is to hold for what it plays, and how many of those it is still to fetch. */
+  audioFilesWanted: number | null;
+  audioFilesMissing: number | null;
+}
+
+/** The steps of `system_step`, by their number (the contract's `BoxMetric`). */
+export const SYSTEM_STEPS = ["fetching", "waiting", "installing", "on_trial", "kept", "given_up"] as const;
+export type SystemStep = (typeof SYSTEM_STEPS)[number];
+
+/** A step of a new system as the box said it, with the system it is about. */
+export interface SystemUpdateView {
+  step: SystemStep;
+  /**
+   * The system it is about: the one offered while it is fetched, waits, is put on or was given
+   * up; the one the box runs once it started from it (on trial, kept). Null when not known.
+   */
+  version: string | null;
+  /** How much of the bundle is on the box, and how big it is; null when it did not say. */
+  bytesHere: number | null;
+  bytes: number | null;
+  /** When it said so. */
+  at: string;
+}
+
+/** A step number the box sent, as a step; none for 0 (nothing under way) or a number not known. */
+export function systemStepOf(value: number): SystemStep | null {
+  return Number.isInteger(value) && value >= 1 ? (SYSTEM_STEPS[value - 1] ?? null) : null;
+}
+
+function systemUpdateOf(readings: readonly OwnReading[], row: BoxRow, systems: Systems): SystemUpdateView | null {
+  const find = (metric: BoxMetric): OwnReading | undefined => readings.find((reading) => reading.metric === metric);
+  const said = find("system_step");
+  if (said === undefined) return null;
+  const step = systemStepOf(said.value);
+  if (step === null) return null;
+  const started = step === "on_trial" || step === "kept";
+  return {
+    step,
+    version: started ? row.systemVersion : (systems.newest?.version ?? null),
+    bytesHere: find("system_bytes_here")?.value ?? null,
+    bytes: find("system_bytes")?.value ?? null,
+    at: said.at.toISOString(),
+  };
 }
 
 /** A reading of the box itself, as `reading_now` keeps it. */
@@ -134,7 +182,38 @@ function healthOf(readings: readonly OwnReading[]): BoxHealthView | null {
     upSince:
       uptime === undefined ? null : new Date(upSince({ value: uptime.value, at: uptime.at.getTime() })).toISOString(),
     usbSoundCards: value("usb_sound_cards"),
+    audioFilesWanted: value("audio_files_wanted"),
+    audioFilesMissing: value("audio_files_missing"),
   };
+}
+
+/**
+ * How far a box is in fetching the audio it plays, as it last told it; null when it never
+ * told. A day plays only once all its files are on the box, so a new box is silent until then.
+ */
+export interface BoxAudioView {
+  wanted: number;
+  missing: number;
+  /** When it said so. */
+  at: string;
+}
+
+export async function boxAudioOf(tx: Tx, orgId: string, boxId: string): Promise<BoxAudioView | null> {
+  const rows = await tx
+    .select({ metric: readingNow.metric, value: readingNow.value, at: readingNow.at })
+    .from(readingNow)
+    .where(
+      and(
+        eq(readingNow.orgId, orgId),
+        eq(readingNow.boxId, boxId),
+        eq(readingNow.source, BOX_SOURCE),
+        inArray(readingNow.metric, ["audio_files_wanted", "audio_files_missing"] satisfies BoxMetric[]),
+      ),
+    );
+  const wanted = rows.find((row) => row.metric === "audio_files_wanted");
+  const missing = rows.find((row) => row.metric === "audio_files_missing");
+  if (wanted === undefined || missing === undefined) return null;
+  return { wanted: wanted.value, missing: missing.value, at: missing.at.toISOString() };
 }
 
 /** What the boxes of a station are offered of the systems released for boxes. */
@@ -169,6 +248,11 @@ const viewOf = (row: BoxRow, systems: Systems, now: Date, readings: readonly Own
   agentVersion: row.agentVersion,
   systemVersion: row.systemVersion,
   newSystem: newSystemOf(row, systems),
+  systemUpdate: systemUpdateOf(
+    readings.filter((reading) => reading.boxId === row.id),
+    row,
+    systems,
+  ),
   health: healthOf(readings.filter((reading) => reading.boxId === row.id)),
   clock:
     row.clockOffsetMs === null || row.clockCheckedAt === null

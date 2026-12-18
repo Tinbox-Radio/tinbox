@@ -31,7 +31,7 @@ describe("a new system for boxes", () => {
     expect(Object.keys(startedBy(parsed))).toEqual(["workflow_dispatch"]);
     expect((await releaseJob())["if"]).toBe("github.ref == 'refs/heads/main'");
     expect(parsed["concurrency"]).toEqual({ group: "box-release", "cancel-in-progress": false });
-    expect(Object.keys(record(parsed["jobs"], "jobs"))).toEqual(["release"]);
+    expect(Object.keys(record(parsed["jobs"], "jobs"))).toEqual(["release", "settings", "test"]);
   });
 
   test("waits for the approval of the environment that alone holds the key", async () => {
@@ -88,6 +88,63 @@ describe("a new system for boxes", () => {
       "if-no-files-found": "error",
       "retention-days": "${{ inputs.keep_days }}",
     });
+  });
+});
+
+describe("a new system offered to the test environment", () => {
+  test("only once it was signed and tried, of main, when asked, and with no key", async () => {
+    const { parsed } = await workflow(RELEASE);
+    const offer = job(parsed, "test");
+    expect(offer["needs"]).toEqual(["settings", "release"]);
+    expect(offer["if"]).toBe(
+      "github.ref == 'refs/heads/main' && needs.settings.outputs.ready == 'true' && inputs.test",
+    );
+    expect(offer["environment"]).toBeUndefined();
+    expect(offer["permissions"]).toEqual({ contents: "read", "id-token": "write" });
+    expect(job(parsed, "settings")["permissions"]).toBeUndefined();
+    const inputs = record(record(startedBy(parsed)["workflow_dispatch"], "workflow_dispatch")["inputs"], "inputs");
+    expect(record(inputs["test"], "test")).toMatchObject({ type: "boolean", default: true });
+    expect(record((await releaseJob())["outputs"], "outputs")).toEqual({
+      version: "${{ steps.bundle.outputs.version }}",
+      sha256: "${{ steps.bundle.outputs.sha256 }}",
+    });
+    for (const name of ["settings", "test"]) {
+      for (const step of steps(job(parsed, name))) {
+        expect(text(step["run"])).not.toContain("${{");
+        expect(text(step["run"])).not.toContain("secrets.");
+        expect(JSON.stringify(step["env"] ?? {})).not.toContain("secrets.");
+      }
+    }
+    expect(JSON.stringify(offer)).not.toContain("secrets.");
+  });
+
+  test("lays the bundle where the cloud keeps a system, checked, and releases it with the operator's job", async () => {
+    const { parsed } = await workflow(RELEASE);
+    const offer = job(parsed, "test");
+    const env = record(offer["env"], "test env");
+    const module = join(import.meta.dir, "..", "modules", "environment");
+    const media = await readFile(join(module, "media.tf"), "utf8");
+    const run = await readFile(join(module, "run.tf"), "utf8");
+    expect(media).toContain('name                        = "${var.project_id}-${var.name}-media"');
+    expect(env["MEDIA"]).toBe("${{ needs.settings.outputs.project_id }}-tinbox-media");
+    expect(run).toContain('name                = "${var.name}-operator"');
+    expect(run).toContain('TINBOX_MEDIA_ROOT   = "/media"');
+    expect(env["OPERATOR"]).toBe("tinbox-operator");
+    // The store's own layout (packages/media/src/store.ts): systems/<two hex digits>/<sha256>.
+    const store = await readFile(join(import.meta.dir, "..", "..", "packages", "media", "src", "store.ts"), "utf8");
+    expect(store).toContain('export const SYSTEMS = "systems";');
+    expect(store).toContain("join(root, orgId, sha256.slice(0, 2), sha256)");
+    const runs = steps(offer).map((step) => text(step["run"]));
+    const laid = runs.findIndex((one) => one.includes("gcloud storage cp"));
+    const released = runs.findIndex((one) => one.includes("gcloud run jobs execute"));
+    expect(laid).toBeGreaterThan(0);
+    expect(released).toBeGreaterThan(laid);
+    expect(runs[laid]).toContain('!= "$SHA256"');
+    expect(runs[laid]).toContain('"gs://${MEDIA}/systems/${SHA256:0:2}/${SHA256}"');
+    expect(runs[released]).toContain(
+      "apps/api/scripts/release-system.ts,--bundle,/media/systems/${SHA256:0:2}/${SHA256},--version,${VERSION}",
+    );
+    expect(runs[released]).toContain("--wait");
   });
 });
 
