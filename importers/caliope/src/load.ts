@@ -10,12 +10,15 @@ import {
   itemArtist,
   itemAttribute,
   itemCategory,
+  spot,
 } from "@tinbox/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { pathKey } from "@tinbox/library";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
   artistNames,
   cuesOf,
   distinctNames,
+  keepersOf,
   kindOf,
   sourcePathOf,
   textOf,
@@ -26,7 +29,7 @@ import {
   type RawCues,
 } from "./map.ts";
 import { chunks, inImport, Links, Notes, SOURCE, tally, type NoteOf, type Tally } from "./links.ts";
-import type { CaliopeLibrary } from "./model.ts";
+import type { CaliopeItem, CaliopeLibrary } from "./model.ts";
 
 /**
  * Writes a Caliope library into one Tinbox organisation, in one transaction: all of it or none.
@@ -46,6 +49,7 @@ export type Note = NoteOf<
   | "unknown_category"
   | "unknown_day_part"
   | "unused_sound_files"
+  | "same_file"
 >;
 
 export interface ImportReport {
@@ -56,8 +60,11 @@ export interface ImportReport {
   attributes: Tally;
   attributeValues: Tally;
   artists: { created: number; unchanged: number };
-  /** `archived`: items imported earlier that Caliope no longer has. `skipped`: see the notes. */
-  items: Tally & { archived: number; skipped: number };
+  /**
+   * `archived`: items imported earlier that Caliope no longer has. `skipped`: see the notes.
+   * `joined`: items an earlier run made that were one song with another, now that one item.
+   */
+  items: Tally & { archived: number; skipped: number; joined: number };
   notes: Note[];
 }
 
@@ -340,6 +347,87 @@ async function importArtists(
 
 type ItemRow = typeof item.$inferSelect;
 
+/** The keeper a twin's link names, if the link is a twin's. */
+function twinOfData(data: unknown): number | null {
+  if (data === null || typeof data !== "object" || !("twinOf" in data)) return null;
+  return typeof data.twinOf === "number" ? data.twinOf : null;
+}
+
+/**
+ * Columns that name an item, outside the item's own artists, categories and attributes. A new one
+ * must be added here: deleting a joined item fails on a reference left behind, so it cannot slip.
+ */
+const ITEM_REFERENCES: readonly (readonly [table: string, column: string])[] = [
+  ["play", "item_id"],
+  ["schedule_entry", "item_id"],
+  ["clock_element", "item_id"],
+  ["feed", "intro_item_id"],
+  ["feed", "outro_item_id"],
+  ["feed", "fallback_item_id"],
+  ["break_type", "open_item_id"],
+  ["break_type", "close_item_id"],
+];
+
+/** Pairs of item ids as a table `m (gone, kept)`, to join on in one statement. */
+const pairsTable = (part: readonly (readonly [string, string])[]): SQL =>
+  sql`(values ${sql.join(
+    part.map(([gone, kept]) => sql`(${gone}::text, ${kept}::text)`),
+    sql`, `,
+  )}) as m (gone, kept)`;
+
+/**
+ * Makes items an earlier run brought in as two into one: what names the one that goes (plays,
+ * planned hours, clocks, feeds, break types) names the one that stays, which also takes its audio
+ * if it has none, and the one that goes is deleted. An item that is a spot is not the import's to
+ * join, as a spot belongs to its campaigns: it is archived and keeps what names it. Returns how
+ * many went.
+ */
+async function joinItems(tx: Tx, orgId: string, joining: Map<string, string>, now: Date): Promise<number> {
+  if (joining.size === 0) return 0;
+  const spots = new Set(
+    (
+      await tx
+        .select({ itemId: spot.itemId })
+        .from(spot)
+        .where(and(eq(spot.orgId, orgId), inArray(spot.itemId, [...joining.keys()])))
+    ).map((row) => row.itemId),
+  );
+  const pairs = [...joining].filter(([gone]) => !spots.has(gone));
+  await inOrder(
+    chunks(pairs).flatMap((part) => [
+      ...ITEM_REFERENCES.map(([table, column]) => async () => {
+        await tx.execute(
+          sql`update ${sql.identifier(table)} t set ${sql.identifier(column)} = m.kept from ${pairsTable(part)}
+               where t.org_id = ${orgId} and t.${sql.identifier(column)} = m.gone`,
+        );
+      }),
+      async () => {
+        await tx.execute(
+          sql`update item k set media_file_id = g.media_file_id, updated_at = ${now} from ${pairsTable(part)}, item g
+               where k.org_id = ${orgId} and k.id = m.kept and k.media_file_id is null
+                 and g.org_id = ${orgId} and g.id = m.gone and g.media_file_id is not null`,
+        );
+      },
+    ]),
+  );
+  const gone = pairs.map(([id]) => id);
+  await inOrder(
+    chunks(gone).flatMap((ids) => [
+      () => tx.delete(itemArtist).where(and(eq(itemArtist.orgId, orgId), inArray(itemArtist.itemId, ids))),
+      () => tx.delete(itemCategory).where(and(eq(itemCategory.orgId, orgId), inArray(itemCategory.itemId, ids))),
+      () => tx.delete(itemAttribute).where(and(eq(itemAttribute.orgId, orgId), inArray(itemAttribute.itemId, ids))),
+      () => tx.delete(item).where(and(eq(item.orgId, orgId), inArray(item.id, ids))),
+    ]),
+  );
+  if (spots.size > 0) {
+    await tx
+      .update(item)
+      .set({ archivedAt: now, updatedAt: now })
+      .where(and(eq(item.orgId, orgId), inArray(item.id, [...spots])));
+  }
+  return gone.length;
+}
+
 const sameList = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
@@ -389,6 +477,47 @@ async function importItems(
     attributesNow.set(row.itemId, [...(attributesNow.get(row.itemId) ?? []), `${row.attributeId}=${row.valueId}`]);
   }
 
+  // Songs on one file become one item (see keepersOf): the group's item is the one an earlier run
+  // made of the keeper, else of a twin, else a new one.
+  const linkedItem = (sourceId: number): ItemRow | undefined =>
+    existing.get(links.get("item", sourceId)?.entityId ?? "");
+  const keptBefore = new Set<number>();
+  for (const source of library.items) {
+    const twinOf = twinOfData(links.get("item", source.id)?.data);
+    if (twinOf !== null) keptBefore.add(twinOf);
+  }
+  const parents = new Set(library.categories.flatMap((row) => (row.parentId === null ? [] : [row.parentId])));
+  const keeperOf = keepersOf(
+    library.items
+      .filter((source) => titleOf(source) !== null)
+      .map((source) => {
+        const path = sourcePathOf(source.folder, source.fileName);
+        return {
+          id: source.id,
+          kind: kindOf(source.type),
+          hidden: source.hidden,
+          fileKey: path === null ? null : pathKey(path),
+          mediaFileId: linkedItem(source.id)?.mediaFileId ?? null,
+          inLeafCategory: source.categoryIds.some((categoryId) => !parents.has(categoryId)),
+          lastPlayedAt: source.lastPlayedAt,
+        };
+      }),
+    keptBefore,
+  );
+  const twinsOf = new Map<number, CaliopeItem[]>();
+  for (const source of library.items) {
+    const keeper = keeperOf.get(source.id);
+    if (keeper !== undefined) twinsOf.set(keeper, [...(twinsOf.get(keeper) ?? []), source]);
+  }
+  const groupItem = new Map<number, string>();
+  for (const [keeper, twins] of twinsOf) {
+    const ordered = twins.toSorted((a, b) => Number(b.id === keeper) - Number(a.id === keeper) || a.id - b.id);
+    const made = ordered.map((twin) => linkedItem(twin.id)?.id).find((id) => id !== undefined);
+    groupItem.set(keeper, made ?? newId("item"));
+  }
+  /** Items an earlier run made of a twin, to the item of its group. */
+  const joining = new Map<string, string>();
+
   const itemWrites: (typeof item.$inferInsert)[] = [];
   const artistWrites = new Map<string, string[]>();
   const categoryWrites = new Map<string, string[]>();
@@ -411,14 +540,24 @@ async function importItems(
       postroll: source.postroll,
       length: source.length,
     };
+
+    const keeper = keeperOf.get(source.id);
+    const groupId = keeper === undefined ? undefined : groupItem.get(keeper);
+    if (keeper !== undefined && keeper !== source.id && groupId !== undefined) {
+      const before = linkedItem(source.id);
+      if (before && before.id !== groupId) joining.set(before.id, groupId);
+      links.set("item", source.id, groupId, { ...raw, mood: source.mood, twinOf: keeper });
+      notes.add("same_file", `${label}, with ${keeper}`);
+      continue;
+    }
     const cues = cuesOf(raw);
     if (typeof cues === "string") notes.add(cues, label);
     const sourcePath = sourcePathOf(source.folder, source.fileName);
     if (sourcePath === null) notes.add("no_audio_file", label);
     if (source.dayPartId !== null && !maps.dayPartOf.has(source.dayPartId)) notes.add("unknown_day_part", label);
 
-    const linked = existing.get(links.get("item", source.id)?.entityId ?? "");
-    const id = linked?.id ?? newId("item");
+    const linked = existing.get(groupId ?? links.get("item", source.id)?.entityId ?? "");
+    const id = groupId ?? linked?.id ?? newId("item");
     seen.add(id);
     links.set("item", source.id, id, { ...raw, mood: source.mood });
 
@@ -444,13 +583,19 @@ async function importItems(
     };
 
     const artists = artistNames(source.artists).flatMap((name) => maps.artistOf.get(nameKey(name)) ?? []);
+    // A song kept for its twins is in the categories of each of them, but those of a twin the
+    // station hid: that copy was taken off the air on purpose.
+    const twins = twinsOf.get(source.id) ?? [source];
+    const shown = twins.filter((twin) => !twin.hidden);
     const categories = [
       ...new Set(
-        source.categoryIds.flatMap((categoryId) => {
-          const mapped = maps.categoryOf.get(categoryId);
-          if (mapped === undefined) notes.add("unknown_category", label);
-          return mapped ?? [];
-        }),
+        (shown.length > 0 ? shown : twins)
+          .flatMap((twin) => twin.categoryIds)
+          .flatMap((categoryId) => {
+            const mapped = maps.categoryOf.get(categoryId);
+            if (mapped === undefined) notes.add("unknown_category", label);
+            return mapped ?? [];
+          }),
       ),
     ].toSorted();
     // At most one value per attribute: the first column of a grid wins.
@@ -551,6 +696,7 @@ async function importItems(
     ),
     ...chunks(attributeLinks).map((rows) => () => tx.insert(itemAttribute).values(rows)),
   ]);
+  report.items.joined = await joinItems(tx, orgId, joining, now);
 
   // Items that came from Caliope and are gone there: archived, never deleted, so logs keep them.
   const gone = [...links.ofKind("item").values()].filter((id) => {
@@ -584,7 +730,7 @@ export async function importLibrary(
       attributes: tally(),
       attributeValues: tally(),
       artists: { created: 0, unchanged: 0 },
-      items: { ...tally(), archived: 0, skipped: 0 },
+      items: { ...tally(), archived: 0, skipped: 0, joined: 0 },
       notes: [],
     };
     const notes = new Notes<Note["code"]>();
@@ -635,6 +781,7 @@ export function describeReport(report: ImportReport): string {
     unknown_category: "in a category Caliope no longer has",
     unknown_day_part: "with a day part Caliope no longer has",
     unused_sound_files: "audio files in Caliope that no item uses: not imported",
+    same_file: "songs on the same audio as another song: one item in Tinbox, in the categories of both",
   };
   return [
     report.dryRun ? "Dry run: nothing was written." : "Imported.",
@@ -643,7 +790,8 @@ export function describeReport(report: ImportReport): string {
     line("Attributes", report.attributes),
     line("Attribute values", report.attributeValues),
     `Artists: ${report.artists.created} new, ${report.artists.unchanged} unchanged`,
-    `${line("Items", report.items)}, ${report.items.archived} archived, ${report.items.skipped} skipped`,
+    `${line("Items", report.items)}, ${report.items.archived} archived, ${report.items.skipped} skipped, ` +
+      `${report.items.joined} joined`,
     ...report.notes.map(
       (note) =>
         `- ${note.count} ${explain[note.code]}${note.examples.length > 0 ? ` (such as ${note.examples.join("; ")})` : ""}`,

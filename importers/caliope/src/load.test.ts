@@ -29,6 +29,7 @@ const song = (id: number, name: string, extra: Partial<CaliopeItem> = {}): Calio
   dayPartId: null,
   mood: null,
   createdAt: null,
+  lastPlayedAt: null,
   folder: "U:\\muziek1",
   fileName: `${name}.mp3`,
   artists: [],
@@ -103,7 +104,7 @@ describe("importing a Caliope library", () => {
   test("a dry run reports and writes nothing", async () => {
     const report = await importLibrary(t.db, orgId, library, { now: DAY_ONE, dryRun: true });
     expect(report.dryRun).toBe(true);
-    expect(report.items).toEqual({ created: 6, updated: 0, unchanged: 0, archived: 0, skipped: 0 });
+    expect(report.items).toEqual({ created: 6, updated: 0, unchanged: 0, archived: 0, skipped: 0, joined: 0 });
     expect((await stored()).counts).toEqual({
       items: 0,
       artists: 0,
@@ -126,7 +127,7 @@ describe("importing a Caliope library", () => {
       attributes: { created: 2, updated: 0, unchanged: 0 },
       attributeValues: { created: 5, updated: 0, unchanged: 0 },
       artists: { created: 4, unchanged: 0 },
-      items: { created: 6, updated: 0, unchanged: 0, archived: 0, skipped: 0 },
+      items: { created: 6, updated: 0, unchanged: 0, archived: 0, skipped: 0, joined: 0 },
     });
     expect(report.notes).toEqual([
       { code: "no_length", count: 1, examples: ["155: WALKING ON SUNSHINE"] },
@@ -294,7 +295,7 @@ describe("importing a Caliope library", () => {
       attributes: { created: 0, updated: 0, unchanged: 2 },
       attributeValues: { created: 0, updated: 0, unchanged: 5 },
       artists: { created: 0, unchanged: 4 },
-      items: { created: 0, updated: 0, unchanged: 6, archived: 0, skipped: 0 },
+      items: { created: 0, updated: 0, unchanged: 6, archived: 0, skipped: 0, joined: 0 },
     });
     const after = await stored();
     expect(after.items).toEqual(before.items);
@@ -325,7 +326,7 @@ describe("importing a Caliope library", () => {
       categories: { created: 0, updated: 1, unchanged: 5 },
       dayParts: { created: 0, updated: 1, unchanged: 1 },
       artists: { created: 1, unchanged: 4 },
-      items: { created: 0, updated: 2, unchanged: 4, archived: 0, skipped: 0 },
+      items: { created: 0, updated: 2, unchanged: 4, archived: 0, skipped: 0, joined: 0 },
     });
     const { items } = await stored();
     expect(items.find((row) => row["title"] === "Binnen")).toMatchObject({
@@ -528,7 +529,167 @@ describe("importing a Caliope library", () => {
       "Attributes: 0 new, 0 changed, 2 unchanged",
       "Attribute values: 0 new, 0 changed, 5 unchanged",
       "Artists: 0 new, 4 unchanged",
-      "Items: 0 new, 0 changed, 6 unchanged, 0 archived, 0 skipped",
+      "Items: 0 new, 0 changed, 6 unchanged, 0 archived, 0 skipped, 0 joined",
     ]);
+  });
+});
+
+describe("songs that share an audio file in Caliope", () => {
+  let t: TestDatabase;
+  const orgId = newId("org");
+  const stationId = newId("station");
+  const media = newId("media");
+  const spot = (id: number, extra: Partial<CaliopeItem> = {}): CaliopeItem =>
+    song(id, "CP00000001", { type: "Commercial", folder: "U:\\Reclame", categoryIds: [12], ...extra });
+  // As at Radio Beach: a song under a decade, which Caliope never plays, and the same file again
+  // under that decade's "Anderstalig", where it plays from; a third copy the station hid.
+  const library: CaliopeLibrary = {
+    categories: [
+      { id: 1, name: "2000-2009", parentId: null },
+      { id: 17, name: "Anderstalig", parentId: 1 },
+      { id: 11, name: "Nederlandstalig", parentId: null },
+      { id: 12, name: "Reclame", parentId: null },
+    ],
+    dayParts: [],
+    grids: [],
+    items: [
+      song(10, "ARCHIVE COPY", { fileName: "Dup Song.mp3", categoryIds: [1], intro: 1000 }),
+      song(11, "ON AIR COPY", {
+        folder: "u:\\MUZIEK1\\",
+        fileName: "dup song.mp3",
+        categoryIds: [17],
+        intro: 2000,
+        lastPlayedAt: new Date("2026-12-01T10:00:00Z"),
+      }),
+      song(12, "HIDDEN COPY", { fileName: "Dup Song.mp3", categoryIds: [11], hidden: true }),
+      spot(20),
+      spot(21),
+      song(30, "FOLDER A", { folder: "U:\\muziek1980", fileName: "Twin.mp3", categoryIds: [17] }),
+      song(31, "FOLDER B", { folder: "U:\\muziek1990", fileName: "Twin.mp3", categoryIds: [17] }),
+    ],
+    unusedSoundFiles: 0,
+  };
+  const withItems = (items: CaliopeItem[]): CaliopeLibrary => ({ ...library, items });
+
+  const items = () =>
+    t.admin(
+      `select i.title, i.kind, i.intro_ms, i.media_file_id, i.archived_at is not null as archived,
+              (select array_agg(coalesce(p.name || ' > ', '') || c.name order by c.name)
+                 from item_category ic join category c on c.id = ic.category_id
+                 left join category p on p.id = c.parent_id where ic.item_id = i.id) as categories,
+              (select count(*)::int from play where play.item_id = i.id) as plays
+         from item i where i.org_id = $1 order by i.title`,
+      [orgId],
+    );
+  const linked = async (ref: number): Promise<unknown> =>
+    (
+      await t.admin("select entity_id from import_link where org_id = $1 and kind = 'item' and ref = $2", [
+        orgId,
+        String(ref),
+      ])
+    )[0]?.["entity_id"];
+
+  beforeAll(async () => {
+    t = await createTestDatabase();
+    await t.db.withOrg(orgId, (tx) => tx.insert(org).values({ id: orgId, name: "Beach", slug: "beach" }));
+    await t.admin("insert into station (id, org_id, name, slug, timezone) values ($1, $2, 'Beach', 'beach', 'UTC')", [
+      stationId,
+      orgId,
+    ]);
+    await t.admin("insert into media_file (id, org_id, sha256, bytes) values ($1, $2, $3, 1000)", [
+      media,
+      orgId,
+      "c".repeat(64),
+    ]);
+  });
+
+  afterAll(async () => {
+    await t.dispose();
+  });
+
+  test("songs on one file are one item, in the categories of the copies on the air", async () => {
+    const report = await importLibrary(t.db, orgId, library, { now: DAY_ONE });
+    expect(report.items).toEqual({ created: 5, updated: 0, unchanged: 0, archived: 0, skipped: 0, joined: 0 });
+    expect(report.notes.find((note) => note.code === "same_file")).toMatchObject({ count: 2 });
+    const rows = await items();
+    expect(rows.map((row) => row["title"])).toEqual([
+      "CP00000001",
+      "CP00000001",
+      "FOLDER A",
+      "FOLDER B",
+      "ON AIR COPY",
+    ]);
+    // The copy Caliope plays gives the fields; the hidden copy's category stays out.
+    expect(rows.find((row) => row["title"] === "ON AIR COPY")).toMatchObject({
+      intro_ms: 2000,
+      archived: false,
+      categories: ["2000-2009", "2000-2009 > Anderstalig"],
+    });
+    const kept = await linked(11);
+    expect(await linked(10)).toBe(kept);
+    expect(await linked(12)).toBe(kept);
+    // Spots are one campaign's each, whatever their file.
+    expect(await linked(20)).not.toBe(await linked(21));
+    const again = await importLibrary(t.db, orgId, library, { now: DAY_ONE });
+    expect(again.items).toEqual({ created: 0, updated: 0, unchanged: 5, archived: 0, skipped: 0, joined: 0 });
+  });
+
+  test("the copy kept stays kept, also when another copy would now be chosen", async () => {
+    const later = withItems(
+      library.items.map((row) =>
+        row.id === 10 ? { ...row, categoryIds: [17], lastPlayedAt: new Date("2026-12-12T10:00:00Z") } : row,
+      ),
+    );
+    const report = await importLibrary(t.db, orgId, later, { now: DAY_TWO });
+    // Only the categories follow the archive copy, which is now under "Anderstalig" too.
+    expect(report.items).toMatchObject({ created: 0, updated: 1, unchanged: 4, joined: 0 });
+    expect((await items()).find((row) => row["title"] === "ON AIR COPY")).toMatchObject({
+      intro_ms: 2000,
+      categories: ["2000-2009 > Anderstalig"],
+    });
+  });
+
+  test("two items an earlier run made of one recording become one: what named either names it", async () => {
+    // FOLDER B was moved next to FOLDER A in Caliope; an earlier run gave FOLDER B audio and a play.
+    const b = await linked(31);
+    await t.admin("update item set media_file_id = $1 where id = $2", [media, b]);
+    await t.admin(
+      `insert into play (id, org_id, station_id, item_id, started_at, source, source_ref)
+       values ($1, $2, $3, $4, $5, 'caliope', '1')`,
+      [newId("play"), orgId, stationId, b, DAY_ONE],
+    );
+    const moved = withItems(library.items.map((row) => (row.id === 31 ? { ...row, folder: "U:\\muziek1980" } : row)));
+    const report = await importLibrary(t.db, orgId, moved, { now: DAY_TWO });
+    expect(report.items.joined).toBe(1);
+    const rows = await items();
+    expect(rows.filter((row) => String(row["title"]).startsWith("FOLDER"))).toEqual([
+      expect.objectContaining({ title: "FOLDER A", media_file_id: media, plays: 1 }),
+    ]);
+    expect(await linked(31)).toBe(await linked(30));
+    expect(await t.admin("select 1 from item where id = $1", [b])).toEqual([]);
+  });
+
+  test("songs Tinbox stores as one audio file are joined, wherever Caliope keeps them", async () => {
+    const apart = withItems([
+      ...library.items,
+      song(40, "COPY ONE", { folder: "U:\\muziek1980", fileName: "Same.mp3", categoryIds: [17] }),
+      song(41, "COPY TWO", { folder: "U:\\muziek1990", fileName: "Same.mp3", categoryIds: [11] }),
+    ]);
+    await importLibrary(t.db, orgId, apart, { now: DAY_TWO });
+    const [one, two] = [await linked(40), await linked(41)];
+    expect(one).not.toBe(two);
+    const other = newId("media");
+    await t.admin("insert into media_file (id, org_id, sha256, bytes) values ($1, $2, $3, 1000)", [
+      other,
+      orgId,
+      "d".repeat(64),
+    ]);
+    await t.admin("update item set media_file_id = $1 where id = any($2)", [other, [one, two]]);
+    const report = await importLibrary(t.db, orgId, apart, { now: DAY_TWO });
+    expect(report.items.joined).toBe(1);
+    expect(await linked(41)).toBe(one);
+    expect((await items()).find((row) => row["title"] === "COPY ONE")).toMatchObject({
+      categories: ["2000-2009 > Anderstalig", "Nederlandstalig"],
+    });
   });
 });

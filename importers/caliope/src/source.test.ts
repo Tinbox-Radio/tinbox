@@ -61,6 +61,7 @@ describe("reading a Caliope database", () => {
       dayPartId: 1,
       mood: 102,
       createdAt: new Date("2021-03-04T10:00:00Z"),
+      lastPlayedAt: null,
       folder: "u:\\muziek1",
       fileName: "Alanah Myles - Black Velvet.mp3",
       artists: ["ALANAH MYLES"],

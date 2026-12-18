@@ -4,6 +4,7 @@ import {
   artistNames,
   cuesOf,
   distinctNames,
+  keepersOf,
   kindOf,
   sourcePathOf,
   textOf,
@@ -11,6 +12,7 @@ import {
   titleOf,
   weekMaskOf,
   yearOf,
+  type TwinCandidate,
 } from "./map.ts";
 
 describe("kinds", () => {
@@ -179,5 +181,62 @@ describe("day parts", () => {
 
   test("a day part with a day missing is refused", () => {
     expect(() => weekMaskOf({ id: 9, name: "Broken", days: [afternoon] })).toThrow("day part 9");
+  });
+});
+
+const one = (id: number, extra: Partial<TwinCandidate> = {}): TwinCandidate => ({
+  id,
+  kind: "song",
+  hidden: false,
+  fileKey: "muziek1/song.mp3",
+  mediaFileId: null,
+  inLeafCategory: true,
+  lastPlayedAt: null,
+  ...extra,
+});
+const at = (day: number): Date => new Date(Date.UTC(2026, 11, day));
+
+describe("songs that are one recording", () => {
+  test("a song alone, and spots on one file, are left alone", () => {
+    expect(keepersOf([one(1, { fileKey: "a.mp3" }), one(2, { fileKey: "b.mp3" })])).toEqual(new Map());
+    expect(keepersOf([one(1, { kind: "spot" }), one(2, { kind: "spot" })])).toEqual(new Map());
+    expect(keepersOf([one(1, { fileKey: null }), one(2, { fileKey: null })])).toEqual(new Map());
+  });
+
+  test("the copy in a category without children, where Caliope plays from, is kept", () => {
+    expect(keepersOf([one(1, { inLeafCategory: false }), one(2)])).toEqual(
+      new Map([
+        [1, 2],
+        [2, 2],
+      ]),
+    );
+  });
+
+  test("a hidden copy loses first, then the one played last wins, then the oldest id", () => {
+    expect(keepersOf([one(1, { hidden: true }), one(2, { inLeafCategory: false })]).get(1)).toBe(2);
+    expect(keepersOf([one(1, { lastPlayedAt: at(1) }), one(2, { lastPlayedAt: at(5) }), one(3)]).get(3)).toBe(2);
+    expect(keepersOf([one(3), one(2)]).get(3)).toBe(2);
+  });
+
+  test("the copy kept before stays kept, unless the station hid it", () => {
+    const now = [one(1, { lastPlayedAt: at(9) }), one(2)];
+    expect(keepersOf(now, new Set([2])).get(1)).toBe(2);
+    expect(keepersOf([one(1), one(2, { hidden: true })], new Set([2])).get(2)).toBe(1);
+  });
+
+  test("songs join through a file and through stored audio, also through each other", () => {
+    const keepers = keepersOf([
+      one(1, { fileKey: "muziek1980/twin.mp3" }),
+      one(2, { fileKey: "muziek1980/twin.mp3", mediaFileId: "media_x" }),
+      one(3, { fileKey: "muziek1990/other.mp3" }),
+      one(4, { fileKey: "muziek1990/twin.mp3", mediaFileId: "media_x" }),
+    ]);
+    expect(keepers).toEqual(
+      new Map([
+        [1, 1],
+        [2, 1],
+        [4, 1],
+      ]),
+    );
   });
 });

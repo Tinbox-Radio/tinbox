@@ -93,7 +93,7 @@ export async function readCaliopeLibrary(query: CaliopeQuery, schema = "public")
     ItemRow,
     `select p.playitem_id, p.playitem_name, p.playitem_type::text as playitem_type,
             p.preroll, p.intro, p.outro, p.nextpoint, p.postroll, p.playitem_length,
-            p.year, p.hidden, p.media_id, p.cd_playitem, p.day_part_id, p.mood, p.create_date,
+            p.year, p.hidden, p.media_id, p.cd_playitem, p.day_part_id, p.mood, p.create_date, p.last_played,
             s.path_name, s.sound_file_name
        from @.playitem p left join @.sound_file s on s.sound_file_id = p.sound_file_id
       order by p.playitem_id`,
@@ -165,6 +165,7 @@ export async function readCaliopeLibrary(query: CaliopeQuery, schema = "public")
       dayPartId: row.day_part_id,
       mood: row.mood,
       createdAt: row.create_date,
+      lastPlayedAt: row.last_played,
       folder: row.path_name,
       fileName: row.sound_file_name,
       artists: artistsOf.get(row.playitem_id) ?? [],

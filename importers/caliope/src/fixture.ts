@@ -32,7 +32,8 @@ export const FIXTURE_SQL: readonly string[] = [
      preroll integer not null, intro integer not null, outro integer not null, nextpoint integer not null,
      postroll integer not null, playitem_length integer not null,
      mood integer, playitem_type ${s}.playitem_type, day_part_id integer, sound_file_id integer,
-     year integer, hidden boolean not null default false, create_date timestamptz, media_id varchar)`,
+     year integer, hidden boolean not null default false, create_date timestamptz, media_id varchar,
+     last_played timestamp)`,
   `create table ${s}.playitem_artist (
      playitem_artist_id integer primary key, artist_id integer not null, playitem_id integer not null,
      ordering integer not null)`,
