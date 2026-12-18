@@ -87,7 +87,7 @@ function Views() {
       </Tab>
       <Tab asChild>
         <Link to="/o/$org/s/$station/alerts/history" params={params}>
-          {say(lang, { en: "History", nl: "Geschiedenis" })}
+          {say(lang, { en: "Past", nl: "Voorbij" })}
         </Link>
       </Tab>
     </Tabs>

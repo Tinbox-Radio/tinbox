@@ -33,8 +33,8 @@ export function addressProblem(typed: string, lang: Lang = "en"): string | null 
   const text = typed.trim();
   if (text === "")
     return say(lang, {
-      en: "Give the address a player opens to hear the stream.",
-      nl: "Geef het adres dat een speler opent om de stream te horen.",
+      en: "Give the address listeners open to hear the stream.",
+      nl: "Geef het adres dat luisteraars openen om de stream te horen.",
     });
   if (text.length > ADDRESS_MAX)
     return say(lang, {

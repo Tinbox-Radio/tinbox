@@ -448,7 +448,7 @@ test("the box is back: the alert is over, and in the history with who saw it and
   await signIn(page, scene.owner, scene.password);
   await expect(openAlerts(page)).toHaveCount(1);
 
-  await whichAlerts(page).getByRole("link", { name: "History" }).click();
+  await whichAlerts(page).getByRole("link", { name: "Past" }).click();
   await expect(page).toHaveURL(`/o/${scene.org.slug}/s/dune/alerts/history`);
   await expect(page.getByText("Nothing has been wrong here yet")).toBeVisible();
   await whichAlerts(page).getByRole("link", { name: "Open" }).click();
@@ -459,7 +459,7 @@ test("the box is back: the alert is over, and in the history with who saw it and
   await expect(page.getByText("Nothing is wrong at Radio Dune.")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("No open alerts")).toBeVisible();
 
-  await whichAlerts(page).getByRole("link", { name: "History" }).click();
+  await whichAlerts(page).getByRole("link", { name: "Past" }).click();
   const row = page.getByRole("row", { name: /Studio rack/ });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Error");
@@ -5721,7 +5721,7 @@ test("settings: a stream is added by its address and listened to at once, change
   const adding = page.getByRole("region", { name: "Add a stream" });
   await adding.getByRole("button", { name: "Add the stream" }).click();
   await expect(adding.getByText("Give the stream a name.")).toBeVisible();
-  await expect(adding.getByText("Give the address a player opens to hear the stream.")).toBeVisible();
+  await expect(adding.getByText("Give the address listeners open to hear the stream.")).toBeVisible();
   await adding.getByLabel("Name").fill("Radio Dune 64");
   await adding.getByLabel("Address").fill("stream.radiodune.test/64.mp3");
   await expect(adding.getByText("An address starts with http:// or https://.")).toBeVisible();

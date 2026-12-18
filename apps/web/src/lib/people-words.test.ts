@@ -99,7 +99,7 @@ describe("the people of an organisation", () => {
         stations,
       ),
     ).toEqual([
-      { stationId: "stn_marsh", station: "Radio Marsh (put away)", roles: "Viewer" },
+      { stationId: "stn_marsh", station: "Radio Marsh (archived)", roles: "Viewer" },
       { stationId: "stn_gone", station: "A station that does not show here", roles: "Admin" },
     ]);
     expect(mayWords(bo)).toBeNull();

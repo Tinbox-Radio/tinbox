@@ -193,7 +193,7 @@ describe("what was done", () => {
   test("putting away, bringing back and another name are said as what they are", () => {
     const named = { entityName: "Morning" };
     expect(what("clock.update", { ...named, before: { archived: false }, after: { archived: true } })).toBe(
-      "Put the clock “Morning” away",
+      "Archived the clock “Morning”",
     );
     expect(what("clock.update", { ...named, before: { archived: true }, after: { archived: false } })).toBe(
       "Brought the clock “Morning” back",
@@ -246,7 +246,7 @@ describe("what was done", () => {
 
   test("a spot in a break: put in, moved, locked and taken out, with the hour of the break", () => {
     const placed = { itemId: BOATS, hourStartsAt: "2026-12-14T09:00:00.000Z", position: 0, ordinal: 0, locked: true };
-    const there = "a break of the hour of Mon 14 Dec 2026 at 10:00";
+    const there = "an ad break of the hour of Mon 14 Dec 2026 at 10:00";
     expect(what("ad_placement.create", { after: placed })).toBe(`Put the spot “Paper Boats” in ${there}`);
     expect(what("ad_placement.delete", { before: placed })).toBe(`Took the spot “Paper Boats” out of ${there}`);
     expect(what("ad_placement.update", { before: placed, after: { ...placed, position: 2 } })).toBe(
@@ -258,7 +258,7 @@ describe("what was done", () => {
     expect(what("ad_placement.update", { before: placed, after: placed })).toBe(
       `Changed the spot “Paper Boats” in ${there}`,
     );
-    expect(what("ad_placement.create", { after: { itemId: GONE } })).toBe("Put a spot in a break");
+    expect(what("ad_placement.create", { after: { itemId: GONE } })).toBe("Put a spot in an ad break");
   });
 
   test("a box: on air, standing by, renamed, a new code, shut out, enrolled", () => {
@@ -336,8 +336,8 @@ describe("what was done", () => {
     expect(what("special_day.update", { entityId: "2026-12-25" })).toBe("Set what plays on Fri 25 Dec 2026");
     expect(what("special_day.delete", { entityId: "2026-12-25" })).toBe("Took out the special day Fri 25 Dec 2026");
     expect(what("special_day.update", { entityId: "nonsense" })).toBe("Set what plays on a special day");
-    expect(what("feed_edition.upload", { after: { feedId: NEWS } })).toBe("Sent in a bulletin for the feed “News”");
-    expect(what("feed_edition.upload", { after: { feedId: GONE } })).toBe("Sent in a bulletin");
+    expect(what("feed_edition.upload", { after: { feedId: NEWS } })).toBe("Uploaded a bulletin for the feed “News”");
+    expect(what("feed_edition.upload", { after: { feedId: GONE } })).toBe("Uploaded a bulletin");
     expect(what("ad_source_day.receive", { entityId: "ads_01jeh3q0v4k8m2n6p9r1s5t7wb:2026-12-14" })).toBe(
       "Took in an ad source's file for Mon 14 Dec 2026",
     );
@@ -441,7 +441,7 @@ describe("a recorded value in words", () => {
 
   test("a field's name in words", () => {
     expect(labelOf("name")).toBe("Name");
-    expect(labelOf("archived")).toBe("Put away");
+    expect(labelOf("archived")).toBe("Archived");
     expect(labelOf("titleSeparationMin")).toBe("Title separation");
     expect(labelOf("fallbackItemId")).toBe("Fallback item");
     expect(labelOf("categoryIds")).toBe("Categories");
@@ -471,7 +471,7 @@ describe("what exactly is different", () => {
       of: "changed",
       changes: [
         { label: "Name", was: "Daytime", is: "Morning" },
-        { label: "Put away", was: "no", is: "yes" },
+        { label: "Archived", was: "no", is: "yes" },
       ],
       more: 0,
     });

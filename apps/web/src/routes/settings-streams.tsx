@@ -378,8 +378,8 @@ function AddStream({ station, onAdded }: { station: Station; onAdded: (stream: S
             className="min-w-0 grow-3 basis-80"
             label={say(lang, { en: "Address", nl: "Adres" })}
             hint={say(lang, {
-              en: "What a player opens to hear it, starting with http:// or https://.",
-              nl: "Wat een speler opent om ze te horen, beginnend met http:// of https://.",
+              en: "What listeners open to hear it, starting with http:// or https://.",
+              nl: "Wat luisteraars openen om ze te horen, beginnend met http:// of https://.",
             })}
             value={url}
             onChange={(event) => {
