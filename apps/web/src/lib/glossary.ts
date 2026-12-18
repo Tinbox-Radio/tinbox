@@ -107,6 +107,10 @@ export const GLOSSARY = {
     word: { en: "clock", nl: "klok" },
     avoid: { en: ["hour template", "format clock"], nl: ["uurklok", "formatklok"] },
   },
+  slot: {
+    means: "A place of a clock that the generator fills with an item from one or more categories.",
+    word: { en: "slot", nl: "keuzeplaats" },
+  },
   week: {
     means: "Which clock plays in which hour of every weekday.",
     word: { en: "week", nl: "week" },

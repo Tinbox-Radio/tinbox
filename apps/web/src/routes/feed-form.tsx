@@ -251,7 +251,7 @@ export function FeedEditor({
         {typed.from === "ftp" && (
           <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <FormField
-              label={say(lang, { en: "Server", nl: "Server" })}
+              label={"Server"}
               hint={say(lang, { en: "Its name, such as ftp.example.com.", nl: "De naam, zoals ftp.example.com." })}
               autoComplete="off"
               autoCapitalize="none"

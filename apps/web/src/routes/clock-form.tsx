@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Badge, Button, ContentMark, FormField, Mono, SelectField } from "@tinbox/ui";
 import { poolKey } from "@tinbox/scheduler";
@@ -8,11 +10,11 @@ import { useApi } from "../app/context.tsx";
 import { categoriesQuery, poolQuery, stationKey } from "../app/queries.ts";
 import {
   KIND_ORDER,
-  KIND_WORDS,
+  kindWords,
   MAX_NAME,
   MAX_PLACES,
   MAX_SLOT_CATEGORIES,
-  STARTS_CHOICES,
+  startsChoices,
   atHint,
   blankClock,
   bodyOf,
@@ -103,6 +105,7 @@ export function ClockEditor({
   /** The form is left: with the clock as it was saved, or with nothing when nothing was. */
   onDone: (saved: Clock | null) => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(stationId);
@@ -117,7 +120,7 @@ export function ClockEditor({
   const asked = useCounted(stationId, uncountedPools(typed, programme.pools));
 
   const names: Names = namesWith(programme, { categories: categories ?? [], items: picked, pools: asked.pools });
-  const sketch = sketchOf(typed, names);
+  const sketch = sketchOf(typed, names, lang);
   const tree = categoryTree(categories ?? []);
 
   const save = useMutation({
@@ -132,7 +135,7 @@ export function ClockEditor({
       onDone(saved);
     },
   });
-  const problems = clockProblems(typed);
+  const problems = clockProblems(typed, lang);
   const shown: ClockProblems = tried ? problems : { byPlace: {} };
   const change = (next: typeof typed) => {
     // What the API said to the last try is about that try.
@@ -156,13 +159,24 @@ export function ClockEditor({
       className="flex flex-col"
       onSubmit={submit}
       noValidate
-      aria-label={was === undefined ? "New clock" : `Change ${was.name}`}
+      aria-label={
+        was === undefined
+          ? say(lang, { en: "New clock", nl: "Nieuwe klok" })
+          : say(lang, { en: `Change ${was.name}`, nl: `${was.name} wijzigen` })
+      }
     >
       <div className="border-b border-line p-4">
         <FormField
           className="max-w-md"
-          label="Name"
-          hint={was === undefined ? "What the days of the week call it, such as Daytime." : undefined}
+          label={say(lang, { en: "Name", nl: "Naam" })}
+          hint={
+            was === undefined
+              ? say(lang, {
+                  en: "What the days of the week call it, such as Daytime.",
+                  nl: "Hoe de dagen van de week ze noemen, zoals Overdag.",
+                })
+              : undefined
+          }
           value={typed.name}
           onChange={(event) => change({ ...typed, name: event.target.value })}
           error={shown.name ?? nameTaken}
@@ -175,11 +189,16 @@ export function ClockEditor({
 
       {typed.places.length === 0 ? (
         <p className="m-0 border-b border-line p-4 text-text-secondary">
-          No places yet. A clock lists what an hour holds in the order it plays: a slot is filled with a pick from its
-          categories, an item, a bulletin and a break play as they are.
+          {say(lang, {
+            en: "No places yet. A clock lists what an hour holds, from first to last: a slot is filled with a pick from its categories, an item, a bulletin and an ad break play as they are.",
+            nl: "Nog geen plaatsen. Een klok somt op wat een uur bevat, in de volgorde waarin het speelt: een keuzeplaats wordt gevuld met een keuze uit haar categorieën, een item, een bulletin en een reclameblok spelen zoals ze zijn.",
+          })}
         </p>
       ) : (
-        <ol className="m-0 flex list-none flex-col p-0" aria-label="The places of the clock">
+        <ol
+          className="m-0 flex list-none flex-col p-0"
+          aria-label={say(lang, { en: "The places of the clock", nl: "De plaatsen van de klok" })}
+        >
           {typed.places.map((place, index) => {
             const key = place.kind === "category" && place.categoryIds.length > 0 ? poolKey(place.categoryIds) : null;
             return (
@@ -211,7 +230,9 @@ export function ClockEditor({
 
       <div className="flex flex-col gap-2 border-b border-line p-4">
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-          <legend className="p-0 text-label font-medium text-text-secondary">Add a place at the end</legend>
+          <legend className="p-0 text-label font-medium text-text-secondary">
+            {say(lang, { en: "Add a place at the end", nl: "Plaats toevoegen aan het einde" })}
+          </legend>
           <div className="flex flex-wrap gap-2">
             {KIND_ORDER.map((kind) => (
               <Button
@@ -220,7 +241,7 @@ export function ClockEditor({
                 disabled={typed.places.length >= MAX_PLACES}
                 onClick={() => change(withPlace(typed, kind))}
               >
-                {KIND_WORDS[kind].add}
+                {kindWords(kind, lang).add}
               </Button>
             ))}
           </div>
@@ -234,25 +255,38 @@ export function ClockEditor({
 
       <div className="flex flex-col gap-3 p-4">
         {since && (
-          <Alert tone="warning" quiet title="This clock was saved by somebody else since this form opened">
-            Saving puts what stands here in its place.
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: "This clock was saved by somebody else since this form opened",
+              nl: "Iemand anders bewaarde deze klok sinds dit formulier openging",
+            })}
+          >
+            {say(lang, {
+              en: "Saving puts what stands here in its place.",
+              nl: "Bewaren zet wat hier staat in de plaats.",
+            })}
           </Alert>
         )}
         {wrong && (
-          <Alert tone="error" quiet title="Not saved yet">
-            Something above is still to be chosen or put right.
+          <Alert tone="error" quiet title={say(lang, { en: "Not saved yet", nl: "Nog niet bewaard" })}>
+            {say(lang, {
+              en: "Something above is still to be chosen or put right.",
+              nl: "Hierboven moet nog iets gekozen of rechtgezet worden.",
+            })}
           </Alert>
         )}
         {save.isError && nameTaken === undefined && (
-          <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error)} />
+          <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error, lang)} />
         )}
-        {was !== undefined && <p className="m-0 text-label text-text-muted">{savingWords(was, programme)}</p>}
+        {was !== undefined && <p className="m-0 text-label text-text-muted">{savingWords(was, programme, lang)}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-            {saveWords(was === undefined, save.isPending)}
+            {saveWords(was === undefined, save.isPending, lang)}
           </Button>
           <Button disabled={save.isPending} onClick={() => onDone(null)}>
-            Leave it as it is
+            {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
           </Button>
         </div>
       </div>
@@ -294,13 +328,14 @@ function Place({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
-  const word = KIND_WORDS[place.kind].word;
+  const lang = useLang();
+  const word = kindWords(place.kind, lang).word;
   const mark = row === undefined ? null : markOf(row.content);
   const length = row === undefined ? null : rowLengthWords(row);
   const named = place.itemId === null ? undefined : names.items[place.itemId];
   return (
     <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
-      <legend className="sr-only">Place {number}</legend>
+      <legend className="sr-only">{say(lang, { en: `Place ${number}`, nl: `Plaats ${number}` })}</legend>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Mono className="text-text-muted">{number}</Mono>
         <span className="flex items-center gap-2 font-semibold">
@@ -309,11 +344,20 @@ function Place({
         </span>
         <span className="flex min-w-0 flex-wrap items-center gap-2 text-text-secondary">
           {counting ? (
-            <span className="text-text-muted">Counting what it picks from…</span>
+            <span className="text-text-muted">
+              {say(lang, { en: "Counting what it picks from…", nl: "Tellen waaruit ze kiest…" })}
+            </span>
           ) : uncounted ? (
-            <span className="text-text-muted">What it picks from could not be counted just now</span>
+            <span className="text-text-muted">
+              {say(lang, {
+                en: "What it picks from could not be counted just now",
+                nl: "Waaruit ze kiest, kon net niet geteld worden",
+              })}
+            </span>
           ) : row === undefined ? (
-            <span className="text-text-muted">Not in the sketch yet</span>
+            <span className="text-text-muted">
+              {say(lang, { en: "Not in the sketch yet", nl: "Nog niet in de schets" })}
+            </span>
           ) : (
             <>
               {row.offsetMs !== null && (
@@ -333,23 +377,28 @@ function Place({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`Move place ${number} up`}
+            aria-label={say(lang, { en: `Move place ${number} up`, nl: `Plaats ${number} omhoog` })}
             disabled={number === 1}
             onClick={() => onMove(-1)}
           >
-            Up
+            {say(lang, { en: "Up", nl: "Omhoog" })}
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`Move place ${number} down`}
+            aria-label={say(lang, { en: `Move place ${number} down`, nl: `Plaats ${number} omlaag` })}
             disabled={last}
             onClick={() => onMove(1)}
           >
-            Down
+            {say(lang, { en: "Down", nl: "Omlaag" })}
           </Button>
-          <Button size="sm" variant="ghost" aria-label={`Remove place ${number}`} onClick={onRemove}>
-            Remove
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={say(lang, { en: `Remove place ${number}`, nl: `Plaats ${number} verwijderen` })}
+            onClick={onRemove}
+          >
+            {say(lang, { en: "Remove", nl: "Verwijderen" })}
           </Button>
         </span>
       </div>
@@ -360,14 +409,14 @@ function Place({
             <SlotFields
               place={place}
               tree={tree}
-              nothing={nothingToChoose("category", programme, tree.length)}
+              nothing={nothingToChoose("category", programme, tree.length, lang)}
               error={problems?.what}
               onChange={(categoryIds) => onChange({ categoryIds })}
             />
           )}
           {place.kind === "item" && (
             <ItemPicker
-              label="Item"
+              label={"Item"}
               picked={
                 place.itemId === null
                   ? null
@@ -381,16 +430,25 @@ function Place({
           )}
           {place.kind === "bulletin" && (
             <SelectField
-              label="Feed"
+              label={say(lang, { en: "Feed", nl: "Rubriek" })}
               hint={
-                nothingToChoose("bulletin", programme, tree.length) ?? "Its newest bulletin plays, with its jingles."
+                nothingToChoose("bulletin", programme, tree.length, lang) ??
+                say(lang, {
+                  en: "Its newest bulletin plays, with its jingles.",
+                  nl: "Het nieuwste bulletin speelt, met zijn jingles.",
+                })
               }
               value={place.feedId ?? ""}
               onChange={(event) => onChange({ feedId: event.target.value === "" ? null : event.target.value })}
               error={problems?.what}
             >
-              <option value="">Choose a feed</option>
-              {choicesOf(programme.feeds, place.feedId, "A feed that is gone").map((choice) => (
+              <option value="">{say(lang, { en: "Choose a feed", nl: "Kies een rubriek" })}</option>
+              {choicesOf(
+                programme.feeds,
+                place.feedId,
+                say(lang, { en: "A feed that is gone", nl: "Een rubriek die er niet meer is" }),
+                lang,
+              ).map((choice) => (
                 <option key={choice.id} value={choice.id}>
                   {choice.name}
                 </option>
@@ -399,14 +457,25 @@ function Place({
           )}
           {place.kind === "break" && (
             <SelectField
-              label="Kind of break"
-              hint={nothingToChoose("break", programme, tree.length) ?? "The ads planned for the hour play here."}
+              label={say(lang, { en: "Break type", nl: "Bloktype" })}
+              hint={
+                nothingToChoose("break", programme, tree.length, lang) ??
+                say(lang, {
+                  en: "The ads planned for the hour play here.",
+                  nl: "De reclame die voor het uur gepland is, speelt hier.",
+                })
+              }
               value={place.breakTypeId ?? ""}
               onChange={(event) => onChange({ breakTypeId: event.target.value === "" ? null : event.target.value })}
               error={problems?.what}
             >
-              <option value="">Choose a kind of break</option>
-              {choicesOf(programme.breakTypes, place.breakTypeId, "A break that is gone").map((choice) => (
+              <option value="">{say(lang, { en: "Choose a break type", nl: "Kies een bloktype" })}</option>
+              {choicesOf(
+                programme.breakTypes,
+                place.breakTypeId,
+                say(lang, { en: "A break type that is gone", nl: "Een bloktype dat er niet meer is" }),
+                lang,
+              ).map((choice) => (
                 <option key={choice.id} value={choice.id}>
                   {choice.name}
                 </option>
@@ -416,14 +485,14 @@ function Place({
         </div>
         <SelectField
           className="min-w-0 grow basis-52"
-          label="Starts"
+          label={say(lang, { en: "Starts", nl: "Start" })}
           value={place.starts}
           onChange={(event) => {
             const starts = startsOf(event.target.value);
             if (starts !== null) onChange({ starts });
           }}
         >
-          {STARTS_CHOICES.map((choice) => (
+          {startsChoices(lang).map((choice) => (
             <option key={choice.value} value={choice.value}>
               {choice.word}
             </option>
@@ -432,9 +501,9 @@ function Place({
         {place.starts !== "follow" && (
           <FormField
             className="min-w-0 grow basis-40"
-            label="At"
+            label={say(lang, { en: "At", nl: "Op" })}
             placeholder="30:00"
-            hint={atHint(place.starts)}
+            hint={atHint(place.starts, lang)}
             value={place.at}
             onChange={(event) => onChange({ at: event.target.value })}
             error={problems?.at}
@@ -462,6 +531,7 @@ function SlotFields({
   error: string | undefined;
   onChange: (categoryIds: string[]) => void;
 }) {
+  const lang = useLang();
   /** The choice of one more category is open. */
   const [more, setMore] = useState(false);
   const ids = place.categoryIds;
@@ -469,7 +539,8 @@ function SlotFields({
   const choices = categoryChoices(tree);
   const known = new Set(choices.map((choice) => choice.id));
   const nameOf = (id: string): string =>
-    tree.find((row) => row.category.id === id)?.category.name ?? "a category that is gone";
+    tree.find((row) => row.category.id === id)?.category.name ??
+    say(lang, { en: "a category that is gone", nl: "een categorie die er niet meer is" });
   // A category the slot has already is not offered a second time.
   const options = (own: string | null) =>
     choices.map((choice) => (
@@ -484,29 +555,45 @@ function SlotFields({
         <div key={id} className="flex flex-wrap items-end gap-2">
           <SelectField
             className="min-w-0 grow basis-56"
-            label={index === 0 ? "Picks from" : "Or from"}
+            label={
+              index === 0
+                ? say(lang, { en: "Picks from", nl: "Kiest uit" })
+                : say(lang, { en: "Or from", nl: "Of uit" })
+            }
             value={id}
             onChange={(event) => onChange(ids.map((was, at) => (at === index ? event.target.value : was)))}
           >
-            {!known.has(id) && <option value={id}>A category that is gone</option>}
+            {!known.has(id) && (
+              <option value={id}>
+                {say(lang, { en: "A category that is gone", nl: "Een categorie die er niet meer is" })}
+              </option>
+            )}
             {options(id)}
           </SelectField>
           {ids.length > 1 && (
             <Button
-              aria-label={`Do not pick from ${nameOf(id)}`}
+              aria-label={say(lang, { en: `Do not pick from ${nameOf(id)}`, nl: `Niet kiezen uit ${nameOf(id)}` })}
               onClick={() => onChange(ids.filter((was) => was !== id))}
             >
-              Remove
+              {say(lang, { en: "Remove", nl: "Verwijderen" })}
             </Button>
           )}
         </div>
       ))}
       {adding && (
         <SelectField
-          label={ids.length === 0 ? "Picks from" : "Or from"}
+          label={
+            ids.length === 0
+              ? say(lang, { en: "Picks from", nl: "Kiest uit" })
+              : say(lang, { en: "Or from", nl: "Of uit" })
+          }
           hint={
             ids.length === 0
-              ? (nothing ?? "A song, or whatever the category holds, is picked when the hour is generated.")
+              ? (nothing ??
+                say(lang, {
+                  en: "A song, or whatever the category holds, is picked when the hour is generated.",
+                  nl: "Een nummer, of wat de categorie ook bevat, wordt gekozen als het uur gegenereerd wordt.",
+                }))
               : undefined
           }
           value=""
@@ -517,7 +604,11 @@ function SlotFields({
           }}
           error={ids.length === 0 ? error : undefined}
         >
-          <option value="">{ids.length === 0 ? "Choose a category" : "Choose another category"}</option>
+          <option value="">
+            {ids.length === 0
+              ? say(lang, { en: "Choose a category", nl: "Kies een categorie" })
+              : say(lang, { en: "Choose another category", nl: "Kies een andere categorie" })}
+          </option>
           {options(null)}
         </SelectField>
       )}
@@ -529,7 +620,7 @@ function SlotFields({
       {ids.length > 0 && !adding && ids.length < MAX_SLOT_CATEGORIES && tree.length > ids.length && (
         <div>
           <Button size="sm" variant="ghost" onClick={() => setMore(true)}>
-            Pick from another category as well
+            {say(lang, { en: "Pick from another category as well", nl: "Kies ook uit een andere categorie" })}
           </Button>
         </div>
       )}

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ScheduleEntry, Why } from "../api/schedule.ts";
 import type { Names } from "./schedule-words.ts";
-import { isPicked, WHY_NOTE, whyTitle, whyWords, type Picked } from "./why-words.ts";
+import { isPicked, whyNote, whyTitle, whyWords, type Picked } from "./why-words.ts";
 
 const ZONE = "Europe/Brussels";
 const MINUTE = 60_000;
@@ -61,7 +61,7 @@ function pick(over: Partial<ScheduleEntry> = {}): Picked {
 }
 
 const facts = (over: Partial<ScheduleEntry> = {}): Record<string, string> =>
-  Object.fromEntries(whyWords(pick(over), names, ZONE).facts.map((fact) => [fact.label, fact.text]));
+  Object.fromEntries(whyWords(pick(over), names, ZONE, "en").facts.map((fact) => [fact.label, fact.text]));
 
 describe("which entries say why", () => {
   test("a pick for a slot does, also when somebody holds on to it", () => {
@@ -88,14 +88,14 @@ describe("which entries say why", () => {
 
 describe("why this song", () => {
   test("a song is called a song, anything else an item", () => {
-    expect(whyTitle(pick(), names)).toBe("Why this song");
-    expect(whyTitle(pick({ itemId: "item_ident", categoryIds: ["cat_idents"] }), names)).toBe("Why this item");
-    expect(whyTitle(pick({ itemId: "item_gone" }), names)).toBe("Why this item");
-    expect(WHY_NOTE).toContain("when it made this pick");
+    expect(whyTitle(pick(), names, "en")).toBe("Why this song");
+    expect(whyTitle(pick({ itemId: "item_ident", categoryIds: ["cat_idents"] }), names, "en")).toBe("Why this item");
+    expect(whyTitle(pick({ itemId: "item_gone" }), names, "en")).toBe("Why this item");
+    expect(whyNote("en")).toContain("when it made this pick");
   });
 
   test("the first in line that broke no rule: what it was picked from, its turn, and that it never played", () => {
-    const words = whyWords(pick(), names, ZONE);
+    const words = whyWords(pick(), names, ZONE, "en");
     expect(words.said).toBe("Glass Kites by Mara Quist");
     expect(words.facts).toEqual([
       { label: "Picked from", text: "Hits: 12 items" },
@@ -154,7 +154,7 @@ describe("why this song", () => {
   });
 
   test("a pick taken for its length says so, between its turn and its turn before", () => {
-    const words = whyWords(pick({ why: record({ rank: 3, fitted: true }) }), names, ZONE);
+    const words = whyWords(pick({ why: record({ rank: 3, fitted: true }) }), names, ZONE, "en");
     expect(words.facts.map((fact) => fact.label)).toEqual([
       "Picked from",
       "Its turn",
@@ -183,6 +183,7 @@ describe("why this song", () => {
       }),
       names,
       ZONE,
+      "en",
     );
     expect(words.passedOver).toEqual([
       { id: "item_boats", said: "Paper Boats by Juno Hale and The Low Tides", stopped: "Too close to the same artist" },
@@ -194,7 +195,7 @@ describe("why this song", () => {
   });
 
   test("what would have played otherwise is named, the first in line first", () => {
-    const words = whyWords(pick({ why: record({ nextInLine: ["item_tide", "item_boats"] }) }), names, ZONE);
+    const words = whyWords(pick({ why: record({ nextInLine: ["item_tide", "item_boats"] }) }), names, ZONE, "en");
     expect(words.nextInLine).toEqual([
       { id: "item_tide", said: "Low Tide by The Breakwaters", stopped: null },
       { id: "item_boats", said: "Paper Boats by Juno Hale and The Low Tides", stopped: null },
@@ -209,6 +210,7 @@ describe("why this song", () => {
       }),
       names,
       ZONE,
+      "en",
     );
     expect(words.said).toBe("An item that is no longer in the library");
     expect(words.passedOver.map((other) => other.said)).toEqual(["An item that is no longer in the library"]);

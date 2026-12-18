@@ -1,5 +1,6 @@
 import type { Attribute, ItemChange, ItemKind, LibraryItem, NewItem, SentCues } from "../api/library.ts";
 import type { Asked } from "./box-words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 import { cueWords } from "./library-words.ts";
 
 /**
@@ -91,23 +92,49 @@ export interface ItemProblems {
 const tooLong = (text: string): boolean => text.trim().length > MAX_TEXT;
 
 /** What shows to be wrong with a form before it is sent. */
-export function itemProblems(typed: TypedItem): ItemProblems {
+export function itemProblems(typed: TypedItem, lang: Lang = "en"): ItemProblems {
   const problems: ItemProblems = {};
-  if (nameKey(typed.title) === "") problems.title = "Give it a title.";
-  else if (tooLong(typed.title)) problems.title = `A title is ${MAX_TEXT} characters at most.`;
+  const s = (said: Said): string => say(lang, said);
+  if (nameKey(typed.title) === "") problems.title = s({ en: "Give it a title.", nl: "Geef het een titel." });
+  else if (tooLong(typed.title))
+    problems.title = s({
+      en: `A title is ${MAX_TEXT} characters at most.`,
+      nl: `Een titel is hoogstens ${MAX_TEXT} tekens.`,
+    });
 
   const artist: Record<number, string> = {};
   typed.artists.forEach((name, index) => {
-    if (tooLong(name)) artist[index] = `A name is ${MAX_TEXT} characters at most.`;
-    else if (name.trim() !== "" && nameKey(name) === "") artist[index] = "A name needs a letter or a digit.";
+    if (tooLong(name))
+      artist[index] = s({
+        en: `A name is ${MAX_TEXT} characters at most.`,
+        nl: `Een naam is hoogstens ${MAX_TEXT} tekens.`,
+      });
+    else if (name.trim() !== "" && nameKey(name) === "")
+      artist[index] = s({
+        en: "A name needs a letter or a digit.",
+        nl: "Een naam heeft een letter of een cijfer nodig.",
+      });
   });
   if (Object.keys(artist).length > 0) problems.artist = artist;
-  if (namedArtists(typed).length > MAX_ARTISTS) problems.artists = `An item names ${MAX_ARTISTS} artists at most.`;
+  if (namedArtists(typed).length > MAX_ARTISTS)
+    problems.artists = s({
+      en: `An item names ${MAX_ARTISTS} artists at most.`,
+      nl: `Een item noemt hoogstens ${MAX_ARTISTS} artiesten.`,
+    });
 
   const year = typed.year.trim();
-  if (year !== "" && !/^[12]\d{3}$/.test(year)) problems.year = "A year is four digits, such as 1987.";
-  if (tooLong(typed.album)) problems.album = `An album's name is ${MAX_TEXT} characters at most.`;
-  if (tooLong(typed.code)) problems.code = `A code is ${MAX_TEXT} characters at most.`;
+  if (year !== "" && !/^[12]\d{3}$/.test(year))
+    problems.year = s({ en: "A year is four digits, such as 1987.", nl: "Een jaar is vier cijfers, zoals 1987." });
+  if (tooLong(typed.album))
+    problems.album = s({
+      en: `An album's name is ${MAX_TEXT} characters at most.`,
+      nl: `De naam van een album is hoogstens ${MAX_TEXT} tekens.`,
+    });
+  if (tooLong(typed.code))
+    problems.code = s({
+      en: `A code is ${MAX_TEXT} characters at most.`,
+      nl: `Een code is hoogstens ${MAX_TEXT} tekens.`,
+    });
   return problems;
 }
 
@@ -174,21 +201,28 @@ export function saidOf(item: LibraryItem, attributes: readonly Attribute[]): { a
   });
 }
 
-/** What is asked before an item is put away, or brought back. */
-export function awayWords(item: LibraryItem): Asked {
+/** What is asked before an item is archived, or brought back. */
+export function awayWords(item: LibraryItem, lang: Lang = "en"): Asked {
+  const s = (said: Said): string => say(lang, said);
   if (item.archived) {
     return {
-      question: `Bring "${item.title}" back?`,
-      said: "It shows in the library again, and plays wherever an hour, a clock, a rotation or a campaign has it.",
-      yes: "Bring it back",
-      doing: "Bringing it back…",
+      question: s({ en: `Bring "${item.title}" back?`, nl: `"${item.title}" terugzetten?` }),
+      said: s({
+        en: "It shows in the library again, and plays wherever an hour, a clock, a rotation or a campaign has it.",
+        nl: "Het staat weer in de bibliotheek, en speelt overal waar een uur, een klok, een rotatie of een campagne het heeft.",
+      }),
+      yes: s({ en: "Bring it back", nl: "Terugzetten" }),
+      doing: s({ en: "Bringing it back…", nl: "Terugzetten…" }),
     };
   }
   return {
-    question: `Put "${item.title}" away?`,
-    said: "It plays nowhere from then on: no rotation picks it, and an hour or a break that already has it goes on without it. It keeps its file and can be brought back.",
-    yes: "Put it away",
-    doing: "Putting it away…",
+    question: s({ en: `Archive "${item.title}"?`, nl: `"${item.title}" archiveren?` }),
+    said: s({
+      en: "It plays nowhere from then on: no rotation picks it, and an hour or an ad break that already has it goes on without it. It keeps its file and can be brought back.",
+      nl: "Het speelt vanaf dan nergens: geen rotatie kiest het, en een uur of een reclameblok dat het al heeft, gaat verder zonder. Het houdt zijn bestand en kan teruggezet worden.",
+    }),
+    yes: s({ en: "Archive it", nl: "Archiveren" }),
+    doing: s({ en: "Archiving…", nl: "Archiveren…" }),
   };
 }
 
@@ -197,12 +231,53 @@ export const CUE_POINTS = ["inMs", "introMs", "outroMs", "segueMs", "outMs"] as 
 export type CuePoint = (typeof CUE_POINTS)[number];
 
 /** What a form calls each point, and what happens there. */
+const FIELDS: Readonly<Record<CuePoint, { label: Said; hint: Said }>> = {
+  inMs: {
+    label: { en: "Start", nl: "Start" },
+    hint: {
+      en: "Where it goes on air. Empty: the file's first second.",
+      nl: "Waar het op antenne gaat. Leeg: de eerste seconde van het bestand.",
+    },
+  },
+  introMs: {
+    label: { en: "Intro ends", nl: "Einde intro" },
+    hint: {
+      en: "Where the singing starts: a voice may talk up to here.",
+      nl: "Waar het zingen begint: een stem mag tot hier praten.",
+    },
+  },
+  outroMs: {
+    label: { en: "Outro starts", nl: "Begin outro" },
+    hint: { en: "Where the singing ends.", nl: "Waar het zingen stopt." },
+  },
+  segueMs: {
+    label: { en: "Next starts", nl: "Volgende start" },
+    hint: {
+      en: "Where the next item starts, over what is left of this one.",
+      nl: "Waar het volgende item start, over wat van dit overblijft.",
+    },
+  },
+  outMs: {
+    label: { en: "End", nl: "Einde" },
+    hint: {
+      en: "Where it is off air. Empty: the file's last second.",
+      nl: "Waar het van antenne gaat. Leeg: de laatste seconde van het bestand.",
+    },
+  },
+};
+
+/** What a form calls a point, and what happens there. */
+export const cueField = (point: CuePoint, lang: Lang = "en"): { label: string; hint: string } => ({
+  label: say(lang, FIELDS[point].label),
+  hint: say(lang, FIELDS[point].hint),
+});
+
 export const CUE_FIELDS: Readonly<Record<CuePoint, { label: string; hint: string }>> = {
-  inMs: { label: "Start", hint: "Where it goes on air. Empty: the file's first second." },
-  introMs: { label: "Intro ends", hint: "Where the singing starts: a voice may talk up to here." },
-  outroMs: { label: "Outro starts", hint: "Where the singing ends." },
-  segueMs: { label: "Next starts", hint: "Where the next item starts, over what is left of this one." },
-  outMs: { label: "End", hint: "Where it is off air. Empty: the file's last second." },
+  inMs: cueField("inMs"),
+  introMs: cueField("introMs"),
+  outroMs: cueField("outroMs"),
+  segueMs: cueField("segueMs"),
+  outMs: cueField("outMs"),
 };
 
 /** The cue points as they are typed: a place in the file as `m:ss.t`, or nothing. */
@@ -263,18 +338,26 @@ export type CueProblems = Partial<Record<CuePoint, string>>;
  * What shows to be wrong with cue points before they are sent: a field that is no place, an end
  * that does not come after the start, a point outside the two, and a place the file never reaches.
  */
-export function cueProblems(item: LibraryItem, typed: TypedCues): CueProblems {
+export function cueProblems(item: LibraryItem, typed: TypedCues, lang: Lang = "en"): CueProblems {
   const points = pointsOf(item, typed);
   const problems: CueProblems = {};
+  const s = (said: Said): string => say(lang, said);
   for (const name of CUE_POINTS) {
-    if (points[name] === undefined) problems[name] = "Write a place in the file, such as 3:25 or 3:25.4.";
+    if (points[name] === undefined)
+      problems[name] = s({
+        en: "Write a place in the file, such as 3:25 or 3:25.4.",
+        nl: "Schrijf een plaats in het bestand, zoals 3:25 of 3:25.4.",
+      });
   }
   const fileMs = item.audio?.durationMs ?? null;
   if (fileMs !== null) {
     for (const name of CUE_POINTS) {
       const at = points[name];
       if (problems[name] === undefined && at !== null && at !== undefined && at > fileMs) {
-        problems[name] = `The file ends at ${cueWords(fileMs)}.`;
+        problems[name] = s({
+          en: `The file ends at ${cueWords(fileMs)}.`,
+          nl: `Het bestand eindigt op ${cueWords(fileMs)}.`,
+        });
       }
     }
   }
@@ -287,14 +370,15 @@ export function cueProblems(item: LibraryItem, typed: TypedCues): CueProblems {
     end !== undefined &&
     start >= end
   ) {
-    problems.outMs = "The end comes after the start.";
+    problems.outMs = s({ en: "The end comes after the start.", nl: "Het einde komt na de start." });
     return problems;
   }
   for (const name of ["introMs", "outroMs", "segueMs"] as const) {
     const at = points[name];
     if (problems[name] !== undefined || at === null || at === undefined) continue;
-    if (at < start) problems[name] = "This lies before the start.";
-    else if (end !== null && end !== undefined && at > end) problems[name] = "This lies after the end.";
+    if (at < start) problems[name] = s({ en: "This lies before the start.", nl: "Dit ligt vóór de start." });
+    else if (end !== null && end !== undefined && at > end)
+      problems[name] = s({ en: "This lies after the end.", nl: "Dit ligt na het einde." });
   }
   return problems;
 }

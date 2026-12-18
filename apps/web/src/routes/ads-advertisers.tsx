@@ -311,7 +311,7 @@ function Advertisers({ book, week, show, today }: { book: AdsBook; week: Breaks;
               <thead>
                 <tr>
                   <HeadCell>{say(lang, ADVERTISER_WORD)}</HeadCell>
-                  <HeadCell className="max-lg:hidden">{say(lang, { en: "Contact", nl: "Contact" })}</HeadCell>
+                  <HeadCell className="max-lg:hidden">{"Contact"}</HeadCell>
                   <HeadCell className="max-md:hidden">{say(lang, CAMPAIGN_WORD)}</HeadCell>
                   <HeadCell align="right" className="whitespace-nowrap">
                     {say(lang, THIS_WEEK)}
@@ -667,14 +667,14 @@ function OneAdvertiser({
                   </span>
                 )}
               </Fact>
-              <Fact label={say(lang, { en: "Contact", nl: "Contact" })}>
+              <Fact label={"Contact"}>
                 {contact?.name ?? (
                   <span className="text-text-muted">{say(lang, { en: "Nobody is named", nl: "Niemand vermeld" })}</span>
                 )}
               </Fact>
               {one.phone !== null && <Fact label={say(lang, { en: "Phone", nl: "Telefoon" })}>{one.phone}</Fact>}
               {one.email !== null && (
-                <Fact label={say(lang, { en: "Mail", nl: "Mail" })}>
+                <Fact label={"Mail"}>
                   <a href={`mailto:${one.email}`}>{one.email}</a>
                 </Fact>
               )}

@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, CheckField, FileField, FormField, SelectField } from "@tinbox/ui";
 import { useState, type FormEvent } from "react";
@@ -14,7 +16,7 @@ import {
 import { useApi } from "../app/context.tsx";
 import { attributesQuery, categoriesQuery, dayPartsQuery, orgQuery } from "../app/queries.ts";
 import {
-  CUES_CHOICES,
+  cuesChoices,
   asksForCues,
   audioFileProblem,
   audioRefusedWords,
@@ -26,7 +28,7 @@ import {
   type CuesChoice,
 } from "../lib/item-audio-words.ts";
 import {
-  CUE_FIELDS,
+  cueField,
   CUE_POINTS,
   MAX_ARTISTS,
   blankItem,
@@ -89,6 +91,7 @@ const refusalWords = (refused: unknown): string | null =>
 
 /** Another title, kind, artists, categories and so on for an item. */
 export function ChangeItem({ item, onDone }: { item: LibraryItem; onDone: () => void }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useLibraryChanged();
@@ -102,7 +105,7 @@ export function ChangeItem({ item, onDone }: { item: LibraryItem; onDone: () => 
       onDone();
     },
   });
-  const problems = itemProblems(typed);
+  const problems = itemProblems(typed, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -111,7 +114,12 @@ export function ChangeItem({ item, onDone }: { item: LibraryItem; onDone: () => 
     else save.mutate();
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit} noValidate aria-label={`Change ${item.title}`}>
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Change ${item.title}`, nl: `${item.title} wijzigen` })}
+    >
       <ItemFields
         of={item}
         typed={typed}
@@ -122,13 +130,13 @@ export function ChangeItem({ item, onDone }: { item: LibraryItem; onDone: () => 
           setTyped(next);
         }}
       />
-      {save.isError && <Alert tone="error" title={refusalWords(save.error) ?? errorWords(save.error)} />}
+      {save.isError && <Alert tone="error" title={refusalWords(save.error) ?? errorWords(save.error, lang)} />}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save"}
+          {save.isPending ? say(lang, { en: "Saving…", nl: "Bewaren…" }) : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button type="button" disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
@@ -137,6 +145,7 @@ export function ChangeItem({ item, onDone }: { item: LibraryItem; onDone: () => 
 
 /** A new item: what it is. Its audio comes after it. */
 export function AddItem({ onMade }: { onMade: (made: LibraryItem) => void }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useLibraryChanged();
@@ -149,14 +158,19 @@ export function AddItem({ onMade }: { onMade: (made: LibraryItem) => void }) {
       onMade(made);
     },
   });
-  const problems = itemProblems(typed);
+  const problems = itemProblems(typed, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
     if (!hasProblems(problems)) add.mutate();
   };
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit} noValidate aria-label="New item">
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: "New item", nl: "Nieuw item" })}
+    >
       <ItemFields
         typed={typed}
         problems={tried ? problems : {}}
@@ -165,10 +179,12 @@ export function AddItem({ onMade }: { onMade: (made: LibraryItem) => void }) {
           setTyped(next);
         }}
       />
-      {add.isError && <Alert tone="error" title={refusalWords(add.error) ?? errorWords(add.error)} />}
+      {add.isError && <Alert tone="error" title={refusalWords(add.error) ?? errorWords(add.error, lang)} />}
       <div>
         <Button type="submit" variant="primary" disabled={add.isPending || add.isSuccess}>
-          {add.isPending ? "Adding…" : "Add the item"}
+          {add.isPending
+            ? say(lang, { en: "Adding…", nl: "Toevoegen…" })
+            : say(lang, { en: "Add the item", nl: "Item toevoegen" })}
         </Button>
       </div>
     </form>
@@ -190,6 +206,7 @@ function ItemFields({
   problems: ItemProblems;
   onTyped: (next: TypedItem) => void;
 }) {
+  const lang = useLang();
   const { categories, dayParts, attributes } = useChoices();
   const set = (field: "title" | "year" | "album" | "code" | "dayPartId", value: string) =>
     onTyped({ ...typed, [field]: value });
@@ -201,7 +218,7 @@ function ItemFields({
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow-[3] basis-72"
-          label="Title"
+          label={say(lang, { en: "Title", nl: "Titel" })}
           value={typed.title}
           onChange={(event) => set("title", event.target.value)}
           error={problems.title}
@@ -209,8 +226,15 @@ function ItemFields({
         />
         <SelectField
           className="min-w-0 grow basis-40"
-          label="Kind"
-          hint={of === undefined ? "What it is on air: a song, a jingle, a spot." : undefined}
+          label={say(lang, { en: "Kind", nl: "Soort" })}
+          hint={
+            of === undefined
+              ? say(lang, {
+                  en: "What it is on air: a song, a jingle, a spot.",
+                  nl: "Wat het op antenne is: een nummer, een jingle, een spot.",
+                })
+              : undefined
+          }
           value={typed.kind}
           onChange={(event) => {
             const kind = ItemKind.safeParse(event.target.value);
@@ -219,14 +243,14 @@ function ItemFields({
         >
           {KIND_ORDER.map((kind) => (
             <option key={kind} value={kind}>
-              {kindWords(kind)}
+              {kindWords(kind, lang)}
             </option>
           ))}
         </SelectField>
       </div>
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-        <legend className={LEGEND}>Artists</legend>
+        <legend className={LEGEND}>{say(lang, { en: "Artists", nl: "Artiesten" })}</legend>
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {typed.artists.map((name, index) => (
             // The fields of a form never change places while somebody types, so their position names them.
@@ -234,7 +258,11 @@ function ItemFields({
             <li key={index} className="flex flex-wrap items-end gap-2">
               <FormField
                 className="min-w-0 grow basis-56"
-                label={typed.artists.length === 1 ? "Artist" : `Artist ${index + 1}`}
+                label={
+                  typed.artists.length === 1
+                    ? say(lang, { en: "Artist", nl: "Artiest" })
+                    : say(lang, { en: `Artist ${index + 1}`, nl: `Artiest ${index + 1}` })
+                }
                 value={name}
                 onChange={(event) => artists(typed.artists.map((was, at) => (at === index ? event.target.value : was)))}
                 error={problems.artist?.[index]}
@@ -242,10 +270,10 @@ function ItemFields({
               />
               {typed.artists.length > 1 && (
                 <Button
-                  aria-label={`Remove artist ${index + 1}`}
+                  aria-label={say(lang, { en: `Remove artist ${index + 1}`, nl: `Artiest ${index + 1} verwijderen` })}
                   onClick={() => artists(typed.artists.filter((_, at) => at !== index))}
                 >
-                  Remove
+                  {say(lang, { en: "Remove", nl: "Verwijderen" })}
                 </Button>
               )}
             </li>
@@ -262,10 +290,13 @@ function ItemFields({
             disabled={typed.artists.length >= MAX_ARTISTS}
             onClick={() => artists([...typed.artists, ""])}
           >
-            Add an artist
+            {say(lang, { en: "Add an artist", nl: "Artiest toevoegen" })}
           </Button>
           <span className="text-label text-text-muted">
-            First-named first. A name the library does not have yet becomes a new artist.
+            {say(lang, {
+              en: "First-named first. A name the library does not have yet becomes a new artist.",
+              nl: "De eerstgenoemde eerst. Een naam die de bibliotheek nog niet heeft, wordt een nieuwe artiest.",
+            })}
           </span>
         </div>
       </fieldset>
@@ -273,7 +304,7 @@ function ItemFields({
       <div className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-0 grow basis-24"
-          label="Year"
+          label={say(lang, { en: "Year", nl: "Jaar" })}
           value={typed.year}
           onChange={(event) => set("year", event.target.value)}
           error={problems.year}
@@ -282,7 +313,7 @@ function ItemFields({
         />
         <FormField
           className="min-w-0 grow-[3] basis-56"
-          label="Album"
+          label={"Album"}
           value={typed.album}
           onChange={(event) => set("album", event.target.value)}
           error={problems.album}
@@ -290,8 +321,11 @@ function ItemFields({
         />
         <FormField
           className="min-w-0 grow basis-32"
-          label="Code"
-          hint="The station's own number for it, such as a spot's."
+          label={"Code"}
+          hint={say(lang, {
+            en: "The station's own number for it, such as a spot's.",
+            nl: "Het eigen nummer van de zender ervoor, zoals bij een spot.",
+          })}
           value={typed.code}
           onChange={(event) => set("code", event.target.value)}
           error={problems.code}
@@ -304,13 +338,20 @@ function ItemFields({
       {(dayParts.length > 0 || partGone) && (
         <SelectField
           className="max-w-md"
-          label="Plays in"
-          hint="An item that keeps to a day part is picked only in that part's hours."
+          label={say(lang, { en: "Plays in", nl: "Speelt in" })}
+          hint={say(lang, {
+            en: "An item that keeps to a day part is picked only in that part's hours.",
+            nl: "Een item dat bij een dagdeel hoort, wordt alleen in de uren van dat dagdeel gekozen.",
+          })}
           value={typed.dayPartId}
           onChange={(event) => set("dayPartId", event.target.value)}
         >
-          <option value="">Any hour</option>
-          {partGone && <option value={typed.dayPartId}>A day part that is gone</option>}
+          <option value="">{say(lang, { en: "Any hour", nl: "Elk uur" })}</option>
+          {partGone && (
+            <option value={typed.dayPartId}>
+              {say(lang, { en: "A day part that is gone", nl: "Een dagdeel dat niet meer bestaat" })}
+            </option>
+          )}
           {dayParts.map((part) => (
             <option key={part.id} value={part.id}>
               {part.name}
@@ -321,7 +362,7 @@ function ItemFields({
 
       {categories.length > 0 && (
         <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
-          <legend className={LEGEND}>Categories</legend>
+          <legend className={LEGEND}>{say(lang, { en: "Categories", nl: "Categorieën" })}</legend>
           <div className="flex max-h-64 flex-col overflow-y-auto rounded-control border border-line bg-surface px-3 py-2">
             {categoryTree(categories).map(({ category, depth }) => (
               <CheckField
@@ -341,8 +382,10 @@ function ItemFields({
             ))}
           </div>
           <span className="text-label text-text-muted">
-            A rotation picks from the categories a clock names: an item in none of them is only played where a clock
-            names the item itself.
+            {say(lang, {
+              en: "A rotation picks from the categories a clock names: an item in none of them is only played where a clock names the item itself.",
+              nl: "Een rotatie kiest uit de categorieën die een klok noemt: een item in geen ervan speelt alleen waar een klok het item zelf noemt.",
+            })}
           </span>
         </fieldset>
       )}
@@ -362,8 +405,12 @@ function ItemFields({
                   onTyped({ ...typed, attributes: { ...typed.attributes, [attribute.id]: event.target.value } })
                 }
               >
-                <option value="">Not said</option>
-                {gone && <option value={value}>A value that is gone</option>}
+                <option value="">{say(lang, { en: "Not said", nl: "Niet vermeld" })}</option>
+                {gone && (
+                  <option value={value}>
+                    {say(lang, { en: "A value that is gone", nl: "Een waarde die niet meer bestaat" })}
+                  </option>
+                )}
                 {attribute.values.map((one) => (
                   <option key={one.id} value={one.id}>
                     {one.name}
@@ -380,12 +427,13 @@ function ItemFields({
 
 /** Other cue points for an item: each a place in its file, or nothing. */
 export function ChangeCues({ item, onDone }: { item: LibraryItem; onDone: () => void }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useLibraryChanged();
   const [typed, setTyped] = useState(() => typedCuesOf(item));
   const [tried, setTried] = useState(false);
-  const problems = cueProblems(item, typed);
+  const problems = cueProblems(item, typed, lang);
   const save = useMutation({
     mutationFn: () => {
       const cues = cuesChange(item, typed);
@@ -406,18 +454,28 @@ export function ChangeCues({ item, onDone }: { item: LibraryItem; onDone: () => 
   const fileMs = item.audio?.durationMs ?? null;
   const none = CUE_POINTS.every((point) => typed[point].trim() === "");
   return (
-    <form className="flex flex-col gap-4 p-4" onSubmit={submit} noValidate aria-label={`Cue points of ${item.title}`}>
+    <form
+      className="flex flex-col gap-4 p-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Cue points of ${item.title}`, nl: `Cuepunten van ${item.title}` })}
+    >
       <p className="m-0 text-text-secondary">
-        A cue point is a place in the file, written as minutes and seconds: 3:25, or 3:25.4 to the tenth.{" "}
-        {fileMs === null ? "How long the file is, is not known." : `The file is ${cueWords(fileMs)} long.`}
+        {say(lang, {
+          en: "A cue point is a place in the file, written as minutes and seconds: 3:25, or 3:25.4 to the tenth.",
+          nl: "Een cuepunt is een plaats in het bestand, geschreven als minuten en seconden: 3:25, of 3:25.4 tot op het tiende.",
+        })}{" "}
+        {fileMs === null
+          ? say(lang, { en: "How long the file is, is not known.", nl: "Hoe lang het bestand is, is niet gekend." })
+          : say(lang, { en: `The file is ${cueWords(fileMs)} long.`, nl: `Het bestand is ${cueWords(fileMs)} lang.` })}
       </p>
       <div className="flex flex-wrap items-start gap-3">
         {CUE_POINTS.map((point) => (
           <FormField
             key={point}
             className="min-w-0 grow basis-40"
-            label={CUE_FIELDS[point].label}
-            hint={CUE_FIELDS[point].hint}
+            label={cueField(point, lang).label}
+            hint={cueField(point, lang).hint}
             value={typed[point]}
             onChange={(event) => {
               if (save.isError) save.reset();
@@ -430,15 +488,20 @@ export function ChangeCues({ item, onDone }: { item: LibraryItem; onDone: () => 
         ))}
       </div>
       {none && item.cues !== null && (
-        <p className="m-0 text-text-secondary">Without cue points the file plays from its first second to its last.</p>
+        <p className="m-0 text-text-secondary">
+          {say(lang, {
+            en: "Without cue points the file plays from its first second to its last.",
+            nl: "Zonder cuepunten speelt het bestand van de eerste tot de laatste seconde.",
+          })}
+        </p>
       )}
-      {save.isError && <Alert tone="error" title={errorWords(save.error)} />}
+      {save.isError && <Alert tone="error" title={errorWords(save.error, lang)} />}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save"}
+          {save.isPending ? say(lang, { en: "Saving…", nl: "Bewaren…" }) : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button type="button" disabled={save.isPending} onClick={onDone}>
-          Leave them as they are
+          {say(lang, { en: "Leave them as they are", nl: "Laat ze zoals ze zijn" })}
         </Button>
       </div>
     </form>
@@ -451,6 +514,7 @@ export function ChangeCues({ item, onDone }: { item: LibraryItem; onDone: () => 
  * gets what to say once the item plays the file, and nothing when the form is left.
  */
 export function SendAudio({ item: read, onDone }: { item: LibraryItem; onDone: (said: string | null) => void }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useLibraryChanged();
@@ -464,26 +528,37 @@ export function SendAudio({ item: read, onDone }: { item: LibraryItem; onDone: (
       sendItemAudio(api, home.org.id, item.id, chosen, chosen.name, cuesAsked(item, choice)),
     onSuccess: async (given) => {
       await changed();
-      onDone(givenWords(given));
+      onDone(givenWords(given, lang));
     },
   });
-  const problem = audioFileProblem(file);
-  const unsaid = cuesProblem(item, choice);
+  const problem = audioFileProblem(file, lang);
+  const unsaid = cuesProblem(item, choice, lang);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
     if (file === null || problem !== null || unsaid !== null) return;
     send.mutate(file);
   };
-  const stays = cuesWords(item);
+  const stays = cuesWords(item, lang);
   return (
-    <form className="flex flex-col gap-4 p-4" onSubmit={submit} noValidate aria-label={`Audio for ${item.title}`}>
+    <form
+      className="flex flex-col gap-4 p-4"
+      onSubmit={submit}
+      noValidate
+      aria-label={say(lang, { en: `Audio for ${item.title}`, nl: `Audio voor ${item.title}` })}
+    >
       <FileField
-        label={`Audio file for ${item.title}`}
+        label={say(lang, { en: `Audio file for ${item.title}`, nl: `Audiobestand voor ${item.title}` })}
         hint={
           item.audio === null
-            ? "1 GB at most. Tinbox measures it and stores it, and the item plays it from then on."
-            : "1 GB at most. Tinbox measures it and stores it, and the item plays it instead of the file it has."
+            ? say(lang, {
+                en: "1 GB at most. Tinbox measures it and stores it, and the item plays it from then on.",
+                nl: "Hoogstens 1 GB. Tinbox meet het en slaat het op, en het item speelt het vanaf dan.",
+              })
+            : say(lang, {
+                en: "1 GB at most. Tinbox measures it and stores it, and the item plays it instead of the file it has.",
+                nl: "Hoogstens 1 GB. Tinbox meet het en slaat het op, en het item speelt het in de plaats van zijn huidige bestand.",
+              })
         }
         accept="audio/*,.mp3,.mp2,.wav,.aif,.aiff,.flac,.ogg"
         disabled={send.isPending}
@@ -492,20 +567,23 @@ export function SendAudio({ item: read, onDone }: { item: LibraryItem; onDone: (
           // What was said of the last file is about that file.
           send.reset();
         }}
-        error={(tried ? problem : null) ?? (send.isError ? audioRefusedWords(send.error) : null)}
+        error={(tried ? problem : null) ?? (send.isError ? audioRefusedWords(send.error, lang) : null)}
       />
       {asksForCues(item) ? (
         <SelectField
           className="max-w-md"
-          label="Its cue points"
-          hint="They were set for the file it has. In another recording they lie elsewhere."
+          label={say(lang, { en: "Its cue points", nl: "De cuepunten" })}
+          hint={say(lang, {
+            en: "They were set for the file it has. In another recording they lie elsewhere.",
+            nl: "Ze werden gezet voor het bestand dat het heeft. In een andere opname liggen ze elders.",
+          })}
           value={choice ?? ""}
           disabled={send.isPending}
           onChange={(event) => setChoice(cuesChoiceOf(event.target.value))}
           error={tried ? unsaid : undefined}
         >
-          <option value="">Choose…</option>
-          {CUES_CHOICES.map((offered) => (
+          <option value="">{say(lang, { en: "Choose…", nl: "Kies…" })}</option>
+          {cuesChoices(lang).map((offered) => (
             <option key={offered.value} value={offered.value}>
               {offered.label}
             </option>
@@ -516,10 +594,14 @@ export function SendAudio({ item: read, onDone }: { item: LibraryItem; onDone: (
       )}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={send.isPending}>
-          {send.isPending ? "Sending…" : "Send it in"}
+          {send.isPending
+            ? say(lang, { en: "Sending…", nl: "Uploaden…" })
+            : say(lang, { en: "Send it in", nl: "Uploaden" })}
         </Button>
         <Button type="button" disabled={send.isPending} onClick={() => onDone(null)}>
-          {item.audio === null ? "Not now" : "Leave the file as it is"}
+          {item.audio === null
+            ? say(lang, { en: "Not now", nl: "Niet nu" })
+            : say(lang, { en: "Leave the file as it is", nl: "Laat het bestand zoals het is" })}
         </Button>
       </div>
     </form>

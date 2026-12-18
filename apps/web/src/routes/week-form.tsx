@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say, type Lang, type Said } from "../lib/language.ts";
 import { useMutation } from "@tanstack/react-query";
 import { Alert, Button, FormField, Mono, SelectField } from "@tinbox/ui";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
@@ -12,12 +14,12 @@ import {
 } from "../api/programme.ts";
 import { useApi } from "../app/context.tsx";
 import { MAX_NAME, byAnother, nameRefused } from "../lib/clock-form-words.ts";
-import { WEEKDAYS } from "../lib/clock-words.ts";
+import { weekdaysOf } from "../lib/clock-words.ts";
 import { dayWords, todayAt } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import {
-  SPECIAL_SAVING,
-  WEEK_SAVING,
+  specialSaving,
+  weekSaving,
   blankDay,
   blankSpecial,
   canAddStretch,
@@ -69,7 +71,21 @@ const LABEL = "text-label font-medium text-text-secondary";
 /** How often the form of a special day looks which day it is. */
 const LOOK_EVERY_MS = 60_000;
 
-const changedBy = (who: string): string => `This ${who} was changed by somebody else since this form opened`;
+const CHANGED: Readonly<Record<"day" | "week" | "special", Said>> = {
+  day: {
+    en: "This day was changed by somebody else since this form opened",
+    nl: "Iemand anders wijzigde deze dag sinds dit formulier openging",
+  },
+  week: {
+    en: "This week was changed by somebody else since this form opened",
+    nl: "Iemand anders wijzigde deze week sinds dit formulier openging",
+  },
+  special: {
+    en: "This special day was changed by somebody else since this form opened",
+    nl: "Iemand anders wijzigde deze speciale dag sinds dit formulier openging",
+  },
+};
+const changedBy = (who: "day" | "week" | "special", lang: Lang): string => say(lang, CHANGED[who]);
 
 // ---------- A day ----------
 
@@ -86,6 +102,7 @@ export function DayEditor({
   /** The form is left, with the day saved or not. */
   onDone: () => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(stationId);
@@ -115,7 +132,7 @@ export function DayEditor({
       onDone();
     },
   });
-  const problems = dayProblems(typed);
+  const problems = dayProblems(typed, lang);
   const change = (next: typeof typed) => {
     // What the API said to the last try is about that try.
     if (save.isError) save.reset();
@@ -138,13 +155,24 @@ export function DayEditor({
       className="flex flex-col"
       onSubmit={submit}
       noValidate
-      aria-label={was === undefined ? "New day" : `Change ${was.name}`}
+      aria-label={
+        was === undefined
+          ? say(lang, { en: "New day", nl: "Nieuwe dag" })
+          : say(lang, { en: `Change ${was.name}`, nl: `${was.name} wijzigen` })
+      }
     >
       <div className="border-b border-line p-4">
         <FormField
           className="max-w-md"
-          label="Name"
-          hint={was === undefined ? "What the week calls it, such as Weekday or Sunday." : undefined}
+          label={say(lang, { en: "Name", nl: "Naam" })}
+          hint={
+            was === undefined
+              ? say(lang, {
+                  en: "What the week calls it, such as Weekday or Sunday.",
+                  nl: "Hoe de week hem noemt, zoals Weekdag of Zondag.",
+                })
+              : undefined
+          }
           value={typed.name}
           onChange={(event) => change({ ...typed, name: event.target.value })}
           error={(tried ? problems.name : undefined) ?? nameTaken}
@@ -153,21 +181,24 @@ export function DayEditor({
         />
       </div>
 
-      <ol className="m-0 flex list-none flex-col p-0" aria-label="The stretches of the day">
+      <ol
+        className="m-0 flex list-none flex-col p-0"
+        aria-label={say(lang, { en: "The stretches of the day", nl: "De stukken van de dag" })}
+      >
         {typed.stretches.map((stretch, index) => (
           <li key={stretch.key} className="border-b border-line p-4">
             <fieldset className="m-0 flex min-w-0 flex-wrap items-end gap-3 border-0 p-0">
               <legend className="sr-only">Stretch {index + 1}</legend>
               {index === 0 ? (
                 <div className="flex w-24 flex-col gap-1">
-                  <span className={LABEL}>From</span>
+                  <span className={LABEL}>{say(lang, { en: "From", nl: "Vanaf" })}</span>
                   <Mono className={SAID}>{hourWords(0)}</Mono>
                 </div>
               ) : (
                 <SelectField
                   id={fromId(stretch.key)}
                   className="w-24"
-                  label="From"
+                  label={say(lang, { en: "From", nl: "Vanaf" })}
                   value={stretch.from}
                   onChange={(event) => {
                     moved.current = stretch.key;
@@ -183,26 +214,29 @@ export function DayEditor({
               )}
               <SelectField
                 className="min-w-48 flex-1 sm:max-w-xs"
-                label="Plays"
+                label={say(lang, { en: "Plays", nl: "Speelt" })}
                 value={stretch.clockId}
                 onChange={(event) => change(withStretchChange(typed, stretch.key, { clockId: event.target.value }))}
               >
-                <option value="">No clock</option>
-                {clockChoices(programme.clocks, stretch.clockId).map((choice) => (
+                <option value="">{say(lang, { en: "No clock", nl: "Geen klok" })}</option>
+                {clockChoices(programme.clocks, stretch.clockId, lang).map((choice) => (
                   <option key={choice.id} value={choice.id}>
                     {choice.name}
                   </option>
                 ))}
               </SelectField>
-              <Mono className={`${SAID} text-label text-text-muted`}>{stretchWords(typed, stretch.key)}</Mono>
+              <Mono className={`${SAID} text-label text-text-muted`}>{stretchWords(typed, stretch.key, lang)}</Mono>
               {typed.stretches.length > 1 && (
                 <span className={SAID}>
                   <Button
                     size="sm"
-                    aria-label={`Remove the stretch from ${hourWords(stretch.from)}`}
+                    aria-label={say(lang, {
+                      en: `Remove the stretch from ${hourWords(stretch.from)}`,
+                      nl: `Stuk vanaf ${hourWords(stretch.from)} verwijderen`,
+                    })}
                     onClick={() => change(withoutStretch(typed, stretch.key))}
                   >
-                    Remove
+                    {say(lang, { en: "Remove", nl: "Verwijderen" })}
                   </Button>
                 </span>
               )}
@@ -213,10 +247,13 @@ export function DayEditor({
 
       <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
         <Button size="sm" disabled={!canAddStretch(typed)} onClick={() => change(withStretch(typed))}>
-          Add a stretch
+          {say(lang, { en: "Add a stretch", nl: "Stuk toevoegen" })}
         </Button>
         <p className="m-0 text-label text-text-muted">
-          A stretch starts at its hour, and its clock plays every hour until the next stretch starts.
+          {say(lang, {
+            en: "A stretch starts at its hour, and its clock plays every hour until the next stretch starts.",
+            nl: "Een stuk start op zijn uur, en zijn klok speelt elk uur tot het volgende stuk start.",
+          })}
         </p>
       </div>
 
@@ -225,26 +262,35 @@ export function DayEditor({
           <Alert
             tone="warning"
             quiet
-            title={`${counted(open, "hour", "hours")} of this day ${open === 1 ? "has" : "have"} no clock`}
+            title={say(lang, {
+              en: `${counted(open, "hour", "hours")} of this day ${open === 1 ? "has" : "have"} no clock`,
+              nl: `${counted(open, "uur", "uren")} van deze dag ${open === 1 ? "heeft" : "hebben"} geen klok`,
+            })}
           >
-            Nothing is planned in an hour without a clock: the box plays its emergency list then.
+            {say(lang, {
+              en: "Nothing is planned in an hour without a clock: the box plays its emergency list then.",
+              nl: "In een uur zonder klok is niets gepland: de box speelt dan zijn noodlijst.",
+            })}
           </Alert>
         )}
         {since && (
-          <Alert tone="warning" quiet title={changedBy("day")}>
-            Saving puts what stands here in its place.
+          <Alert tone="warning" quiet title={changedBy("day", lang)}>
+            {say(lang, {
+              en: "Saving puts what stands here in its place.",
+              nl: "Bewaren zet wat hier staat in de plaats.",
+            })}
           </Alert>
         )}
         {save.isError && nameTaken === undefined && (
-          <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error)} />
+          <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error, lang)} />
         )}
-        <p className="m-0 text-label text-text-muted">{daySavingWords(was, programme)}</p>
+        <p className="m-0 text-label text-text-muted">{daySavingWords(was, programme, lang)}</p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-            {daySaveWords(was === undefined, save.isPending)}
+            {daySaveWords(was === undefined, save.isPending, lang)}
           </Button>
           <Button disabled={save.isPending} onClick={onDone}>
-            Leave it as it is
+            {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
           </Button>
         </div>
       </div>
@@ -271,6 +317,7 @@ export function WeekEditor({
   onChange: (typed: string[]) => void;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(stationId);
@@ -294,23 +341,24 @@ export function WeekEditor({
       className="flex flex-col gap-3 border-b border-line p-4"
       onSubmit={submit}
       noValidate
-      aria-label="Change the week"
+      aria-label={say(lang, { en: "Change the week", nl: "Week wijzigen" })}
     >
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {WEEKDAYS.map((weekday, index) => {
+        {weekdaysOf(lang).map((weekday, index) => {
           const chosen = typed[index] ?? "";
+          const name = weekday.name.charAt(0).toUpperCase() + weekday.name.slice(1);
           return (
             <SelectField
-              key={weekday.name}
-              label={weekday.name}
+              key={name}
+              label={name}
               value={chosen}
               onChange={(event) => {
                 if (save.isError) save.reset();
                 onChange(withWeekday(typed, index, event.target.value));
               }}
             >
-              <option value="">No day</option>
-              {dayChoices(programme.dayTemplates, chosen).map((choice) => (
+              <option value="">{say(lang, { en: "No day", nl: "Geen dag" })}</option>
+              {dayChoices(programme.dayTemplates, chosen, lang).map((choice) => (
                 <option key={choice.id} value={choice.id}>
                   {choice.name}
                 </option>
@@ -320,18 +368,24 @@ export function WeekEditor({
         })}
       </div>
       {since && (
-        <Alert tone="warning" quiet title={changedBy("week")}>
-          Saving puts what stands here in its place.
+        <Alert tone="warning" quiet title={changedBy("week", lang)}>
+          {say(lang, {
+            en: "Saving puts what stands here in its place.",
+            nl: "Bewaren zet wat hier staat in de plaats.",
+          })}
         </Alert>
       )}
-      {save.isError && <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error)} />}
-      <p className="m-0 text-label text-text-muted">The table shows the week as it would be. {WEEK_SAVING}</p>
+      {save.isError && <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error, lang)} />}
+      <p className="m-0 text-label text-text-muted">
+        {say(lang, { en: "The table shows the week as it would be.", nl: "De tabel toont de week zoals ze zou zijn." })}{" "}
+        {weekSaving(lang)}
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
-          {save.isPending ? "Saving…" : "Save"}
+          {save.isPending ? say(lang, { en: "Saving…", nl: "Bewaren…" }) : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>
@@ -355,6 +409,7 @@ export function SpecialDayEditor({
   programme: Programme;
   onDone: () => void;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(stationId);
@@ -370,7 +425,7 @@ export function SpecialDayEditor({
       onDone();
     },
   });
-  const problems = specialProblems(typed, today);
+  const problems = specialProblems(typed, today, lang);
   const shown: SpecialProblems = tried ? problems : {};
   const change = (next: TypedSpecial) => {
     if (save.isError) save.reset();
@@ -391,34 +446,38 @@ export function SpecialDayEditor({
       className="flex flex-col gap-3 border-b border-line p-4"
       onSubmit={submit}
       noValidate
-      aria-label={was === undefined ? "Add a special day" : `Change ${dayWords(was.day)}`}
+      aria-label={
+        was === undefined
+          ? say(lang, { en: "Add a special day", nl: "Speciale dag toevoegen" })
+          : say(lang, { en: `Change ${dayWords(was.day, lang)}`, nl: `${dayWords(was.day, lang)} wijzigen` })
+      }
     >
       <div className="grid max-w-3xl items-start gap-3 sm:grid-cols-2">
         {was === undefined ? (
           <FormField
             type="date"
-            label="Date"
+            label={say(lang, { en: "Date", nl: "Datum" })}
             min={today}
             value={typed.day}
             onChange={(event) => change({ ...typed, day: event.target.value })}
             error={shown.day}
-            hint={specialDateHint(typed.day, programme)}
+            hint={specialDateHint(typed.day, programme, lang)}
           />
         ) : (
           <div className="flex flex-col gap-1">
-            <span className={LABEL}>Date</span>
-            <span className={SAID}>{dayWords(was.day)}</span>
+            <span className={LABEL}>{say(lang, { en: "Date", nl: "Datum" })}</span>
+            <span className={SAID}>{dayWords(was.day, lang)}</span>
           </div>
         )}
         <SelectField
-          label="Plays the day"
+          label={say(lang, { en: "Plays the day", nl: "Speelt de dag" })}
           value={typed.templateId}
           onChange={(event) => change({ ...typed, templateId: event.target.value })}
           error={shown.templateId}
-          hint={specialChoiceHint(typed, programme)}
+          hint={specialChoiceHint(typed, programme, lang)}
         >
-          <option value="">Choose a day</option>
-          {dayChoices(programme.dayTemplates, typed.templateId).map((choice) => (
+          <option value="">{say(lang, { en: "Choose a day", nl: "Kies een dag" })}</option>
+          {dayChoices(programme.dayTemplates, typed.templateId, lang).map((choice) => (
             <option key={choice.id} value={choice.id}>
               {choice.name}
             </option>
@@ -426,24 +485,27 @@ export function SpecialDayEditor({
         </SelectField>
       </div>
       {since && (
-        <Alert tone="warning" quiet title={changedBy("special day")}>
-          Saving puts what stands here in its place.
+        <Alert tone="warning" quiet title={changedBy("special", lang)}>
+          {say(lang, {
+            en: "Saving puts what stands here in its place.",
+            nl: "Bewaren zet wat hier staat in de plaats.",
+          })}
         </Alert>
       )}
-      {save.isError && <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error)} />}
-      <p className="m-0 text-label text-text-muted">{SPECIAL_SAVING}</p>
+      {save.isError && <Alert tone="error" title={issueWords(save.error, "") ?? errorWords(save.error, lang)} />}
+      <p className="m-0 text-label text-text-muted">{specialSaving(lang)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={save.isPending || save.isSuccess}>
           {was === undefined
             ? save.isPending
-              ? "Adding…"
-              : "Add the special day"
+              ? say(lang, { en: "Adding…", nl: "Toevoegen…" })
+              : say(lang, { en: "Add the special day", nl: "Speciale dag toevoegen" })
             : save.isPending
-              ? "Saving…"
-              : "Save"}
+              ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+              : say(lang, { en: "Save", nl: "Bewaren" })}
         </Button>
         <Button disabled={save.isPending} onClick={onDone}>
-          Leave it as it is
+          {say(lang, { en: "Leave it as it is", nl: "Laat het zoals het is" })}
         </Button>
       </div>
     </form>

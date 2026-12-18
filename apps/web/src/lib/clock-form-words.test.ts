@@ -190,7 +190,7 @@ describe("the form of a clock", () => {
       p0: { what: "Choose at least one category to pick from." },
       p1: { what: "Choose the item that plays here." },
       p2: { what: "Choose the feed whose bulletin plays here." },
-      p3: { what: "Choose the kind of break." },
+      p3: { what: "Choose the break type." },
     });
     typed = withChange(typed, "p0", {
       categoryIds: Array.from({ length: MAX_SLOT_CATEGORIES + 1 }, (_, index) => `cat${index}`),
@@ -415,7 +415,7 @@ describe("the words of the form", () => {
     ]);
     expect(choicesOf(feeds, "t", "A feed that is gone")).toEqual([
       { id: "n", name: "News" },
-      { id: "t", name: "Traffic (put away)" },
+      { id: "t", name: "Traffic (archived)" },
       { id: "w", name: "Weather" },
     ]);
     expect(choicesOf(feeds, "x", "A feed that is gone")).toEqual([
@@ -433,7 +433,7 @@ describe("the words of the form", () => {
     expect(nothingToChoose("category", empty, 3)).toBeNull();
     expect(nothingToChoose("item", empty, 0)).toBeNull();
     expect(nothingToChoose("bulletin", empty, 3)).toBe("This station has no feeds yet.");
-    expect(nothingToChoose("break", empty, 3)).toBe("This station has no kinds of break yet.");
+    expect(nothingToChoose("break", empty, 3)).toBe("This station has no break types yet.");
     const news = { name: "News", kind: "news" as const, lengthMs: 0 };
     expect(nothingToChoose("bulletin", { feeds: { n: { ...news, archived: false } }, breakTypes: {} }, 0)).toBeNull();
     // One that is put away is nothing to choose.
@@ -449,7 +449,7 @@ describe("the words of the form", () => {
     expect(atHint("follow")).toBeUndefined();
     expect(atHint("fixed")).toBe("Past the hour, to the second: what still plays then is cut.");
     expect(atHint("soft")).toBe("Past the hour: what plays then plays out first.");
-    expect(KIND_ORDER.map((kind) => KIND_WORDS[kind].add)).toEqual(["A slot", "An item", "A bulletin", "A break"]);
+    expect(KIND_ORDER.map((kind) => KIND_WORDS[kind].add)).toEqual(["A slot", "An item", "A bulletin", "An ad break"]);
     expect([saveWords(true, false), saveWords(true, true), saveWords(false, false), saveWords(false, true)]).toEqual([
       "Make the clock",
       "Making the clock…",
@@ -498,10 +498,10 @@ describe("putting a clock away", () => {
 
   test("what is asked says how much of the week still plays it", () => {
     expect(awayWords(CLOCK, programme(always))).toEqual({
-      question: 'Put "Daytime" away?',
+      question: 'Archive "Daytime"?',
       said: "The week still plays it in 48 hours: those are generated with it until their days name another clock. Hours that are planned keep their plan.",
-      yes: "Put it away",
-      doing: "Putting it away…",
+      yes: "Archive it",
+      doing: "Archiving…",
     });
     expect(awayWords(CLOCK, programme(never)).said).toBe(
       "No day of the week plays it. Hours that were planned with it keep their plan.",

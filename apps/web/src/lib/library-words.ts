@@ -2,7 +2,7 @@ import type { ContentType } from "@tinbox/ui";
 import type { AudioFormat, Category, ItemKind, ItemsAsked, LibraryItem } from "../api/library.ts";
 import { formatWords } from "./system-words.ts";
 import type { LevelWords } from "./words.ts";
-import { say, type Lang, type Said } from "./language.ts";
+import { LOCALES, say, type Lang, type Said } from "./language.ts";
 
 /**
  * What the Library screen says about items and their audio. The API measures and judges: a fault
@@ -32,14 +32,15 @@ export const kindMark = (kind: ItemKind): ContentType | null => KINDS[kind].mark
 export const SHOWS = ["no-audio", "fault", "shared", "archived"] as const;
 export type Show = (typeof SHOWS)[number];
 
-const SHOW_WORDS: Readonly<Record<Show, string>> = {
-  "no-audio": "Without audio",
-  fault: "With a fault",
-  shared: "Sharing a file",
-  archived: "Put away",
+const SHOW_WORDS: Readonly<Record<Show, Said>> = {
+  "no-audio": { en: "Without audio", nl: "Zonder audio" },
+  fault: { en: "With a fault", nl: "Met een fout" },
+  shared: { en: "Sharing a file", nl: "Met een gedeeld bestand" },
+  archived: { en: "Archived", nl: "Gearchiveerd" },
 };
 
-export const showWords = (show: Show | null): string => (show === null ? "Everything" : SHOW_WORDS[show]);
+export const showWords = (show: Show | null, lang: Lang = "en"): string =>
+  show === null ? say(lang, { en: "Everything", nl: "Alles" }) : say(lang, SHOW_WORDS[show]);
 
 const isOneOf = <T extends string>(all: readonly T[], value: unknown): value is T =>
   typeof value === "string" && all.some((one) => one === value);
@@ -107,14 +108,15 @@ export function itemsAsked(asked: Asked): ItemsAsked {
   };
 }
 
-/** A number with its thousands apart, as English writes it: "26,418". */
-export const countWords = (count: number): string => count.toLocaleString("en-GB");
+/** A number with its thousands apart, as the language writes it: "26,418" / "26.418". */
+export const countWords = (count: number, lang: Lang = "en"): string => count.toLocaleString(LOCALES[lang]);
 
 /** Which items of how many a page shows: "51–100 of 1,234". Null when the page shows none. */
-export function pageWords(total: number, page: number, shown: number): string | null {
+export function pageWords(total: number, page: number, shown: number, lang: Lang = "en"): string | null {
   if (shown === 0) return null;
   const first = (page - 1) * PAGE_SIZE + 1;
-  return `${countWords(first)}–${countWords(first + shown - 1)} of ${countWords(total)}`;
+  const of = say(lang, { en: "of", nl: "van" });
+  return `${countWords(first, lang)}–${countWords(first + shown - 1, lang)} ${of} ${countWords(total, lang)}`;
 }
 
 /** The pages around this one: null where there is none. */
@@ -279,12 +281,13 @@ export function faultWords(fault: string, lang: Lang = "en"): FaultWords {
 type Sounding = Pick<LibraryItem, "audio">;
 
 /** How an item's audio stands, as badges: the worst first. Without a fault it is one badge. */
-export function qualityOf(item: Sounding): LevelWords[] {
-  if (item.audio === null) return [{ tone: "warning", word: "No audio" }];
-  if (!item.audio.analysed) return [{ tone: "neutral", word: "Not measured yet" }];
-  if (item.audio.faults.length === 0) return [{ tone: "ok", word: "Clean" }];
+export function qualityOf(item: Sounding, lang: Lang = "en"): LevelWords[] {
+  if (item.audio === null) return [{ tone: "warning", word: say(lang, { en: "No audio", nl: "Geen audio" }) }];
+  if (!item.audio.analysed)
+    return [{ tone: "neutral", word: say(lang, { en: "Not measured yet", nl: "Nog niet gemeten" }) }];
+  if (item.audio.faults.length === 0) return [{ tone: "ok", word: say(lang, { en: "Clean", nl: "In orde" }) }];
   return item.audio.faults
-    .map((fault) => faultWords(fault))
+    .map((fault) => faultWords(fault, lang))
     .toSorted((a, b) => Number(b.tone === "error") - Number(a.tone === "error"))
     .map(({ tone, word }) => ({ tone, word }));
 }
@@ -293,11 +296,17 @@ export function qualityOf(item: Sounding): LevelWords[] {
  * Why an item cannot go on air, in a sentence; null when it can. The API judges the same way
  * when it makes a day's log: no audio, a file that cannot be played or is silent, or no length.
  */
-export function offAirWords(item: Pick<LibraryItem, "audio" | "lengthMs">): string | null {
-  if (item.audio === null) return "No audio is stored for it.";
-  if (item.audio.faults.includes("unreadable")) return "Its file cannot be played.";
-  if (item.audio.faults.includes("silent")) return "Its file is silent.";
-  if (item.audio.analysed && item.lengthMs === null) return "Neither its cue points nor its file say how long it is.";
+export function offAirWords(item: Pick<LibraryItem, "audio" | "lengthMs">, lang: Lang = "en"): string | null {
+  if (item.audio === null)
+    return say(lang, { en: "No audio is stored for it.", nl: "Er is geen audio voor opgeslagen." });
+  if (item.audio.faults.includes("unreadable"))
+    return say(lang, { en: "Its file cannot be played.", nl: "Het bestand kan niet gespeeld worden." });
+  if (item.audio.faults.includes("silent")) return say(lang, { en: "Its file is silent.", nl: "Het bestand is stil." });
+  if (item.audio.analysed && item.lengthMs === null)
+    return say(lang, {
+      en: "Neither its cue points nor its file say how long it is.",
+      nl: "Noch de cuepunten noch het bestand zeggen hoe lang het is.",
+    });
   return null;
 }
 
@@ -351,38 +360,61 @@ export function cueWords(ms: number): string {
 /** An item's cue points in the order they come in the file, each with what happens there. Null points are left out. */
 export type CueKey = "inMs" | "introMs" | "outroMs" | "segueMs" | "outMs";
 
+const CUES: Readonly<Record<CueKey, { label: Said; means: Said }>> = {
+  inMs: { label: { en: "Start", nl: "Start" }, means: { en: "Where it goes on air", nl: "Waar het op antenne gaat" } },
+  introMs: {
+    label: { en: "Intro ends", nl: "Einde intro" },
+    means: {
+      en: "Where the singing starts: a voice may talk up to here",
+      nl: "Waar het zingen begint: een stem mag tot hier praten",
+    },
+  },
+  outroMs: {
+    label: { en: "Outro starts", nl: "Begin outro" },
+    means: { en: "Where the singing ends", nl: "Waar het zingen stopt" },
+  },
+  segueMs: {
+    label: { en: "Next starts", nl: "Volgende start" },
+    means: {
+      en: "Where the next item starts, over what is left of this one",
+      nl: "Waar het volgende item start, over wat van dit overblijft",
+    },
+  },
+  outMs: { label: { en: "End", nl: "Einde" }, means: { en: "Where it is off air", nl: "Waar het van antenne gaat" } },
+};
+
+/** A cue point's name, as the item page and its sound call it. */
+export const cueLabel = (key: CueKey, lang: Lang = "en"): string => say(lang, CUES[key].label);
+
 export function cueRows(
   cues: NonNullable<LibraryItem["cues"]>,
+  lang: Lang = "en",
 ): { key: CueKey; label: string; means: string; atMs: number }[] {
+  const at = (key: CueKey, atMs: number | null) => ({
+    key,
+    label: say(lang, CUES[key].label),
+    means: say(lang, CUES[key].means),
+    atMs,
+  });
   const all: { key: CueKey; label: string; means: string; atMs: number | null }[] = [
-    { key: "inMs", label: "Start", means: "Where it goes on air", atMs: cues.inMs },
-    {
-      key: "introMs",
-      label: "Intro ends",
-      means: "Where the singing starts: a voice may talk up to here",
-      atMs: cues.introMs,
-    },
-    { key: "outroMs", label: "Outro starts", means: "Where the singing ends", atMs: cues.outroMs },
-    {
-      key: "segueMs",
-      label: "Next starts",
-      means: "Where the next item starts, over what is left of this one",
-      atMs: cues.segueMs,
-    },
-    { key: "outMs", label: "End", means: "Where it is off air", atMs: cues.outMs },
+    at("inMs", cues.inMs),
+    at("introMs", cues.introMs),
+    at("outroMs", cues.outroMs),
+    at("segueMs", cues.segueMs),
+    at("outMs", cues.outMs),
   ];
   return all.flatMap(({ key, label, means, atMs }) => (atMs === null ? [] : [{ key, label, means, atMs }]));
 }
 
-const CUE_SOURCES: Readonly<Record<NonNullable<NonNullable<LibraryItem["cues"]>["source"]>, string>> = {
-  import: "They came with the import.",
-  analysis: "Tinbox measured them from the file.",
-  manual: "Somebody set them by hand.",
+const CUE_SOURCES: Readonly<Record<NonNullable<NonNullable<LibraryItem["cues"]>["source"]>, Said>> = {
+  import: { en: "They came with the import.", nl: "Ze kwamen mee met de import." },
+  analysis: { en: "Tinbox measured them from the file.", nl: "Tinbox mat ze in het bestand." },
+  manual: { en: "Somebody set them by hand.", nl: "Iemand zette ze met de hand." },
 };
 
 /** Where an item's cue points come from, in a sentence; null when that is not known. */
-export const cueSourceWords = (cues: NonNullable<LibraryItem["cues"]>): string | null =>
-  cues.source === null ? null : CUE_SOURCES[cues.source];
+export const cueSourceWords = (cues: NonNullable<LibraryItem["cues"]>, lang: Lang = "en"): string | null =>
+  cues.source === null ? null : say(lang, CUE_SOURCES[cues.source]);
 
 /** A cue point this far past the file's end is the file's end, written a little differently. */
 const PAST_THE_END_MS = 100;
@@ -392,11 +424,16 @@ const PAST_THE_END_MS = 100;
  * another recording, and a box plays no further than the file. Null when they fit, and when
  * nothing says how long the file is.
  */
-export function cuesPastFileWords(item: Pick<LibraryItem, "cues" | "audio">): string | null {
+export function cuesPastFileWords(item: Pick<LibraryItem, "cues" | "audio">, lang: Lang = "en"): string | null {
   const fileMs = item.audio?.durationMs ?? null;
   if (item.cues === null || fileMs === null) return null;
-  const past = cueRows(item.cues).filter((row) => row.atMs > fileMs + PAST_THE_END_MS);
+  const past = cueRows(item.cues, lang).filter((row) => row.atMs > fileMs + PAST_THE_END_MS);
   if (past.length === 0) return null;
+  const length = cueWords(fileMs);
+  if (lang === "nl") {
+    const which = past.length === 1 ? `“${past[0]?.label}” ligt` : `${past.length} ervan liggen`;
+    return `Het bestand is ${length} lang en ${which} voorbij het einde, dus ze werden voor een andere opname gezet. Een box speelt niet verder dan het bestand.`;
+  }
   const which = past.length === 1 ? `“${past[0]?.label}” lies` : `${past.length} of them lie`;
-  return `The file is ${cueWords(fileMs)} long and ${which} past its end, so they were set for another recording. A box plays no further than the file.`;
+  return `The file is ${length} long and ${which} past its end, so they were set for another recording. A box plays no further than the file.`;
 }

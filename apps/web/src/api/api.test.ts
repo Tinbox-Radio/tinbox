@@ -1110,8 +1110,8 @@ describe("the web app and the API", () => {
       problem: "no_audio",
     });
     // A person may plan it all the same, and the form says what that means.
-    expect(swapProblem(chosen, pick)).toBeNull();
-    expect(swapNotes(chosen, pick, hour, zone)).toEqual([
+    expect(swapProblem(chosen, pick, "en")).toBeNull();
+    expect(swapNotes(chosen, pick, hour, zone, "en")).toEqual([
       "It will not play as it is: no audio is stored for it. It keeps its place in the hour until it can.",
     ]);
     const body = swapOf(chosen, pick);
@@ -1147,7 +1147,7 @@ describe("the web app and the API", () => {
     expect(entryActsOf(held, others)).toMatchObject({ replace: true, lock: "unlock" });
 
     // The item that stands there is not sent again; what the API refuses, it says in words for people.
-    expect(swapProblem(chosen, held)).toBe("This is the item that stands here already.");
+    expect(swapProblem(chosen, held, "en")).toBe("This is the item that stands here already.");
     expect(swapOf(chosen, held)).toBeNull();
     const unknown = await failure(
       changeEntry(owner, scene.orgId, dune.id, pick.id, { itemId: `${boats.id.slice(0, -4)}0000` }),
@@ -1210,7 +1210,7 @@ describe("the web app and the API", () => {
     // A place is the entry an item comes after. The hour opens on the time signal, on the hour,
     // so nothing can stand before that.
     const rows = planRows(hour, view);
-    const places = hourPlaces(hour, rows, zone);
+    const places = hourPlaces(hour, rows, zone, "en");
     expect(places.map((place) => place.value)).toEqual(hour.entries.map((entry) => entry.id));
     expect(places[0]?.label).toMatch(/^Time signal \(\d\d:00:00\)$/);
     // Nothing is booked in the break of this hour, so it has no time.
@@ -1220,8 +1220,8 @@ describe("the web app and the API", () => {
     const [boats] = (await readItems(owner, scene.orgId, pickerAsked("paper boats"))).items;
     if (boats === undefined) throw new Error("the library has Paper Boats");
     const typed = { item: swapItemOf(boats), place: first.id };
-    expect(addProblems(typed, places)).toEqual({});
-    expect(addNotes(typed, hour, zone)).toEqual([
+    expect(addProblems(typed, places, "en")).toEqual({});
+    expect(addNotes(typed, hour, zone, "en")).toEqual([
       "It will not play as it is: no audio is stored for it. It keeps its place in the hour until it can.",
     ]);
     const body = addOf(typed, places);
@@ -1231,7 +1231,7 @@ describe("the web app and the API", () => {
     const foreseen = addOutcome(hour, 200_000, first.id);
     if (foreseen === null) throw new Error("the place is in the hour");
     expect(foreseen.offsetMs).toBe((first.offsetMs ?? 0) + first.durationMs);
-    expect(addSaid(typed, hour, zone)[0]).toMatch(/^It would start at \d\d:0\d:\d\d\.$/);
+    expect(addSaid(typed, hour, zone, "en")[0]).toMatch(/^It would start at \d\d:0\d:\d\d\.$/);
 
     // Only who programmes the station changes its hours.
     expect((await failure(addEntry(viewer, scene.orgId, dune.id, hour.id, body))).status).toBe(403);
@@ -1270,7 +1270,7 @@ describe("the web app and the API", () => {
     expect(standsAfter(added, extra.id)).toBe(first.id);
 
     // A move: among the other entries, and the place it has is no move.
-    const among = hourPlaces(added, planRows(added, withIt), zone, extra.id);
+    const among = hourPlaces(added, planRows(added, withIt), zone, "en", extra.id);
     expect(among.map((place) => place.value)).toEqual(
       added.entries.filter((entry) => entry.id !== extra.id).map((entry) => entry.id),
     );
@@ -1282,7 +1282,9 @@ describe("the web app and the API", () => {
     const landing = moveOutcome(added, extra, news.id);
     if (move === null || landing === null) throw new Error("the move can be sent");
     expect(landing).toEqual({ offsetMs: 190_000, airMs: 200_000, toReserve: 0, fromReserve: 0 });
-    expect(moveSaid(news.id, extra, added, zone)).toEqual([expect.stringMatching(/^It would start at \d\d:03:10\.$/)]);
+    expect(moveSaid(news.id, extra, added, zone, "en")).toEqual([
+      expect.stringMatching(/^It would start at \d\d:03:10\.$/),
+    ]);
     const movedTo = await changeEntry(owner, scene.orgId, dune.id, extra.id, move);
     const [after] = movedTo.hours;
     const moved = after?.entries.find((entry) => entry.id === extra.id);
@@ -1320,7 +1322,7 @@ describe("the web app and the API", () => {
     ]);
 
     // Taken out: the hour without it, and what followed it where the page said.
-    const asked = takeOutAsked("Paper Boats", moved, after);
+    const asked = takeOutAsked("Paper Boats", moved, after, "en");
     expect(asked.question).toBe("Take Paper Boats out of this hour?");
     expect(asked.said).toStartWith("A person added it to the hour, so nothing brings it back.");
     const without = await takeOutEntry(owner, scene.orgId, dune.id, extra.id);
@@ -1379,8 +1381,8 @@ describe("the web app and the API", () => {
     if (first === undefined) throw new Error("the hour has a pick");
     // The first song of the hour had rested the longest of the station's songs that can play:
     // nothing stood in its way, and the record names who would have played otherwise.
-    const words = whyWords(first, fresh, zone);
-    expect(whyTitle(first, fresh)).toBe("Why this song");
+    const words = whyWords(first, fresh, zone, "en");
+    expect(whyTitle(first, fresh, "en")).toBe("Why this song");
     expect(words.said).toBe(itemSaid(fresh.items[first.itemId] ?? { title: "", artists: [] }));
     expect(whyLabels(words)).toEqual(["Picked from", "Its turn", "Before this", "Rules"]);
     expect(whyFact(words, "Picked from")).toBe("Hits and Gold: 23 items");
@@ -1398,7 +1400,7 @@ describe("the web app and the API", () => {
     const picks = fresh.hours[0]?.entries.filter(isPicked) ?? [];
     expect(picks.length).toBeGreaterThan(10);
     const named = picks.flatMap((pick) => {
-      const told = whyWords(pick, fresh, zone);
+      const told = whyWords(pick, fresh, zone, "en");
       return [told.said, ...told.passedOver.map((other) => other.said), ...told.nextInLine.map((other) => other.said)];
     });
     expect(named).not.toContain("An item that is no longer in the library");
@@ -1419,7 +1421,7 @@ describe("the web app and the API", () => {
     const second = firstPickOf(again);
     if (second === undefined) throw new Error("the hour has a pick");
     expect(second.itemId).not.toBe(first.itemId);
-    const told = whyWords(second, again, zone);
+    const told = whyWords(second, again, zone, "en");
     expect(told.passedOver).toEqual([{ id: first.itemId, said: words.said, stopped: "Too close to the same title" }]);
     expect(told.passedOverMore).toBeNull();
     expect(whyFact(told, "Its turn")).toBe("Number 2 in line: 1 item had rested longer.");
@@ -1667,7 +1669,7 @@ describe("the web app and the API", () => {
     const ask = async (search: Parameters<typeof askedOf>[0]): Promise<string[]> =>
       (await readItems(viewer, scene.orgId, itemsAsked(askedOf(search)))).items.map((item) => item.title);
     expect(await ask({ q: "lantern" })).toEqual(["Lantern Row"]);
-    expect(awayWords(plain).yes).toBe("Put it away");
+    expect(awayWords(plain).yes).toBe("Archive it");
     const away = await changeItem(...at, made.id, { archived: true });
     expect(away.archived).toBe(true);
     expect(awayWords(away).yes).toBe("Bring it back");
@@ -1684,7 +1686,7 @@ describe("the web app and the API", () => {
       sendItemAudio(as, scene.orgId, made.id, new Blob([text]), "lantern row één.mp3", how);
     const bare = await readItem(...at, made.id);
     expect([sendWords(bare), asksForCues(bare), cuesWords(bare)]).toEqual([
-      "Send a file in",
+      "Upload a file",
       false,
       "Tinbox measures where its audio starts and ends, and those become its cue points.",
     ]);
@@ -1987,7 +1989,7 @@ describe("the web app and the API", () => {
     expect(mine.elements).toEqual(saved.elements);
     expect(playsWords(mine.id, after)).toBe("In no day");
     expect(clockAwayWords(mine, after)).toMatchObject({
-      question: 'Put "Sunday morning" away?',
+      question: 'Archive "Sunday morning"?',
       said: "No day of the week plays it. Hours that were planned with it keep their plan.",
     });
     expect(clockAwayWords(daytime, after).said).toStartWith("The week still plays it in 144 hours:");
@@ -5420,7 +5422,7 @@ describe("the web app and the API", () => {
     const [first, silent, last] = hours.slice(-3);
     if (first === undefined || silent === undefined || last === undefined) throw new Error("the day has three hours");
     expect(chosenLogHour(hours, undefined, now.getTime())).toBe(last);
-    expect([first, silent, last].map(hourSaid)).toEqual(["11 plays", "Nothing", "1 play"]);
+    expect([first, silent, last].map((one) => hourSaid(one))).toEqual(["11 plays", "Nothing", "1 play"]);
     const nothing = `Nothing is in the log from ${time(24 * minute + 40 * second)} to ${time(back)} (1:45:50).`;
     expect([first, silent, last].map((one) => logNotes(one, gaps, zone))).toEqual([[nothing], [nothing], [nothing]]);
     const said = (one: typeof last) =>

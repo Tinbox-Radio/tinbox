@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link, Outlet, createRoute, useNavigate } from "@tanstack/react-router";
 import {
@@ -88,9 +90,10 @@ const ANY_CLOCK = { exact: true, includeSearch: false } as const;
 
 /** The two pages, side by side. */
 export function Pages({ programme }: { programme: Programme | undefined }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   return (
-    <Tabs aria-label="Clocks and the week">
+    <Tabs aria-label={say(lang, { en: "Clocks and the week", nl: "Klokken en de week" })}>
       <Tab asChild>
         <Link to={CLOCKS} params={params} activeOptions={ANY_CLOCK}>
           Clocks
@@ -99,7 +102,7 @@ export function Pages({ programme }: { programme: Programme | undefined }) {
       </Tab>
       <Tab asChild>
         <Link to={WEEK} params={params}>
-          Week
+          {"Week"}
         </Link>
       </Tab>
     </Tabs>
@@ -114,18 +117,31 @@ export function Reading({
   asked: UseQueryResult<Programme>;
   children: (programme: Programme) => ReactNode;
 }) {
+  const lang = useLang();
   if (asked.data === undefined) {
     return asked.isError ? (
-      <Alert tone="error" title={errorWords(asked.error)} />
+      <Alert tone="error" title={errorWords(asked.error, lang)} />
     ) : (
-      <p className="m-0 text-text-muted">Reading the clocks…</p>
+      <p className="m-0 text-text-muted">
+        {say(lang, { en: "Reading the clocks…", nl: "De klokken worden gelezen…" })}
+      </p>
     );
   }
   return (
     <>
       {asked.isError && (
-        <Alert tone="warning" title="The clocks could not be read just now">
-          What shows here may have changed since. {errorWords(asked.error)}
+        <Alert
+          tone="warning"
+          title={say(lang, {
+            en: "The clocks could not be read just now",
+            nl: "De klokken konden net niet gelezen worden",
+          })}
+        >
+          {say(lang, {
+            en: "What shows here may have changed since.",
+            nl: "Wat hier staat, is misschien intussen veranderd.",
+          })}{" "}
+          {errorWords(asked.error, lang)}
         </Alert>
       )}
       {children(asked.data)}
@@ -134,6 +150,7 @@ export function Reading({
 }
 
 function ClocksScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -143,7 +160,7 @@ function ClocksScreen() {
   if (station === null) return <NotFound />;
   const may = station.permissions.includes(EDIT_CLOCKS);
   return (
-    <StationScreen station={station} steps={["Clocks"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Clocks", nl: "Klokken" })]}>
       <Pages programme={asked.data} />
       <Reading asked={asked}>
         {(programme) => {
@@ -152,20 +169,21 @@ function ClocksScreen() {
             return (
               <Panel>
                 <EmptyState
-                  title="This station has no clocks yet"
+                  title={say(lang, { en: "This station has no clocks yet", nl: "Deze zender heeft nog geen klokken" })}
                   action={
                     may ? (
                       <Button asChild variant="primary">
                         <Link to={NEW_CLOCK} params={params}>
-                          New clock
+                          {say(lang, { en: "New clock", nl: "Nieuwe klok" })}
                         </Link>
                       </Button>
                     ) : undefined
                   }
                 >
-                  A clock says what an hour holds: the news on the hour, the breaks, and the slots that are filled with
-                  songs. Clocks come in with the import from the system the station ran on
-                  {may ? ", or are made here." : "."}
+                  {say(lang, {
+                    en: `A clock says what an hour holds: the news on the hour, the ad breaks, and the slots that are filled with songs. Clocks come in with the import from the system the station ran on${may ? ", or are made here." : "."}`,
+                    nl: `Een klok zegt wat een uur bevat: het nieuws op het uur, de reclameblokken, en de keuzeplaatsen die met nummers gevuld worden. Klokken komen binnen met de import uit het systeem waarop de zender draaide${may ? ", of worden hier gemaakt." : "."}`,
+                  })}
                 </EmptyState>
               </Panel>
             );
@@ -184,6 +202,7 @@ function ClocksScreen() {
 
 /** The station's clocks, to choose one from. */
 function ClockList({ programme, chosen, may }: { programme: Programme; chosen: string; may: boolean }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const list = useRef<HTMLDivElement>(null);
   // On a narrow screen the list is a few rows high and scrolls: the clock that is open is brought
@@ -196,12 +215,12 @@ function ClockList({ programme, chosen, may }: { programme: Programme; chosen: s
   }, [chosen]);
   return (
     <Panel
-      title="Clocks"
+      title={say(lang, { en: "Clocks", nl: "Klokken" })}
       actions={
         may ? (
           <Button asChild size="sm">
             <Link to={NEW_CLOCK} params={params}>
-              New clock
+              {say(lang, { en: "New clock", nl: "Nieuwe klok" })}
             </Link>
           </Button>
         ) : (
@@ -212,24 +231,26 @@ function ClockList({ programme, chosen, may }: { programme: Programme; chosen: s
       className="min-w-0"
     >
       <div ref={list} className="relative max-lg:max-h-58 max-lg:overflow-y-auto">
-        <nav aria-label="Clocks of the station">
+        <nav aria-label={say(lang, { en: "Clocks of the station", nl: "Klokken van de zender" })}>
           <ChoiceList>
             {programme.clocks.map((clock) => {
-              const rows = clockRows(clock, programme);
-              const toLook = clockNotes(clock, rows, programme).length;
+              const rows = clockRows(clock, programme, lang);
+              const toLook = clockNotes(clock, rows, programme, lang).length;
               return (
                 <Choice key={clock.id} asChild chosen={clock.id === chosen}>
                   <Link to={CLOCKS} params={params} search={{ clock: clock.id }} data-clock={clock.id}>
                     <span className="flex min-w-0 flex-1 flex-col py-2">
                       <span className="truncate">{clock.name}</span>
                       <span className="text-label font-normal text-text-muted">
-                        {clock.archived ? "Put away" : playsWords(clock.id, programme)}
+                        {clock.archived
+                          ? say(lang, { en: "Archived", nl: "Gearchiveerd" })
+                          : playsWords(clock.id, programme, lang)}
                       </span>
                     </span>
                     {toLook > 0 && (
                       <Badge tone="warning">
                         {toLook}
-                        <span className="sr-only"> to look at</span>
+                        <span className="sr-only"> {say(lang, { en: "to look at", nl: "na te kijken" })}</span>
                       </Badge>
                     )}
                     <HourBar compact className="w-13 flex-none" parts={clockParts(rows)} />
@@ -260,6 +281,7 @@ function OneClock({
   /** The person may change the station's programming. */
   may: boolean;
 }) {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const changed = useProgrammeChanged(stationId);
@@ -277,9 +299,15 @@ function OneClock({
       setOpen(null);
     },
   });
-  const rows = clockRows(clock, programme);
+  const rows = clockRows(clock, programme, lang);
   const stats = clockStats(rows, clock);
-  const about = [playsWords(clock.id, programme), counted(clock.elements.length, "place", "places")];
+  const about = [
+    playsWords(clock.id, programme, lang),
+    say(lang, {
+      en: counted(clock.elements.length, "place", "places"),
+      nl: counted(clock.elements.length, "plaats", "plaatsen"),
+    }),
+  ];
   const leave = () => {
     away.reset();
     setOpen(null);
@@ -293,14 +321,16 @@ function OneClock({
       }
       actions={
         <>
-          {clock.archived && <Badge>Put away</Badge>}
+          {clock.archived && <Badge>{say(lang, { en: "Archived", nl: "Gearchiveerd" })}</Badge>}
           {may && open === null && (
             <>
               <Button size="sm" onClick={() => setOpen("change")}>
-                Change
+                {say(lang, { en: "Change", nl: "Wijzigen" })}
               </Button>
               <Button size="sm" onClick={() => setOpen("away")}>
-                {clock.archived ? "Bring back" : "Put away"}
+                {clock.archived
+                  ? say(lang, { en: "Bring back", nl: "Terugzetten" })
+                  : say(lang, { en: "Archive", nl: "Archiveren" })}
               </Button>
             </>
           )}
@@ -308,7 +338,7 @@ function OneClock({
       }
       padded={false}
       className="min-w-0"
-      aria-label={`The clock ${clock.name}`}
+      aria-label={say(lang, { en: `The clock ${clock.name}`, nl: `De klok ${clock.name}` })}
     >
       {open === "change" ? (
         <ClockEditor stationId={stationId} clock={clock} programme={programme} onDone={() => setOpen(null)} />
@@ -316,30 +346,39 @@ function OneClock({
         <>
           {open === "away" && (
             <div className="flex flex-col gap-3 border-b border-line p-4">
-              <Ask asked={awayWords(clock, programme)} busy={away.isPending} onYes={() => away.mutate()} onNo={leave} />
-              {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+              <Ask
+                asked={awayWords(clock, programme, lang)}
+                busy={away.isPending}
+                onYes={() => away.mutate()}
+                onNo={leave}
+              />
+              {away.isError && <Alert tone="error" title={errorWords(away.error, lang)} />}
             </div>
           )}
           {clock.archived && (
             <p className="m-0 border-b border-line p-4 text-text-secondary">
-              This clock is put away. Hours that were planned with it keep their plan; a day should not name it any
-              more.
+              {say(lang, {
+                en: "This clock is archived. Hours that were planned with it keep their plan; a day should not name it any more.",
+                nl: "Deze klok is gearchiveerd. Uren die ermee gepland werden, houden hun planning; een dag zou ze niet meer moeten noemen.",
+              })}
             </p>
           )}
           <ClockFigures clock={clock} rows={rows} names={programme} />
           {rows.length > 0 && (
             <>
               <div className="overflow-x-auto">
-                <Table aria-label={`The places of ${clock.name}`}>
+                <Table
+                  aria-label={say(lang, { en: `The places of ${clock.name}`, nl: `De plaatsen van ${clock.name}` })}
+                >
                   <thead>
                     <tr>
                       <HeadCell align="right" className="max-sm:hidden">
-                        Place
+                        {say(lang, { en: "Place", nl: "Plaats" })}
                       </HeadCell>
-                      <HeadCell>Start</HeadCell>
-                      <HeadCell>What plays</HeadCell>
-                      <HeadCell align="right">Length</HeadCell>
-                      <HeadCell>Timing</HeadCell>
+                      <HeadCell>{"Start"}</HeadCell>
+                      <HeadCell>{say(lang, { en: "What plays", nl: "Wat speelt" })}</HeadCell>
+                      <HeadCell align="right">{say(lang, { en: "Length", nl: "Duur" })}</HeadCell>
+                      <HeadCell>{"Timing"}</HeadCell>
                     </tr>
                   </thead>
                   <tbody>
@@ -350,10 +389,15 @@ function OneClock({
                 </Table>
               </div>
               <p className="m-0 border-t border-line px-4 py-3 text-label font-normal text-text-muted">
-                A sketch of the hour: a slot counts with the usual length of what it picks from (~), so the starts
-                between two fixed ones are about right. A fixed start is to the second.
+                {say(lang, {
+                  en: "A sketch of the hour: a slot counts with the usual length of what it picks from (~), so the starts between two fixed ones are about right. A fixed start is to the second.",
+                  nl: "Een schets van het uur: een keuzeplaats telt met de gewone duur van waaruit ze kiest (~), dus de starts tussen twee vaste starts zijn ongeveer juist. Een vaste start is op de seconde.",
+                })}
                 {stats.reserve > 0 &&
-                  ` ${counted(stats.reserve, "place stands", "places stand")} in reserve: they play only when the hour runs short.`}
+                  say(lang, {
+                    en: ` ${counted(stats.reserve, "place stands", "places stand")} in reserve: they play only when the hour runs short.`,
+                    nl: ` ${counted(stats.reserve, "plaats staat", "plaatsen staan")} in reserve: ze spelen alleen als het uur te kort is.`,
+                  })}
               </p>
             </>
           )}
@@ -404,6 +448,7 @@ function PlaceLine({ row }: { row: ClockRow }) {
 
 /** A new clock, for who may change the station's programming; anybody else is told whose that is. */
 function NewClockScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -414,18 +459,25 @@ function NewClockScreen() {
   if (station === null) return <NotFound />;
   const all = (
     <Link to={CLOCKS} params={params}>
-      Clocks
+      {say(lang, { en: "Clocks", nl: "Klokken" })}
     </Link>
   );
   return (
-    <StationScreen station={station} steps={[all, "New clock"]}>
+    <StationScreen station={station} steps={[all, say(lang, { en: "New clock", nl: "Nieuwe klok" })]}>
       {may ? (
         <Reading asked={asked}>
           {(programme) => (
-            <Panel title="New clock" padded={false} className="min-w-0" aria-label="New clock">
+            <Panel
+              title={say(lang, { en: "New clock", nl: "Nieuwe klok" })}
+              padded={false}
+              className="min-w-0"
+              aria-label={say(lang, { en: "New clock", nl: "Nieuwe klok" })}
+            >
               <p className="m-0 border-b border-line p-4 text-text-secondary">
-                A clock says what an hour holds, place by place. Once it is made, a day of the week can name it for its
-                hours; until then nothing plays it.
+                {say(lang, {
+                  en: "A clock says what an hour holds, place by place. Once it is made, a day of the week can name it for its hours; until then nothing plays it.",
+                  nl: "Een klok zegt wat een uur bevat, plaats per plaats. Zodra ze gemaakt is, kan een dag van de week ze noemen voor zijn uren; tot dan speelt niets ze.",
+                })}
               </p>
               <ClockEditor
                 stationId={station.id}
@@ -438,18 +490,21 @@ function NewClockScreen() {
           )}
         </Reading>
       ) : (
-        <Panel title="New clock" padded={false}>
+        <Panel title={say(lang, { en: "New clock", nl: "Nieuwe klok" })} padded={false}>
           <EmptyState
-            title="Making clocks is not yours"
+            title={say(lang, { en: "Making clocks is not yours", nl: "Klokken maken is niet aan jou" })}
             action={
               <Button asChild>
                 <Link to={CLOCKS} params={params}>
-                  Open the clocks
+                  {say(lang, { en: "Open the clocks", nl: "Open de klokken" })}
                 </Link>
               </Button>
             }
           >
-            An admin or a programmer of this station makes and changes its clocks.
+            {say(lang, {
+              en: "An admin or a programmer of this station makes and changes its clocks.",
+              nl: "Een beheerder of een programmator van deze zender maakt en wijzigt de klokken.",
+            })}
           </EmptyState>
         </Panel>
       )}

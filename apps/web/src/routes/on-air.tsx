@@ -17,9 +17,11 @@ import {
 } from "@tinbox/ui";
 import type { OnAir, OnAirContent, OnAirNow, OnAirRow } from "../api/on-air.ts";
 import { useApi } from "../app/context.tsx";
+import { useLang } from "../app/language.tsx";
 import { WALL_PAGE } from "../app/pages.ts";
 import { onAirQuery } from "../app/queries.ts";
 import { clockTime, wallClock } from "../lib/clock.ts";
+import { say, type Lang } from "../lib/language.ts";
 import {
   artistWords,
   categoryWords,
@@ -68,36 +70,45 @@ function OnAirScreen() {
   const home = useOrgHome();
   const station = useStation();
   const asked = useQuery({ ...onAirQuery(api, home.org.id, station?.id ?? ""), enabled: station !== null });
+  const lang = useLang();
   if (station === null) return <NotFound />;
 
   const view = asked.data;
-  const unheard = view === undefined ? null : unheardWords(view.box, station.timezone, new Date(view.now));
+  const unheard = view === undefined ? null : unheardWords(view.box, station.timezone, new Date(view.now), lang);
   return (
     <StationScreen
       station={station}
-      steps={["On air"]}
+      steps={[say(lang, { en: "On air", nl: "Op antenne" })]}
       actions={
         // The same, for a screen that hangs in the studio.
         <Button asChild size="sm">
           <Link to={WALL_PAGE} params={{ org: home.org.slug, station: station.slug }}>
-            Wall screen
+            {say(lang, { en: "Wall screen", nl: "Muurscherm" })}
           </Link>
         </Button>
       }
     >
       {view === undefined ? (
         asked.isError ? (
-          <Alert tone="error" title={errorWords(asked.error)} />
+          <Alert tone="error" title={errorWords(asked.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading what is on air…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading what is on air…", nl: "Wat op antenne is, wordt gelezen…" })}
+          </p>
         )
       ) : (
         <>
           {asked.isError && (
             // The countdown runs on from the last answer, which may be the wrong one by now.
-            <Alert tone="warning" title="What is on air could not be read just now">
-              What shows here is from <Mono>{wallClock(new Date(view.now), station.timezone).time}</Mono>.{" "}
-              {errorWords(asked.error)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: "What is on air could not be read just now",
+                nl: "Wat op antenne is, kon net niet gelezen worden",
+              })}
+            >
+              {say(lang, { en: "What shows here is from", nl: "Wat hier staat, is van" })}{" "}
+              <Mono>{wallClock(new Date(view.now), station.timezone).time}</Mono>. {errorWords(asked.error, lang)}
             </Alert>
           )}
           {unheard !== null && (
@@ -105,8 +116,14 @@ function OnAirScreen() {
               {unheard.text}
             </Alert>
           )}
-          <Now stationId={station.id} view={view} timeZone={station.timezone} readAt={asked.dataUpdatedAt} />
-          <Hour view={view} timeZone={station.timezone} />
+          <Now
+            stationId={station.id}
+            view={view}
+            timeZone={station.timezone}
+            readAt={asked.dataUpdatedAt}
+            lang={lang}
+          />
+          <Hour view={view} timeZone={station.timezone} lang={lang} />
         </>
       )}
     </StationScreen>
@@ -122,24 +139,32 @@ function Mark({ content }: { content: OnAirContent | null }) {
 /** A moment on the station's clock, to the second. */
 const toTheSecond = (at: string, timeZone: string): string => wallClock(new Date(at), timeZone).time;
 
+const NOW_PLAYING = { en: "Now playing", nl: "Nu op antenne" } as const;
+const FIXED = { en: "Fixed", nl: "Vast" } as const;
+
 /** The clip on air and what comes after it. */
 function Now({
   stationId,
   view,
   timeZone,
   readAt,
+  lang,
 }: {
   stationId: string;
   view: OnAir;
   timeZone: string;
   readAt: number;
+  lang: Lang;
 }) {
   const { box, current } = view;
   if (box === null) {
     return (
       <Panel>
-        <EmptyState title="No box plays this station yet">
-          What is on air shows here once a box is added to the station and plays it.
+        <EmptyState title={say(lang, { en: "No box plays this station yet", nl: "Nog geen box speelt deze zender" })}>
+          {say(lang, {
+            en: "What is on air shows here once a box is added to the station and plays it.",
+            nl: "Wat op antenne is, staat hier zodra een box aan de zender toegevoegd is en hem speelt.",
+          })}
         </EmptyState>
       </Panel>
     );
@@ -147,7 +172,7 @@ function Now({
   if (current === null) {
     // A box that is not heard and said nothing: the warning above says all there is to say.
     if (!box.heard) return null;
-    const getting = gettingWords(box);
+    const getting = gettingWords(box, lang);
     if (getting !== null) {
       return (
         <Panel>
@@ -157,15 +182,22 @@ function Now({
     }
     return (
       <Panel>
-        <EmptyState title={`${box.name} has not said what is on air`}>
-          A box tells Tinbox when something goes on air. Between two clips this shows for a moment; when it stays, the
-          box is not playing.
+        <EmptyState
+          title={say(lang, {
+            en: `${box.name} has not said what is on air`,
+            nl: `${box.name} heeft niet gezegd wat op antenne is`,
+          })}
+        >
+          {say(lang, {
+            en: "A box tells Tinbox when something goes on air. Between two clips this shows for a moment; when it stays, the box is not playing.",
+            nl: "Een box zegt Tinbox wanneer iets op antenne gaat. Tussen twee fragmenten staat dit hier even; blijft het staan, dan speelt de box niet.",
+          })}
         </EmptyState>
       </Panel>
     );
   }
   return (
-    <Panel aria-label="Now playing">
+    <Panel aria-label={say(lang, NOW_PLAYING)}>
       <div className="flex flex-col gap-4">
         <Playing
           stationId={stationId}
@@ -174,8 +206,9 @@ function Now({
           view={view}
           timeZone={timeZone}
           readAt={readAt}
+          lang={lang}
         />
-        {box.heard && view.next.length > 0 && <UpNext rows={view.next} timeZone={timeZone} />}
+        {box.heard && view.next.length > 0 && <UpNext rows={view.next} timeZone={timeZone} lang={lang} />}
       </div>
     </Panel>
   );
@@ -188,6 +221,7 @@ function Playing({
   view,
   timeZone,
   readAt,
+  lang,
 }: {
   stationId: string;
   current: OnAirNow;
@@ -195,6 +229,7 @@ function Playing({
   view: OnAir;
   timeZone: string;
   readAt: number;
+  lang: Lang;
 }) {
   const browserNow = useNow(TICK_MS);
   const nowMs = screenNow(browserNow.getTime(), view, readAt);
@@ -202,7 +237,7 @@ function Playing({
   const followed = useFollowHeard(stationId, current, nowMs) ?? { clip: current, atMs: nowMs, behindMs: null };
   const clip = followed.clip;
   const progress = progressOf(clip, followed.atMs);
-  const kind = kindWords(clip);
+  const kind = kindWords(clip, lang);
   const artists = artistWords(clip.artists);
   // What an unheard box had on air may be long over: no countdown is made of it.
   const counts = heard && progress.totalMs !== null && progress.leftMs !== null && progress.fraction !== null;
@@ -211,10 +246,17 @@ function Playing({
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {heard ? <LiveBadge /> : <Badge>Last heard</Badge>}
-          <span className="text-label text-text-muted">{heard ? "Now playing" : "On air when the box last spoke"}</span>
+          {heard ? <LiveBadge /> : <Badge>{say(lang, { en: "Last heard", nl: "Laatst gehoord" })}</Badge>}
+          <span className="text-label text-text-muted">
+            {heard
+              ? say(lang, NOW_PLAYING)
+              : say(lang, {
+                  en: "On air when the box last spoke",
+                  nl: "Op antenne toen de box het laatst sprak",
+                })}
+          </span>
           {heard && followed.behindMs !== null && (
-            <span className="text-label font-normal text-text-muted">{heardWords(followed.behindMs)}</span>
+            <span className="text-label font-normal text-text-muted">{heardWords(followed.behindMs, lang)}</span>
           )}
           {kind !== null && (
             <span className="flex items-center gap-2 text-label font-normal text-text-secondary">
@@ -224,10 +266,13 @@ function Playing({
           )}
         </div>
         <span className="text-label font-normal text-text-muted">
-          Started <Mono className="text-text-secondary">{toTheSecond(clip.startedAt, timeZone)}</Mono>
+          {say(lang, { en: "Started", nl: "Begonnen" })}{" "}
+          <Mono className="text-text-secondary">{toTheSecond(clip.startedAt, timeZone)}</Mono>
           {heard && clip.endsAt !== null && (
             <>
-              {clip.cut ? " · is cut off at " : " · ends "}
+              {clip.cut
+                ? say(lang, { en: " · is cut off at ", nl: " · wordt afgebroken om " })
+                : say(lang, { en: " · ends ", nl: " · eindigt " })}
               <Mono className="text-text-secondary">{toTheSecond(clip.endsAt, timeZone)}</Mono>
             </>
           )}
@@ -235,12 +280,12 @@ function Playing({
       </div>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="m-0 text-display wrap-anywhere">{titleWords(clip)}</h2>
+          <h2 className="m-0 text-display wrap-anywhere">{titleWords(clip, lang)}</h2>
           {artists !== null && <span className="text-text-secondary">{artists}</span>}
         </div>
         {counts && (
           <div className="flex items-baseline gap-2">
-            <span className="text-label text-text-muted">Remaining</span>
+            <span className="text-label text-text-muted">{say(lang, { en: "Remaining", nl: "Resterend" })}</span>
             <Mono className="text-display">{remainingWords(progress.leftMs ?? 0)}</Mono>
           </div>
         )}
@@ -250,16 +295,16 @@ function Playing({
           <ClipSound current={clip} progress={progress} heard={heard} />
           <div className="flex justify-between gap-3 text-label font-normal text-text-muted">
             <span>
-              <span className="sr-only">Played </span>
+              <span className="sr-only">{say(lang, { en: "Played ", nl: "Gespeeld " })}</span>
               <Mono className="text-text-secondary">{lengthWords(progress.elapsedMs)}</Mono>
             </span>
             {intro !== null && (
               <span>
-                Intro <Mono>{intro}</Mono>
+                {"Intro"} <Mono>{intro}</Mono>
               </span>
             )}
             <span>
-              <span className="sr-only">of </span>
+              <span className="sr-only">{say(lang, { en: "of ", nl: "van " })}</span>
               <Mono className="text-text-secondary">{lengthWords(progress.totalMs ?? 0)}</Mono>
             </span>
           </div>
@@ -270,15 +315,16 @@ function Playing({
 }
 
 /** What is expected to go on air next, the soonest first. */
-function UpNext({ rows, timeZone }: { rows: readonly OnAirRow[]; timeZone: string }) {
+function UpNext({ rows, timeZone, lang }: { rows: readonly OnAirRow[]; timeZone: string; lang: Lang }) {
+  const upNext = say(lang, { en: "Up next", nl: "Hierna" });
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-4">
-      <h3 className="m-0 text-label text-text-secondary">Up next</h3>
-      <ol className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Up next">
+      <h3 className="m-0 text-label text-text-secondary">{upNext}</h3>
+      <ol className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label={upNext}>
         {rows.map((row, index) => {
           const artists = artistWords(row.artists);
           const length = rowLengthMs(row);
-          const about = [artists ?? categoryWords(row), length === null ? null : lengthWords(length)];
+          const about = [artists ?? categoryWords(row, lang), length === null ? null : lengthWords(length)];
           return (
             <li
               // An entry of the plan has its id; what has none is told apart by its place.
@@ -291,13 +337,13 @@ function UpNext({ rows, timeZone }: { rows: readonly OnAirRow[]; timeZone: strin
               <div className="flex min-w-0 flex-col">
                 <span className="flex items-center gap-2 font-semibold">
                   <Mark content={row.content} />
-                  <span className="wrap-anywhere">{titleWords(row)}</span>
+                  <span className="wrap-anywhere">{titleWords(row, lang)}</span>
                 </span>
                 <span className="text-label font-normal text-text-muted">
                   {about.filter((word) => word !== null).join(" · ")}
                 </span>
               </div>
-              {row.start === "fixed" && <Badge className="ml-auto shrink-0">Fixed</Badge>}
+              {row.start === "fixed" && <Badge className="ml-auto shrink-0">{say(lang, FIXED)}</Badge>}
             </li>
           );
         })}
@@ -307,41 +353,53 @@ function UpNext({ rows, timeZone }: { rows: readonly OnAirRow[]; timeZone: strin
 }
 
 /** The hour as its box played it so far, and as it is planned from here. */
-function Hour({ view, timeZone }: { view: OnAir; timeZone: string }) {
+function Hour({ view, timeZone, lang }: { view: OnAir; timeZone: string; lang: Lang }) {
   const { hour } = view;
   const heard = view.box?.heard === true;
+  const span = hourWords(hour, timeZone);
   return (
     <Panel
-      title={`Hour ${hourWords(hour, timeZone)}`}
+      title={say(lang, { en: `Hour ${span}`, nl: `Uur ${span}` })}
       actions={
         hour.rows.length > 0 && (
-          <span className="text-label text-text-muted">{counted(hour.rows.length, "item", "items")}</span>
+          <span className="text-label text-text-muted">
+            {say(lang, {
+              en: counted(hour.rows.length, "item", "items"),
+              nl: counted(hour.rows.length, "item", "items"),
+            })}
+          </span>
         )
       }
       padded={false}
     >
       {!hour.scheduled && hour.rows.length > 0 && (
         <p className="m-0 border-b border-line p-4 text-text-secondary">
-          Nothing was planned for this hour. This is what the box said it played.
+          {say(lang, {
+            en: "Nothing was planned for this hour. This is what the box said it played.",
+            nl: "Voor dit uur was niets gepland. Dit is wat de box zei dat hij speelde.",
+          })}
         </p>
       )}
       {hour.rows.length === 0 ? (
-        <EmptyState title="Nothing is planned for this hour">
-          A box with nothing planned plays its emergency list, so the station is not silent.
+        <EmptyState title={say(lang, { en: "Nothing is planned for this hour", nl: "Voor dit uur is niets gepland" })}>
+          {say(lang, {
+            en: "A box with nothing planned plays its emergency list, so the station is not silent.",
+            nl: "Een box zonder planning speelt zijn noodlijst, zodat de zender niet stil valt.",
+          })}
         </EmptyState>
       ) : (
         <div className="overflow-x-auto">
-          <Table aria-label={`The hour from ${hourWords(hour, timeZone)}`}>
+          <Table aria-label={say(lang, { en: `The hour from ${span}`, nl: `Het uur van ${span}` })}>
             <thead>
               <tr>
-                <HeadCell>Start</HeadCell>
-                <HeadCell>Title</HeadCell>
-                <HeadCell className="max-md:hidden">Artist</HeadCell>
-                <HeadCell className="max-md:hidden">Category</HeadCell>
+                <HeadCell>{"Start"}</HeadCell>
+                <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
+                <HeadCell className="max-md:hidden">{say(lang, { en: "Artist", nl: "Artiest" })}</HeadCell>
+                <HeadCell className="max-md:hidden">{say(lang, { en: "Category", nl: "Categorie" })}</HeadCell>
                 <HeadCell align="right" className="max-sm:hidden">
-                  Length
+                  {say(lang, { en: "Length", nl: "Duur" })}
                 </HeadCell>
-                <HeadCell align="right">State</HeadCell>
+                <HeadCell align="right">{say(lang, { en: "State", nl: "Stand" })}</HeadCell>
               </tr>
             </thead>
             <tbody>
@@ -352,6 +410,7 @@ function Hour({ view, timeZone }: { view: OnAir; timeZone: string }) {
                   row={row}
                   heard={heard}
                   timeZone={timeZone}
+                  lang={lang}
                 />
               ))}
             </tbody>
@@ -364,8 +423,8 @@ function Hour({ view, timeZone }: { view: OnAir; timeZone: string }) {
 
 const PAST: ReadonlySet<OnAirRow["state"]> = new Set(["played", "skipped", "failed"]);
 
-function HourRow({ row, heard, timeZone }: { row: OnAirRow; heard: boolean; timeZone: string }) {
-  const state = stateWords(row, heard);
+function HourRow({ row, heard, timeZone, lang }: { row: OnAirRow; heard: boolean; timeZone: string; lang: Lang }) {
+  const state = stateWords(row, heard, lang);
   const look: RowState | undefined = state.live ? "live" : PAST.has(row.state) ? "past" : undefined;
   const start = rowStart(row);
   const length = rowLengthMs(row);
@@ -377,13 +436,13 @@ function HourRow({ row, heard, timeZone }: { row: OnAirRow; heard: boolean; time
         <span className="flex items-center gap-2">
           <Mark content={row.content} />
           <span className="flex min-w-0 flex-col">
-            <span className="wrap-anywhere">{titleWords(row)}</span>
+            <span className="wrap-anywhere">{titleWords(row, lang)}</span>
             {artists !== null && <span className="text-label font-normal text-text-muted md:hidden">{artists}</span>}
           </span>
         </span>
       </Cell>
       <Cell className="max-md:hidden">{artists}</Cell>
-      <Cell className="max-md:hidden">{categoryWords(row)}</Cell>
+      <Cell className="max-md:hidden">{categoryWords(row, lang)}</Cell>
       <Cell align="right" className="max-sm:hidden">
         {length !== null && <Mono>{lengthWords(length)}</Mono>}
       </Cell>

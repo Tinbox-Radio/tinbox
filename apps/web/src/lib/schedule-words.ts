@@ -3,9 +3,9 @@ import type { HourPart } from "@tinbox/ui";
 import type { OnAirContent } from "../api/on-air.ts";
 import type { Rule, Schedule, ScheduleEntry, ScheduleHour } from "../api/schedule.ts";
 import { knownZone, wallClock, whenWords } from "./clock.ts";
-import { LOCALES, say, type Lang } from "./language.ts";
+import { LOCALES, say, type Lang, type Said } from "./language.ts";
 import { contentWords, hourWords, lengthWords, markOf } from "./on-air-words.ts";
-import { counted, NOT_PLAYABLE, type LevelWords } from "./words.ts";
+import { counted, notPlayableWords, type LevelWords } from "./words.ts";
 
 /**
  * What the Schedule screen says about a day and its hours. The API plans; nothing here decides
@@ -120,9 +120,6 @@ export type Names = Pick<Schedule, "items" | "clocks" | "feeds" | "breakTypes" |
 
 type Problem = Schedule["problems"][string];
 
-/** Why a planned item will not go on air, as a badge and as the end of a sentence. */
-const PROBLEMS: Readonly<Record<Problem, { badge: string; said: string }>> = NOT_PLAYABLE;
-
 /** Why the entry's item cannot play; null for one that can, and for what is not an item. */
 const problemOf = (entry: ScheduleEntry, names: Names): Problem | null =>
   entry.kind === "item" && entry.itemId !== null ? (names.problems[entry.itemId] ?? null) : null;
@@ -148,24 +145,34 @@ function nameOf(entry: ScheduleEntry, names: Names): string | null {
 }
 
 /** An entry whose name is gone: what stands in its row, and what a sentence calls it. */
-const GONE: Readonly<Record<ScheduleEntry["kind"], { title: string; said: string }>> = {
-  item: { title: "An item that is no longer in the library", said: "an item" },
-  bulletin: { title: "A feed that is gone", said: "a bulletin" },
-  break: { title: "A break that is gone", said: "a break" },
+const GONE: Readonly<Record<ScheduleEntry["kind"], { title: Said; said: Said }>> = {
+  item: {
+    title: { en: "An item that is no longer in the library", nl: "Een item dat niet meer in de bibliotheek staat" },
+    said: { en: "an item", nl: "een item" },
+  },
+  bulletin: {
+    title: { en: "A feed that is gone", nl: "Een rubriek die weg is" },
+    said: { en: "a bulletin", nl: "een bulletin" },
+  },
+  break: {
+    title: { en: "An ad break that is gone", nl: "Een reclameblok dat weg is" },
+    said: { en: "an ad break", nl: "een reclameblok" },
+  },
 };
 
 /** What an entry is called, also when what it points at is gone. */
-const titleOf = (entry: ScheduleEntry, names: Names): string => nameOf(entry, names) ?? GONE[entry.kind].title;
+const titleOf = (entry: ScheduleEntry, names: Names, lang: Lang): string =>
+  nameOf(entry, names) ?? say(lang, GONE[entry.kind].title);
 
 /** The category to show: the one the slot asked for among the item's own, else its first by name, else what it is. */
-function categoryOf(entry: ScheduleEntry, names: Names, content: OnAirContent | null): string | null {
+function categoryOf(entry: ScheduleEntry, names: Names, content: OnAirContent | null, lang: Lang): string | null {
   if (entry.kind === "item" && entry.itemId !== null) {
     const own = names.items[entry.itemId]?.categoryIds ?? [];
     const id = (entry.categoryIds ?? []).find((slot) => own.includes(slot)) ?? own[0];
     const name = id === undefined ? undefined : names.categories[id]?.name;
     if (name !== undefined) return name;
   }
-  return contentWords(content);
+  return contentWords(content, lang);
 }
 
 export interface Check {
@@ -173,18 +180,18 @@ export interface Check {
   tone: LevelWords["tone"];
 }
 
-const RULE_BADGES: Readonly<Record<Rule, string>> = {
-  title_separation: "Title separation",
-  artist_separation: "Artist separation",
-  day_part: "Outside its hours",
-  same_hour: "Twice this hour",
+const RULE_BADGES: Readonly<Record<Rule, Said>> = {
+  title_separation: { en: "Title separation", nl: "Titelafstand" },
+  artist_separation: { en: "Artist separation", nl: "Artiestenafstand" },
+  day_part: { en: "Outside its hours", nl: "Buiten zijn uren" },
+  same_hour: { en: "Twice this hour", nl: "Twee keer dit uur" },
 };
 
-const RULES_SAID: Readonly<Record<Rule, string>> = {
-  title_separation: "is too close to the same title",
-  artist_separation: "is too close to the same artist",
-  day_part: "plays outside its own hours",
-  same_hour: "plays a second time in this hour",
+const RULES_SAID: Readonly<Record<Rule, Said>> = {
+  title_separation: { en: "is too close to the same title", nl: "staat te dicht bij dezelfde titel" },
+  artist_separation: { en: "is too close to the same artist", nl: "staat te dicht bij dezelfde artiest" },
+  day_part: { en: "plays outside its own hours", nl: "speelt buiten zijn eigen uren" },
+  same_hour: { en: "plays a second time in this hour", nl: "speelt een tweede keer in dit uur" },
 };
 
 /** A break nobody booked, a bulletin without length: it keeps its place in the hour and takes no time. */
@@ -207,24 +214,33 @@ function brokenOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">): Ru
 }
 
 /** What to know about an entry at a glance, as badges. */
-function checksOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">, names: Names): Check[] {
-  if (isEmpty(entry)) return [{ word: entry.kind === "break" ? "Nothing booked" : "Nothing to play", tone: "neutral" }];
+function checksOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">, names: Names, lang: Lang): Check[] {
+  const plain = (words: Said): Check => ({ word: say(lang, words), tone: "neutral" });
+  if (isEmpty(entry)) {
+    return [
+      plain(
+        entry.kind === "break"
+          ? { en: "Nothing booked", nl: "Niets geboekt" }
+          : { en: "Nothing to play", nl: "Niets te spelen" },
+      ),
+    ];
+  }
   const problem = problemOf(entry, names);
-  const checks: Check[] = problem === null ? [] : [{ word: PROBLEMS[problem].badge, tone: "warning" }];
+  const checks: Check[] = problem === null ? [] : [{ word: notPlayableWords(problem, lang).badge, tone: "warning" }];
   // Whoever locked an entry holds on to it wherever it stands: also in reserve.
-  const held: Check[] = entry.kind === "item" && entry.locked ? [{ word: "Locked", tone: "neutral" }] : [];
-  if (entry.reserve) return [...checks, { word: "Reserve", tone: "neutral" }, ...held];
-  if (entry.start.kind === "fixed") checks.push({ word: "Fixed start", tone: "neutral" });
-  if (entry.start.kind === "soft") checks.push({ word: "Soft start", tone: "neutral" });
+  const held: Check[] = entry.kind === "item" && entry.locked ? [plain({ en: "Locked", nl: "Vastgezet" })] : [];
+  if (entry.reserve) return [...checks, plain({ en: "Reserve", nl: "Reserve" }), ...held];
+  if (entry.start.kind === "fixed") checks.push(plain({ en: "Fixed start", nl: "Vaste start" }));
+  if (entry.start.kind === "soft") checks.push(plain({ en: "Soft start", nl: "Zachte start" }));
   if (entry.origin === "manual") {
-    checks.push({ word: "Placed by hand", tone: "neutral" });
+    checks.push(plain({ en: "Placed by hand", nl: "Met de hand geplaatst" }));
   } else if (entry.origin === "category") {
     const broken = brokenOf(entry, hour);
-    for (const rule of broken) checks.push({ word: RULE_BADGES[rule], tone: "warning" });
-    if (broken.length === 0) checks.push({ word: "Rules met", tone: "ok" });
-    if (entry.why?.fitted === true) checks.push({ word: "Picked to fit", tone: "neutral" });
+    for (const rule of broken) checks.push({ word: say(lang, RULE_BADGES[rule]), tone: "warning" });
+    if (broken.length === 0) checks.push({ word: say(lang, { en: "Rules met", nl: "Regels gevolgd" }), tone: "ok" });
+    if (entry.why?.fitted === true) checks.push(plain({ en: "Picked to fit", nl: "Gekozen om te passen" }));
   } else if (entry.start.kind === "follow") {
-    checks.push({ word: "From clock", tone: "neutral" });
+    checks.push(plain({ en: "From clock", nl: "Uit de klok" }));
   }
   return [...checks, ...held];
 }
@@ -233,9 +249,10 @@ function checksOf(entry: ScheduleEntry, hour: Pick<ScheduleHour, "entries">, nam
 const SECOND_MS = 1000;
 
 /** What a fixed start or the end of the hour takes off an entry's end, when it takes a second or more. */
-function cutOf(lengthMs: number, airMs: number | undefined): Check[] {
+function cutOf(lengthMs: number, airMs: number | undefined, lang: Lang): Check[] {
   if (airMs === undefined || lengthMs - airMs < SECOND_MS) return [];
-  return [{ word: `Cut by ${lengthWords(lengthMs - airMs)}`, tone: "neutral" }];
+  const by = lengthWords(lengthMs - airMs);
+  return [{ word: say(lang, { en: `Cut by ${by}`, nl: `${by} ingekort` }), tone: "neutral" }];
 }
 
 export interface PlanRow {
@@ -269,7 +286,7 @@ function placedOf(hour: ScheduleHour): { entry: ScheduleEntry; offsetMs: number;
 }
 
 /** An hour's entries as the rows of its table, in the order of the plan. */
-export function planRows(hour: ScheduleHour, names: Names): PlanRow[] {
+export function planRows(hour: ScheduleHour, names: Names, lang: Lang = "en"): PlanRow[] {
   const air = new Map(placedOf(hour).map(({ entry, airMs }) => [entry.id, airMs]));
   return hour.entries.map((entry) => {
     const content = contentOf(entry, names);
@@ -278,14 +295,14 @@ export function planRows(hour: ScheduleHour, names: Names): PlanRow[] {
       id: entry.id,
       startsAt: entry.offsetMs === null ? null : startOf(hour) + entry.offsetMs,
       content,
-      title: titleOf(entry, names),
+      title: titleOf(entry, names, lang),
       artists: artists.length === 0 ? null : artists.join(", "),
-      category: categoryOf(entry, names, content),
+      category: categoryOf(entry, names, content, lang),
       lengthMs: entry.durationMs,
       airMs: air.get(entry.id) ?? null,
       // A break nobody booked is not waiting for its turn: it has nothing to play.
       reserve: entry.reserve && !isEmpty(entry),
-      checks: [...checksOf(entry, hour, names), ...cutOf(entry.durationMs, air.get(entry.id))],
+      checks: [...checksOf(entry, hour, names, lang), ...cutOf(entry.durationMs, air.get(entry.id), lang)],
     };
   });
 }
@@ -353,9 +370,11 @@ export function hourStats(hour: ScheduleHour, names: Names): HourStats {
 }
 
 /** The words after "Filled": how the plan stands to the hour. */
-export function filledWords(stats: Pick<HourStats, "openMs" | "overMs">): string {
+export function filledWords(stats: Pick<HourStats, "openMs" | "overMs">, lang: Lang): string {
   if (stats.openMs > 0) return `${lengthWords(stats.openMs)} open`;
-  return stats.overMs > 0 ? `runs ${lengthWords(stats.overMs)} over` : "the whole hour";
+  return stats.overMs > 0
+    ? say(lang, { en: `runs ${lengthWords(stats.overMs)} over`, nl: `loopt ${lengthWords(stats.overMs)} uit` })
+    : say(lang, { en: "the whole hour", nl: "het hele uur" });
 }
 
 // ---------- What is wrong with an hour ----------
@@ -363,9 +382,9 @@ export function filledWords(stats: Pick<HourStats, "openMs" | "overMs">): string
 const quoted = (title: string): string => `“${title}”`;
 
 /** An entry inside a sentence: its name in quotes, or what it is when the name is gone. */
-function saidOf(entry: ScheduleEntry, names: Names): string {
+function saidOf(entry: ScheduleEntry, names: Names, lang: Lang): string {
   const name = nameOf(entry, names);
-  return name === null ? GONE[entry.kind].said : quoted(name);
+  return name === null ? say(lang, GONE[entry.kind].said) : quoted(name);
 }
 
 /** A sentence starts with a capital, also when it starts with what an entry is. */
@@ -376,22 +395,38 @@ const sentence = (words: string): string => words.charAt(0).toUpperCase() + word
  * entries as they lie now, so that it stays true after an hour was changed by hand; only what
  * left no entry behind (no clock, an empty slot, an item that cannot play) is the generator's word.
  */
-export function hourNotes(hour: ScheduleHour, names: Names, timeZone: string): string[] {
+export function hourNotes(hour: ScheduleHour, names: Names, timeZone: string, lang: Lang = "en"): string[] {
   const notes: string[] = [];
   const at = (offsetMs: number): string => wallClock(new Date(startOf(hour) + offsetMs), timeZone).time;
   for (const warning of hour.warnings) {
     if (warning.kind === "no_clock") {
-      notes.push("No clock is set for this hour, so nothing is planned in it.");
-    } else if (warning.kind === "empty_pool") {
       notes.push(
-        `Place ${warning.element + 1} of the clock found nothing to play: no item in its categories can be planned.`,
+        say(lang, {
+          en: "No clock is set for this hour, so nothing is planned in it.",
+          nl: "Voor dit uur is geen klok ingesteld, dus er is niets in gepland.",
+        }),
+      );
+    } else if (warning.kind === "empty_pool") {
+      const nr = warning.element + 1;
+      notes.push(
+        say(lang, {
+          en: `Place ${nr} of the clock found nothing to play: no item in its categories can be planned.`,
+          nl: `Plaats ${nr} van de klok vond niets om te spelen: geen item in haar categorieën kan gepland worden.`,
+        }),
       );
     } else if (warning.kind === "item_unavailable") {
       const title = names.items[warning.itemId]?.title;
+      const nr = warning.element + 1;
       notes.push(
         title === undefined
-          ? `Place ${warning.element + 1} of the clock names an item that is no longer in the library.`
-          : `${quoted(title)} has no place in this hour: it cannot be planned as it is (no audio, no length, or put away).`,
+          ? say(lang, {
+              en: `Place ${nr} of the clock names an item that is no longer in the library.`,
+              nl: `Plaats ${nr} van de klok noemt een item dat niet meer in de bibliotheek staat.`,
+            })
+          : say(lang, {
+              en: `${quoted(title)} has no place in this hour: it cannot be planned as it is (no audio, no length, or archived).`,
+              nl: `${quoted(title)} heeft geen plaats in dit uur: het kan zo niet gepland worden (geen audio, geen duur, of gearchiveerd).`,
+            }),
       );
     }
   }
@@ -402,40 +437,79 @@ export function hourNotes(hour: ScheduleHour, names: Names, timeZone: string): s
   const placed = placedOf(hour);
   let plannedTo = Math.max(0, hour.carryInMs);
   for (const [index, { entry, offsetMs, airMs }] of placed.entries()) {
-    const title = saidOf(entry, names);
+    const title = saidOf(entry, names, lang);
+    const time = at(offsetMs);
     const problem = problemOf(entry, names);
     if (problem !== null) {
-      note(`${title} at ${at(offsetMs)} will not play: ${PROBLEMS[problem].said}. The box goes on with what follows.`);
+      const why = notPlayableWords(problem, lang).said;
+      note(
+        say(lang, {
+          en: `${title} at ${time} will not play: ${why}. The box goes on with what follows.`,
+          nl: `${title} om ${time} speelt niet: ${why}. De box gaat verder met wat volgt.`,
+        }),
+      );
     }
     if (entry.start.kind === "fixed" && offsetMs > plannedTo) {
-      note(`${lengthWords(offsetMs - plannedTo)} is open before ${title} at ${at(offsetMs)}.`);
+      const open = lengthWords(offsetMs - plannedTo);
+      note(
+        say(lang, {
+          en: `${open} is open before ${title} at ${time}.`,
+          nl: `${open} staat open voor ${title} om ${time}.`,
+        }),
+      );
     }
     if (entry.start.kind === "soft" && offsetMs < entry.start.offsetMs) {
+      const early = lengthWords(entry.start.offsetMs - offsetMs);
       note(
-        `${title} starts ${lengthWords(entry.start.offsetMs - offsetMs)} before its time, at ${at(offsetMs)}: everything before it has played by then.`,
+        say(lang, {
+          en: `${title} starts ${early} before its time, at ${time}: everything before it has played by then.`,
+          nl: `${title} begint ${early} voor zijn tijd, om ${time}: alles ervoor is dan gespeeld.`,
+        }),
       );
     }
     const broken = brokenOf(entry, hour);
     if (broken.length > 0) {
-      const said = broken.map((rule) => RULES_SAID[rule]).join(" and ");
-      note(`${title} at ${at(offsetMs)} ${said}. Nothing else in its categories did better.`);
+      const said = broken.map((rule) => say(lang, RULES_SAID[rule])).join(say(lang, { en: " and ", nl: " en " }));
+      note(
+        say(lang, {
+          en: `${title} at ${time} ${said}. Nothing else in its categories did better.`,
+          nl: `${title} om ${time} ${said}. Niets anders in zijn categorieën deed het beter.`,
+        }),
+      );
     }
     // Cut short is how an hour keeps time; losing most of itself is worth a look.
     if (airMs * 2 < entry.durationMs) {
       const next = placed[index + 1];
       const by =
-        next === undefined ? "the next hour cuts it" : `${saidOf(next.entry, names)} cuts it at ${at(next.offsetMs)}`;
+        next === undefined
+          ? say(lang, { en: "the next hour cuts it", nl: "het volgende uur breekt het af" })
+          : say(lang, {
+              en: `${saidOf(next.entry, names, lang)} cuts it at ${at(next.offsetMs)}`,
+              nl: `${saidOf(next.entry, names, lang)} breekt het af om ${at(next.offsetMs)}`,
+            });
+      const plays = lengthWords(airMs);
+      const all = lengthWords(entry.durationMs);
       note(
-        `${title} at ${at(offsetMs)} plays only ${lengthWords(airMs)} of its ${lengthWords(entry.durationMs)}: ${by}.`,
+        say(lang, {
+          en: `${title} at ${time} plays only ${plays} of its ${all}: ${by}.`,
+          nl: `${title} om ${time} speelt maar ${plays} van zijn ${all}: ${by}.`,
+        }),
       );
     }
     plannedTo = Math.max(plannedTo, offsetMs + airMs);
   }
   if (hour.clockId !== null && plannedTo < HOUR_MS) {
+    const short = lengthWords(HOUR_MS - plannedTo);
     notes.push(
       placed.length === 0
-        ? "Nothing in this hour goes on air as it is planned."
-        : `The plan ends ${lengthWords(HOUR_MS - plannedTo)} before the hour does, at ${at(plannedTo)}.`,
+        ? say(lang, {
+            en: "Nothing in this hour goes on air as it is planned.",
+            nl: "Niets in dit uur gaat op antenne zoals het gepland is.",
+          })
+        : say(lang, {
+            en: `The plan ends ${short} before the hour does, at ${at(plannedTo)}.`,
+            nl: `De planning eindigt ${short} voor het uur, om ${at(plannedTo)}.`,
+          }),
     );
   }
   return notes;
@@ -449,13 +523,20 @@ export function daySummary(
   notes: (hour: ScheduleHour) => number,
   timeZone: string,
   now: Date,
+  lang: Lang,
 ): string[] {
   if (hours.length === 0) return [];
   const flagged = hours.filter((hour) => notes(hour) > 0).length;
   const newest = Math.max(...hours.map((hour) => Date.parse(hour.generatedAt)));
+  const when = whenWords(new Date(newest), timeZone, now, lang);
   return [
-    counted(hours.length, "hour", "hours"),
-    flagged === 0 ? "nothing to look at" : `${counted(flagged, "hour", "hours")} to look at`,
-    `planned ${whenWords(new Date(newest), timeZone, now)}`,
+    say(lang, { en: counted(hours.length, "hour", "hours"), nl: counted(hours.length, "uur", "uren") }),
+    flagged === 0
+      ? say(lang, { en: "nothing to look at", nl: "niets na te kijken" })
+      : say(lang, {
+          en: `${counted(flagged, "hour", "hours")} to look at`,
+          nl: `${counted(flagged, "uur", "uren")} na te kijken`,
+        }),
+    say(lang, { en: `planned ${when}`, nl: `gepland ${when}` }),
   ];
 }

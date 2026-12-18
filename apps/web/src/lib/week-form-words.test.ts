@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { DayTemplate } from "../api/programme.ts";
 import {
-  WEEK_SAVING,
+  weekSaving,
   blankDay,
   blankSpecial,
   canAddStretch,
@@ -210,7 +210,7 @@ describe("a day in the form", () => {
     expect(clockChoices(clocks, "clk_old").map((choice) => choice.name)).toEqual([
       "Daytime",
       "Night",
-      "Old breakfast (put away)",
+      "Old breakfast (archived)",
     ]);
     expect(clockChoices(clocks, "clk_gone")[0]).toEqual({ id: "clk_gone", name: "A clock that is gone" });
   });
@@ -247,7 +247,7 @@ describe("a day in the form", () => {
     expect(isDayFree(WEEKEND.id, { ...programme, specialDays: [] })).toBe(true);
     expect(removeDayWords(WEEKEND)).toEqual({
       question: 'Remove "Weekend"?',
-      said: "Nothing plays this day, so no hour changes. It is gone for good: a day is not put away.",
+      said: "Nothing plays this day, so no hour changes. It is gone for good: a day is not archived.",
       yes: "Remove",
       doing: "Removing…",
     });
@@ -267,7 +267,7 @@ describe("the week in the form", () => {
     // A week that came short still has its seven days.
     expect(typedWeekOf([WEEKDAY.id])).toEqual([WEEKDAY.id, "", "", "", "", "", ""]);
     expect(weekBodyOf([WEEKDAY.id])).toHaveLength(7);
-    expect(WEEK_SAVING).toContain("keep their plan");
+    expect(weekSaving("en")).toContain("keep their plan");
   });
 
   test("offers the station's days, and one that is gone only where it is chosen", () => {

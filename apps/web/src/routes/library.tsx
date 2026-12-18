@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say, type Lang } from "../lib/language.ts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, Outlet, createRoute, useNavigate } from "@tanstack/react-router";
 import {
@@ -133,6 +135,7 @@ const NEW_ITEM = "/o/$org/s/$station/library/new";
 const LOG_SEARCH = "/o/$org/s/$station/log/search";
 
 function ItemsScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -147,24 +150,26 @@ function ItemsScreen() {
   const empty = !isNarrowed(asked) && items.data?.total === 0 && check.data?.items === 0;
   const edits = home.permissions.includes(EDIT_LIBRARY);
   return (
-    <StationScreen station={station} steps={["Library"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Library", nl: "Bibliotheek" })]}>
       {check.data !== undefined && check.data.items > 0 && <AudioStats check={check.data} />}
       {empty ? (
         <Panel>
           <EmptyState
-            title="The library is empty"
+            title={say(lang, { en: "The library is empty", nl: "De bibliotheek is leeg" })}
             action={
               edits ? (
                 <Button asChild variant="primary">
                   <Link to={NEW_ITEM} params={{ org: home.org.slug, station: station.slug }}>
-                    New item
+                    {say(lang, { en: "New item", nl: "Nieuw item" })}
                   </Link>
                 </Button>
               ) : undefined
             }
           >
-            Songs, jingles and spots show here once they are brought in from the system the station ran on
-            {edits ? ", or added one by one." : "."}
+            {say(lang, {
+              en: `Songs, jingles and spots show here once they are brought in from the system the station ran on${edits ? ", or added one by one." : "."}`,
+              nl: `Nummers, jingles en spots verschijnen hier zodra ze binnengehaald zijn uit het systeem waarop de zender draaide${edits ? ", of één voor één toegevoegd." : "."}`,
+            })}
           </EmptyState>
         </Panel>
       ) : (
@@ -197,42 +202,59 @@ function ItemsScreen() {
 
 /** How the audio of the whole library stands, each figure with the way to the items it counts. */
 function AudioStats({ check }: { check: AudioCheck }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const only = (show: Show, count: number): ReactNode =>
     count > 0 && (
       <Link to={LIBRARY} params={params} search={{ show }}>
-        Show
+        {say(lang, { en: "Show", nl: "Tonen" })}
       </Link>
     );
   return (
-    <Panel padded={false} aria-label="The library's audio">
+    <Panel padded={false} aria-label={say(lang, { en: "The library's audio", nl: "De audio van de bibliotheek" })}>
       <Stats>
-        <Stat label="Items" value={countWords(check.items)} />
+        <Stat label={"Items"} value={countWords(check.items, lang)} />
         <Stat
-          label="Without audio"
-          value={countWords(check.withoutAudio)}
+          label={say(lang, { en: "Without audio", nl: "Zonder audio" })}
+          value={countWords(check.withoutAudio, lang)}
           note={only("no-audio", check.withoutAudio)}
         />
-        <Stat label="With a fault" value={countWords(check.withFault)} note={only("fault", check.withFault)} />
-        <Stat label="Sharing a file" value={countWords(check.sharingAudio)} note={only("shared", check.sharingAudio)} />
-        {check.notAnalysed > 0 && <Stat label="Not measured yet" value={countWords(check.notAnalysed)} />}
+        <Stat
+          label={say(lang, { en: "With a fault", nl: "Met een fout" })}
+          value={countWords(check.withFault, lang)}
+          note={only("fault", check.withFault)}
+        />
+        <Stat
+          label={say(lang, { en: "Sharing a file", nl: "Met een gedeeld bestand" })}
+          value={countWords(check.sharingAudio, lang)}
+          note={only("shared", check.sharingAudio)}
+        />
+        {check.notAnalysed > 0 && (
+          <Stat
+            label={say(lang, { en: "Not measured yet", nl: "Nog niet gemeten" })}
+            value={countWords(check.notAnalysed, lang)}
+          />
+        )}
       </Stats>
     </Panel>
   );
 }
 
 const ALL = "all";
-const KIND_OPTIONS = [
-  { value: ALL, label: "All" },
-  ...KIND_ORDER.map((kind) => ({ value: kind, label: kindsWords(kind) })),
-] as const;
-const SHOW_OPTIONS = [
-  { value: ALL, label: showWords(null) },
-  ...SHOWS.map((show) => ({ value: show, label: showWords(show) })),
-] as const;
+const kindOptions = (lang: Lang) =>
+  [
+    { value: ALL, label: say(lang, { en: "All", nl: "Alles" }) },
+    ...KIND_ORDER.map((kind) => ({ value: kind, label: kindsWords(kind, lang) })),
+  ] as const;
+const showOptions = (lang: Lang) =>
+  [
+    { value: ALL, label: showWords(null, lang) },
+    ...SHOWS.map((show) => ({ value: show, label: showWords(show, lang) })),
+  ] as const;
 
 /** What narrows the list: words, a kind, and what is wrong or put away; and the way to a new item for who may add one. */
 function Filters({ asked, edits }: { asked: Asked; edits: boolean }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const navigate = useNavigate();
   const ask = useCallback(
@@ -253,46 +275,51 @@ function Filters({ asked, edits }: { asked: Asked; edits: boolean }) {
       <TextField
         className="w-full sm:w-72"
         type="search"
-        aria-label="Search the library"
-        placeholder="Search title, artist or code"
+        aria-label={say(lang, { en: "Search the library", nl: "Zoek in de bibliotheek" })}
+        placeholder={say(lang, { en: "Search title, artist or code", nl: "Zoek titel, artiest of code" })}
         maxLength={100}
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
       />
       <div className="max-w-full overflow-x-auto">
         <SegmentedControl
-          aria-label="Kind of item"
+          aria-label={say(lang, { en: "Kind of item", nl: "Soort item" })}
           value={asked.kind ?? ALL}
           onValueChange={(kind) => ask({ kind: kind === ALL ? null : kind })}
-          options={KIND_OPTIONS}
+          options={kindOptions(lang)}
         />
       </div>
       <Menu>
         <MenuTrigger asChild>
-          <Button aria-label={`Which items show: ${showWords(asked.show)}`}>
-            {showWords(asked.show)}
+          <Button
+            aria-label={say(lang, {
+              en: `Which items show: ${showWords(asked.show, lang)}`,
+              nl: `Welke items getoond worden: ${showWords(asked.show, lang)}`,
+            })}
+          >
+            {showWords(asked.show, lang)}
             <Icon name="chevronDown" />
           </Button>
         </MenuTrigger>
-        <MenuContent aria-label="Which items show">
+        <MenuContent aria-label={say(lang, { en: "Which items show", nl: "Welke items getoond worden" })}>
           <MenuChoice
             value={asked.show ?? ALL}
             onValueChange={(show) => ask({ show: show === ALL ? null : show })}
-            options={SHOW_OPTIONS}
+            options={showOptions(lang)}
           />
         </MenuContent>
       </Menu>
       {isNarrowed(asked) && (
         <Button asChild variant="ghost">
           <Link to={LIBRARY} params={params} search={{}}>
-            Show everything
+            {say(lang, { en: "Show everything", nl: "Alles tonen" })}
           </Link>
         </Button>
       )}
       {edits && (
         <Button asChild className="sm:ml-auto">
           <Link to={NEW_ITEM} params={params}>
-            New item
+            {say(lang, { en: "New item", nl: "Nieuw item" })}
           </Link>
         </Button>
       )}
@@ -311,23 +338,26 @@ const DEPTHS = ["", "pl-4", "pl-8", "pl-12"] as const;
 
 /** The categories as a tree, to choose one from: it and everything below it. */
 function Categories({ categories, asked, all }: { categories: readonly Category[]; asked: Asked; all: number | null }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   /** The list with another category asked for; the page starts over. */
   const of = (category: string | null) => addressOf({ ...asked, page: 1, category });
   return (
     <Panel
-      title="Categories"
+      title={say(lang, { en: "Categories", nl: "Categorieën" })}
       actions={<Mono className="text-text-muted">{categories.length}</Mono>}
       padded={false}
       className="min-w-0"
     >
       <div className="max-lg:max-h-47 max-lg:overflow-y-auto">
-        <nav aria-label="Categories">
+        <nav aria-label={say(lang, { en: "Categories", nl: "Categorieën" })}>
           <ChoiceList>
             <Choice asChild chosen={asked.category === null}>
               <Link to={LIBRARY} params={params} search={of(null)} activeOptions={EXACTLY}>
-                <span className="min-w-0 flex-1 truncate">All categories</span>
-                {all !== null && <Mono className="font-normal text-text-muted">{countWords(all)}</Mono>}
+                <span className="min-w-0 flex-1 truncate">
+                  {say(lang, { en: "All categories", nl: "Alle categorieën" })}
+                </span>
+                {all !== null && <Mono className="font-normal text-text-muted">{countWords(all, lang)}</Mono>}
               </Link>
             </Choice>
             {categoryTree(categories).map(({ category, depth, items }) => (
@@ -336,7 +366,7 @@ function Categories({ categories, asked, all }: { categories: readonly Category[
                   <span className={`min-w-0 flex-1 truncate ${DEPTHS[Math.min(depth, DEPTHS.length - 1)] ?? ""}`}>
                     {category.name}
                   </span>
-                  <Mono className="font-normal text-text-muted">{countWords(items)}</Mono>
+                  <Mono className="font-normal text-text-muted">{countWords(items, lang)}</Mono>
                 </Link>
               </Choice>
             ))}
@@ -352,7 +382,8 @@ function Categories({ categories, asked, all }: { categories: readonly Category[
  * words: most files are fine, and a colour on every row would hide the few that are not.
  */
 function Quality({ item, quiet = false }: { item: Pick<LibraryItem, "audio">; quiet?: boolean }) {
-  const quality = qualityOf(item);
+  const lang = useLang();
+  const quality = qualityOf(item, lang);
   const [only] = quality;
   if (quiet && quality.length === 1 && only?.tone === "ok") {
     return <span className="text-text-muted">{only.word}</span>;
@@ -369,10 +400,10 @@ function Quality({ item, quiet = false }: { item: Pick<LibraryItem, "audio">; qu
 }
 
 /** What the list is called: by the category that is open, else by the kind. */
-function listTitle(asked: Asked, categories: readonly Category[]): string {
+function listTitle(asked: Asked, categories: readonly Category[], lang: Lang): string {
   const category = categories.find((one) => one.id === asked.category);
   if (category !== undefined) return category.name;
-  return asked.kind === null ? "Items" : kindsWords(asked.kind);
+  return asked.kind === null ? "Items" : kindsWords(asked.kind, lang);
 }
 
 function ItemList({
@@ -388,27 +419,30 @@ function ItemList({
   categories: readonly Category[];
   waiting: boolean;
 }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
-  const title = listTitle(asked, categories);
+  const title = listTitle(asked, categories, lang);
   if (found === undefined) {
     return (
       <Panel title={title} className="min-w-0">
         {error === null ? (
-          <p className="m-0 text-text-muted">Reading the library…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the library…", nl: "De bibliotheek wordt gelezen…" })}
+          </p>
         ) : (
-          <Alert tone="error" title={errorWords(error)} />
+          <Alert tone="error" title={errorWords(error, lang)} />
         )}
       </Panel>
     );
   }
   const around = pagesAround(found.total, asked.page);
-  const shown = pageWords(found.total, asked.page, found.items.length);
+  const shown = pageWords(found.total, asked.page, found.items.length, lang);
   return (
     <Panel
       title={title}
       actions={
         <span className="text-label text-text-muted">
-          {countWords(found.total)} {found.total === 1 ? "item" : "items"}
+          {countWords(found.total, lang)} {found.total === 1 ? "item" : "items"}
         </span>
       }
       padded={false}
@@ -417,25 +451,47 @@ function ItemList({
     >
       {error !== null && (
         <div className="border-b border-line p-4">
-          <Alert tone="warning" title="The library could not be read just now">
-            What shows here may have changed since. {errorWords(error)}
+          <Alert
+            tone="warning"
+            title={say(lang, {
+              en: "The library could not be read just now",
+              nl: "De bibliotheek kon net niet gelezen worden",
+            })}
+          >
+            {say(lang, {
+              en: "What shows here may have changed since.",
+              nl: "Wat hier staat, is misschien intussen veranderd.",
+            })}{" "}
+            {errorWords(error, lang)}
           </Alert>
         </div>
       )}
       {found.items.length === 0 ? (
         <EmptyState
-          title={asked.page > 1 && found.total > 0 ? "There is no such page" : "No item is like that"}
+          title={
+            asked.page > 1 && found.total > 0
+              ? say(lang, { en: "There is no such page", nl: "Die pagina bestaat niet" })
+              : say(lang, { en: "No item is like that", nl: "Geen enkel item komt overeen" })
+          }
           action={
             <Button asChild>
               <Link to={LIBRARY} params={params} search={asked.page > 1 ? addressOf({ ...asked, page: 1 }) : {}}>
-                {asked.page > 1 && found.total > 0 ? "To the first page" : "Show everything"}
+                {asked.page > 1 && found.total > 0
+                  ? say(lang, { en: "To the first page", nl: "Naar de eerste pagina" })
+                  : say(lang, { en: "Show everything", nl: "Alles tonen" })}
               </Link>
             </Button>
           }
         >
           {asked.page > 1 && found.total > 0
-            ? `What is asked for has ${counted(found.total, "item", "items")}.`
-            : "Nothing in the library matches what is asked for."}
+            ? say(lang, {
+                en: `What is asked for has ${counted(found.total, "item", "items")}.`,
+                nl: `Wat gevraagd wordt, heeft ${counted(found.total, "item", "items")}.`,
+              })
+            : say(lang, {
+                en: "Nothing in the library matches what is asked for.",
+                nl: "Niets in de bibliotheek komt overeen met wat gevraagd wordt.",
+              })}
         </EmptyState>
       ) : (
         <>
@@ -443,15 +499,15 @@ function ItemList({
             <Table aria-label={title}>
               <thead>
                 <tr>
-                  <HeadCell>Title</HeadCell>
-                  <HeadCell className="max-md:hidden">Category</HeadCell>
+                  <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
+                  <HeadCell className="max-md:hidden">{say(lang, { en: "Category", nl: "Categorie" })}</HeadCell>
                   <HeadCell align="right" className="max-md:hidden">
-                    Year
+                    {say(lang, { en: "Year", nl: "Jaar" })}
                   </HeadCell>
                   <HeadCell align="right" className="max-sm:hidden">
-                    Length
+                    {say(lang, { en: "Length", nl: "Duur" })}
                   </HeadCell>
-                  <HeadCell>Audio</HeadCell>
+                  <HeadCell>{"Audio"}</HeadCell>
                 </tr>
               </thead>
               <tbody>
@@ -464,12 +520,12 @@ function ItemList({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
             <Mono className="text-text-muted">{shown}</Mono>
             {(around.before !== null || around.after !== null) && (
-              <nav aria-label="Pages" className="flex gap-2">
+              <nav aria-label={say(lang, { en: "Pages", nl: "Pagina's" })} className="flex gap-2">
                 <PageButton asked={asked} page={around.before}>
-                  Previous
+                  {say(lang, { en: "Previous", nl: "Vorige" })}
                 </PageButton>
                 <PageButton asked={asked} page={around.after}>
-                  Next
+                  {say(lang, { en: "Next", nl: "Volgende" })}
                 </PageButton>
               </nav>
             )}
@@ -534,6 +590,7 @@ function ItemLine({ item, categories }: { item: LibraryItem; categories: readonl
 type Open = "change" | "away" | "cues" | "audio";
 
 function OneItem() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -559,7 +616,7 @@ function OneItem() {
 
   const all = (
     <Link to={LIBRARY} params={{ org: params.org, station: params.station }}>
-      Library
+      {say(lang, { en: "Library", nl: "Bibliotheek" })}
     </Link>
   );
   const item = found.data;
@@ -568,19 +625,24 @@ function OneItem() {
     return (
       <StationScreen station={station} steps={[all, "Item"]}>
         {gone ? (
-          <Panel title="Item" padded={false}>
-            <EmptyState title="This item does not exist">It may belong to another organisation's library.</EmptyState>
+          <Panel title={"Item"} padded={false}>
+            <EmptyState title={say(lang, { en: "This item does not exist", nl: "Dit item bestaat niet" })}>
+              {say(lang, {
+                en: "It may belong to another organisation's library.",
+                nl: "Het hoort misschien bij de bibliotheek van een andere organisatie.",
+              })}
+            </EmptyState>
           </Panel>
         ) : found.isError ? (
-          <Alert tone="error" title={errorWords(found.error)} />
+          <Alert tone="error" title={errorWords(found.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the item…</p>
+          <p className="m-0 text-text-muted">{say(lang, { en: "Reading the item…", nl: "Het item wordt gelezen…" })}</p>
         )}
       </StationScreen>
     );
   }
 
-  const offAir = offAirWords(item);
+  const offAir = offAirWords(item, lang);
   const artists = artistsWords(item);
   const zone = station.timezone;
   const inCategories = (categories.data ?? []).filter((category) => item.categoryIds.includes(category.id));
@@ -599,22 +661,24 @@ function OneItem() {
         aria-label={item.title}
         actions={
           <span className="flex flex-wrap items-center justify-end gap-2">
-            {item.archived && <Badge>Put away</Badge>}
-            <Badge>{kindWords(item.kind)}</Badge>
+            {item.archived && <Badge>{say(lang, { en: "Archived", nl: "Gearchiveerd" })}</Badge>}
+            <Badge>{kindWords(item.kind, lang)}</Badge>
             {open === null && (
               <Button asChild size="sm">
                 <Link to={LOG_SEARCH} params={{ org: params.org, station: params.station }} search={{ item: item.id }}>
-                  When it aired
+                  {say(lang, { en: "When it aired", nl: "Wanneer het uitgezonden werd" })}
                 </Link>
               </Button>
             )}
             {edits && open === null && (
               <>
                 <Button size="sm" onClick={() => start("change")}>
-                  Change
+                  {say(lang, { en: "Change", nl: "Wijzigen" })}
                 </Button>
                 <Button size="sm" onClick={() => start("away")}>
-                  {item.archived ? "Bring back" : "Put away"}
+                  {item.archived
+                    ? say(lang, { en: "Bring back", nl: "Terugzetten" })
+                    : say(lang, { en: "Archive", nl: "Archiveren" })}
                 </Button>
               </>
             )}
@@ -627,30 +691,60 @@ function OneItem() {
           <div className="flex flex-col gap-4">
             {open === "away" && (
               <Ask
-                asked={awayWords(item)}
+                asked={awayWords(item, lang)}
                 busy={away.isPending}
                 onYes={() => away.mutate(!item.archived)}
                 onNo={() => start(null)}
               />
             )}
-            {away.isError && <Alert tone="error" title={errorWords(away.error)} />}
+            {away.isError && <Alert tone="error" title={errorWords(away.error, lang)} />}
             {item.archived ? (
-              <Alert tone="warning" quiet title="This item is put away">
-                It plays nowhere, also where an hour or a break still has it, and shows in the library only when asked
-                for.
+              <Alert
+                tone="warning"
+                quiet
+                title={say(lang, { en: "This item is archived", nl: "Dit item is gearchiveerd" })}
+              >
+                {say(lang, {
+                  en: "It plays nowhere, also where an hour or a break still has it, and shows in the library only when asked for.",
+                  nl: "Het speelt nergens, ook niet waar een uur of een reclameblok het nog heeft, en staat alleen in de bibliotheek als je erom vraagt.",
+                })}
               </Alert>
             ) : (
               offAir !== null && (
-                <Alert tone="warning" quiet title="This item cannot go on air">
-                  {offAir} A box is not given it, and an hour that has it planned plays on without it.
+                <Alert
+                  tone="warning"
+                  quiet
+                  title={say(lang, { en: "This item cannot go on air", nl: "Dit item kan niet op antenne" })}
+                >
+                  {offAir}{" "}
+                  {say(lang, {
+                    en: "A box is not given it, and an hour that has it planned plays on without it.",
+                    nl: "Een box krijgt het niet, en een uur waarin het gepland is, speelt verder zonder.",
+                  })}
                 </Alert>
               )
             )}
             <Facts>
-              {artists !== null && <Fact label={item.artists.length === 1 ? "Artist" : "Artists"}>{artists}</Fact>}
-              <Fact label={inCategories.length === 1 ? "Category" : "Categories"}>
+              {artists !== null && (
+                <Fact
+                  label={
+                    item.artists.length === 1
+                      ? say(lang, { en: "Artist", nl: "Artiest" })
+                      : say(lang, { en: "Artists", nl: "Artiesten" })
+                  }
+                >
+                  {artists}
+                </Fact>
+              )}
+              <Fact
+                label={
+                  inCategories.length === 1
+                    ? say(lang, { en: "Category", nl: "Categorie" })
+                    : say(lang, { en: "Categories", nl: "Categorieën" })
+                }
+              >
                 {inCategories.length === 0 ? (
-                  <span className="text-text-muted">None</span>
+                  <span className="text-text-muted">{say(lang, { en: "None", nl: "Geen" })}</span>
                 ) : (
                   <span className="flex flex-wrap gap-x-3">
                     {inCategories.map((category) => (
@@ -667,31 +761,33 @@ function OneItem() {
                 )}
               </Fact>
               {item.year !== null && (
-                <Fact label="Year">
+                <Fact label={say(lang, { en: "Year", nl: "Jaar" })}>
                   <Mono>{item.year}</Mono>
                 </Fact>
               )}
-              {item.album !== null && <Fact label="Album">{item.album}</Fact>}
+              {item.album !== null && <Fact label={"Album"}>{item.album}</Fact>}
               {item.code !== null && (
-                <Fact label="Code">
+                <Fact label={"Code"}>
                   <Mono>{item.code}</Mono>
                 </Fact>
               )}
-              {dayPart !== undefined && <Fact label="Plays in">{dayPart.name}</Fact>}
+              {dayPart !== undefined && (
+                <Fact label={say(lang, { en: "Plays in", nl: "Speelt in" })}>{dayPart.name}</Fact>
+              )}
               {said.map(({ attribute, value }) => (
                 <Fact key={attribute} label={attribute}>
                   {value}
                 </Fact>
               ))}
-              <Fact label="On air for">
+              <Fact label={say(lang, { en: "On air for", nl: "Op antenne gedurende" })}>
                 {item.lengthMs === null ? (
-                  <span className="text-text-muted">Not known</span>
+                  <span className="text-text-muted">{say(lang, { en: "Not known", nl: "Niet gekend" })}</span>
                 ) : (
                   <Mono>{lengthWords(item.lengthMs)}</Mono>
                 )}
               </Fact>
-              <Fact label="In the library since">
-                <Mono>{whenWords(new Date(item.createdAt), zone, now)}</Mono>
+              <Fact label={say(lang, { en: "In the library since", nl: "In de bibliotheek sinds" })}>
+                <Mono>{whenWords(new Date(item.createdAt), zone, now, lang)}</Mono>
               </Fact>
             </Facts>
           </div>
@@ -727,6 +823,7 @@ function OneItem() {
 
 /** A new item, for who may change the library; anybody else is told whose that is. */
 function NewItemScreen() {
+  const lang = useLang();
   const home = useOrgHome();
   const station = useStation();
   const navigate = useNavigate();
@@ -734,34 +831,45 @@ function NewItemScreen() {
   if (station === null) return <NotFound />;
   const all = (
     <Link to={LIBRARY} params={params}>
-      Library
+      {say(lang, { en: "Library", nl: "Bibliotheek" })}
     </Link>
   );
   return (
-    <StationScreen station={station} steps={[all, "New item"]}>
+    <StationScreen station={station} steps={[all, say(lang, { en: "New item", nl: "Nieuw item" })]}>
       {home.permissions.includes(EDIT_LIBRARY) ? (
-        <Panel title="New item" aria-label="New item">
+        <Panel
+          title={say(lang, { en: "New item", nl: "Nieuw item" })}
+          aria-label={say(lang, { en: "New item", nl: "Nieuw item" })}
+        >
           <div className="flex flex-col gap-4">
             <p className="m-0 text-text-secondary">
-              An item is something the stations can play: a song, a jingle, a spot. It is added without audio, and
-              cannot go on air until a file is stored for it: send one in on its page, which opens next.
+              {say(lang, {
+                en: "An item is something the stations can play: a song, a jingle, a spot. It is added without audio, and cannot go on air until a file is stored for it: send one in on its page, which opens next.",
+                nl: "Een item is iets wat de zenders kunnen spelen: een nummer, een jingle, een spot. Het wordt toegevoegd zonder audio, en kan pas op antenne als er een bestand voor opgeslagen is: upload er een op zijn pagina, die hierna opent.",
+              })}
             </p>
             <AddItem onMade={(made) => void navigate({ to: ITEM, params: { ...params, itemId: made.id } })} />
           </div>
         </Panel>
       ) : (
-        <Panel title="New item" padded={false}>
+        <Panel title={say(lang, { en: "New item", nl: "Nieuw item" })} padded={false}>
           <EmptyState
-            title="Adding to the library is not yours"
+            title={say(lang, {
+              en: "Adding to the library is not yours",
+              nl: "Toevoegen aan de bibliotheek is niet aan jou",
+            })}
             action={
               <Button asChild>
                 <Link to={LIBRARY} params={params}>
-                  Open the library
+                  {say(lang, { en: "Open the library", nl: "Open de bibliotheek" })}
                 </Link>
               </Button>
             }
           >
-            An admin or a programmer of one of the organisation's stations adds items.
+            {say(lang, {
+              en: "An admin or a programmer of one of the organisation's stations adds items.",
+              nl: "Een beheerder of een programmator van een van de zenders van de organisatie voegt items toe.",
+            })}
           </EmptyState>
         </Panel>
       )}
@@ -798,29 +906,42 @@ function AudioFile({
   form: ReactNode;
   sent: string | null;
 }) {
+  const lang = useLang();
   const audio = item.audio;
   const send =
     onSend === null ? undefined : (
       <Button size="sm" onClick={onSend}>
-        {sendWords(item)}
+        {sendWords(item, lang)}
       </Button>
     );
   if (form !== null) {
     return (
-      <Panel title="Audio file" aria-label="Audio file" padded={false}>
+      <Panel
+        title={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+        aria-label={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+        padded={false}
+      >
         {form}
       </Panel>
     );
   }
   if (audio === null) {
     return (
-      <Panel title="Audio file" aria-label="Audio file" actions={send} padded={false}>
-        <EmptyState title="No audio is stored for this item">
+      <Panel
+        title={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+        aria-label={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+        actions={send}
+        padded={false}
+      >
+        <EmptyState
+          title={say(lang, { en: "No audio is stored for this item", nl: "Er is geen audio opgeslagen voor dit item" })}
+        >
           {item.sourcePath === null ? (
-            "It has no file yet."
+            say(lang, { en: "It has no file yet.", nl: "Het heeft nog geen bestand." })
           ) : (
             <>
-              The import expects its file at <Mono className="wrap-anywhere">{item.sourcePath}</Mono>
+              {say(lang, { en: "The import expects its file at", nl: "De import verwacht het bestand op" })}{" "}
+              <Mono className="wrap-anywhere">{item.sourcePath}</Mono>
             </>
           )}
         </EmptyState>
@@ -829,8 +950,8 @@ function AudioFile({
   }
   return (
     <Panel
-      title="Audio file"
-      aria-label="Audio file"
+      title={say(lang, { en: "Audio file", nl: "Audiobestand" })}
+      aria-label={say(lang, { en: "Audio file", nl: "Audiobestand" })}
       actions={
         <span className="flex flex-wrap items-center justify-end gap-2">
           <Quality item={item} />
@@ -841,9 +962,12 @@ function AudioFile({
       <div className="flex flex-col gap-4">
         {sent !== null && <output className="text-text-secondary">{sent}</output>}
         {audio.faults.length > 0 && (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="What is wrong with the file">
+          <ul
+            className="m-0 flex list-none flex-col gap-2 p-0"
+            aria-label={say(lang, { en: "What is wrong with the file", nl: "Wat er mis is met het bestand" })}
+          >
             {audio.faults.map((fault) => {
-              const words = faultWords(fault);
+              const words = faultWords(fault, lang);
               return (
                 <li key={fault}>
                   <Alert tone={words.tone === "error" ? "error" : "warning"} quiet title={words.word}>
@@ -856,33 +980,37 @@ function AudioFile({
         )}
         {audio.analysed ? (
           <Facts>
-            <Fact label="Length">
+            <Fact label={say(lang, { en: "Length", nl: "Duur" })}>
               {audio.durationMs === null ? (
-                <span className="text-text-muted">Not known</span>
+                <span className="text-text-muted">{say(lang, { en: "Not known", nl: "Niet gekend" })}</span>
               ) : (
                 <Mono>{lengthWords(audio.durationMs)}</Mono>
               )}
             </Fact>
-            <Fact label="Loudness">
+            <Fact label={say(lang, { en: "Loudness", nl: "Luidheid" })}>
               {audio.loudnessLufs === null ? (
-                <span className="text-text-muted">Not measured</span>
+                <span className="text-text-muted">{say(lang, { en: "Not measured", nl: "Niet gemeten" })}</span>
               ) : (
                 <Mono>{loudnessWords(audio.loudnessLufs)}</Mono>
               )}
             </Fact>
             {audio.format !== null && (
-              <Fact label="Coded as">
+              <Fact label={say(lang, { en: "Coded as", nl: "Gecodeerd als" })}>
                 <Mono>{codingWords(audio.format)}</Mono>
               </Fact>
             )}
-            <Fact label="Size">
+            <Fact label={say(lang, { en: "Size", nl: "Grootte" })}>
               <Mono>{fileSizeWords(audio.bytes)}</Mono>
             </Fact>
           </Facts>
         ) : (
           <p className="m-0 text-text-secondary">
-            The file is stored (<Mono>{fileSizeWords(audio.bytes)}</Mono>) and Tinbox has not measured it yet: its
-            length, its loudness and what may be wrong with it show here once it has.
+            {say(lang, { en: "The file is stored (", nl: "Het bestand is opgeslagen (" })}
+            <Mono>{fileSizeWords(audio.bytes)}</Mono>
+            {say(lang, {
+              en: ") and Tinbox has not measured it yet: its length, its loudness and what may be wrong with it show here once it has.",
+              nl: ") en Tinbox heeft het nog niet gemeten: de duur, de luidheid en wat er mis kan zijn, verschijnen hier zodra dat gebeurd is.",
+            })}
           </p>
         )}
       </div>

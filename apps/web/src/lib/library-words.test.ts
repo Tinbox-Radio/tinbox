@@ -108,7 +108,7 @@ describe("what the address asks for", () => {
   test("the words for what shows", () => {
     expect(showWords(null)).toBe("Everything");
     expect(showWords("no-audio")).toBe("Without audio");
-    expect(showWords("archived")).toBe("Put away");
+    expect(showWords("archived")).toBe("Archived");
   });
 });
 

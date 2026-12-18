@@ -520,7 +520,12 @@ describe("what happened", () => {
         "An item that is no longer in the library broke off after 0:02: its file could not be played",
       ],
       ["Sun 13 Dec", "08:03:00", "Failed", "Paper Boats broke off after 0:40: its file could not be played"],
-      ["Sat 12 Dec", "15:20:00", "Did not start", "A break did not start, and nothing took its time (a fixed start)"],
+      [
+        "Sat 12 Dec",
+        "15:20:00",
+        "Did not start",
+        "An ad break did not start, and nothing took its time (a fixed start)",
+      ],
       ["Sat 12 Dec", "15:00:00", "Did not start", "News did not start, and nothing took its time (a soft start)"],
       ["Sat 12 Dec", "14:30:00", "Late", "Station ident started 0:20 late, at 14:30:20 (a fixed start)"],
       ["Fri 11 Dec", "12:00:00", "Fallback", "A clip played in place of a bulletin"],

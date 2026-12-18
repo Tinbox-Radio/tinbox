@@ -1,3 +1,5 @@
+import { useLang } from "../app/language.tsx";
+import { say, type Lang } from "../lib/language.ts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createRoute, useNavigate } from "@tanstack/react-router";
 import {
@@ -74,6 +76,7 @@ const ITEM = "/o/$org/s/$station/library/$itemId";
 const LOOK_EVERY_MS = 60_000;
 
 function SearchScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -94,9 +97,9 @@ function SearchScreen() {
       station={station}
       steps={[
         <Link key="log" to={LOG} params={params}>
-          Log
+          {say(lang, { en: "Log", nl: "Logboek" })}
         </Link>,
-        "Search",
+        say(lang, { en: "Search", nl: "Zoeken" }),
       ]}
     >
       <LogPages />
@@ -112,9 +115,11 @@ function SearchScreen() {
         />
       ) : (
         <Panel>
-          <EmptyState title="Look something up in the log">
-            Type a title, an artist, a code or the name of a bulletin to see every time it aired at this station, the
-            newest first.
+          <EmptyState title={say(lang, { en: "Look something up in the log", nl: "Zoek iets op in het logboek" })}>
+            {say(lang, {
+              en: "Type a title, an artist, a code or the name of a bulletin to see every time it aired at this station, the newest first.",
+              nl: "Typ een titel, een artiest, een code of de naam van een bulletin om elke keer te zien dat het op deze zender uitgezonden werd, het laatste eerst.",
+            })}
           </EmptyState>
         </Panel>
       )}
@@ -123,13 +128,15 @@ function SearchScreen() {
 }
 
 const ALL = "all";
-const PERIOD_OPTIONS = [null, ...SEARCH_PERIODS].map((days) => ({
-  value: days === null ? ALL : String(days),
-  label: <span className="whitespace-nowrap">{periodChoiceWords(days)}</span>,
-}));
+const periodOptions = (lang: Lang) =>
+  [null, ...SEARCH_PERIODS].map((days) => ({
+    value: days === null ? ALL : String(days),
+    label: <span className="whitespace-nowrap">{periodChoiceWords(days, lang)}</span>,
+  }));
 
 /** What is looked for: the words, and the days it is kept to. */
 function Asking({ asked }: { asked: SearchAsked }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const navigate = useNavigate();
   const ask = useCallback(
@@ -150,18 +157,21 @@ function Asking({ asked }: { asked: SearchAsked }) {
       <TextField
         className="w-full sm:w-80"
         type="search"
-        aria-label="Search the log"
-        placeholder="Search title, artist, code or bulletin"
+        aria-label={say(lang, { en: "Search the log", nl: "Zoek in het logboek" })}
+        placeholder={say(lang, {
+          en: "Search title, artist, code or bulletin",
+          nl: "Zoek titel, artiest, code of bulletin",
+        })}
         maxLength={100}
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
       />
       <div className="max-w-full overflow-x-auto">
         <SegmentedControl
-          aria-label="In which days"
+          aria-label={say(lang, { en: "In which days", nl: "In welke dagen" })}
           value={asked.days === null ? ALL : String(asked.days)}
           onValueChange={(days) => ask({ days: searchAskedOf({ days }).days })}
-          options={PERIOD_OPTIONS}
+          options={periodOptions(lang)}
         />
       </div>
     </div>
@@ -182,45 +192,61 @@ function Found({
   waiting: boolean;
   today: string;
 }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
-  const rows = useMemo(() => (found === undefined ? [] : foundRows(found)), [found]);
+  const rows = useMemo(() => (found === undefined ? [] : foundRows(found, lang)), [found, lang]);
   if (found === undefined) {
     return (
-      <Panel title="Plays" className="min-w-0">
+      <Panel title={say(lang, { en: "Plays", nl: "Uitzendingen" })} className="min-w-0">
         {error === null ? (
-          <p className="m-0 text-text-muted">Reading the log…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the log…", nl: "Het logboek wordt gelezen…" })}
+          </p>
         ) : (
-          <Alert tone="error" title={errorWords(error)} />
+          <Alert tone="error" title={errorWords(error, lang)} />
         )}
       </Panel>
     );
   }
-  const words = foundWords(found, asked);
-  const nothing = rows.length === 0 ? nothingFoundWords(found, asked) : null;
+  const words = foundWords(found, asked, lang);
+  const nothing = rows.length === 0 ? nothingFoundWords(found, asked, lang) : null;
   const around = pagesAround(found.total, asked.page);
   return (
     <>
       {asked.item !== null && found.item !== null && (
         <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-2">
           <span>
-            Only the plays of{" "}
+            {say(lang, { en: "Only the plays of", nl: "Alleen de uitzendingen van" })}{" "}
             <Link to={ITEM} params={{ ...params, itemId: found.item.id }}>
-              {itemSaid(found.item)}
+              {itemSaid(found.item, lang)}
             </Link>
           </span>
-          {found.item.archived && <Badge>Put away</Badge>}
+          {found.item.archived && <Badge>{say(lang, { en: "Archived", nl: "Gearchiveerd" })}</Badge>}
           <Button asChild size="sm" variant="ghost">
             <Link to={SEARCH} params={params} search={searchAddressOf({ ...asked, item: null, page: 1 })}>
-              Search everything
+              {say(lang, { en: "Search everything", nl: "Zoek in alles" })}
             </Link>
           </Button>
         </p>
       )}
-      <Panel title={words.title} padded={false} className="min-w-0" aria-label="What was found" aria-busy={waiting}>
+      <Panel
+        title={words.title}
+        padded={false}
+        className="min-w-0"
+        aria-label={say(lang, { en: "What was found", nl: "Wat gevonden werd" })}
+        aria-busy={waiting}
+      >
         {error !== null && (
           <div className="border-b border-line p-4">
-            <Alert tone="warning" title="The log could not be read just now">
-              What shows here may be behind. {errorWords(error)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: "The log could not be read just now",
+                nl: "Het logboek kon net niet gelezen worden",
+              })}
+            >
+              {say(lang, { en: "What shows here may be behind.", nl: "Wat hier staat, loopt misschien achter." })}{" "}
+              {errorWords(error, lang)}
             </Alert>
           </div>
         )}
@@ -243,15 +269,20 @@ function Found({
           <>
             {words.text !== null && <p className="m-0 border-b border-line p-4 text-text-secondary">{words.text}</p>}
             <div className="@container relative overflow-x-auto">
-              <Table aria-label="What aired, the newest first">
+              <Table
+                aria-label={say(lang, {
+                  en: "What aired, the newest first",
+                  nl: "Wat uitgezonden werd, het laatste eerst",
+                })}
+              >
                 <thead>
                   <tr>
-                    <HeadCell>When</HeadCell>
-                    <HeadCell>Title</HeadCell>
-                    <HeadCell className={WIDE}>Artist</HeadCell>
-                    <HeadCell align="right">Length</HeadCell>
+                    <HeadCell>{say(lang, { en: "When", nl: "Wanneer" })}</HeadCell>
+                    <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
+                    <HeadCell className={WIDE}>{say(lang, { en: "Artist", nl: "Artiest" })}</HeadCell>
+                    <HeadCell align="right">{say(lang, { en: "Length", nl: "Duur" })}</HeadCell>
                     <HeadCell>
-                      <span className="sr-only">How it went</span>
+                      <span className="sr-only">{say(lang, { en: "How it went", nl: "Hoe het ging" })}</span>
                     </HeadCell>
                   </tr>
                 </thead>
@@ -265,12 +296,12 @@ function Found({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
               <Mono className="text-text-muted">{pageWords(found.total, asked.page, rows.length)}</Mono>
               {(around.before !== null || around.after !== null) && (
-                <nav aria-label="Pages" className="flex gap-2">
+                <nav aria-label={say(lang, { en: "Pages", nl: "Pagina's" })} className="flex gap-2">
                   <PageButton asked={asked} page={around.before}>
-                    Previous
+                    {say(lang, { en: "Previous", nl: "Vorige" })}
                   </PageButton>
                   <PageButton asked={asked} page={around.after}>
-                    Next
+                    {say(lang, { en: "Next", nl: "Volgende" })}
                   </PageButton>
                 </nav>
               )}

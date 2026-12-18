@@ -3,7 +3,7 @@ import { retime } from "@tinbox/scheduler";
 import type { ScheduleEntry, ScheduleHour, Why } from "../api/schedule.ts";
 import type { SwapItem } from "./entry-change-words.ts";
 import {
-  ADD_SAYING,
+  addSaying,
   addNotes,
   addOf,
   addOutcome,
@@ -13,8 +13,6 @@ import {
   afterOf,
   blankAdd,
   FIRST,
-  MOVE_ADDED_SAYING,
-  MOVE_SAYING,
   moveOf,
   moveOutcome,
   moveProblem,
@@ -177,7 +175,7 @@ test("the hour the tests stand on is laid out as said", () => {
 describe("the places of an hour", () => {
   test("after each of its entries, named by what stands there and when", () => {
     const hour = afternoon();
-    const places = placeChoices(hour, rowsOf(hour), ZONE);
+    const places = placeChoices(hour, rowsOf(hour), ZONE, "en");
     // The hour opens on the time signal, on the hour: nothing has time to play before it.
     expect(places.map((place) => place.value)).toEqual(hour.entries.map((each) => each.id));
     expect(places.slice(0, 3).map((place) => place.label)).toEqual([
@@ -191,7 +189,7 @@ describe("the places of an hour", () => {
 
   test("first, where the hour does not open on a start at its very beginning", () => {
     const follows = hourOf([entry("tide", 4 * MINUTE), entry("rain", 4 * MINUTE)]);
-    expect(placeChoices(follows, rowsOf(follows), ZONE).map((place) => place.label)).toEqual([
+    expect(placeChoices(follows, rowsOf(follows), ZONE, "en").map((place) => place.label)).toEqual([
       "Nothing: first in the hour",
       "Low Tide (14:00:00)",
       "Tin Roof Rain (14:04:00)",
@@ -199,9 +197,12 @@ describe("the places of an hour", () => {
     const later = hourOf([
       entry("news", 3 * MINUTE, { kind: "bulletin", start: { kind: "fixed", offsetMs: 3 * MINUTE } }),
     ]);
-    expect(placeChoices(later, rowsOf(later), ZONE)[0]).toEqual({ value: FIRST, label: "Nothing: first in the hour" });
+    expect(placeChoices(later, rowsOf(later), ZONE, "en")[0]).toEqual({
+      value: FIRST,
+      label: "Nothing: first in the hour",
+    });
     const nothing = hourOf([]);
-    expect(placeChoices(nothing, [], ZONE)).toEqual([{ value: FIRST, label: "Nothing: first in the hour" }]);
+    expect(placeChoices(nothing, [], ZONE, "en")).toEqual([{ value: FIRST, label: "Nothing: first in the hour" }]);
   });
 
   test("a break nobody booked has no time, and says so", () => {
@@ -213,12 +214,12 @@ describe("the places of an hour", () => {
       { id: "tide", title: "Low Tide", startsAt: Date.parse(STARTS) },
       { id: "ads", title: "After the news", startsAt: null },
     ];
-    expect(placeChoices(hour, rows, ZONE).at(-1)).toEqual({ value: "ads", label: "After the news (empty)" });
+    expect(placeChoices(hour, rows, ZONE, "en").at(-1)).toEqual({ value: "ads", label: "After the news (empty)" });
   });
 
   test("for an entry that moves: among the others, and the place it has says so", () => {
     const hour = afternoon();
-    const places = placeChoices(hour, rowsOf(hour), ZONE, "tide");
+    const places = placeChoices(hour, rowsOf(hour), ZONE, "en", "tide");
     expect(places.map((place) => place.value)).toEqual(
       hour.entries.filter((each) => each.id !== "tide").map((each) => each.id),
     );
@@ -228,7 +229,7 @@ describe("the places of an hour", () => {
     expect(places.filter((place) => place.label.includes("where it stands now"))).toHaveLength(1);
     // An entry that stands first can be told so, whatever comes after it.
     const follows = hourOf([entry("tide", 4 * MINUTE), entry("rain", 4 * MINUTE)]);
-    expect(placeChoices(follows, rowsOf(follows), ZONE, "tide").map((place) => place.label)).toEqual([
+    expect(placeChoices(follows, rowsOf(follows), ZONE, "en", "tide").map((place) => place.label)).toEqual([
       "Nothing: first in the hour · where it stands now",
       "Tin Roof Rain (14:04:00)",
     ]);
@@ -249,7 +250,7 @@ describe("what a place comes to", () => {
     // After the ident: the songs start three minutes later, and the one the news cut has no time left.
     const outcome = addOutcome(hour, 3 * MINUTE, "ident");
     expect(outcome).toEqual({ offsetMs: 13 * SECOND, airMs: 3 * MINUTE, toReserve: 1, fromReserve: 0 });
-    expect(outcome === null ? [] : outcomeWords(outcome, 3 * MINUTE, hour, ZONE)).toEqual([
+    expect(outcome === null ? [] : outcomeWords(outcome, 3 * MINUTE, hour, ZONE, "en")).toEqual([
       "It would start at 14:00:13.",
       "1 entry that plays now would stand in reserve.",
     ]);
@@ -260,7 +261,7 @@ describe("what a place comes to", () => {
     // After the last song before the end of the hour, which the next hour then cuts.
     const outcome = addOutcome(hour, 4 * MINUTE, "long");
     expect(outcome).toEqual({ offsetMs: 58 * MINUTE, airMs: 2 * MINUTE, toReserve: 1, fromReserve: 0 });
-    expect(outcome === null ? [] : outcomeWords(outcome, 4 * MINUTE, hour, ZONE)).toEqual([
+    expect(outcome === null ? [] : outcomeWords(outcome, 4 * MINUTE, hour, ZONE, "en")).toEqual([
       "It would start at 14:58:00 and be cut at 15:00:00, after 2:00 of its 4:00.",
       "1 entry that plays now would stand in reserve.",
     ]);
@@ -276,7 +277,7 @@ describe("what a place comes to", () => {
       toReserve: 1,
       fromReserve: 0,
     });
-    expect(squeezed === null ? [] : outcomeWords(squeezed, 4 * MINUTE, hour, ZONE)[0]).toBe(
+    expect(squeezed === null ? [] : outcomeWords(squeezed, 4 * MINUTE, hour, ZONE, "en")[0]).toBe(
       "It would start at 14:29:13 and be cut at 14:30:00, after 0:47 of its 4:00.",
     );
   });
@@ -285,7 +286,7 @@ describe("what a place comes to", () => {
     const hour = afternoon();
     const outcome = addOutcome(hour, 3 * MINUTE, "late");
     expect(outcome).toEqual({ offsetMs: null, airMs: null, toReserve: 0, fromReserve: 0 });
-    expect(outcome === null ? [] : outcomeWords(outcome, 3 * MINUTE, hour, ZONE)).toEqual([
+    expect(outcome === null ? [] : outcomeWords(outcome, 3 * MINUTE, hour, ZONE, "en")).toEqual([
       "It would stand in reserve there: the box plays it only when the hour runs short.",
     ]);
   });
@@ -315,14 +316,14 @@ describe("what a place comes to", () => {
     const outcome = moveOutcome(hour, one(hour, "tide"), "news");
     // Before the news "Paper Boats" comes out of reserve; after it two songs have no time left.
     expect(outcome).toEqual({ offsetMs: 33 * MINUTE, airMs: 10 * MINUTE, toReserve: 2, fromReserve: 1 });
-    expect(moveSaid("news", one(hour, "tide"), hour, ZONE)).toEqual([
+    expect(moveSaid("news", one(hour, "tide"), hour, ZONE, "en")).toEqual([
       "It would start at 14:33:00.",
       "2 entries that play now would stand in reserve.",
       "1 entry in reserve would play.",
     ]);
     // The place it has is no move, and says nothing.
-    expect(moveSaid("ident", one(hour, "tide"), hour, ZONE)).toEqual([]);
-    expect(moveSaid("gone", one(hour, "tide"), hour, ZONE)).toEqual([]);
+    expect(moveSaid("ident", one(hour, "tide"), hour, ZONE, "en")).toEqual([]);
+    expect(moveSaid("gone", one(hour, "tide"), hour, ZONE, "en")).toEqual([]);
   });
 
   test("an entry taken out lets what follows move up", () => {
@@ -334,7 +335,7 @@ describe("what a place comes to", () => {
 
 describe("an item added to an hour", () => {
   const hour = afternoon();
-  const places = placeChoices(hour, rowsOf(hour), ZONE);
+  const places = placeChoices(hour, rowsOf(hour), ZONE, "en");
 
   test("the form opens empty; an hour with one place has it chosen", () => {
     expect(blankAdd(places)).toEqual({ item: null, place: "" });
@@ -342,11 +343,11 @@ describe("an item added to an hour", () => {
   });
 
   test("both the item and its place are asked for", () => {
-    expect(addProblems({ item: null, place: "" }, places)).toEqual({
+    expect(addProblems({ item: null, place: "" }, places, "en")).toEqual({
       item: "Choose the item to add.",
       place: "Choose what it comes after.",
     });
-    expect(addProblems({ item: boats(), place: "ident" }, places)).toEqual({});
+    expect(addProblems({ item: boats(), place: "ident" }, places, "en")).toEqual({});
     expect(addOf({ item: null, place: "ident" }, places)).toBeNull();
     expect(addOf({ item: boats(), place: "" }, places)).toBeNull();
     expect(addOf({ item: boats(), place: "ident" }, places)).toEqual({ itemId: "item_boats", after: "ident" });
@@ -356,85 +357,83 @@ describe("an item added to an hour", () => {
 
   test("an item that cannot be planned is not sent", () => {
     const away = { item: boats({ problem: "archived" }), place: "ident" };
-    expect(addProblems(away, places).item).toBe("It is put away in the library, so it cannot be planned.");
+    expect(addProblems(away, places, "en").item).toBe("It is archived in the library, so it cannot be planned.");
     expect(addOf(away, places)).toBeNull();
     const unknown = { item: boats({ lengthMs: null }), place: "ident" };
-    expect(addProblems(unknown, places).item).toContain("Nothing says how long it is");
-    expect(addSaid(unknown, hour, ZONE)).toEqual([]);
-    expect(addNotes(unknown, hour, ZONE)).toEqual([]);
+    expect(addProblems(unknown, places, "en").item).toContain("Nothing says how long it is");
+    expect(addSaid(unknown, hour, ZONE, "en")).toEqual([]);
+    expect(addNotes(unknown, hour, ZONE, "en")).toEqual([]);
   });
 
   test("an entry that left the hour while the form was open is no place any more", () => {
     const typed = { item: boats(), place: "gone" };
-    expect(addProblems(typed, places)).toEqual({
+    expect(addProblems(typed, places, "en")).toEqual({
       place: "That entry is not in the hour any more: choose another place.",
     });
     expect(addOf(typed, places)).toBeNull();
-    expect(addSaid(typed, hour, ZONE)).toEqual([]);
+    expect(addSaid(typed, hour, ZONE, "en")).toEqual([]);
   });
 
   test("what to look at: it will not play as it is, it is in the hour already", () => {
-    expect(addNotes({ item: boats(), place: "" }, hour, ZONE)).toEqual([]);
-    expect(addNotes({ item: boats({ problem: "no_audio" }), place: "" }, hour, ZONE)[0]).toStartWith(
+    expect(addNotes({ item: boats(), place: "" }, hour, ZONE, "en")).toEqual([]);
+    expect(addNotes({ item: boats({ problem: "no_audio" }), place: "" }, hour, ZONE, "en")[0]).toStartWith(
       "It will not play as it is:",
     );
-    expect(addNotes({ item: boats({ id: "item_tide" }), place: "" }, hour, ZONE)).toEqual([
+    expect(addNotes({ item: boats({ id: "item_tide" }), place: "" }, hour, ZONE, "en")).toEqual([
       "It plays in this hour already, at 14:00:13.",
     ]);
-    expect(addNotes({ item: null, place: "ident" }, hour, ZONE)).toEqual([]);
+    expect(addNotes({ item: null, place: "ident" }, hour, ZONE, "en")).toEqual([]);
   });
 
   test("what it comes to is said once both are chosen", () => {
-    expect(addSaid({ item: boats(), place: "" }, hour, ZONE)).toEqual([]);
-    expect(addSaid({ item: null, place: "ident" }, hour, ZONE)).toEqual([]);
-    expect(addSaid({ item: boats(), place: "ident" }, hour, ZONE)).toEqual([
+    expect(addSaid({ item: boats(), place: "" }, hour, ZONE, "en")).toEqual([]);
+    expect(addSaid({ item: null, place: "ident" }, hour, ZONE, "en")).toEqual([]);
+    expect(addSaid({ item: boats(), place: "ident" }, hour, ZONE, "en")).toEqual([
       "It would start at 14:00:13.",
       "1 entry that plays now would stand in reserve.",
     ]);
   });
 
   test("the words on and beside the button", () => {
-    expect(addWords(false)).toBe("Add it");
-    expect(addWords(true)).toBe("Adding it…");
-    expect(ADD_SAYING).toContain("It is locked");
+    expect(addWords(false, "en")).toBe("Add it");
+    expect(addWords(true, "en")).toBe("Adding it…");
+    expect(addSaying("en")).toContain("It is locked");
   });
 });
 
 describe("an entry moved", () => {
   const hour = afternoon();
   const tide = one(hour, "tide");
-  const places = placeChoices(hour, rowsOf(hour), ZONE, "tide");
+  const places = placeChoices(hour, rowsOf(hour), ZONE, "en", "tide");
 
   test("another place is sent; the place it has is not", () => {
     expect(moveOf("news", tide, hour, places)).toEqual({ after: "news" });
     expect(moveOf("ident", tide, hour, places)).toBeNull();
-    expect(moveProblem("ident", places)).toBeNull();
+    expect(moveProblem("ident", places, "en")).toBeNull();
     const follows = hourOf([entry("tide", 4 * MINUTE), entry("rain", 4 * MINUTE)]);
-    const among = placeChoices(follows, rowsOf(follows), ZONE, "rain");
+    const among = placeChoices(follows, rowsOf(follows), ZONE, "en", "rain");
     expect(moveOf(FIRST, one(follows, "rain"), follows, among)).toEqual({ after: null });
   });
 
   test("a place that left the hour is said, and not sent", () => {
-    expect(moveProblem("gone", places)).toBe("That entry is not in the hour any more: choose another place.");
+    expect(moveProblem("gone", places, "en")).toBe("That entry is not in the hour any more: choose another place.");
     expect(moveOf("gone", tide, hour, places)).toBeNull();
     // An entry is no place for itself.
-    expect(moveProblem("tide", places)).not.toBeNull();
+    expect(moveProblem("tide", places, "en")).not.toBeNull();
   });
 
   test("what a move does and does not do, by where the entry comes from", () => {
-    expect(moveSaying(tide)).toBe(MOVE_SAYING);
-    expect(MOVE_SAYING).toContain("goes back to the place the clock has for it");
-    expect(moveSaying({ element: null })).toBe(MOVE_ADDED_SAYING);
-    expect(MOVE_ADDED_SAYING).toContain("as long as it is locked");
-    expect(moveWords(false)).toBe("Move it");
-    expect(moveWords(true)).toBe("Moving it…");
+    expect(moveSaying(tide, "en")).toContain("goes back to the place the clock has for it");
+    expect(moveSaying({ element: null }, "en")).toContain("as long as it is locked");
+    expect(moveWords(false, "en")).toBe("Move it");
+    expect(moveWords(true, "en")).toBe("Moving it…");
   });
 });
 
 describe("an entry taken out", () => {
   test("an entry of the clock: its place stays empty until the hour is generated again", () => {
     const hour = afternoon();
-    expect(takeOutAsked("Low Tide", one(hour, "tide"), hour)).toEqual({
+    expect(takeOutAsked("Low Tide", one(hour, "tide"), hour, "en")).toEqual({
       question: "Take Low Tide out of this hour?",
       said: "Its place in the clock stays empty until the hour is generated again. What follows it moves up, to the next fixed start. 1 entry in reserve would play.",
       yes: "Take it out",
@@ -448,7 +447,7 @@ describe("an entry taken out", () => {
       ...base.entries,
       entry("extra", 3 * MINUTE, { element: null, origin: "manual", locked: true, why: null }),
     ]);
-    expect(takeOutAsked("Paper Boats", one(hour, "extra"), hour).said).toBe(
+    expect(takeOutAsked("Paper Boats", one(hour, "extra"), hour, "en").said).toBe(
       "A person added it to the hour, so nothing brings it back. It stands in reserve, so nothing else moves.",
     );
   });

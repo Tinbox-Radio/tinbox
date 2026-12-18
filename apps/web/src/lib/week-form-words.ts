@@ -1,7 +1,8 @@
 import { isDay, weekdayOf } from "@tinbox/scheduler";
 import type { Clock, DayBody, DayTemplate, Programme, SpecialDay } from "../api/programme.ts";
 import { choicesOf, type Asked, type NamedChoice } from "./clock-form-words.ts";
-import { WEEKDAYS, runsOf, weekdaysWords } from "./clock-words.ts";
+import { WEEKDAYS, runsOf, weekdaysOf, weekdaysWords } from "./clock-words.ts";
+import { say, type Lang, type Said } from "./language.ts";
 import { dayWords } from "./schedule-words.ts";
 import { counted } from "./words.ts";
 
@@ -134,11 +135,15 @@ export function hoursOf(typed: TypedDay): (string | null)[] {
 export const hourWords = (hour: number): string => `${String(hour).padStart(2, "0")}:00`;
 
 /** What a stretch covers, beside its fields: "until 06:00 · 6 hours". */
-export function stretchWords(typed: TypedDay, key: string): string {
+export function stretchWords(typed: TypedDay, key: string, lang: Lang = "en"): string {
   const index = typed.stretches.findIndex((stretch) => stretch.key === key);
   const from = typed.stretches[index]?.from ?? 0;
   const to = typed.stretches[index + 1]?.from ?? HOURS;
-  return `until ${to === HOURS ? "midnight" : hourWords(to)} · ${counted(to - from, "hour", "hours")}`;
+  const until = to === HOURS ? say(lang, { en: "midnight", nl: "middernacht" }) : hourWords(to);
+  return say(lang, {
+    en: `until ${until} · ${counted(to - from, "hour", "hours")}`,
+    nl: `tot ${until} · ${counted(to - from, "uur", "uren")}`,
+  });
 }
 
 /** The hours of the day in the form that no clock plays. */
@@ -149,8 +154,8 @@ export interface DayProblems {
 }
 
 /** What keeps the day from being saved. A name of its own station is the API's to refuse. */
-export const dayProblems = (typed: TypedDay): DayProblems =>
-  typed.name.trim() === "" ? { name: "Give the day a name." } : {};
+export const dayProblems = (typed: TypedDay, lang: Lang = "en"): DayProblems =>
+  typed.name.trim() === "" ? { name: say(lang, { en: "Give the day a name.", nl: "Geef de dag een naam." }) } : {};
 
 export const dayBodyOf = (typed: TypedDay): DayBody => ({ name: typed.name.trim(), hours: hoursOf(typed) });
 
@@ -167,11 +172,13 @@ export function isDayChanged(template: Pick<DayTemplate, "name" | "hours">, type
 export const clockChoices = (
   clocks: readonly Pick<Clock, "id" | "name" | "archived">[],
   chosen: string,
+  lang: Lang = "en",
 ): NamedChoice[] =>
   choicesOf(
     Object.fromEntries(clocks.map((clock) => [clock.id, clock])),
     chosen === "" ? null : chosen,
-    "A clock that is gone",
+    say(lang, { en: "A clock that is gone", nl: "Een klok die er niet meer is" }),
+    lang,
   );
 
 type Use = Pick<Programme, "week" | "specialDays">;
@@ -181,46 +188,81 @@ export const isDayFree = (templateId: string, programme: Use): boolean =>
   !programme.week.includes(templateId) && !programme.specialDays.some((special) => special.templateId === templateId);
 
 /** Who plays a day, as a sentence: "Monday to Friday play this day, and so does 1 special day." Null when nothing does. */
-export function whoPlaysWords(templateId: string, programme: Use): string | null {
+export function whoPlaysWords(templateId: string, programme: Use, lang: Lang = "en"): string | null {
   const weekdays = programme.week.flatMap((id, index) => (id === templateId ? [index] : []));
   const special = programme.specialDays.filter((day) => day.templateId === templateId).length;
+  const nl = lang === "nl";
   if (weekdays.length === 0) {
-    return special === 0 ? null : `${counted(special, "special day plays", "special days play")} this day.`;
+    if (special === 0) return null;
+    return nl
+      ? `${counted(special, "speciale dag speelt", "speciale dagen spelen")} deze dag.`
+      : `${counted(special, "special day plays", "special days play")} this day.`;
   }
+  const days = weekdaysWords(weekdays, lang);
   const week =
     weekdays.length === WEEKDAYS.length
-      ? "Every day of the week plays this day"
-      : `${weekdaysWords(weekdays)} ${weekdays.length === 1 ? "plays" : "play"} this day`;
+      ? say(lang, { en: "Every day of the week plays this day", nl: "Elke dag van de week speelt deze dag" })
+      : nl
+        ? `${days} ${weekdays.length === 1 ? "speelt" : "spelen"} deze dag`
+        : `${days} ${weekdays.length === 1 ? "plays" : "play"} this day`;
   if (special === 0) return `${week}.`;
-  return `${week}, and so ${special === 1 ? "does" : "do"} ${counted(special, "special day", "special days")}.`;
+  return nl
+    ? `${week}, en ook ${counted(special, "speciale dag", "speciale dagen")}.`
+    : `${week}, and so ${special === 1 ? "does" : "do"} ${counted(special, "special day", "special days")}.`;
 }
 
-const PLANNED_STAYS = "Hours that are planned already keep their plan";
+const PLANNED_STAYS: Said = {
+  en: "Hours that are planned already keep their plan",
+  nl: "Uren die al gepland zijn, houden hun planning",
+};
 
 /**
  * What saving a day does to the hours, said beside the button: a plan that is made stays as
  * it is, and only what is generated afterwards follows the day.
  */
-export function daySavingWords(template: Pick<DayTemplate, "id"> | undefined, programme: Use): string {
+export function daySavingWords(
+  template: Pick<DayTemplate, "id"> | undefined,
+  programme: Use,
+  lang: Lang = "en",
+): string {
   if (template === undefined) {
-    return "Once it is made, the week or a special day can name it; until then nothing plays it.";
+    return say(lang, {
+      en: "Once it is made, the week or a special day can name it; until then nothing plays it.",
+      nl: "Zodra hij gemaakt is, kan de week of een speciale dag hem noemen; tot dan speelt niets hem.",
+    });
   }
-  const who = whoPlaysWords(template.id, programme);
+  const who = whoPlaysWords(template.id, programme, lang);
+  const stays = say(lang, PLANNED_STAYS);
   return who === null
-    ? "Neither the week nor a special day names this day, so no hour changes with it."
-    : `${who} ${PLANNED_STAYS}; what is generated from now on follows the day as it is saved.`;
+    ? say(lang, {
+        en: "Neither the week nor a special day names this day, so no hour changes with it.",
+        nl: "Noch de week noch een speciale dag noemt deze dag, dus geen enkel uur verandert mee.",
+      })
+    : say(lang, {
+        en: `${who} ${stays}; what is generated from now on follows the day as it is saved.`,
+        nl: `${who} ${stays}; wat vanaf nu gegenereerd wordt, volgt de dag zoals hij bewaard is.`,
+      });
 }
 
 /** What the button that saves a day says. */
-export const daySaveWords = (isNew: boolean, saving: boolean): string =>
-  isNew ? (saving ? "Making the day…" : "Make the day") : saving ? "Saving…" : "Save";
+export const daySaveWords = (isNew: boolean, saving: boolean, lang: Lang = "en"): string =>
+  isNew
+    ? saving
+      ? say(lang, { en: "Making the day…", nl: "De dag wordt gemaakt…" })
+      : say(lang, { en: "Make the day", nl: "Dag maken" })
+    : saving
+      ? say(lang, { en: "Saving…", nl: "Bewaren…" })
+      : say(lang, { en: "Save", nl: "Bewaren" });
 
 /** What is asked before a day is removed. Only a day nothing plays is: see `isDayFree`. */
-export const removeDayWords = (template: Pick<DayTemplate, "name">): Asked => ({
-  question: `Remove "${template.name}"?`,
-  said: "Nothing plays this day, so no hour changes. It is gone for good: a day is not put away.",
-  yes: "Remove",
-  doing: "Removing…",
+export const removeDayWords = (template: Pick<DayTemplate, "name">, lang: Lang = "en"): Asked => ({
+  question: say(lang, { en: `Remove "${template.name}"?`, nl: `"${template.name}" verwijderen?` }),
+  said: say(lang, {
+    en: "Nothing plays this day, so no hour changes. It is gone for good: a day is not archived.",
+    nl: "Niets speelt deze dag, dus geen enkel uur verandert. Hij is voorgoed weg: een dag wordt niet gearchiveerd.",
+  }),
+  yes: say(lang, { en: "Remove", nl: "Verwijderen" }),
+  doing: say(lang, { en: "Removing…", nl: "Verwijderen…" }),
 });
 
 // ---------- The week ----------
@@ -245,15 +287,23 @@ export const isWeekChanged = (week: readonly (string | null)[], typed: TypedWeek
   weekBodyOf(typed).some((id, index) => id !== (week[index] ?? null));
 
 /** The days a weekday or a special day chooses from, by name; one that is gone stays where it is chosen. */
-export function dayChoices(templates: readonly Pick<DayTemplate, "id" | "name">[], chosen: string): NamedChoice[] {
+export function dayChoices(
+  templates: readonly Pick<DayTemplate, "id" | "name">[],
+  chosen: string,
+  lang: Lang = "en",
+): NamedChoice[] {
   const choices = templates.map((template) => ({ id: template.id, name: template.name }));
   return chosen !== "" && !templates.some((template) => template.id === chosen)
-    ? [{ id: chosen, name: "A day that is gone" }, ...choices]
+    ? [{ id: chosen, name: say(lang, { en: "A day that is gone", nl: "Een dag die er niet meer is" }) }, ...choices]
     : choices;
 }
 
 /** What saving the week does to the hours, said beside the button. */
-export const WEEK_SAVING = `${PLANNED_STAYS}; what is generated from now on follows the week as it is saved.`;
+export const weekSaving = (lang: Lang): string =>
+  say(lang, {
+    en: `${PLANNED_STAYS.en}; what is generated from now on follows the week as it is saved.`,
+    nl: `${PLANNED_STAYS.nl}; wat vanaf nu gegenereerd wordt, volgt de week zoals ze bewaard is.`,
+  });
 
 // ---------- Special days ----------
 
@@ -272,18 +322,20 @@ export interface SpecialProblems {
 }
 
 /** What keeps a special day from being saved. `today` is the station's date: a day that is over plays nothing. */
-export function specialProblems(typed: TypedSpecial, today: string): SpecialProblems {
+export function specialProblems(typed: TypedSpecial, today: string, lang: Lang = "en"): SpecialProblems {
   const day =
     typed.day === ""
-      ? "Choose a date."
+      ? say(lang, { en: "Choose a date.", nl: "Kies een datum." })
       : !isDay(typed.day)
-        ? "That is not a date."
+        ? say(lang, { en: "That is not a date.", nl: "Dat is geen datum." })
         : typed.day < today
-          ? "That day is over."
+          ? say(lang, { en: "That day is over.", nl: "Die dag is voorbij." })
           : undefined;
   return {
     ...(day !== undefined ? { day } : {}),
-    ...(typed.templateId === "" ? { templateId: "Choose the day it plays." } : {}),
+    ...(typed.templateId === ""
+      ? { templateId: say(lang, { en: "Choose the day it plays.", nl: "Kies de dag die hij speelt." }) }
+      : {}),
   };
 }
 
@@ -297,11 +349,15 @@ export const specialOf = (typed: TypedSpecial): SpecialDay | null =>
 type Named = Pick<Programme, "week" | "dayTemplates">;
 
 /** What a date plays when it is not special: its weekday, and that weekday's day in the week. */
-function weekdayPlays(day: string, programme: Named): { weekday: string; template: DayTemplate | null } {
+function weekdayPlays(
+  day: string,
+  programme: Named,
+  lang: Lang = "en",
+): { weekday: string; template: DayTemplate | null } {
   const index = weekdayOf(day) - 1;
   const templateId = programme.week[index] ?? null;
   return {
-    weekday: WEEKDAYS[index]?.name ?? "",
+    weekday: weekdaysOf(lang)[index]?.name ?? "",
     template: programme.dayTemplates.find((template) => template.id === templateId) ?? null,
   };
 }
@@ -310,40 +366,69 @@ function weekdayPlays(day: string, programme: Named): { weekday: string; templat
  * Under the date of a new special day: what that date plays as things stand, so that nobody
  * makes a Friday special to play what Fridays play.
  */
-export function specialDateHint(day: string, programme: Named & Pick<Programme, "specialDays">): string | undefined {
+export function specialDateHint(
+  day: string,
+  programme: Named & Pick<Programme, "specialDays">,
+  lang: Lang = "en",
+): string | undefined {
   if (!isDay(day)) return undefined;
   const already = programme.specialDays.find((special) => special.day === day);
   if (already !== undefined) {
     const name = programme.dayTemplates.find((template) => template.id === already.templateId)?.name;
-    return `A special day already${name === undefined ? "" : `, playing "${name}"`}: saving changes it.`;
+    return say(lang, {
+      en: `A special day already${name === undefined ? "" : `, playing "${name}"`}: saving changes it.`,
+      nl: `Al een speciale dag${name === undefined ? "" : `, die "${name}" speelt`}: bewaren wijzigt hem.`,
+    });
   }
-  const { weekday, template } = weekdayPlays(day, programme);
+  const { weekday, template } = weekdayPlays(day, programme, lang);
   return template === null
-    ? `A ${weekday}, which has no day in the week: nothing is planned for it as things stand.`
-    : `A ${weekday}, which plays "${template.name}" in the week.`;
+    ? say(lang, {
+        en: `A ${weekday}, which has no day in the week: nothing is planned for it as things stand.`,
+        nl: `Een ${weekday}, die geen dag heeft in de week: er is niets voor gepland zoals het nu staat.`,
+      })
+    : say(lang, {
+        en: `A ${weekday}, which plays "${template.name}" in the week.`,
+        nl: `Een ${weekday}, die in de week "${template.name}" speelt.`,
+      });
 }
 
 /** Under the day that is chosen: that it is what the date plays anyway. */
-export function specialChoiceHint(typed: TypedSpecial, programme: Named): string | undefined {
+export function specialChoiceHint(typed: TypedSpecial, programme: Named, lang: Lang = "en"): string | undefined {
   if (!isDay(typed.day) || typed.templateId === "") return undefined;
-  const { weekday, template } = weekdayPlays(typed.day, programme);
-  return template?.id === typed.templateId ? `That is what a ${weekday} plays anyway.` : undefined;
+  const { weekday, template } = weekdayPlays(typed.day, programme, lang);
+  return template?.id === typed.templateId
+    ? say(lang, { en: `That is what a ${weekday} plays anyway.`, nl: `Dat speelt een ${weekday} toch al.` })
+    : undefined;
 }
 
 /** What saving a special day does to the hours, said beside the button. */
-export const SPECIAL_SAVING = `${PLANNED_STAYS}; what is generated for that date from now on follows the day it names.`;
+export const specialSaving = (lang: Lang): string =>
+  say(lang, {
+    en: `${PLANNED_STAYS.en}; what is generated for that date from now on follows the day it names.`,
+    nl: `${PLANNED_STAYS.nl}; wat vanaf nu voor die datum gegenereerd wordt, volgt de dag die hij noemt.`,
+  });
 
 /** What is asked before a date is taken out of the special days. */
-export function removeSpecialWords(special: Pick<SpecialDay, "day">, programme: Named): Asked {
-  const { weekday, template } = weekdayPlays(special.day, programme);
+export function removeSpecialWords(special: Pick<SpecialDay, "day">, programme: Named, lang: Lang = "en"): Asked {
+  const { weekday, template } = weekdayPlays(special.day, programme, lang);
   const then =
     template === null
-      ? `Nothing is planned for it then: a ${weekday} has no day in the week.`
-      : `It plays "${template.name}" again, as every ${weekday}.`;
+      ? say(lang, {
+          en: `Nothing is planned for it then: a ${weekday} has no day in the week.`,
+          nl: `Er is dan niets voor gepland: een ${weekday} heeft geen dag in de week.`,
+        })
+      : say(lang, {
+          en: `It plays "${template.name}" again, as every ${weekday}.`,
+          nl: `Hij speelt weer "${template.name}", zoals elke ${weekday}.`,
+        });
+  const day = dayWords(special.day, lang);
   return {
-    question: `Take ${dayWords(special.day)} out of the special days?`,
-    said: `${then} ${PLANNED_STAYS}.`,
-    yes: "Take it out",
-    doing: "Taking it out…",
+    question: say(lang, {
+      en: `Take ${day} out of the special days?`,
+      nl: `${day} uit de speciale dagen weghalen?`,
+    }),
+    said: `${then} ${say(lang, PLANNED_STAYS)}.`,
+    yes: say(lang, { en: "Take it out", nl: "Weghalen" }),
+    doing: say(lang, { en: "Taking it out…", nl: "Weghalen…" }),
   };
 }

@@ -32,7 +32,7 @@ import {
   chosenLogHour,
   daySaid,
   emptyWords,
-  GAP_SAYING,
+  gapSaying,
   gapRowWords,
   gapsIn,
   gapsOf,
@@ -61,6 +61,8 @@ import {
 } from "../lib/schedule-words.ts";
 import { useNow } from "../lib/use-now.ts";
 import { counted, errorWords } from "../lib/words.ts";
+import { useLang } from "../app/language.tsx";
+import { say } from "../lib/language.ts";
 import { DayBar, dayInAddress } from "./day-bar.tsx";
 import { useOrgHome } from "./org.tsx";
 import { NotFound } from "./root.tsx";
@@ -113,22 +115,23 @@ const ANY_DAY = { exact: true, includeSearch: false } as const;
 
 /** The pages of the Log, side by side: the plays of a day, how the station sounded over several, and looking something up. */
 export function LogPages() {
+  const lang = useLang();
   const params = stationRoute.useParams();
   return (
-    <Tabs aria-label="The pages of the Log">
+    <Tabs aria-label={say(lang, { en: "The pages of the Log", nl: "De pagina's van het logboek" })}>
       <Tab asChild>
         <Link to={LOG} params={params} activeOptions={ANY_DAY}>
-          Plays
+          {say(lang, { en: "Plays", nl: "Uitzendingen" })}
         </Link>
       </Tab>
       <Tab asChild>
         <Link to={QUALITY} params={params}>
-          On-air quality
+          {say(lang, { en: "On-air quality", nl: "Kwaliteit op antenne" })}
         </Link>
       </Tab>
       <Tab asChild>
         <Link to={SEARCH} params={params}>
-          Search
+          {say(lang, { en: "Search", nl: "Zoeken" })}
         </Link>
       </Tab>
     </Tabs>
@@ -136,6 +139,7 @@ export function LogPages() {
 }
 
 function LogScreen() {
+  const lang = useLang();
   const api = useApi();
   const home = useOrgHome();
   const station = useStation();
@@ -152,20 +156,29 @@ function LogScreen() {
 
   const log = asked.data;
   return (
-    <StationScreen station={station} steps={["Log"]}>
+    <StationScreen station={station} steps={[say(lang, { en: "Log", nl: "Logboek" })]}>
       <LogPages />
       <DayBar day={day} today={today} to={LOG} />
       {log === undefined ? (
         asked.isError ? (
-          <Alert tone="error" title={errorWords(asked.error)} />
+          <Alert tone="error" title={errorWords(asked.error, lang)} />
         ) : (
-          <p className="m-0 text-text-muted">Reading the log…</p>
+          <p className="m-0 text-text-muted">
+            {say(lang, { en: "Reading the log…", nl: "Het logboek wordt gelezen…" })}
+          </p>
         )
       ) : (
         <>
           {asked.isError && (
-            <Alert tone="warning" title="The log could not be read just now">
-              What shows here may be behind. {errorWords(asked.error)}
+            <Alert
+              tone="warning"
+              title={say(lang, {
+                en: "The log could not be read just now",
+                nl: "Het logboek kon net niet gelezen worden",
+              })}
+            >
+              {say(lang, { en: "What shows here may be behind.", nl: "Wat hier staat, loopt misschien achter." })}{" "}
+              {errorWords(asked.error, lang)}
             </Alert>
           )}
           {log.plays.length === 0 ? (
@@ -188,8 +201,9 @@ function LogScreen() {
 
 /** A day the log has nothing for, with why, and the way to where there is something. */
 function NoPlays({ log, today }: { log: PlayLog; today: string }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
-  const words = emptyWords(log, today);
+  const words = emptyWords(log, today, lang);
   return (
     <Panel>
       <EmptyState
@@ -198,13 +212,13 @@ function NoPlays({ log, today }: { log: PlayLog; today: string }) {
           words.firstDay !== null ? (
             <Button asChild>
               <Link to={LOG} params={params} search={{ day: dayInAddress(words.firstDay, today) }}>
-                Go to {dayWords(words.firstDay)}
+                {say(lang, { en: "Go to", nl: "Naar" })} {dayWords(words.firstDay, lang)}
               </Link>
             </Button>
           ) : log.day > today ? (
             <Button asChild>
               <Link to={SCHEDULE} params={params} search={{ day: log.day }}>
-                Open the schedule of this day
+                {say(lang, { en: "Open the schedule of this day", nl: "Open de planning van deze dag" })}
               </Link>
             </Button>
           ) : undefined
@@ -231,6 +245,7 @@ function Day({
   asked: string | undefined;
   now: Date;
 }) {
+  const lang = useLang();
   const timeZone = station.timezone;
   // A day can hold thousands of plays: what is told from all of them is worked out once per answer.
   const read = useMemo(() => {
@@ -239,19 +254,25 @@ function Day({
     return {
       hours,
       gaps,
-      notes: new Map(hours.map((hour) => [hour.key, hourNotes(hour, gaps, timeZone)])),
+      notes: new Map(hours.map((hour) => [hour.key, hourNotes(hour, gaps, timeZone, lang)])),
       parts: new Map(hours.map((hour) => [hour.key, logParts(log.plays, hour)])),
     };
-  }, [log, timeZone]);
+  }, [log, timeZone, lang]);
   const hours = startedHours(read.hours, now.getTime());
   const chosen = chosenLogHour(hours, asked, now.getTime());
   const inAddress = dayInAddress(day, today);
   return (
     <>
-      <p className="m-0 text-label font-normal text-text-muted">{daySaid(log.plays, read.gaps).join(" · ")}</p>
+      <p className="m-0 text-label font-normal text-text-muted">{daySaid(log.plays, read.gaps, lang).join(" · ")}</p>
       {log.more && (
-        <Alert tone="warning" title="This day has more plays than one page shows">
-          {moreWords(log.plays.length)}
+        <Alert
+          tone="warning"
+          title={say(lang, {
+            en: "This day has more plays than one page shows",
+            nl: "Deze dag heeft meer uitzendingen dan één pagina toont",
+          })}
+        >
+          {moreWords(log.plays.length, lang)}
         </Alert>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -299,6 +320,7 @@ function Hours({
   timeZone: string;
   now: Date;
 }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const list = useRef<HTMLDivElement>(null);
   // On a narrow screen the list is a few rows high and scrolls: the hour that is open is brought
@@ -311,13 +333,13 @@ function Hours({
   }, [chosen]);
   return (
     <Panel
-      title="Hours"
+      title={say(lang, { en: "Hours", nl: "Uren" })}
       actions={<Mono className="text-text-muted">{hours.length}</Mono>}
       padded={false}
       className="min-w-0"
     >
       <div ref={list} className="relative max-lg:max-h-47 max-lg:overflow-y-auto">
-        <nav aria-label="Hours of the day">
+        <nav aria-label={say(lang, { en: "Hours of the day", nl: "Uren van de dag" })}>
           <ChoiceList>
             {hours.map((hour) => {
               const toLook = notes.get(hour.key)?.length ?? 0;
@@ -325,12 +347,14 @@ function Hours({
                 <Choice key={hour.key} asChild chosen={hour.key === chosen}>
                   <Link to={LOG} params={params} search={{ day, hour: hourInAddress(hour.key) }} data-hour={hour.key}>
                     <Mono>{clockTime(new Date(hour.startsAt), timeZone)}</Mono>
-                    <span className="min-w-0 flex-1 truncate font-normal">{hourSaid(hour)}</span>
-                    {hourStanding(hour, now.getTime()) === "on_air" && <Badge>Now</Badge>}
+                    <span className="min-w-0 flex-1 truncate font-normal">{hourSaid(hour, lang)}</span>
+                    {hourStanding(hour, now.getTime()) === "on_air" && (
+                      <Badge>{say(lang, { en: "Now", nl: "Nu" })}</Badge>
+                    )}
                     {toLook > 0 && (
                       <Badge tone="warning">
                         {toLook}
-                        <span className="sr-only"> to look at</span>
+                        <span className="sr-only"> {say(lang, { en: "to look at", nl: "na te kijken" })}</span>
                       </Badge>
                     )}
                     <HourBar compact className="w-13 flex-none" parts={parts.get(hour.key) ?? []} />
@@ -379,6 +403,7 @@ function Hour({
   timeZone: string;
   now: Date;
 }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const span = hourSpanWords(hour, timeZone);
   const onAir = hourStanding(hour, now.getTime()) === "on_air";
@@ -389,47 +414,64 @@ function Hour({
     <Panel
       title={
         <>
-          {span} <span className="ml-2 font-normal text-text-muted">{longDayWords(day)}</span>
+          {span} <span className="ml-2 font-normal text-text-muted">{longDayWords(day, lang)}</span>
         </>
       }
       actions={
         <Button asChild size="sm">
           <Link to={SCHEDULE} params={params} search={{ day: inAddress, hour: hourInAddress(hour.key) }}>
-            The plan of this hour
+            {say(lang, { en: "The plan of this hour", nl: "De planning van dit uur" })}
           </Link>
         </Button>
       }
       padded={false}
       className="min-w-0"
-      aria-label={`The log of ${span}`}
+      aria-label={say(lang, { en: `The log of ${span}`, nl: `Het logboek van ${span}` })}
     >
       {onAir && (
         <p className="m-0 border-b border-line p-4 text-text-secondary">
-          This hour is on air. A clip is in the log once it has ended;{" "}
+          {say(lang, {
+            en: "This hour is on air. A clip is in the log once it has ended;",
+            nl: "Dit uur is op antenne. Iets staat in het logboek zodra het afgelopen is;",
+          })}{" "}
           <Link to="/o/$org/s/$station/on-air" params={params}>
-            On air
+            {say(lang, { en: "On air", nl: "Op antenne" })}
           </Link>{" "}
-          shows what plays now.
+          {say(lang, { en: "shows what plays now.", nl: "toont wat nu speelt." })}
         </p>
       )}
       <Stats className="border-b border-line">
-        <Stat label="Logged" value={lengthWords(figures.all.ms)} note={counted(figures.all.count, "play", "plays")} />
         <Stat
-          label="Music"
-          value={lengthWords(figures.music.ms)}
-          note={counted(figures.music.count, "song", "songs")}
+          label={say(lang, { en: "Logged", nl: "In het logboek" })}
+          value={lengthWords(figures.all.ms)}
+          note={say(lang, {
+            en: counted(figures.all.count, "play", "plays"),
+            nl: counted(figures.all.count, "uitzending", "uitzendingen"),
+          })}
         />
-        <Stat label="Ads" value={lengthWords(figures.ads.ms)} note={counted(figures.ads.count, "spot", "spots")} />
         <Stat
-          label="Bulletins"
+          label={say(lang, { en: "Music", nl: "Muziek" })}
+          value={lengthWords(figures.music.ms)}
+          note={say(lang, {
+            en: counted(figures.music.count, "song", "songs"),
+            nl: counted(figures.music.count, "nummer", "nummers"),
+          })}
+        />
+        <Stat
+          label={say(lang, { en: "Ads", nl: "Reclame" })}
+          value={lengthWords(figures.ads.ms)}
+          note={counted(figures.ads.count, "spot", "spots")}
+        />
+        <Stat
+          label={"Bulletins"}
           value={lengthWords(figures.bulletins.ms)}
           note={counted(figures.bulletins.count, "bulletin", "bulletins")}
         />
         {figures.other.count > 0 && (
           <Stat
-            label="Other"
+            label={say(lang, { en: "Other", nl: "Andere" })}
             value={lengthWords(figures.other.ms)}
-            note={counted(figures.other.count, "clip", "clips")}
+            note={counted(figures.other.count, "item", "items")}
           />
         )}
       </Stats>
@@ -439,33 +481,51 @@ function Hour({
       </div>
       {notes.length > 0 && (
         <div className="border-b border-line p-4">
-          <Alert tone="warning" quiet title={`${counted(notes.length, "thing", "things")} to look at in this hour`}>
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-4" aria-label="To look at in this hour">
+          <Alert
+            tone="warning"
+            quiet
+            title={say(lang, {
+              en: `${counted(notes.length, "thing", "things")} to look at in this hour`,
+              nl: `${counted(notes.length, "punt", "punten")} na te kijken in dit uur`,
+            })}
+          >
+            <ul
+              className="m-0 flex list-disc flex-col gap-1 pl-4"
+              aria-label={say(lang, { en: "To look at in this hour", nl: "Na te kijken in dit uur" })}
+            >
               {notes.map((note) => (
                 <li key={note}>{note}</li>
               ))}
             </ul>
-            {silent && <p className="m-0 pt-2">{GAP_SAYING}</p>}
+            {silent && <p className="m-0 pt-2">{gapSaying(lang)}</p>}
           </Alert>
         </div>
       )}
       {rows.length === 0 ? (
-        <EmptyState title="Nothing is in the log for this hour">
+        <EmptyState
+          title={say(lang, { en: "Nothing is in the log for this hour", nl: "Het logboek heeft niets voor dit uur" })}
+        >
           {onAir
-            ? "What the box plays shows here once a clip has ended."
-            : "No box reported a play in this hour, and none was imported."}
+            ? say(lang, {
+                en: "What the box plays shows here once a clip has ended.",
+                nl: "Wat de box speelt, verschijnt hier zodra het afgelopen is.",
+              })
+            : say(lang, {
+                en: "No box reported a play in this hour, and none was imported.",
+                nl: "Geen box meldde iets in dit uur, en er werd niets geïmporteerd.",
+              })}
         </EmptyState>
       ) : (
         <div className="@container relative overflow-x-auto">
-          <Table aria-label={`What played ${span}`}>
+          <Table aria-label={say(lang, { en: `What played ${span}`, nl: `Wat speelde ${span}` })}>
             <thead>
               <tr>
-                <HeadCell>Start</HeadCell>
-                <HeadCell>Title</HeadCell>
-                <HeadCell className={WIDE}>Artist</HeadCell>
-                <HeadCell align="right">Length</HeadCell>
+                <HeadCell>{"Start"}</HeadCell>
+                <HeadCell>{say(lang, { en: "Title", nl: "Titel" })}</HeadCell>
+                <HeadCell className={WIDE}>{say(lang, { en: "Artist", nl: "Artiest" })}</HeadCell>
+                <HeadCell align="right">{say(lang, { en: "Length", nl: "Duur" })}</HeadCell>
                 <HeadCell>
-                  <span className="sr-only">How it went</span>
+                  <span className="sr-only">{say(lang, { en: "How it went", nl: "Hoe het ging" })}</span>
                 </HeadCell>
               </tr>
             </thead>
@@ -476,7 +536,7 @@ function Hour({
                     <Cell>
                       <Mono>{toTheSecond(row.gap.from, timeZone)}</Mono>
                     </Cell>
-                    <Cell colSpan={AFTER_START}>{gapRowWords(row.gap, timeZone)}</Cell>
+                    <Cell colSpan={AFTER_START}>{gapRowWords(row.gap, timeZone, lang)}</Cell>
                   </Row>
                 ) : (
                   <PlayLine key={row.play.id} play={row.play} timeZone={timeZone} />
@@ -509,10 +569,11 @@ function PlayLine({ play, timeZone }: { play: LogPlay; timeZone: string }) {
  * under the title until the table's own box (a `@container`) has room for their column.
  */
 export function PlayCells({ play }: { play: LogPlay }) {
+  const lang = useLang();
   const params = stationRoute.useParams();
   const mark = markOf(play.content);
   const artists = artistWords(play.artists);
-  const title = playTitle(play);
+  const title = playTitle(play, lang);
   return (
     <>
       <Cell>
@@ -534,7 +595,7 @@ export function PlayCells({ play }: { play: LogPlay }) {
       <Cell align="right">{play.playedMs !== null && <Mono>{lengthWords(play.playedMs)}</Mono>}</Cell>
       <Cell>
         <span className="flex flex-wrap gap-1 py-1">
-          {playMarks(play).map((said) => (
+          {playMarks(play, lang).map((said) => (
             <Badge key={said.word} tone={said.tone}>
               {said.word}
             </Badge>

@@ -259,7 +259,7 @@ describe("how a row stands", () => {
     expect(word({ problem: "no_length" }).word).toBe("No length");
     expect(word({ problem: "unknown_item" }).word).toBe("Item gone");
     // Put away after the hour was made: no box plays it, though the plan still has it.
-    expect(word({ problem: "archived", expectedAt: null })).toMatchObject({ word: "Put away", tone: "warning" });
+    expect(word({ problem: "archived", expectedAt: null })).toMatchObject({ word: "Archived", tone: "warning" });
   });
 });
 

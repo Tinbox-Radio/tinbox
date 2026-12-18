@@ -60,12 +60,12 @@ const item = (over: Partial<LibraryItem> = {}): LibraryItem => ({
 
 describe("sending a file in for an item", () => {
   test("a first file is sent in, a later one takes the place of the one it has", () => {
-    expect(sendWords(item())).toBe("Send a file in");
+    expect(sendWords(item())).toBe("Upload a file");
     expect(sendWords(item({ audio: AUDIO }))).toBe("Replace the file");
   });
 
   test("what shows of a file before it is sent", () => {
-    expect(audioFileProblem(null)).toBe("Choose the audio file to send in.");
+    expect(audioFileProblem(null)).toBe("Choose the audio file to upload.");
     expect(audioFileProblem({ size: 0 })).toBe("This file is empty.");
     expect(audioFileProblem({ size: MAX_ITEM_AUDIO_BYTES + 1 })).toBe(
       "The file is larger than an item's audio can be (1 GB).",

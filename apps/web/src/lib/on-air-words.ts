@@ -1,6 +1,7 @@
 import type { ContentType } from "@tinbox/ui";
 import type { OnAir, OnAirContent, OnAirNow, OnAirRow } from "../api/on-air.ts";
 import { clockTime, whenWords } from "./clock.ts";
+import { say, type Lang, type Said } from "./language.ts";
 import type { LevelWords } from "./words.ts";
 
 /**
@@ -59,8 +60,10 @@ export function followHeard(
 }
 
 /** What the screen says while it follows what a listener hears. */
-export const heardWords = (behindMs: number): string =>
-  `As you hear it, ${Math.max(1, Math.round(behindMs / SECOND_MS))} s behind`;
+export const heardWords = (behindMs: number, lang: Lang = "en"): string => {
+  const seconds = Math.max(1, Math.round(behindMs / SECOND_MS));
+  return say(lang, { en: `As you hear it, ${seconds} s behind`, nl: `Zoals je het hoort, ${seconds} s later` });
+};
 
 /** How often the screen asks what is on air. */
 export const ON_AIR_EVERY_MS = 5 * SECOND_MS;
@@ -137,31 +140,39 @@ const MARKS: Readonly<Record<OnAirContent, ContentType | null>> = {
 /** The colour mark of what something sounds like; null for what has none. */
 export const markOf = (content: OnAirContent | null): ContentType | null => (content === null ? null : MARKS[content]);
 
-const CONTENT: Readonly<Record<OnAirContent, string | null>> = {
-  song: "Music",
-  jingle: "Jingle",
-  promo: "Promo",
-  spot: "Ads",
-  news: "News",
-  weather: "Weather",
+const CONTENT: Readonly<Record<OnAirContent, Said | null>> = {
+  song: { en: "Music", nl: "Muziek" },
+  jingle: { en: "Jingle", nl: "Jingle" },
+  promo: { en: "Promo", nl: "Promo" },
+  spot: { en: "Ads", nl: "Reclame" },
+  news: { en: "News", nl: "Nieuws" },
+  weather: { en: "Weather", nl: "Weer" },
   other: null,
 };
 
 /** What something sounds like, in a word; null when there is no word for it. */
-export const contentWords = (content: OnAirContent | null): string | null =>
-  content === null ? null : CONTENT[content];
+export const contentWords = (content: OnAirContent | null, lang: Lang = "en"): string | null => {
+  const words = content === null ? null : CONTENT[content];
+  return words === null ? null : say(lang, words);
+};
 
 /** What the clip on air is: "Music · Hits", "Jingle · News" for a bulletin's tune, "Ads · After the news". */
-export function kindWords(current: Pick<OnAirNow, "content" | "category" | "of">): string | null {
-  const words = [contentWords(current.content), current.category ?? current.of].filter((word) => word !== null);
+export function kindWords(current: Pick<OnAirNow, "content" | "category" | "of">, lang: Lang = "en"): string | null {
+  const words = [contentWords(current.content, lang), current.category ?? current.of].filter((word) => word !== null);
   return words.length === 0 ? null : words.join(" · ");
 }
 
 /** The title to show for a clip or a row, also when the library no longer has it. */
-export function titleWords(thing: Pick<OnAirRow, "title" | "kind">): string {
+export function titleWords(thing: Pick<OnAirRow, "title" | "kind">, lang: Lang = "en"): string {
   if (thing.title !== null) return thing.title;
-  if (thing.kind === "emergency") return "A clip of the emergency list";
-  return thing.kind === "item" ? "An item that is no longer in the library" : "Not known";
+  if (thing.kind === "emergency")
+    return say(lang, { en: "A clip of the emergency list", nl: "Een item van de noodlijst" });
+  return thing.kind === "item"
+    ? say(lang, {
+        en: "An item that is no longer in the library",
+        nl: "Een item dat niet meer in de bibliotheek staat",
+      })
+    : say(lang, { en: "Not known", nl: "Niet gekend" });
 }
 
 /** Who performs it, as one line; null when nobody is named. */
@@ -169,20 +180,20 @@ export const artistWords = (artists: readonly string[]): string | null =>
   artists.length === 0 ? null : artists.join(", ");
 
 /** The Category column: the item's category, or what the row is when it has none ("News", "Ads"). */
-export const categoryWords = (row: Pick<OnAirRow, "category" | "content">): string | null =>
-  row.category ?? contentWords(row.content);
+export const categoryWords = (row: Pick<OnAirRow, "category" | "content">, lang: Lang = "en"): string | null =>
+  row.category ?? contentWords(row.content, lang);
 
 export interface StateWords extends LevelWords {
   /** True for the row on air: it carries the LIVE badge, not a word. */
   live: boolean;
 }
 
-const PROBLEMS: Readonly<Record<NonNullable<OnAirRow["problem"]>, string>> = {
-  archived: "Put away",
-  no_audio: "No audio",
-  bad_file: "Bad file",
-  no_length: "No length",
-  unknown_item: "Item gone",
+const PROBLEMS: Readonly<Record<NonNullable<OnAirRow["problem"]>, Said>> = {
+  archived: { en: "Archived", nl: "Gearchiveerd" },
+  no_audio: { en: "No audio", nl: "Geen audio" },
+  bad_file: { en: "Bad file", nl: "Slecht bestand" },
+  no_length: { en: "No length", nl: "Geen duur" },
+  unknown_item: { en: "Item gone", nl: "Item weg" },
 };
 
 const said = (word: string, tone: LevelWords["tone"] = "neutral"): StateWords => ({ word, tone, live: false });
@@ -191,20 +202,23 @@ const said = (word: string, tone: LevelWords["tone"] = "neutral"): StateWords =>
  * How a row of the hour stands, as one badge. A box that is not heard may have gone on since:
  * what it had on air when it last spoke is not called live.
  */
-export function stateWords(row: OnAirRow, heard: boolean): StateWords {
-  if (row.state === "on_air") return heard ? { word: "LIVE", tone: "neutral", live: true } : said("Last heard");
-  if (row.state === "failed") return said("Failed", "error");
-  // What no box was given will not play, whether its time has come or not.
-  if (row.problem !== null) return said(PROBLEMS[row.problem], "warning");
-  if (row.state === "skipped") return said("Skipped");
-  if (row.state === "played") {
-    if (row.note === "fallback") return said("Fallback", "warning");
-    if (row.note === "stale") return said("Stale", "warning");
-    if (row.kind === "emergency") return said("Emergency list", "warning");
-    return said(row.note === "cut" ? "Cut" : "Played");
+export function stateWords(row: OnAirRow, heard: boolean, lang: Lang = "en"): StateWords {
+  const w = (words: Said): string => say(lang, words);
+  if (row.state === "on_air") {
+    return heard ? { word: "LIVE", tone: "neutral", live: true } : said(w({ en: "Last heard", nl: "Laatst gehoord" }));
   }
-  if (row.reserve) return said("Reserve");
-  return said(row.start === "fixed" ? "Fixed" : "Queued");
+  if (row.state === "failed") return said(w({ en: "Failed", nl: "Mislukt" }), "error");
+  // What no box was given will not play, whether its time has come or not.
+  if (row.problem !== null) return said(w(PROBLEMS[row.problem]), "warning");
+  if (row.state === "skipped") return said(w({ en: "Skipped", nl: "Overgeslagen" }));
+  if (row.state === "played") {
+    if (row.note === "fallback") return said(w({ en: "Fallback", nl: "Vervanging" }), "warning");
+    if (row.note === "stale") return said(w({ en: "Stale", nl: "Verouderd" }), "warning");
+    if (row.kind === "emergency") return said(w({ en: "Emergency list", nl: "Noodlijst" }), "warning");
+    return said(row.note === "cut" ? w({ en: "Cut", nl: "Afgebroken" }) : w({ en: "Played", nl: "Gespeeld" }));
+  }
+  if (row.reserve) return said(w({ en: "Reserve", nl: "Reserve" }));
+  return said(row.start === "fixed" ? w({ en: "Fixed", nl: "Vast" }) : w({ en: "Queued", nl: "In de rij" }));
 }
 
 /**
@@ -227,13 +241,34 @@ export const hourWords = (hour: { startsAt: string; endsAt: string }, timeZone: 
  * What to say when the box on air is not heard; null when it is, or when there is no box.
  * Silence says that Tinbox cannot see the box, not that the station is off the air.
  */
-export function unheardWords(box: OnAir["box"], timeZone: string, now: Date): { title: string; text: string } | null {
+export function unheardWords(
+  box: OnAir["box"],
+  timeZone: string,
+  now: Date,
+  lang: Lang = "en",
+): { title: string; text: string } | null {
   if (box === null || box.heard) return null;
-  const text =
-    "What shows here is what it said last, and may be old. A box plays on from its own disk when it cannot reach Tinbox.";
-  return box.lastSeenAt === null
-    ? { title: `${box.name} has not spoken to Tinbox yet`, text: "What it plays shows here once it does." }
-    : { title: `${box.name} was last heard ${whenWords(new Date(box.lastSeenAt), timeZone, now)}`, text };
+  const text = say(lang, {
+    en: "What shows here is what it said last, and may be old. A box plays on from its own disk when it cannot reach Tinbox.",
+    nl: "Wat hier staat, is wat hij het laatst zei, en kan oud zijn. Een box speelt verder van zijn eigen schijf als hij Tinbox niet bereikt.",
+  });
+  if (box.lastSeenAt === null) {
+    return {
+      title: say(lang, {
+        en: `${box.name} has not spoken to Tinbox yet`,
+        nl: `${box.name} heeft nog niet met Tinbox gesproken`,
+      }),
+      text: say(lang, {
+        en: "What it plays shows here once it does.",
+        nl: "Wat hij speelt, staat hier zodra hij dat doet.",
+      }),
+    };
+  }
+  const when = whenWords(new Date(box.lastSeenAt), timeZone, now, lang);
+  return {
+    title: say(lang, { en: `${box.name} was last heard ${when}`, nl: `${box.name} was het laatst te horen ${when}` }),
+    text,
+  };
 }
 
 /** What to say of a box that is still getting the audio it plays. */
@@ -250,14 +285,21 @@ export interface GettingWords {
  * is new, or that was given much at once, is silent until the first day is whole, and then
  * starts by itself.
  */
-export function gettingWords(box: OnAir["box"]): GettingWords | null {
+export function gettingWords(box: OnAir["box"], lang: Lang = "en"): GettingWords | null {
   const audio = box?.audio ?? null;
   if (box === null || audio === null || audio.missing <= 0) return null;
   const wanted = Math.max(audio.wanted, audio.missing);
-  const count = `${String(wanted - audio.missing)} of ${String(wanted)} files`;
+  const has = String(wanted - audio.missing);
+  const count = say(lang, { en: `${has} of ${String(wanted)} files`, nl: `${has} van ${String(wanted)} bestanden` });
   return {
-    title: `${box.name} is getting the audio it plays`,
-    text: `${count} are on the box. A day plays once all its files are there: until today's are, the box is silent, and then it starts by itself.`,
+    title: say(lang, {
+      en: `${box.name} is getting the audio it plays`,
+      nl: `${box.name} haalt de audio op die hij speelt`,
+    }),
+    text: say(lang, {
+      en: `${count} are on the box. A day plays once all its files are there: until today's are, the box is silent, and then it starts by itself.`,
+      nl: `${count} staan op de box. Een dag speelt zodra al zijn bestanden er zijn: tot die van vandaag er zijn, is de box stil, en dan begint hij vanzelf.`,
+    }),
     count,
   };
 }
