@@ -6856,6 +6856,12 @@ test("language: Tinbox speaks Dutch to who chooses it, before signing in and on 
   await expect(other.locator("html")).toHaveAttribute("lang", "nl-BE");
   await other.close();
 
+  // The wall says its date in Dutch too, as the station's clock has it.
+  await page.goto(`/o/${scene.org.slug}/s/dune/wall`);
+  await expect(heading(page, "Radio Dune")).toBeVisible();
+  await expect(page.getByText(/^(ma|di|wo|do|vr|za|zo) \d{1,2} \S+$/)).toBeVisible();
+  await expect(page.getByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d/)).toHaveCount(0);
+
   // The ads speak Dutch too, in the glossary's words.
   await page.goto(`/o/${scene.org.slug}/s/dune/ads`);
   await expect(heading(page, "Reclame")).toBeVisible();
@@ -6866,12 +6872,6 @@ test("language: Tinbox speaks Dutch to who chooses it, before signing in and on 
   await adsTabs.getByRole("link", { name: "Rapporten" }).click();
   await expect(heading(page, "Rapporten")).toBeVisible();
   await expect(page.getByRole("link", { name: "De week ervoor" })).toBeVisible();
-
-  // The wall says its date in Dutch too, as the station's clock has it.
-  await page.goto(`/o/${scene.org.slug}/s/dune/wall`);
-  await expect(heading(page, "Radio Dune")).toBeVisible();
-  await expect(page.getByText(/^(ma|di|wo|do|vr|za|zo) \d{1,2} \S+$/)).toBeVisible();
-  await expect(page.getByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d/)).toHaveCount(0);
 
   // Back to English, for the tests that follow.
   await page.getByRole("button", { name: /je account/ }).click();
