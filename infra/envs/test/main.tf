@@ -44,6 +44,8 @@ module "environment" {
   # The way into boxes from afar: a small machine every box keeps a WireGuard tunnel to (about
   # 11 dollars a month with its fixed address), and the keys that may log in to every box.
   gate = true
+  # Tinbox's own website, whose waitlist posts to this environment's API.
+  site_url = "https://tinboxradio.com"
   support_ssh_keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBszpFlvG5MCsNZ65hSAJy8mQ1XZYgDRZqTQCv3SNBmm support",
   ]

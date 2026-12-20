@@ -22,6 +22,11 @@ locals {
   gate_secrets = var.gate ? tomap({
     TINBOX_GATE_TOKEN = google_secret_manager_secret.gate_token[0].secret_id
   }) : tomap({})
+  # Where Tinbox's own website is (apps/www): its waitlist form may post to the API from there.
+  # Without it the API has no waitlist.
+  site_settings = var.site_url == null ? tomap({}) : tomap({
+    TINBOX_SITE_URL = var.site_url
+  })
   release_secrets = {
     DATABASE_OWNER_URL = google_secret_manager_secret.this["database-owner-url"].secret_id
     DATABASE_URL       = google_secret_manager_secret.this["database-url"].secret_id
@@ -67,7 +72,7 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       dynamic "env" {
-        for_each = merge(local.app_settings, local.gate_settings)
+        for_each = merge(local.app_settings, local.gate_settings, local.site_settings)
 
         content {
           name  = env.key
