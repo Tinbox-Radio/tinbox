@@ -10,7 +10,7 @@ import { createAuth } from "./auth.ts";
 import { createBoxTokens } from "./box-auth.ts";
 import { readConfig } from "./config.ts";
 import { loadDrivers } from "./drivers.ts";
-import { consoleMailer } from "./mailer.ts";
+import { mailerFor } from "./mailer.ts";
 import { createWebPages } from "./web-pages.ts";
 
 const config = readConfig(process.env);
@@ -27,8 +27,8 @@ await mkdir(scratch, { recursive: true });
 const db = createDb({ connectionString: config.DATABASE_URL });
 await db.verifyRole();
 
-// Until a mail service is chosen with deployment, mail is printed to the log.
-const mailer = consoleMailer;
+// Through Resend where it is set (RESEND_API_KEY, TINBOX_MAIL_FROM), else printed to the log.
+const mailer = mailerFor(config);
 const auth = createAuth({ db, mailer, secret: config.AUTH_SECRET, publicUrl: config.PUBLIC_URL });
 const app = createApp({
   db,

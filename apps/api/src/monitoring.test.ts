@@ -339,6 +339,10 @@ describe("a station's alerts", () => {
       expect(await send()).toEqual({ sent: 2, waiting: 0, failed: 0 });
       const subject = '[Radio Pier] Error: Tinbox does not hear from the box on air "Rack"';
       expect(mailed(before)).toEqual([`admin@pier.test: ${subject}`, `owner@pier.test: ${subject}`]);
+      // Each notice names itself, so a mail service sends it once even if it is handed over twice.
+      const keys = api.mails.slice(before).map((mail) => mail.key ?? "");
+      expect(keys.every((key) => key.startsWith("notice-"))).toBe(true);
+      expect(new Set(keys).size).toBe(2);
       const clock = wallTime(lastHeard, ZONE);
       const text = textOf(before, "admin@pier.test");
       expect(text).toContain(`It was last heard from at ${clock.hour}:${String(clock.minute).padStart(2, "0")}.`);

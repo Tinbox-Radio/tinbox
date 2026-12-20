@@ -9,13 +9,14 @@
  * after it was last heard, give or take one rest. --feeds is how often, in seconds, a station's
  * bulletins are looked at. --once makes one round and stops.
  *
- * Until a mail service is chosen with deployment, notices are printed instead of sent.
+ * Notices go out through Resend with RESEND_API_KEY and TINBOX_MAIL_FROM; without them they are
+ * printed instead of sent.
  */
 import { parseArgs } from "node:util";
 import { createDb } from "@tinbox/db";
 import { z } from "zod";
 import { loadDrivers } from "../src/drivers.ts";
-import { consoleMailer } from "../src/mailer.ts";
+import { mailerFromEnv } from "../src/mailer.ts";
 import { describeRound, pruneAlerts, runWatchLoop, sendDueNotices, watchOnce, type WatchDeps } from "../src/watch.ts";
 
 const Env = z.object({ DATABASE_URL: z.url(), PUBLIC_URL: z.url() });
@@ -46,7 +47,7 @@ try {
   await db.verifyRole();
   const deps: WatchDeps = {
     db,
-    mailer: consoleMailer,
+    mailer: mailerFromEnv(process.env),
     drivers: await loadDrivers(),
     now: () => new Date(),
     publicUrl: env.data.PUBLIC_URL,

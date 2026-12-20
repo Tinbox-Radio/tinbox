@@ -12,6 +12,10 @@ Read `README.md` here first: what the test environment is, how it is set up and 
 - **No secret in the state.** A secret is an `ephemeral` value written through a write-only
   argument (`*_wo` with its `*_wo_version`). Never `secret_data`, never `password`, never an
   output or a variable that carries one. `envs/*/settings.auto.tfvars.json` holds names, not secrets.
+  A secret another service gives (Resend's API key) is the one exception: OpenTofu makes the
+  empty secret and who reads it, a person adds its value with `gcloud secrets versions add`
+  (README.md, "Real mail"), and nothing reads it until the setting that uses it (`mail_from`) is
+  set, since a container whose secret has no version does not start.
 - **This code changes no access to the project.** Service accounts, their roles in the project
   and the identity provider are the bootstrap's, run by a person. The deployer has no role that
   could change them: keep it so. What a resource's own readers are (a secret, the media bucket)

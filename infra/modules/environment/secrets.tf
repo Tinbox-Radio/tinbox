@@ -132,3 +132,27 @@ resource "google_secret_manager_secret_iam_member" "gate" {
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${each.key}"
 }
+
+# The key mail is sent through Resend with. Unlike every other secret here it is not made: Resend
+# gives it, and a person puts it in with gcloud (README.md, "Real mail"). OpenTofu makes the
+# empty secret and says who reads it: the API, the loops and the operator's job. It holds no
+# version until that person adds one, and nothing reads it until mail_from is set.
+resource "google_secret_manager_secret" "resend_api_key" {
+  project   = var.project_id
+  secret_id = "${var.name}-resend-api-key"
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+}
+
+resource "google_secret_manager_secret_iam_member" "resend_api_key" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.resend_api_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${local.app_account}"
+}
