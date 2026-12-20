@@ -111,7 +111,7 @@ function WallScreen() {
   if (station === null) return <NotFound />;
 
   const nowMs = browserNow + (offset ?? 0);
-  const clock = wallClock(new Date(nowMs), station.timezone);
+  const clock = wallClock(new Date(nowMs), station.timezone, lang);
   const place = { org: home.org.slug, station: station.slug };
   return (
     <Wall

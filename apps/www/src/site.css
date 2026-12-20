@@ -1,0 +1,127 @@
+/*
+ * The website: Tailwind with only Grid values, and Grid's own styles in the components layer,
+ * as in the app. What the site adds below uses Grid's variables only (`--tb-*`).
+ */
+@import "tailwindcss";
+@import "@tinbox/ui/styles.css" layer(components);
+@import "@tinbox/ui/tailwind.css";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  body {
+    font-size: var(--tb-site-text-size);
+    line-height: var(--tb-site-text-line);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  .www-skip {
+    position: absolute;
+    left: var(--tb-space-4);
+    top: calc(-1 * var(--tb-space-6) * 4);
+    padding: var(--tb-space-2) var(--tb-space-3);
+    background: var(--tb-surface);
+    border: var(--tb-hairline) solid var(--tb-line-strong);
+    border-radius: var(--tb-radius-control);
+  }
+  .www-skip:focus {
+    top: var(--tb-space-4);
+  }
+
+  .www-nav {
+    color: var(--tb-text-secondary);
+  }
+  .www-nav:hover,
+  .www-nav[aria-current="page"] {
+    color: var(--tb-text);
+  }
+
+  .www-languages {
+    position: relative;
+  }
+  .www-languages > summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  .www-languages > summary::-webkit-details-marker {
+    display: none;
+  }
+  .www-languages > ul {
+    position: absolute;
+    right: 0;
+    top: calc(100% + var(--tb-space-1));
+    z-index: 10;
+    margin: 0;
+    padding: var(--tb-space-1);
+    min-width: calc(var(--tb-size-menu) * 0.7);
+    list-style: none;
+    background: var(--tb-surface);
+    border: var(--tb-hairline) solid var(--tb-line-strong);
+    border-radius: var(--tb-radius-panel);
+  }
+  .www-languages > ul a {
+    display: block;
+    padding: var(--tb-space-1) var(--tb-space-2);
+    border-radius: var(--tb-radius-control);
+    color: var(--tb-text);
+  }
+  .www-languages > ul a:hover {
+    background: var(--tb-hover);
+    text-decoration: none;
+  }
+  .www-languages > ul a[aria-current="page"] {
+    color: var(--tb-link);
+  }
+
+  .www-tick {
+    position: relative;
+    padding-left: var(--tb-space-5);
+  }
+  .www-tick::before {
+    content: "";
+    position: absolute;
+    left: var(--tb-space-1);
+    top: 0.55em;
+    width: var(--tb-space-2);
+    height: var(--tb-space-1);
+    border-left: 2px solid var(--tb-ok);
+    border-bottom: 2px solid var(--tb-ok);
+    transform: rotate(-45deg);
+  }
+
+  /* The field nobody sees, for the programs that fill in every field. */
+  .www-trap {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .www-clip {
+    position: relative;
+  }
+  .www-clip video {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .www-clip button {
+    position: absolute;
+    right: var(--tb-space-3);
+    bottom: var(--tb-space-3);
+  }
+}

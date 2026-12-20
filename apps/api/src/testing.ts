@@ -32,6 +32,8 @@ import type { WatchDeps } from "./watch.ts";
 import { createWebPages } from "./web-pages.ts";
 
 export const TEST_PUBLIC_URL = "https://app.tinbox.test";
+/** Where the tests' public website is: the only origin its waitlist form is taken from. */
+export const TEST_SITE_URL = "https://site.tinbox.test";
 export const TEST_PASSWORD = "correct horse battery";
 
 export interface Reply {
@@ -201,6 +203,8 @@ export interface TestAppOptions {
    * Storage that writes where the media store is (`bucket`).
    */
   directUploads?: boolean;
+  /** Where the public website is; `TEST_SITE_URL` when not said, none when null. */
+  siteUrl?: string | null;
   /** The gate and the keys that log in to boxes; none of either when not said. */
   access?: AccessSettings;
 }
@@ -244,6 +248,7 @@ export async function createTestApp(settings: TestAppOptions = {}): Promise<Test
     boxTokens: await createBoxTokens(TEST_SECRET_KEY),
     drivers,
     access: settings.access ?? { sshKeys: [] },
+    ...(settings.siteUrl === null ? {} : { siteUrl: settings.siteUrl ?? TEST_SITE_URL }),
     onError: (error: unknown) => {
       errors.push(error);
     },

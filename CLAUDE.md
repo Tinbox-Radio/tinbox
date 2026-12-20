@@ -12,7 +12,8 @@ Read the folder's own CLAUDE.md before working there: `apps/`, `packages/`, `box
 apps/web          React 19 SPA (Vite, TanStack Router and Query, Tailwind on Grid tokens); browser tests under e2e/
 apps/api          Hono API on Bun: people and boxes (/box/v1), and the watch that raises alerts
 apps/worker       Audio ingest (store, analyse, link), the loops that read feed sources and listen to public streams; pg-boss jobs to come
-apps/site         Public sites (v2)
+apps/site         Public sites of stations (v2)
+apps/www          Tinbox's own website: features, pricing, open source, waitlist; every language; pictures taken from the app
 packages/ui       Grid design system: tokens (source of truth), CSS, React components, preview
 packages/contract Box <-> cloud contract: Zod -> JSON Schema -> Rust (typify)
 packages/scheduler Pure schedule generator (no I/O, seeded, deterministic)
@@ -46,6 +47,8 @@ Dockerfile        The cloud's one image: the API with the web app, the loops, a 
 | New migration                 | change `packages/db/src/schema`, then `bun run --filter @tinbox/db gen -- --name <what>`                     |
 | Design system preview         | `bun run design` -> http://localhost:4600                                                                    |
 | Web app / API                 | `bun run dev:web` / `bun run dev:api`                                                                        |
+| The website                   | `bun run --filter @tinbox/www dev` -> http://localhost:4700; `build` writes `apps/www/dist`                  |
+| The website's pictures anew   | `bun run --filter @tinbox/www media` (needs `bun run db:up` and ffmpeg; commit `apps/www/public/media`)      |
 | Web app in a real browser     | `bun run e2e` (builds the app, then Playwright in Chromium against the real API)                             |
 | Audio analyser                | `cargo build --release -p tinbox-analyze` (the worker's tests use it when it is built)                       |
 | Hear a day log                | `cargo run --release -p tinbox-engine -- render --log ... --media ... --out hour.wav`                        |

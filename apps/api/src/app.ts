@@ -25,6 +25,7 @@ import { orgRoutes } from "./routes/orgs.ts";
 import { playoutRoutes } from "./routes/playout.ts";
 import { programmingRoutes } from "./routes/programming.ts";
 import { scheduleRoutes } from "./routes/schedule.ts";
+import { SITE_API_PREFIX, siteRoutes } from "./routes/site.ts";
 import { stationAdsRoutes } from "./routes/station-ads.ts";
 import { langOf } from "./language.ts";
 import { inDutch, saidInDutch } from "./messages-nl.ts";
@@ -67,6 +68,7 @@ export function contentSecurityPolicy(uploads?: string) {
  *   who changed what
  * - `/box/v1/...`: what the playout boxes themselves call (packages/contract)
  * - `/gate/v1/...`: what the gate calls, the machine boxes keep a tunnel to (services/access.ts)
+ * - `/site/v1/...`: what the public website sends (`apps/www`): its waitlist form
  * - every other address: the web app's files and its page, where `deps.pages` hands them out
  */
 export function createApp(deps: AppDeps) {
@@ -98,7 +100,8 @@ export function createApp(deps: AppDeps) {
     .route("/api/orgs/:orgId/stations/:stationId", programmingRoutes(deps))
     .route("/api/orgs/:orgId", orgRoutes(deps))
     .route(BOX_API_PREFIX, boxRoutes(deps))
-    .route(GATE_API_PREFIX, gateRoutes(deps));
+    .route(GATE_API_PREFIX, gateRoutes(deps))
+    .route(SITE_API_PREFIX, siteRoutes(deps));
 
   // Everything that is not the API's own is the web app's, where the API hands that out: one
   // of its files, or its page for an address that is a screen (the app's router reads it).

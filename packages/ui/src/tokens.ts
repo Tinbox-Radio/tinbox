@@ -155,6 +155,33 @@ export const wall = {
   },
 } as const;
 
+/**
+ * The public website's own scale (`apps/www`). A page that sells Tinbox is read once, by
+ * somebody who has not met it, on any screen: its headings and its prose are larger than the
+ * app's, and grow with the window between a least and a most in px (`clamp`, the middle value a
+ * share of a 1280 px window). Colours, corners, borders and the fonts stay Grid's own, so the
+ * site looks like the app it shows. Only the site uses this scale; the app keeps to `type`.
+ */
+export const site = {
+  /** The window width at which every step reaches its `most`. */
+  wide: 1280,
+  type: {
+    hero: { least: 34, most: 56, lineHeight: 1.08, weight: 650, use: "The one claim at the top of a page" },
+    heading: { least: 26, most: 38, lineHeight: 1.15, weight: 600, use: "A section's title" },
+    price: { least: 30, most: 40, lineHeight: 1.1, weight: 600, use: "A price on the pricing page" },
+    lead: { least: 17, most: 20, lineHeight: 1.5, weight: 400, use: "The sentence under a heading" },
+    text: { least: 15, most: 16, lineHeight: 1.6, weight: 400, use: "The site's prose" },
+  },
+  space: {
+    section: { least: 56, most: 112, use: "Between the sections of a page" },
+  },
+  /** The widest a part of a page gets, in px. */
+  width: {
+    page: 1160,
+    text: 680,
+  },
+} as const;
+
 /** Corner radii in px. Square-ish: never pills. */
 export const radius = {
   badge: 4,

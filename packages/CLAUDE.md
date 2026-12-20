@@ -22,6 +22,10 @@ Shared TypeScript libraries, consumed from source by apps and (via JSON Schema) 
   `gap-wall-nudge|gap|pad`, as any spacing). So a wall looks the same on a television in HD
   and in 4K and is still a page on a phone. Use the wall scale only inside a `Wall`, and
   never a pixel size there.
+- The other exception is the public website (`apps/www`), read once by somebody who has not met
+  Tinbox: `site` of `tokens.ts`, steps that grow with the window between a least and a most
+  (`clamp`), in Tailwind `text-site-hero|heading|price|lead|text`, `py-site-section` and
+  `max-w-site-page|text`. Use it only on the website.
 - Apps import `@tinbox/ui/styles.css` once, plus `@tinbox/ui/tailwind.css` after `@import "tailwindcss"`.
   An app that also uses Tailwind classes imports Grid into a layer
   (`@import "@tinbox/ui/styles.css" layer(components);`): CSS outside a layer beats every

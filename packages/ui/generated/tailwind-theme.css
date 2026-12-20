@@ -83,6 +83,26 @@
   --spacing-wall-gap: var(--tb-wall-gap);
   --spacing-wall-pad: var(--tb-wall-pad);
 
+  /* The website's own sizes: text-site-hero, py-site-section, max-w-site-page. */
+  --text-site-hero: var(--tb-site-hero-size);
+  --text-site-hero--line-height: var(--tb-site-hero-line);
+  --text-site-hero--font-weight: var(--tb-site-hero-weight);
+  --text-site-heading: var(--tb-site-heading-size);
+  --text-site-heading--line-height: var(--tb-site-heading-line);
+  --text-site-heading--font-weight: var(--tb-site-heading-weight);
+  --text-site-price: var(--tb-site-price-size);
+  --text-site-price--line-height: var(--tb-site-price-line);
+  --text-site-price--font-weight: var(--tb-site-price-weight);
+  --text-site-lead: var(--tb-site-lead-size);
+  --text-site-lead--line-height: var(--tb-site-lead-line);
+  --text-site-lead--font-weight: var(--tb-site-lead-weight);
+  --text-site-text: var(--tb-site-text-size);
+  --text-site-text--line-height: var(--tb-site-text-line);
+  --text-site-text--font-weight: var(--tb-site-text-weight);
+  --spacing-site-section: var(--tb-site-section);
+  --container-site-page: var(--tb-site-width-page);
+  --container-site-text: var(--tb-site-width-text);
+
   --radius-badge: var(--tb-radius-badge);
   --radius-control: var(--tb-radius-control);
   --radius-panel: var(--tb-radius-panel);

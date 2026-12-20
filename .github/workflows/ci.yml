@@ -76,10 +76,11 @@ jobs:
         run: bun run gen:check
       - name: Tests
         run: bun test
-      - name: Build web app and design preview
+      - name: Build web app, design preview and website
         run: |
           bun run --filter @tinbox/web build
           bun run --filter @tinbox/ui preview:build
+          bun run --filter @tinbox/www build
 
   browser:
     name: Browser (the web app's screens in Chromium, against the real API)
