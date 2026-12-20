@@ -153,6 +153,17 @@ function gateNamesIn(source: string, map: string): string[] {
   return body.split("\n").map((line) => line.trim().split(/\s+/)[0] ?? "");
 }
 
+describe("the website's waitlist", () => {
+  test("the API is told where the website is, under the name it reads, only where one is set", async () => {
+    const run = await file("run.tf");
+    expect(run).toContain(
+      "site_settings = var.site_url == null ? tomap({}) : tomap({\n    TINBOX_SITE_URL = var.site_url\n  })",
+    );
+    const testEnv = await readFile(new URL("../../envs/test/main.tf", import.meta.url), "utf8");
+    expect(testEnv).toContain('site_url = "https://tinboxradio.com"');
+  });
+});
+
 describe("the gate into boxes", () => {
   const SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk2b3BmZ2Zhc2RmYXNkZmFzZGZhc2RmYXNkZmFzZGZh support@dune";
 
@@ -161,8 +172,8 @@ describe("the gate into boxes", () => {
     expect(gateNamesIn(run, "gate_settings").toSorted()).toEqual(["TINBOX_GATE_ENDPOINT", "TINBOX_SUPPORT_SSH_KEYS"]);
     expect(gateNamesIn(run, "gate_secrets")).toEqual(["TINBOX_GATE_TOKEN"]);
     // Only the API's service has them: the loops and the release do not let a gate in.
-    expect([...run.matchAll(/local\.gate_settings\)/g)]).toHaveLength(1);
-    expect([...run.matchAll(/local\.gate_secrets\)/g)]).toHaveLength(1);
+    expect([...run.matchAll(/for_each = merge\([^)]*local\.gate_settings/g)]).toHaveLength(1);
+    expect([...run.matchAll(/for_each = merge\([^)]*local\.gate_secrets/g)]).toHaveLength(1);
     expect(run).toContain('TINBOX_SUPPORT_SSH_KEYS = join("\\n", var.support_ssh_keys)');
 
     // What the module makes of them is what the API takes: the endpoint from the fixed address

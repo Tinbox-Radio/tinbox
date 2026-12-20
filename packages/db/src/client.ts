@@ -28,7 +28,8 @@ export type SystemReason =
   | "fan-out"
   | "invitation"
   | "provisioning"
-  | "systems";
+  | "systems"
+  | "waitlist";
 
 export interface DbOptions {
   /** Connection string of a login role that is a member of tinbox_app (never the owner or a superuser). */

@@ -864,6 +864,44 @@
   `PUBLIC_URL` must be `http://localhost:5173`), `bun run --filter @tinbox/web build`. Locally
   Chromium comes with `bun run --filter @tinbox/web e2e:browser`.
 
+## www
+
+- Tinbox's own website: what it does, its prices, that it is open source, and a waitlist.
+  Static pages, written by `scripts/build.ts` from React (`src/render.tsx`, `renderToStaticMarkup`)
+  into `dist/`, which any static host can hand out; Vite builds only the style sheet (Tailwind
+  on Grid, as the app) and one small script (`src/client.ts`). Nothing on a page needs the script.
+- Styling: Grid, as the app, with the site's own scale for what is larger than the app ever
+  is (`site` of `@tinbox/ui/tokens`: `text-site-hero|heading|price|lead|text`,
+  `py-site-section`, `max-w-site-page|text`). What the site adds in `src/site.css` uses Grid's
+  variables only. The favicon is made from the tokens at build time.
+- Languages: one file per language in `src/locales/` (`en.ts` is the source and its shape is
+  `Messages`, so a missing sentence fails the type check), listed in `LOCALES` of
+  `src/locales/index.ts` with its code, its tag and `appLang`: the language the app's pictures
+  are shown in (the app's own where it speaks it, else English). A new language is a copy of
+  `en.ts`, translated, and one line there; every page is then made in it, with `hreflang`
+  between all of them, and `site.test.ts` checks that it says everything the English says,
+  with the same `{names}` to fill, and has not copied the English. The English and the Dutch
+  keep to the app's glossary (`apps/web/src/lib/glossary.ts`). Prices are numbers in
+  `src/pricing.ts`, written per language by `Intl` (`euros`). Addresses are
+  `/<code>/<page>/` (`PAGE_PATHS` of `src/pages/site.ts`); `/` sends a browser to its language.
+- Pictures of the app: never drawn by hand. `MEDIA` of `src/media.ts` names each, a picture
+  or a clip; `media/media.e2e.ts` takes them all from the real app, with the browser tests'
+  server and story (`apps/web/e2e/serve.ts`), in every `appLang` and in light and dark, into
+  `public/media/<lang>/<name>-<theme>.png|.webm`, and `scripts/media.ts` writes their sizes
+  to `public/media/media.json`. A clip is filmed from Chromium's own frames (`media/film.ts`,
+  the DevTools screencast, put together by ffmpeg as VP9) and its picture is its first frame;
+  while it films a screen that counts down, the API's clock moves with the browser's
+  (`/__test/advance`). After a screen changes: `bun run --filter @tinbox/www media`, look at
+  the pictures, commit them. A page shows the light or dark one as the reader's system has
+  it (`<picture>`; a clip's script picks the same).
+- The waitlist is a plain form post to the API's `/site/v1/waitlist` (`TINBOX_API_URL` at
+  build time), which answers with the site's `waitlist/thanks|check|later/` page in the
+  form's language; those pages are `noindex`. A field nobody sees (`website`) catches the
+  programs that fill in everything.
+- `TINBOX_SITE_URL` at build time is where the site will be (canonical addresses, hreflang,
+  the sitemap). `bun run --filter @tinbox/www dev` builds it again on every change and serves
+  it on port 4700.
+
 ## api
 
 - Hono on Bun. `src/app.ts` builds the app from `AppDeps` (database, auth, mailer, clock, the
@@ -897,7 +935,16 @@
   (`TINBOX_REVISION`, set by the image): a release reads it to see that it is the one answering.
 - Paths: `/api/auth/*` (Better Auth: sign-in, sessions, password reset), `/api/me`,
   `/api/orgs/:orgId/...` (everything of one organisation; `.../library` is its library),
-  `/api/invitations/:token`, and `/box/v1` for boxes (`BOX_API_PREFIX`).
+  `/api/invitations/:token`, `/box/v1` for boxes (`BOX_API_PREFIX`), and `/site/v1` for the
+  website (`SITE_API_PREFIX`).
+- The website's waitlist (`routes/site.ts`): `POST /site/v1/waitlist` takes a plain form
+  (no script, so no CORS) from the website's own origin only (`TINBOX_SITE_URL`,
+  `deps.siteUrl`; without it the path is not found), outside `/api`, whose CSRF check takes
+  forms only from the app. It keeps the address in lower case in `waitlist` (one row per
+  address, a system table: no organisation), and answers 303 to the website's
+  `<language>/waitlist/thanks/` (also for an address already on the list and for a program
+  that filled the hidden `website` field), `check/` (not an address) or `later/` (more than
+  `WAITLIST_PER_MINUTE` asks this minute, from everyone together).
 - The library (`routes/library.ts`, `services/library.ts`) is the organisation's: `items`
   (`q`, `kind`, `categoryId` with what lies below it, `audio`, `fault`, `archived`, `sort`,
   fifty at a time), `items/:itemId`, `audio-check` (live items without audio, not analysed,

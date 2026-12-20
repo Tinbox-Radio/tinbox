@@ -130,6 +130,14 @@ async function control(request: Request, url: URL): Promise<Response> {
     return told();
   }
   if (what === "GET /__test/now") return told();
+  if (what === "POST /__test/advance") {
+    // Time passes on the API's clock, a minute at most: the website's clips (apps/www/media)
+    // keep it in step with the browser's while they film a screen that counts down.
+    const ms = Number(url.searchParams.get("ms"));
+    if (!Number.isInteger(ms) || ms < 0 || ms > 60_000) return json({ error: "ms: 0 to 60000" }, 400);
+    app.advance(ms);
+    return told();
+  }
   if (what === "POST /__test/programme") {
     // The first station gets a library and a schedule for today and tomorrow, and the hour that
     // starts next is arranged by hand. Nothing plays yet, and the clock stays where it is.

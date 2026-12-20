@@ -139,6 +139,17 @@ variable "support_ssh_keys" {
   }
 }
 
+variable "site_url" {
+  description = "Where Tinbox's own website is, as https://<host> without a path: the one origin the API takes waitlist forms from. null: no waitlist."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.site_url == null || can(regex("^https://[a-z0-9.-]+$", var.site_url))
+    error_message = "An https address of a host alone, such as https://tinboxradio.com."
+  }
+}
+
 variable "mail_from" {
   description = "Who mail comes from, as Resend sends it: \"Tinbox <alerts@example.com>\", on a domain verified in Resend. Before it is set, a person puts the Resend API key in the secret <name>-resend-api-key (README.md). null: no mail is sent, it is printed to the log."
   type        = string

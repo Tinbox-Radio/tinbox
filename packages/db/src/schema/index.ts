@@ -12,3 +12,4 @@ export * from "./boxes.ts";
 export * from "./monitoring.ts";
 export * from "./systems.ts";
 export { appRole, systemRole } from "../roles.ts";
+export * from "./waitlist.ts";

@@ -56,6 +56,11 @@ const Config = z
           .filter((line) => line !== "" && !line.startsWith("#")),
       )
       .pipe(z.array(SshKey).max(50)),
+    /**
+     * Where the public website is (`https://tinboxradio.com`): the only address its waitlist form
+     * is taken from, and the one people are sent back to. Without it the API takes no such form.
+     */
+    TINBOX_SITE_URL: z.url().optional(),
     /** Which commit this build is; the image sets it, and `/health` repeats it. */
     TINBOX_REVISION: z
       .string()
