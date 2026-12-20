@@ -172,10 +172,8 @@ describe("the gate into boxes", () => {
     expect(gateNamesIn(run, "gate_settings").toSorted()).toEqual(["TINBOX_GATE_ENDPOINT", "TINBOX_SUPPORT_SSH_KEYS"]);
     expect(gateNamesIn(run, "gate_secrets")).toEqual(["TINBOX_GATE_TOKEN"]);
     // Only the API's service has them: the loops and the release do not let a gate in.
-    expect([...run.matchAll(/merge\(local\.app_settings, local\.gate_settings, local\.site_settings\)/g)]).toHaveLength(
-      1,
-    );
-    expect([...run.matchAll(/merge\(local\.app_secrets, local\.gate_secrets\)/g)]).toHaveLength(1);
+    expect([...run.matchAll(/for_each = merge\([^)]*local\.gate_settings/g)]).toHaveLength(1);
+    expect([...run.matchAll(/for_each = merge\([^)]*local\.gate_secrets/g)]).toHaveLength(1);
     expect(run).toContain('TINBOX_SUPPORT_SSH_KEYS = join("\\n", var.support_ssh_keys)');
 
     // What the module makes of them is what the API takes: the endpoint from the fixed address
@@ -262,5 +260,72 @@ describe("the gate into boxes", () => {
     // The token never stands on a command line.
     expect(script).toContain("curl -fsS --max-time 20 -K -");
     expect(script).not.toMatch(/-H "Authorization: Bearer \$token"/);
+  });
+});
+
+/** The names in a map of the module's locals that is there only with a sender, as `name = var.mail_from == null ? tomap({}) : tomap({` ... `})`. */
+function mailNamesIn(source: string, map: string): string[] {
+  const body = new RegExp(
+    `\\n  ${map} = var\\.mail_from == null \\? tomap\\(\\{\\}\\) : tomap\\(\\{\\n([^}]*)\\n  \\}\\)`,
+  ).exec(source)?.[1];
+  if (body === undefined) throw new Error(`no map ${map}`);
+  return body.split("\n").map((line) => line.trim().split(/\s+/)[0] ?? "");
+}
+
+describe("real mail through Resend", () => {
+  const KEY = "re_abcdefgh_12345678";
+
+  test("with a sender, the API, the loops and the operator's job get both settings, under the names the API reads", async () => {
+    const run = await file("run.tf");
+    expect(mailNamesIn(run, "mail_settings")).toEqual(["TINBOX_MAIL_FROM"]);
+    expect(mailNamesIn(run, "mail_secrets")).toEqual(["RESEND_API_KEY"]);
+    expect(run).toContain("TINBOX_MAIL_FROM = var.mail_from");
+    expect(run).toContain("RESEND_API_KEY = google_secret_manager_secret.resend_api_key.secret_id");
+    // All three containers that start the API's code send mail: the service, the loops, the operator.
+    expect([...run.matchAll(/merge\(local\.app_settings, local\.mail_settings[,)]/g)]).toHaveLength(3);
+    expect([...run.matchAll(/merge\(local\.app_secrets, local\.mail_secrets[,)]/g)]).toHaveLength(3);
+    expect(run).not.toMatch(/for_each = local\.app_(settings|secrets)\n/);
+    // None of them starts before it may read the key.
+    expect([...run.matchAll(/google_secret_manager_secret_iam_member\.resend_api_key,/g)]).toHaveLength(3);
+    const config = readConfig({ ...EXAMPLE, TINBOX_MAIL_FROM: "Tinbox <alerts@tinbox.example>", RESEND_API_KEY: KEY });
+    expect(config.TINBOX_MAIL_FROM).toBe("Tinbox <alerts@tinbox.example>");
+  });
+
+  test("the key is put in by a person, never made or held by OpenTofu, and only the app's account reads it", async () => {
+    const secrets = await file("secrets.tf");
+    expect(secrets).toContain('secret_id = "${var.name}-resend-api-key"');
+    expect(secrets).not.toMatch(/google_secret_manager_secret_version" "resend/);
+    expect(secrets).toMatch(
+      /resource "google_secret_manager_secret_iam_member" "resend_api_key" \{[^}]*member\s+= "serviceAccount:\$\{local\.app_account\}"/,
+    );
+    expect(await readFile(join(import.meta.dir, "../../README.md"), "utf8")).toContain(
+      "gcloud secrets versions add tinbox-resend-api-key",
+    );
+  });
+
+  test("the module's rule for a sender is the API's", async () => {
+    const variables = await file("variables.tf");
+    const pattern = /var\.mail_from == null \|\| can\(regex\("(.*)", var\.mail_from\)\)/.exec(variables)?.[1];
+    expect(pattern).toBeDefined();
+    const theModules = new RegExp((pattern ?? "").replaceAll("\\\\", "\\"));
+    for (const from of [
+      "alerts@tinbox.example",
+      "Tinbox <alerts@tinbox.example>",
+      "Radio Beach alerts <a.b@mail.tinbox.example>",
+      "Tinbox",
+      "<alerts@tinbox.example>",
+      "Tinbox alerts@tinbox.example",
+      "a@b",
+      "",
+    ]) {
+      const theApis = (() => {
+        try {
+          return readConfig({ ...EXAMPLE, TINBOX_MAIL_FROM: from, RESEND_API_KEY: KEY }).TINBOX_MAIL_FROM === from;
+        } catch {
+          return false;
+        }
+      })();
+      expect({ from, module: theModules.test(from) }).toEqual({ from, module: theApis });
+    }
   });
 });

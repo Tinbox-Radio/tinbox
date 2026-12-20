@@ -202,7 +202,8 @@ export async function sendDueNotices(deps: WatchDeps, options: { limit?: number 
         link: deps.publicUrl,
         lang: notice.lang,
       });
-      await deps.mailer.send({ to: notice.email, subject: words.subject, text: words.text });
+      // The notice's id as the key: a notice sent but not marked (the mark broke) goes once all the same.
+      await deps.mailer.send({ to: notice.email, subject: words.subject, text: words.text, key: `notice-${id}` });
       await mark(orgId, id, "sent");
       report.sent += 1;
     } catch (error) {

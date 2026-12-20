@@ -4,12 +4,13 @@
  *   DATABASE_URL=... PUBLIC_URL=... bun apps/api/scripts/provision-org.ts \
  *     --name "Radio Example" --slug radio-example --owner someone@example.com
  *
- * Until a mail service is set up, the invitation is printed instead of sent.
+ * The invitation goes out through Resend with RESEND_API_KEY and TINBOX_MAIL_FROM; without them
+ * it is printed instead of sent.
  */
 import { parseArgs } from "node:util";
 import { createDb } from "@tinbox/db";
 import { z } from "zod";
-import { consoleMailer } from "../src/mailer.ts";
+import { mailerFromEnv } from "../src/mailer.ts";
 import { Email, Name, Slug } from "../src/schemas.ts";
 import { provisionOrg } from "../src/services/provision.ts";
 
@@ -32,7 +33,7 @@ const db = createDb({ connectionString: env.data.DATABASE_URL, maxConnections: 2
 try {
   await db.verifyRole();
   const created = await provisionOrg(
-    { db, mailer: consoleMailer, publicUrl: env.data.PUBLIC_URL, now: () => new Date() },
+    { db, mailer: mailerFromEnv(process.env), publicUrl: env.data.PUBLIC_URL, now: () => new Date() },
     { name: args.data.name, slug: args.data.slug, ownerEmail: args.data.owner },
   );
   console.log(`Created ${created.orgId}; invitation ${created.invitationId} for ${args.data.owner}.`);

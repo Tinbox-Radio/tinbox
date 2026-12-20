@@ -23,7 +23,7 @@ Everything lives in one Google Cloud project of its own, apart from every other 
 | The database                      | Cloud SQL, Postgres 18, `db-f1-micro`, 10 GB, a backup a day    | 9 to 10                                    |
 | Audio                             | A bucket, seen by the containers as the folder `/media`         | 0.02 per GB                                |
 | The image                         | Artifact Registry, the newest ten kept                          | cents                                      |
-| Four secrets                      | Secret Manager                                                  | nothing (six are free)                     |
+| Five secrets                      | Secret Manager                                                  | nothing (six are free)                     |
 | A box of its own                  | Compute Engine `tinbox-box`, `e2-small`, 20 GB, an address      | about 17, and 0.12 per GB listened to      |
 
 About 57 dollars a month as it stands, about 10 with the loops switched off
@@ -70,21 +70,49 @@ Nobody applies from their own machine: the state is GitHub's to change.
 
 ## The first organisation
 
-Until a mail service is chosen, mail is printed to the log. So, once the environment answers:
+Once the environment answers (and until real mail is set up, the invitation is only printed):
 
 ```
 gcloud run jobs execute tinbox-operator --project <project-id> --region europe-west1 --wait \
   --args="apps/api/scripts/provision-org.ts,--name,<name>,--slug,<slug>,--owner,<mail address>"
 ```
 
-The invitation's link then stands in that job's log (Cloud Run, Jobs, `tinbox-operator`, Logs).
-Links for a forgotten password stand in the service's log in the same way.
+Without real mail the invitation's link stands in that job's log (Cloud Run, Jobs,
+`tinbox-operator`, Logs), and links for a forgotten password in the service's log.
+
+## Real mail
+
+Invitations, links for a forgotten password and alerts go out through Resend
+(https://resend.com) once two things are there: the API key, in the secret
+`tinbox-resend-api-key`, and who mail comes from, `mail_from` in `envs/test/main.tf`. Without
+`mail_from` every mail is printed to the logs instead. A person who owns the project does this:
+
+1. In Resend: add a domain to send from (Domains, Add domain; a sub-domain such as
+   `mail.example.com` keeps it apart from the domain's own mail), put the records Resend shows in
+   that domain's DNS and wait until it says "Verified". Then API Keys, Create API key, with
+   "Sending access" to that domain alone.
+2. In Cloud Shell, put the key in the secret the deployment made (the key never goes into the
+   repository, GitHub or OpenTofu):
+
+   ```
+   read -rs KEY && printf %s "$KEY" | gcloud secrets versions add tinbox-resend-api-key \
+     --project <project-id> --data-file=- && unset KEY
+   ```
+
+3. Set `mail_from = "Tinbox <alerts@mail.example.com>"` in `envs/test/main.tf`, on that domain,
+   and merge: the deployment gives the API, the loops and the operator's job both settings.
+
+A new key: add it as a new version the same way, then deploy again (or wait for the next
+deployment); a container reads the newest version when it starts. Back to printing: take
+`mail_from` out again. A mail Resend refuses is in the log with Resend's reason, never with the
+address; an alert's notice is tried five times, the same notice is never sent twice.
 
 ## Secrets
 
 Every secret is made by OpenTofu as an ephemeral value and written through a write-only
 argument: none is in the state, in a plan, in the repository or in GitHub. See
-`modules/environment/secrets.tf`.
+`modules/environment/secrets.tf`. The one exception is Resend's API key, which Resend gives: OpenTofu
+makes the empty secret and its reader, and a person adds the key ("Real mail" above).
 
 - New database passwords: raise `database_passwords_version` by one. Nothing is lost.
 - A new sign-in secret and sealing key: raise `keys_version` by one. Everybody is signed out, and
@@ -158,7 +186,8 @@ nothing is left that costs. Then empty the settings file again, so that deployme
   ad source's file still go through the API, which their size allows. A reply has no such limit
   when it is streamed, as the files a box downloads are. Neither has been tried on Google's
   own yet, only against stand-ins.
-- Mail is printed to the log, where whoever may read the project's logs can read it.
+- Mail is printed to the log until real mail is set up ("Real mail" above), where whoever may
+  read the project's logs can read it.
 - The sign-in rate limit counts per instance of the API, not across them.
 - No address of our own (`tinbox...`), only Google's.
 

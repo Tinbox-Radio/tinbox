@@ -924,6 +924,13 @@
   loads from elsewhere needs a line there; the browser tests run through the same handler
   (`e2e/serve.ts`) and fail on anything the policy blocks. Development is unchanged: Vite
   serves the app and passes `/api` on.
+- Mail (`src/mailer.ts`): one `Mailer` for the API, the watch and the operator's scripts.
+  With `RESEND_API_KEY` and `TINBOX_MAIL_FROM` (both, or neither; either alone stops the start)
+  mail goes out through Resend's API (`resendMailer`, `mailerFor`, `mailerFromEnv` for a
+  script); without them it is printed to the log (`consoleMailer`). A mail Resend refuses
+  throws with Resend's status and reason, any address in it taken out. A mail may carry a
+  `key` (an alert's notice: `notice-<id>`), sent as Resend's idempotency key, so a notice
+  handed over twice arrives once. Tests use `memoryMailer`; nothing in a test reaches Resend.
 - `/health` answers `{ ok: true }`, and which commit runs where a build says so
   (`TINBOX_REVISION`, set by the image): a release reads it to see that it is the one answering.
 - Paths: `/api/auth/*` (Better Auth: sign-in, sessions, password reset), `/api/me`,

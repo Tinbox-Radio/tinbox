@@ -49,4 +49,7 @@ module "environment" {
   support_ssh_keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBszpFlvG5MCsNZ65hSAJy8mQ1XZYgDRZqTQCv3SNBmm support",
   ]
+  # Real mail through Resend, once its key is in the secret tinbox-resend-api-key (README.md,
+  # "Real mail"): who mail comes from, on a domain verified in Resend. Until then it is printed.
+  mail_from = null
 }

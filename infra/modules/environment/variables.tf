@@ -149,3 +149,15 @@ variable "site_url" {
     error_message = "An https address of a host alone, such as https://tinboxradio.com."
   }
 }
+
+variable "mail_from" {
+  description = "Who mail comes from, as Resend sends it: \"Tinbox <alerts@example.com>\", on a domain verified in Resend. Before it is set, a person puts the Resend API key in the secret <name>-resend-api-key (README.md). null: no mail is sent, it is printed to the log."
+  type        = string
+  default     = null
+
+  validation {
+    # The API's own rule (MailFrom of apps/api/src/mailer.ts).
+    condition     = var.mail_from == null || can(regex("^(?:[^<>\\n]{1,100} <[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+>|[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+)$", var.mail_from))
+    error_message = "An address, or a name and an address as Name <someone@example.com>."
+  }
+}

@@ -13,6 +13,14 @@ locals {
     DATABASE_URL      = google_secret_manager_secret.this["database-url"].secret_id
     TINBOX_SECRET_KEY = google_secret_manager_secret.this["secret-key"].secret_id
   }
+  # Mail through Resend, once a sender is set (mail_from); without it mail is printed to the log.
+  # The API, the loops (alerts) and the operator's job (invitations) all send mail.
+  mail_settings = var.mail_from == null ? tomap({}) : tomap({
+    TINBOX_MAIL_FROM = var.mail_from
+  })
+  mail_secrets = var.mail_from == null ? tomap({}) : tomap({
+    RESEND_API_KEY = google_secret_manager_secret.resend_api_key.secret_id
+  })
   # The way into boxes from afar (gate.tf), when the environment has a gate. Without these the
   # API offers boxes no tunnel and no SSH.
   gate_settings = var.gate ? tomap({
@@ -72,7 +80,7 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       dynamic "env" {
-        for_each = merge(local.app_settings, local.gate_settings, local.site_settings)
+        for_each = merge(local.app_settings, local.mail_settings, local.gate_settings, local.site_settings)
 
         content {
           name  = env.key
@@ -81,7 +89,7 @@ resource "google_cloud_run_v2_service" "app" {
       }
 
       dynamic "env" {
-        for_each = merge(local.app_secrets, local.gate_secrets)
+        for_each = merge(local.app_secrets, local.mail_secrets, local.gate_secrets)
 
         content {
           name = env.key
@@ -138,6 +146,7 @@ resource "google_cloud_run_v2_service" "app" {
   # A new version starts only if it can read every secret it names.
   depends_on = [
     google_secret_manager_secret_iam_member.app,
+    google_secret_manager_secret_iam_member.resend_api_key,
     google_secret_manager_secret_iam_member.gate,
     google_secret_manager_secret_version.gate_token,
     google_secret_manager_secret_version.auth_secret,
@@ -176,7 +185,7 @@ resource "google_cloud_run_v2_worker_pool" "loops" {
       }
 
       dynamic "env" {
-        for_each = local.app_settings
+        for_each = merge(local.app_settings, local.mail_settings)
 
         content {
           name  = env.key
@@ -185,7 +194,7 @@ resource "google_cloud_run_v2_worker_pool" "loops" {
       }
 
       dynamic "env" {
-        for_each = local.app_secrets
+        for_each = merge(local.app_secrets, local.mail_secrets)
 
         content {
           name = env.key
@@ -231,6 +240,7 @@ resource "google_cloud_run_v2_worker_pool" "loops" {
 
   depends_on = [
     google_secret_manager_secret_iam_member.app,
+    google_secret_manager_secret_iam_member.resend_api_key,
     google_secret_manager_secret_version.auth_secret,
     google_secret_manager_secret_version.database_url,
     google_secret_manager_secret_version.secret_key,
@@ -338,7 +348,7 @@ resource "google_cloud_run_v2_job" "operator" {
         }
 
         dynamic "env" {
-          for_each = local.app_settings
+          for_each = merge(local.app_settings, local.mail_settings)
 
           content {
             name  = env.key
@@ -347,7 +357,7 @@ resource "google_cloud_run_v2_job" "operator" {
         }
 
         dynamic "env" {
-          for_each = local.app_secrets
+          for_each = merge(local.app_secrets, local.mail_secrets)
 
           content {
             name = env.key
@@ -394,6 +404,7 @@ resource "google_cloud_run_v2_job" "operator" {
 
   depends_on = [
     google_secret_manager_secret_iam_member.app,
+    google_secret_manager_secret_iam_member.resend_api_key,
     google_secret_manager_secret_version.auth_secret,
     google_secret_manager_secret_version.database_url,
     google_secret_manager_secret_version.secret_key,
