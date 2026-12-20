@@ -10,6 +10,9 @@ import { z } from "zod";
  * here, so a new refusal comes with its Dutch.
  */
 export const DUTCH: Readonly<Record<string, string>> = {
+  // The website's waitlist
+  "Send this from the website.": "Stuur dit vanaf de website.",
+  "Send the form as a form.": "Stuur het formulier als formulier.",
   // Every call
   "Not found.": "Niet gevonden.",
   "Sign in first.": "Meld je eerst aan.",

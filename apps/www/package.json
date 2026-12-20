@@ -1,0 +1,28 @@
+{
+  "name": "@tinbox/www",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The public website of Tinbox: what it does, its price, that it is open source, and its waitlist. Static pages in every language, built from React with Grid.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "dev": "bun scripts/dev.ts",
+    "media": "bun scripts/media.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@tinbox/ui": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.2",
+    "zod": "4.6.7"
+  }
+}

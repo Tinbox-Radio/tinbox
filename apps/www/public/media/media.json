@@ -1,0 +1,70 @@
+{
+  "en": {
+    "onAir": {
+      "width": 1440,
+      "height": 900
+    },
+    "wall": {
+      "width": 1440,
+      "height": 900
+    },
+    "schedule": {
+      "width": 1680,
+      "height": 1050
+    },
+    "library": {
+      "width": 1440,
+      "height": 900
+    },
+    "ads": {
+      "width": 1440,
+      "height": 900
+    },
+    "bulletins": {
+      "width": 1440,
+      "height": 900
+    },
+    "box": {
+      "width": 1440,
+      "height": 900
+    },
+    "log": {
+      "width": 1440,
+      "height": 900
+    }
+  },
+  "nl": {
+    "onAir": {
+      "width": 1440,
+      "height": 900
+    },
+    "wall": {
+      "width": 1440,
+      "height": 900
+    },
+    "schedule": {
+      "width": 1680,
+      "height": 1050
+    },
+    "library": {
+      "width": 1440,
+      "height": 900
+    },
+    "ads": {
+      "width": 1440,
+      "height": 900
+    },
+    "bulletins": {
+      "width": 1440,
+      "height": 900
+    },
+    "box": {
+      "width": 1440,
+      "height": 900
+    },
+    "log": {
+      "width": 1440,
+      "height": 900
+    }
+  }
+}

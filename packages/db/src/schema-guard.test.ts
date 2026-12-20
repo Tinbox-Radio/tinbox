@@ -17,6 +17,8 @@ const SYSTEM_ONLY: ReadonlySet<string> = new Set([
   "system_release",
   // The gate into boxes: its own key, one row for the whole cloud.
   "gate",
+  // Who asked on the public website to hear when Tinbox takes new stations: nobody's tenant data.
+  "waitlist",
 ]);
 
 /** Tenant tables matched on their own id instead of an org_id column. */

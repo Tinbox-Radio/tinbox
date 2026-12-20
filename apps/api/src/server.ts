@@ -52,6 +52,7 @@ const app = createApp({
     ...(config.TINBOX_GATE_TOKEN === undefined ? {} : { gateToken: config.TINBOX_GATE_TOKEN }),
   },
   onError: (error) => console.error(error),
+  ...(config.TINBOX_SITE_URL === undefined ? {} : { siteUrl: config.TINBOX_SITE_URL }),
   ...(config.TINBOX_MEDIA_BUCKET === undefined
     ? {}
     : {

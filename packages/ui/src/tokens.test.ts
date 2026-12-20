@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { contrastRatio } from "./contrast.ts";
-import { colors, contrastPairs, type, wall, type ColorName, type Mode } from "./tokens.ts";
+import { colors, contrastPairs, site, type, wall, type ColorName, type Mode } from "./tokens.ts";
 
 const modes: Mode[] = ["light", "dark"];
 const stylesDir = join(import.meta.dir, "styles");
@@ -78,6 +78,30 @@ describe("the wall's scale", () => {
         `--tb-wall-${name}: max(${step.least}px, calc(${step.units} * var(--tb-wall-unit)));`,
       );
     }
+  });
+});
+
+describe("the website's scale", () => {
+  const steps = Object.entries(site.type);
+
+  test("runs from the claim at the top down to the prose, which is still larger than the app's body text", () => {
+    expect(steps.map(([name]) => name)).toEqual(["hero", "heading", "price", "lead", "text"]);
+    for (const [name, step] of steps) {
+      expect(step.least, name).toBeLessThan(step.most);
+      expect(step.least, name).toBeGreaterThan(type.body.size);
+    }
+    const heading = site.type.heading;
+    expect(site.type.hero.least).toBeGreaterThan(heading.least);
+    expect(heading.least).toBeGreaterThan(site.type.lead.most);
+    expect(site.type.lead.least).toBeGreaterThan(site.type.text.least);
+  });
+
+  test("every step grows with the window between its least and its most", () => {
+    for (const [name, step] of steps) {
+      const share = Number(((step.most / site.wide) * 100).toFixed(4));
+      expect(generatedCss).toContain(`--tb-site-${name}-size: clamp(${step.least}px, ${share}vw, ${step.most}px);`);
+    }
+    expect(generatedCss).toContain(`--tb-site-width-page: ${site.width.page}px;`);
   });
 });
 

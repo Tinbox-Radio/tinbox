@@ -138,3 +138,14 @@ variable "support_ssh_keys" {
     error_message = "At most 50 keys, each \"<type> <base64> [name]\" on one line, with a name of letters, digits and @._+-."
   }
 }
+
+variable "site_url" {
+  description = "Where Tinbox's own website is, as https://<host> without a path: the one origin the API takes waitlist forms from. null: no waitlist."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.site_url == null || can(regex("^https://[a-z0-9.-]+$", var.site_url))
+    error_message = "An https address of a host alone, such as https://tinboxradio.com."
+  }
+}

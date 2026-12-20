@@ -18,6 +18,7 @@ import {
   space,
   type,
   wall,
+  site,
   type Mode,
 } from "../src/tokens.ts";
 import { cssVarName } from "../src/css-vars.ts";
@@ -34,6 +35,10 @@ function colorBlock(mode: Mode, indent: string): string {
 /** A size on the wall: so many units of the screen, and never under its least. */
 const onTheWall = (step: { units: number; least: number }): string =>
   `max(${step.least}px, calc(${step.units} * var(--tb-wall-unit)))`;
+
+/** A size on the website: grows with the window from its least to its most. */
+const onTheSite = (step: { least: number; most: number }): string =>
+  `clamp(${step.least}px, ${plain((step.most / site.wide) * 100)}vw, ${step.most}px)`;
 
 /** A number as CSS writes it: at most four decimals, no trailing zeros. */
 const plain = (value: number): string => String(Number(value.toFixed(4)));
@@ -57,6 +62,13 @@ function scalarBlock(): string {
       `--tb-wall-${kebab(k)}-weight: ${t.weight};`,
     ]),
     ...Object.entries(wall.space).map(([k, step]) => `--tb-wall-${kebab(k)}: ${onTheWall(step)};`),
+    ...Object.entries(site.type).flatMap(([k, t]) => [
+      `--tb-site-${kebab(k)}-size: ${onTheSite(t)};`,
+      `--tb-site-${kebab(k)}-line: ${plain(t.lineHeight)};`,
+      `--tb-site-${kebab(k)}-weight: ${t.weight};`,
+    ]),
+    ...Object.entries(site.space).map(([k, step]) => `--tb-site-${kebab(k)}: ${onTheSite(step)};`),
+    ...Object.entries(site.width).map(([k, v]) => `--tb-site-width-${kebab(k)}: ${v}px;`),
     `--tb-hairline: ${hairline}px;`,
     `--tb-focus-width: ${focusRing.width}px;`,
     `--tb-focus-offset: ${focusRing.offset}px;`,
@@ -127,6 +139,20 @@ ${Object.keys(wall.space)
   .map((k) => `  --spacing-wall-${kebab(k)}: var(--tb-wall-${kebab(k)});`)
   .join("\n")}
 
+  /* The website's own sizes: text-site-hero, py-site-section, max-w-site-page. */
+${Object.keys(site.type)
+  .map(
+    (k) =>
+      `  --text-site-${kebab(k)}: var(--tb-site-${kebab(k)}-size);\n  --text-site-${kebab(k)}--line-height: var(--tb-site-${kebab(k)}-line);\n  --text-site-${kebab(k)}--font-weight: var(--tb-site-${kebab(k)}-weight);`,
+  )
+  .join("\n")}
+${Object.keys(site.space)
+  .map((k) => `  --spacing-site-${kebab(k)}: var(--tb-site-${kebab(k)});`)
+  .join("\n")}
+${Object.keys(site.width)
+  .map((k) => `  --container-site-${kebab(k)}: var(--tb-site-width-${kebab(k)});`)
+  .join("\n")}
+
 ${Object.keys(radius)
   .map((k) => `  --radius-${kebab(k)}: var(--tb-radius-${kebab(k)});`)
   .join("\n")}
@@ -136,7 +162,7 @@ ${Object.keys(radius)
 }
 `;
 
-const tokensJson = `${JSON.stringify({ colors, font, type, wall, radius, space, size, hairline, focusRing }, null, 2)}\n`;
+const tokensJson = `${JSON.stringify({ colors, font, type, wall, site, radius, space, size, hairline, focusRing }, null, 2)}\n`;
 
 await Bun.write(join(outDir, "tokens.css"), tokensCss);
 await Bun.write(join(outDir, "tailwind-theme.css"), tailwindCss);

@@ -39,6 +39,11 @@ export interface AppDeps {
   drivers: Drivers;
   /** The gate boxes keep a tunnel to, and who may log in to a box through it. */
   access: AccessSettings;
+  /**
+   * Where the public website is (`apps/www`), where there is one: its waitlist form may post to
+   * `/site/v1/waitlist` from there, and is sent back there. Without it that address is not found.
+   */
+  siteUrl?: string;
   /** Told about every error that becomes a 500. */
   onError: (error: unknown) => void;
   /**
