@@ -898,6 +898,11 @@
   build time), which answers with the site's `waitlist/thanks|check|later/` page in the
   form's language; those pages are `noindex`. A field nobody sees (`website`) catches the
   programs that fill in everything.
+- The country of the waitlist is any of `COUNTRY_CODES` (`src/countries.ts`: ISO 3166-1 and
+  Kosovo), named in the page's language by `Intl` (`countriesIn`), never in a language file.
+  The page sends a plain list; the script makes it a field to type in with the browser's own
+  suggestions and autofill, which still sends the code (`countryField` of `client.ts`,
+  `countryTyped` of `src/country-match.ts`).
 - `TINBOX_SITE_URL` at build time is where the site will be (canonical addresses, hreflang,
   the sitemap). `bun run --filter @tinbox/www dev` builds it again on every change and serves
   it on port 4700.
