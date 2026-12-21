@@ -242,6 +242,13 @@ export const en = {
     title: "Join the waitlist",
     hero: "Join the waitlist",
     lead: "Tinbox takes a few stations at a time. Leave your address and we will tell you when it is your turn.",
+    nextTitle: "What happens next",
+    next: [
+      "We write to you when Tinbox can take your station. We take a few stations at a time.",
+      "The first ten stations pay {founding} a month for three years, and we move them over with them.",
+      "Until then the code is open: read it, or try it on your own machine.",
+    ],
+    formTitle: "Your details",
     email: "Email",
     station: "Your station",
     stationHint: "Optional",

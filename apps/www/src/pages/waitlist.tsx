@@ -1,7 +1,8 @@
 import { Button, FormField, SelectField } from "@tinbox/ui";
-import { CODE_URL } from "../pricing.ts";
+import { euros, fill } from "../i18n.ts";
+import { CODE_URL, PRICES } from "../pricing.ts";
 import { Layout } from "./layout.tsx";
-import { Section } from "./parts.tsx";
+import { Section, Ticks } from "./parts.tsx";
 import { hrefOf, type Site } from "./site.ts";
 
 /**
@@ -15,7 +16,13 @@ export function WaitlistForm({ site }: { site: Site }) {
     a.localeCompare(b, site.locale.tag),
   );
   return (
-    <form method="post" action={site.waitlistAction} className="flex max-w-(--tb-size-form) flex-col gap-4">
+    <form
+      method="post"
+      action={site.waitlistAction}
+      aria-label={w.formTitle}
+      className="flex flex-col gap-4 rounded-panel border border-line bg-surface p-6"
+    >
+      <h2 className="m-0 text-site-text font-semibold">{w.formTitle}</h2>
       <input type="hidden" name="language" value={site.locale.code} />
       <FormField label={w.email} name="email" type="email" autoComplete="email" required maxLength={254} />
       <FormField label={w.station} hint={w.stationHint} name="station" autoComplete="organization" maxLength={120} />
@@ -33,11 +40,9 @@ export function WaitlistForm({ site }: { site: Site }) {
           <input type="text" name="website" tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      <div>
-        <Button type="submit" variant="primary">
-          {w.send}
-        </Button>
-      </div>
+      <Button type="submit" variant="primary" className="w-full">
+        {w.send}
+      </Button>
       <p className="m-0 text-text-muted">{w.privacy}</p>
     </form>
   );
@@ -48,11 +53,20 @@ export function WaitlistPage({ site }: { site: Site }) {
   return (
     <Layout site={site} page="waitlist" title={`${w.title} · Tinbox`} description={w.lead} index>
       <Section>
-        <div className="mb-8 flex max-w-site-text flex-col gap-4">
-          <h1 className="m-0 text-site-hero">{w.hero}</h1>
-          <p className="m-0 text-site-lead text-text-secondary">{w.lead}</p>
+        {/* On a wide screen the form stands beside the words; on a phone it comes right after the lead. */}
+        <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:grid-rows-[auto_1fr] lg:gap-x-16">
+          <div className="flex max-w-site-text flex-col gap-4 lg:col-start-1 lg:row-start-1">
+            <h1 className="m-0 text-site-hero">{w.hero}</h1>
+            <p className="m-0 text-site-lead text-text-secondary">{w.lead}</p>
+          </div>
+          <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <WaitlistForm site={site} />
+          </div>
+          <div className="flex max-w-site-text flex-col gap-4 lg:col-start-1 lg:row-start-2">
+            <h2 className="m-0 text-site-lead font-semibold">{w.nextTitle}</h2>
+            <Ticks lines={w.next.map((line) => fill(line, { founding: euros(PRICES.founding, site.locale.tag) }))} />
+          </div>
         </div>
-        <WaitlistForm site={site} />
       </Section>
     </Layout>
   );
@@ -87,7 +101,9 @@ export function WaitlistAnswerPage({ site, answer }: { site: Site; answer: "than
             </Button>
           </div>
         ) : (
-          <WaitlistForm site={site} />
+          <div className="max-w-[26rem]">
+            <WaitlistForm site={site} />
+          </div>
         )}
       </Section>
     </Layout>

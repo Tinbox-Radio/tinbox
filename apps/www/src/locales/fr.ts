@@ -245,6 +245,13 @@ export const fr: Messages = {
     title: "Rejoindre la liste d'attente",
     hero: "Rejoignez la liste d'attente",
     lead: "Tinbox accueille quelques radios à la fois. Laissez votre adresse et nous vous dirons quand ce sera votre tour.",
+    nextTitle: "Et ensuite",
+    next: [
+      "Nous vous écrivons dès que Tinbox peut accueillir votre radio. Nous accueillons quelques radios à la fois.",
+      "Les dix premières radios paient {founding} par mois pendant trois ans, et nous faisons la migration avec elles.",
+      "D'ici là, le code est ouvert : lisez-le, ou essayez-le sur votre propre machine.",
+    ],
+    formTitle: "Vos coordonnées",
     email: "E-mail",
     station: "Votre radio",
     stationHint: "Facultatif",

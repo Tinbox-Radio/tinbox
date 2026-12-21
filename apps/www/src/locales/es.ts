@@ -242,6 +242,13 @@ export const es: Messages = {
     title: "Únete a la lista de espera",
     hero: "Únete a la lista de espera",
     lead: "Tinbox acepta unas pocas emisoras cada vez. Déjanos tu correo y te avisaremos cuando sea tu turno.",
+    nextTitle: "Y después",
+    next: [
+      "Te escribimos cuando Tinbox pueda acoger tu emisora. Acogemos unas pocas emisoras a la vez.",
+      "Las diez primeras emisoras pagan {founding} al mes durante tres años, y hacemos la migración con ellas.",
+      "Mientras tanto, el código es abierto: léelo, o pruébalo en tu propio ordenador.",
+    ],
+    formTitle: "Tus datos",
     email: "Correo electrónico",
     station: "Tu emisora",
     stationHint: "Opcional",

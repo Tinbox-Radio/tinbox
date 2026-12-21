@@ -252,6 +252,13 @@ export const nl: Messages = {
     title: "Zet je op de wachtlijst",
     hero: "Zet je op de wachtlijst",
     lead: "Tinbox neemt telkens een paar zenders tegelijk. Laat je adres achter en we laten je weten wanneer het jouw beurt is.",
+    nextTitle: "Wat er nu gebeurt",
+    next: [
+      "We schrijven je zodra Tinbox je zender kan opnemen. We nemen telkens een paar zenders tegelijk.",
+      "De eerste tien zenders betalen drie jaar lang {founding} per maand, en we zetten hun systeem samen met hen over.",
+      "Tot dan is de code open: lees ze, of probeer ze op je eigen pc.",
+    ],
+    formTitle: "Je gegevens",
     email: "E-mail",
     station: "Je zender",
     stationHint: "Niet verplicht",
