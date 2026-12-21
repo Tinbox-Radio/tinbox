@@ -8,7 +8,7 @@ export const nl: Messages = {
   meta: {
     title: "Tinbox: radio-automatisering voor lokale zenders",
     description:
-      "Plan muziek, nieuws en reclame in de browser. Een box in de studio speelt alles af, dag en nacht, ook als het internet wegvalt. Open source.",
+      "Radio-automatisering die je lokale zender voor je draait: muziek, nieuws en reclame dagen vooruit gepland, elk audiobestand nagekeken voor het uitgezonden wordt, en een mail aan jou voor je luisteraars een fout merken. Open source.",
   },
   nav: {
     home: "Tinbox, startpagina",
@@ -22,21 +22,21 @@ export const nl: Messages = {
   home: {
     title: "Tinbox: radio-automatisering voor lokale zenders",
     eyebrow: "Radio-automatisering voor lokale zenders",
-    hero: "Je zender dag en nacht op antenne, ook als het internet wegvalt.",
-    lead: "Plan muziek, nieuws en reclame in de browser. Een kleine box in je studio speelt het af, dag en nacht. Open source, en samen gemaakt met een lokale zender aan de Belgische kust.",
+    hero: "De zender die zichzelf draait.",
+    lead: "Tinbox plant je muziek, nieuws en reclame dagen vooruit, kijkt elk audiobestand na voor het uitgezonden wordt, en zegt het je als iets jou nodig heeft, nog voor je luisteraars iets merken. Beheer alles vanuit de browser; een kleine box in de studio speelt het af.",
     primary: "Zet je op de wachtlijst",
     secondary: "Bekijk de prijzen",
     facts: [
-      "Speelt van zijn eigen schijf als de lijn wegvalt",
-      "Open source onder de AGPL",
-      "In het Nederlands en het Engels, meer talen volgen",
+      "Niemand hoeft in de studio te zitten",
+      "Open source onder de AGPL, zodat je nooit vastzit",
+      "Eén prijs per zender, alles inbegrepen",
     ],
     featuresTitle: "Alles waar een lokale zender op draait",
     featuresLead:
       "Eén plek voor de muziek, het nieuws, de reclame en de box die ze afspeelt. Deze beelden komen rechtstreeks uit Tinbox zelf.",
-    boxTitle: "Waarom een box in de studio?",
+    boxTitle: "Hij speelt door als er iets misgaat",
     boxLead:
-      "Radio kan niet wachten op het internet. Tinbox plant in de cloud en speelt ter plaatse: de box heeft de komende dagen en elk audiobestand dat hij nodig heeft.",
+      "Een lijn die wegvalt, een stroomonderbreking, een programma dat om drie uur 's nachts vastloopt. De box heeft de komende dagen en elk audiobestand dat hij nodig heeft, zodat geen van die dingen je van de antenne haalt.",
     boxPoints: [
       "Hij speelt dagenlang door zonder internet, en zegt wat hij speelde zodra het terug is.",
       "Hij start vanzelf na een stroomonderbreking, en een waakhond herstart wat vastloopt.",

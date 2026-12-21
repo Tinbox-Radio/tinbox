@@ -5,7 +5,7 @@ export const es: Messages = {
   meta: {
     title: "Tinbox: automatización de radio para emisoras locales",
     description:
-      "Planifica la música, las noticias y la publicidad en el navegador. Una caja en el estudio lo emite día y noche, también cuando se cae internet. Código abierto.",
+      "Automatización de radio que lleva tu emisora local por ti: música, noticias y publicidad planificadas con días de antelación, cada archivo revisado antes de emitirse, y un correo para ti antes de que tus oyentes noten un fallo. Código abierto.",
   },
   nav: {
     home: "Tinbox, inicio",
@@ -19,21 +19,21 @@ export const es: Messages = {
   home: {
     title: "Tinbox: automatización de radio para emisoras locales",
     eyebrow: "Automatización de radio para emisoras locales",
-    hero: "Tu emisora en antena día y noche, también cuando se cae internet.",
-    lead: "Planifica la música, las noticias y la publicidad en el navegador. Una pequeña caja en tu estudio lo emite, día y noche. De código abierto, y hecho junto a una emisora local de la costa belga.",
+    hero: "La emisora que funciona sola.",
+    lead: "Tinbox planifica tu música, tus noticias y tu publicidad con días de antelación, revisa cada archivo antes de emitirlo, y te avisa cuando algo te necesita, antes de que tus oyentes lo noten. Gestiónalo desde cualquier navegador; una pequeña caja en el estudio se encarga de emitir.",
     primary: "Únete a la lista de espera",
     secondary: "Ver precios",
     facts: [
-      "Emite desde su propio disco cuando se cae la línea",
-      "Código abierto bajo la AGPL",
-      "En inglés y neerlandés, con más idiomas en camino",
+      "Nadie tiene que quedarse en el estudio",
+      "Código abierto bajo la AGPL, para que nunca quedes atrapado",
+      "Un precio por emisora, todo incluido",
     ],
     featuresTitle: "Todo lo que necesita una emisora local",
     featuresLead:
       "Un solo lugar para la música, las noticias, la publicidad y la caja que lo emite. Estas imágenes salen directamente de Tinbox.",
-    boxTitle: "¿Por qué una caja en el estudio?",
+    boxTitle: "Sigue adelante cuando algo falla",
     boxLead:
-      "La radio no puede esperar a internet. Tinbox planifica en la nube y emite en el lugar: la caja guarda los próximos días y cada archivo que necesita.",
+      "Una línea caída, un corte de luz, un programa que se cuelga a las tres de la mañana. La caja guarda los próximos días y cada archivo que necesita, para que nada de eso te saque del aire.",
     boxPoints: [
       "Sigue emitiendo durante días sin internet, y cuenta lo que emitió en cuanto vuelve la conexión.",
       "Arranca sola tras un corte de luz, y un vigilante reinicia lo que se cuelga.",

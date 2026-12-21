@@ -11,7 +11,7 @@ export const en = {
   meta: {
     title: "Tinbox: radio automation for local stations",
     description:
-      "Plan music, news and ads in the browser. A box in the studio plays them around the clock, also when the internet is down. Open source.",
+      "Radio automation that runs a local station for you: music, news and ads planned days ahead, every file checked before it airs, and a mail to you before your listeners notice a fault. Open source.",
   },
   nav: {
     home: "Tinbox home",
@@ -25,21 +25,21 @@ export const en = {
   home: {
     title: "Tinbox: radio automation for local stations",
     eyebrow: "Radio automation for local stations",
-    hero: "Your station on air around the clock, also when the internet is down.",
-    lead: "Plan music, news and ads in the browser. A small box in your studio plays them, day and night. Open source, and made together with a local station on the Belgian coast.",
+    hero: "The radio station that runs itself.",
+    lead: "Tinbox plans your music, news and ads days ahead, checks every file before it airs, and tells you when something needs you, before your listeners notice. Run it from any browser; a small box in the studio does the playing.",
     primary: "Join the waitlist",
     secondary: "See pricing",
     facts: [
-      "Plays from its own disk when the line is down",
-      "Open source under the AGPL",
-      "In English and Dutch, more languages to come",
+      "Nobody needs to sit in the studio",
+      "Open source under the AGPL, so you are never locked in",
+      "One price per station, everything included",
     ],
     featuresTitle: "Everything a local station runs on",
     featuresLead:
       "One place for the music, the news, the ads and the box that plays them. These pictures come straight from Tinbox itself.",
-    boxTitle: "Why a box in the studio?",
+    boxTitle: "It keeps going when things go wrong",
     boxLead:
-      "Radio cannot wait for the internet. Tinbox plans in the cloud and plays on the spot: the box holds the next days and every file it needs.",
+      "A dead line, a power cut, a program that hangs at three in the morning. The box holds the next days and every file it needs, so none of these takes you off air.",
     boxPoints: [
       "It keeps playing for days without the internet, and says what it played once it is back.",
       "It starts by itself after a power cut, and a watchdog restarts what hangs.",

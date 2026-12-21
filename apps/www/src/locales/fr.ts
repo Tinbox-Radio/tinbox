@@ -5,7 +5,7 @@ export const fr: Messages = {
   meta: {
     title: "Tinbox : l'automatisation radio pour les radios locales",
     description:
-      "Planifiez la musique, l'info et la pub dans le navigateur. Un boîtier au studio les diffuse jour et nuit, même quand internet tombe. Open source.",
+      "L'automatisation radio qui fait tourner votre radio locale : musique, info et pub planifiées des jours à l'avance, chaque fichier vérifié avant sa diffusion, et un mail pour vous avant que vos auditeurs ne remarquent une panne. Open source.",
   },
   nav: {
     home: "Tinbox, accueil",
@@ -19,21 +19,21 @@ export const fr: Messages = {
   home: {
     title: "Tinbox : l'automatisation radio pour les radios locales",
     eyebrow: "L'automatisation radio pour les radios locales",
-    hero: "Votre radio à l'antenne jour et nuit, même quand internet tombe.",
-    lead: "Planifiez la musique, l'info et la pub dans le navigateur. Un petit boîtier dans votre studio les diffuse, jour et nuit. Open source, et conçu avec une radio locale de la côte belge.",
+    hero: "La radio qui tourne toute seule.",
+    lead: "Tinbox planifie votre musique, votre info et votre pub des jours à l'avance, vérifie chaque fichier avant sa diffusion, et vous prévient quand quelque chose a besoin de vous, avant que vos auditeurs ne le remarquent. Gérez tout depuis le navigateur ; un petit boîtier au studio s'occupe de la diffusion.",
     primary: "Rejoindre la liste d'attente",
     secondary: "Voir les tarifs",
     facts: [
-      "Diffuse depuis son propre disque quand la ligne tombe",
-      "Open source sous licence AGPL",
-      "En anglais et en néerlandais, d'autres langues suivront",
+      "Personne n'a besoin de rester au studio",
+      "Open source sous licence AGPL : vous n'êtes jamais captif",
+      "Un prix par radio, tout compris",
     ],
     featuresTitle: "Tout ce qui fait tourner une radio locale",
     featuresLead:
       "Un seul endroit pour la musique, l'info, la pub et le boîtier qui les diffuse. Ces images viennent directement de Tinbox.",
-    boxTitle: "Pourquoi un boîtier au studio ?",
+    boxTitle: "Il continue quand quelque chose tourne mal",
     boxLead:
-      "La radio ne peut pas attendre internet. Tinbox planifie dans le cloud et diffuse sur place : le boîtier garde les jours à venir et chaque fichier dont il a besoin.",
+      "Une ligne coupée, une panne de courant, un programme qui se bloque à trois heures du matin. Le boîtier garde les jours à venir et chaque fichier dont il a besoin, pour qu'aucun de ces incidents ne vous coupe de l'antenne.",
     boxPoints: [
       "Il continue de diffuser pendant des jours sans internet, et dit ce qu'il a diffusé dès qu'il est de retour.",
       "Il redémarre seul après une coupure de courant, et un chien de garde relance ce qui se bloque.",
