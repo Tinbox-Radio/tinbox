@@ -102,6 +102,11 @@
   }
 
   /* The field nobody sees, for the programs that fill in every field. */
+  /* The country field keeps Grid's chevron; the browser's own marker of a list would be a second. */
+  .www-country::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+
   .www-trap {
     position: absolute;
     width: 1px;

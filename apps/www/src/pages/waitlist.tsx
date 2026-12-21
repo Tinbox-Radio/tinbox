@@ -1,4 +1,5 @@
 import { Button, FormField, SelectField } from "@tinbox/ui";
+import { countriesIn } from "../countries.ts";
 import { euros, fill } from "../i18n.ts";
 import { CODE_URL, PRICES } from "../pricing.ts";
 import { Layout } from "./layout.tsx";
@@ -12,9 +13,7 @@ import { hrefOf, type Site } from "./site.ts";
  */
 export function WaitlistForm({ site }: { site: Site }) {
   const w = site.locale.messages.waitlist;
-  const countries = Object.entries(site.locale.messages.countries).toSorted(([, a], [, b]) =>
-    a.localeCompare(b, site.locale.tag),
-  );
+  const countries = countriesIn(site.locale.tag);
   return (
     <form
       method="post"
@@ -26,7 +25,16 @@ export function WaitlistForm({ site }: { site: Site }) {
       <input type="hidden" name="language" value={site.locale.code} />
       <FormField label={w.email} name="email" type="email" autoComplete="email" required maxLength={254} />
       <FormField label={w.station} hint={w.stationHint} name="station" autoComplete="organization" maxLength={120} />
-      <SelectField label={w.country} hint={w.countryHint} name="country" defaultValue="">
+      {/* A list a browser can always send; the script makes it a field to type in (`countryField`). */}
+      <SelectField
+        label={w.country}
+        hint={w.countryHint}
+        name="country"
+        defaultValue=""
+        autoComplete="country"
+        data-search={w.countrySearch}
+        data-unknown={w.countryUnknown}
+      >
         <option value="">{w.countryNone}</option>
         {countries.map(([iso, name]) => (
           <option key={iso} value={iso}>

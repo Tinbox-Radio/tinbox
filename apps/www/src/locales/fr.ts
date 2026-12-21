@@ -258,6 +258,8 @@ export const fr: Messages = {
     country: "Pays",
     countryHint: "Facultatif",
     countryNone: "Choisissez un pays",
+    countrySearch: "Commencez à taper un pays",
+    countryUnknown: "Choisissez un pays dans la liste, ou laissez le champ vide.",
     send: "Rejoindre la liste d'attente",
     privacy:
       "Nous utilisons votre adresse uniquement pour vous parler de Tinbox. Pas de newsletter, et nous ne la partageons jamais. Demandez-le et nous la supprimons.",
@@ -272,16 +274,6 @@ export const fr: Messages = {
     laterHero: "Beaucoup de monde s'inscrit en ce moment",
     laterLead: "Renvoyez le formulaire dans une minute.",
     back: "Retour à Tinbox",
-  },
-  countries: {
-    BE: "Belgique",
-    NL: "Pays-Bas",
-    LU: "Luxembourg",
-    FR: "France",
-    DE: "Allemagne",
-    ES: "Espagne",
-    GB: "Royaume-Uni",
-    IE: "Irlande",
   },
   footer: {
     tagline: "L'automatisation radio pour les radios locales.",

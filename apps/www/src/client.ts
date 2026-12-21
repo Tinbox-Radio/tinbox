@@ -4,6 +4,7 @@
  * light or dark the reader's system has, unless the reader asked for less motion; a button
  * pauses it and plays it again.
  */
+import { countryTyped } from "./country-match.ts";
 import "./site.css";
 
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -66,3 +67,60 @@ function clipOf(holder: HTMLElement): void {
 }
 
 for (const holder of document.querySelectorAll<HTMLElement>(".www-clip")) clipOf(holder);
+
+/**
+ * The country list made a field to type in, with the browser's own suggestions (`<datalist>`)
+ * and its autofill (`country-name`). What is sent is still the code, in a hidden field of the
+ * select's name; a name the list does not have is said at the field and the form waits.
+ */
+function countryField(select: HTMLSelectElement): void {
+  const field = select.closest<HTMLElement>(".tb-field");
+  if (field === null) return;
+  const countries = [...select.options].filter((o) => o.value !== "").map((o): [string, string] => [o.value, o.text]);
+  const listId = `${select.id}-list`;
+
+  const list = document.createElement("datalist");
+  list.id = listId;
+  for (const [, name] of countries) {
+    const option = document.createElement("option");
+    option.value = name;
+    list.append(option);
+  }
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "www-country";
+  input.id = select.id;
+  input.setAttribute("list", listId);
+  input.autocomplete = "country-name";
+  input.placeholder = select.dataset["search"] ?? "";
+  const described = select.getAttribute("aria-describedby");
+  if (described !== null) input.setAttribute("aria-describedby", described);
+  const sent = document.createElement("input");
+  sent.type = "hidden";
+  sent.name = select.name;
+
+  const unknown = select.dataset["unknown"] ?? "";
+  // While typing a name is only half there: the field turns red only once it is left with a
+  // name the list does not have, and back as soon as what is typed is a country.
+  const check = (left: boolean) => {
+    const code = countryTyped(input.value, countries);
+    sent.value = code ?? "";
+    input.setCustomValidity(code === null ? unknown : "");
+    if (code === null && left) field.dataset["invalid"] = "";
+    else if (code !== null) delete field.dataset["invalid"];
+  };
+  input.addEventListener("input", () => check(false));
+  input.addEventListener("change", () => {
+    check(true);
+    // A name typed in another spelling is shown as the list has it.
+    const code = countryTyped(input.value, countries);
+    const name = countries.find(([c]) => c === code)?.[1];
+    if (name !== undefined) input.value = name;
+  });
+
+  select.replaceWith(input, sent, list);
+}
+
+for (const select of document.querySelectorAll<HTMLSelectElement>("select[name=country][data-search]")) {
+  countryField(select);
+}
