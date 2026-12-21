@@ -265,6 +265,8 @@ export const nl: Messages = {
     country: "Land",
     countryHint: "Niet verplicht",
     countryNone: "Kies een land",
+    countrySearch: "Begin een land te typen",
+    countryUnknown: "Kies een land uit de lijst, of laat het leeg.",
     send: "Zet me op de wachtlijst",
     privacy:
       "We gebruiken je adres alleen om je over Tinbox te vertellen. Geen nieuwsbrief, en we geven het nooit door. Vraag het ons en we verwijderen het.",
@@ -278,16 +280,6 @@ export const nl: Messages = {
     laterHero: "Er schrijven zich nu veel mensen in",
     laterLead: "Verstuur het formulier over een minuut opnieuw.",
     back: "Terug naar Tinbox",
-  },
-  countries: {
-    BE: "België",
-    NL: "Nederland",
-    LU: "Luxemburg",
-    FR: "Frankrijk",
-    DE: "Duitsland",
-    ES: "Spanje",
-    GB: "Verenigd Koninkrijk",
-    IE: "Ierland",
   },
   footer: {
     tagline: "Radio-automatisering voor lokale zenders.",

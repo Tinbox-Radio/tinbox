@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TERMS } from "../../web/src/lib/glossary.ts";
+import { COUNTRY_CODES, countriesIn } from "./countries.ts";
+import { countryTyped } from "./country-match.ts";
 import { euros, fill } from "./i18n.ts";
 import { en } from "./locales/en.ts";
 import { APP_LANGS, LOCALES, localeOf, type Messages } from "./locales/index.ts";
@@ -205,5 +207,32 @@ describe("the pages", () => {
     for (const locale of LOCALES) expect(root).toContain(`href="/${locale.code}/"`);
     expect(files.get("sitemap.xml")).toContain("<loc>https://site.tinbox.test/fr/open-source/</loc>");
     expect(files.get("robots.txt")).toContain("Sitemap: https://site.tinbox.test/sitemap.xml");
+  });
+});
+
+describe("the countries of the waitlist", () => {
+  test("every country and territory, once each, as the API takes them", () => {
+    expect(COUNTRY_CODES).toHaveLength(250);
+    expect(new Set(COUNTRY_CODES).size).toBe(250);
+    for (const code of COUNTRY_CODES) expect(code).toMatch(/^[A-Z]{2}$/);
+  });
+
+  test("each has a name of its own in every language, in that language's order", () => {
+    for (const locale of LOCALES) {
+      const countries = countriesIn(locale.tag);
+      expect(countries).toHaveLength(250);
+      for (const [code, name] of countries) expect(name, `${locale.code} ${code}`).not.toBe(code);
+    }
+    expect(countriesIn("nl-BE").find(([code]) => code === "BE")?.[1]).toBe("België");
+    expect(countriesIn("fr-BE").find(([code]) => code === "DE")?.[1]).toBe("Allemagne");
+  });
+
+  test("a country typed is found by its name, in any case and with or without accents, or by its code", () => {
+    const countries = countriesIn("nl-BE");
+    expect(countryTyped("België", countries)).toBe("BE");
+    expect(countryTyped("  belgie ", countries)).toBe("BE");
+    expect(countryTyped("nl", countries)).toBe("NL");
+    expect(countryTyped("", countries)).toBe("");
+    expect(countryTyped("Atlantis", countries)).toBeNull();
   });
 });

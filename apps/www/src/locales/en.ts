@@ -255,6 +255,8 @@ export const en = {
     country: "Country",
     countryHint: "Optional",
     countryNone: "Choose a country",
+    countrySearch: "Start typing a country",
+    countryUnknown: "Choose a country from the list, or leave it empty.",
     send: "Join the waitlist",
     privacy:
       "We use your address only to tell you about Tinbox. No newsletter, and we never share it. Ask us and we remove it.",
@@ -269,16 +271,6 @@ export const en = {
     laterHero: "Many people are joining right now",
     laterLead: "Please send the form again in a minute.",
     back: "Back to Tinbox",
-  },
-  countries: {
-    BE: "Belgium",
-    NL: "The Netherlands",
-    LU: "Luxembourg",
-    FR: "France",
-    DE: "Germany",
-    ES: "Spain",
-    GB: "United Kingdom",
-    IE: "Ireland",
   },
   footer: {
     tagline: "Radio automation for local stations.",
