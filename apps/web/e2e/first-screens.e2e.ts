@@ -2758,7 +2758,9 @@ test("live: the mini player plays what the box on air plays, keeps playing from 
   // five seconds a poll waits on a busy machine (this failed now and then, in CI too).
   await expect.poll(() => hiccups, { timeout: 15_000 }).toBeGreaterThan(4);
   await page.unroute("**/live/parts**");
-  await expect.poll(() => heardFor(page)).toBeGreaterThan(beforeHiccups + 3);
+  // Sound comes no faster than real time, and the player may first fill its buffer again: three
+  // seconds more heard can take longer than the five seconds a poll waits (seen in CI, 21 Dec).
+  await expect.poll(() => heardFor(page), { timeout: 15_000 }).toBeGreaterThan(beforeHiccups + 3);
   await expect(player.getByRole("button", { name: "Stop listening" })).toBeVisible();
 
   // On a phone the player is folded with the menu, but not while it plays: it can be stopped.

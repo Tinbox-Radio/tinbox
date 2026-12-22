@@ -9,9 +9,7 @@
  */
 export const en = {
   meta: {
-    title: "Tinbox: radio automation for local stations",
-    description:
-      "Plan music, news and ads in the browser. A box in the studio plays them around the clock, also when the internet is down. Open source.",
+    description: "Tinbox picks the music, fills the ad breaks, fetches the news and plays it all, for local stations.",
   },
   nav: {
     home: "Tinbox home",
@@ -23,93 +21,96 @@ export const en = {
     menu: "Menu",
   },
   home: {
-    title: "Tinbox: radio automation for local stations",
+    title: "Tinbox: radio automation that shows its work",
     eyebrow: "Radio automation for local stations",
-    hero: "Your station on air around the clock, also when the internet is down.",
-    lead: "Plan music, news and ads in the browser. A small box in your studio plays them, day and night. Open source, and made together with a local station on the Belgian coast.",
+    hero: { you: "You make it local.", tinbox: "Tinbox does the rest." },
+    lead: "Tinbox picks the music, fills the ad breaks, fetches the news and plays it all, day and night. And it shows its work: why it chose a song, which spots aired and what needs you.",
     primary: "Join the waitlist",
     secondary: "See pricing",
     facts: [
-      "Plays from its own disk when the line is down",
-      "Open source under the AGPL",
-      "In English and Dutch, more languages to come",
+      "Built with a station on air since 1981",
+      "One price per station, everything included",
+      "Open source, so you are never locked in",
     ],
-    featuresTitle: "Everything a local station runs on",
-    featuresLead:
-      "One place for the music, the news, the ads and the box that plays them. These pictures come straight from Tinbox itself.",
-    boxTitle: "Why a box in the studio?",
-    boxLead:
-      "Radio cannot wait for the internet. Tinbox plans in the cloud and plays on the spot: the box holds the next days and every file it needs.",
-    boxPoints: [
-      "It keeps playing for days without the internet, and says what it played once it is back.",
-      "It starts by itself after a power cut, and a watchdog restarts what hangs.",
-      "It takes a new system only when you say so, and goes back to the old one if the new one fails.",
+    cornerTitle: "You know the PC in the corner",
+    cornerLead:
+      "It plays the music, so nobody dares to touch it. One person understands it. Everyone else works around it.",
+    corner: [
+      "The news is a file that somebody overwrites every morning. The day they forget, yesterday's news goes out.",
+      "The ads live in another program. When the baker asks if the spot aired, somebody has to go and look it up.",
+      "That song was on again this morning. Nobody can say why.",
+      "The station goes quiet on a Sunday. A listener calls to tell you.",
     ],
-    openTitle: "Open source, so your station is never locked in",
-    openLead:
-      "All of Tinbox, the cloud and the box, is open source under the GNU AGPL. Read it, run it yourself, or let us run it for you.",
-    openMore: "Why open source",
-    stationTitle: "Made on air",
-    stationLead:
-      "Tinbox is built with Radio Beach, a local station in Nieuwpoort that has been on air since 1981. Every screen is tried on a real station's day before it reaches yours.",
+    dayTitle: "The same station, one day with Tinbox",
+    dayLead: "Seven moments, from the morning to the morning after. Every picture comes straight from Tinbox.",
+    yoursTitle: "What is left is the part only you can make",
+    yoursLead:
+      "The council meeting, Sunday's match, the shop that wants to be heard. Tinbox has no synthetic presenters and writes no news. It takes care of the hours around your own voice.",
+    nameTitle: "Why it is called Tinbox",
+    nameLead:
+      "In 1981 six people in Nieuwpoort started a radio station. Their first transmitter gave 1.5 watts and sat in a cookie tin. The station is called Radio Beach now, and it is still on air. Tinbox is built with them, and goes on air there first.",
+    nameThen: { when: "1981", what: "A transmitter of 1.5 watts, in a cookie tin." },
+    nameNow: { when: "Now", what: "A small PC, with the next days of radio on its own disk." },
+    moveTitle: "Move over without one scary night",
+    moveLead: "Your station stays on air with what it has until you say so.",
+    moveSteps: [
+      "We bring your library, clocks, advertisers and campaigns over. Coming from Caliope, an importer does it. Coming from another system, we look at it with you.",
+      "The box runs beside the system you have now, for as long as you need to trust it.",
+      "You switch. If you ever want to leave, your library is yours and the code is open: you can keep running it yourself.",
+    ],
+    priceTitle: "One price, on the page",
+    priceLead:
+      "{price} a month per station, with everything in it. The first ten stations pay {founding} for three years.",
     endTitle: "Be among the first stations",
     endLead:
       "Tinbox takes a few stations at a time. Leave your address and we will tell you when it is your turn. The first ten stations get the founding price.",
   },
   features: {
-    onAir: {
-      label: "On air",
-      title: "See what plays, to the second",
-      text: "What is on air now, how long it has left and what comes next, as the box tells it. A wall screen shows the same across the studio.",
-      points: [
-        "The sound of the song as it plays",
-        "Every item of the hour with how it went",
-        "Listen live from any screen",
-      ],
-    },
     schedule: {
       label: "Schedule",
-      title: "A schedule that explains itself",
-      text: "Clocks for every hour of the week and rules for the rotation. Tinbox plans days ahead and tells you why it chose each song.",
-      points: [
-        "Why this song, and who would have played otherwise",
-        "Replace, move or lock any item before it airs",
-        "Special days on top of the usual week",
-      ],
-    },
-    library: {
-      label: "Library",
-      title: "A library that checks every file",
-      text: "Every audio file is measured when it comes in: its loudness, its silences, where it starts and ends. Files that will not play are flagged before they air.",
-      points: ["Cue points on the waveform", "Loudness the same from song to song", "Bring your library from Caliope"],
-    },
-    ads: {
-      label: "Ads",
-      title: "Ads that are planned, aired and proven",
-      text: "Advertisers, campaigns and their airing plans. Tinbox fills the ad breaks, keeps competitors apart and gives proof of play.",
-      points: [
-        "Ad breaks filled by the planner or by hand",
-        "Proof of play per campaign, as CSV",
-        "Break fill week by week",
-      ],
+      title: "The day is already planned",
+      text: "Tinbox plans a week ahead, from your clocks and your rules. Ask why a song is there and it tells you: when it last played, what was passed over and what would have played otherwise.",
+      points: ["Replace, move or lock any item before it airs", "Special days on top of the usual week"],
     },
     bulletins: {
       label: "News",
-      title: "News and weather that are never stale",
-      text: "Tinbox fetches each bulletin from its source, on FTP or the web, or takes it as an upload. If a bulletin is not fresh in time, the box plays a fallback.",
-      points: ["A deadline per feed", "An alert before a stale bulletin airs", "Upload from the browser"],
+      title: "Today's news, or a mail that it is missing",
+      text: "Tinbox fetches each bulletin from its source. If a fresh one is not in by your deadline, you get a mail while there is still time, and the box falls back on what you chose.",
+      points: ["Fetched from FTP or the web, or uploaded in the browser", "A deadline per feed"],
+    },
+    library: {
+      label: "Library",
+      title: "A new song comes in and gets checked",
+      text: "A hole in the middle, one side gone, a file that will not play: Tinbox measures every audio file as it comes in, so you find out before it airs.",
+      points: ["Every song equally loud", "Cue points on the waveform"],
+    },
+    ads: {
+      label: "Ads",
+      title: "The baker books a campaign",
+      text: "Enter the spots, the dates and how often. Tinbox fills the ad breaks and keeps two bakers out of the same one.",
+      points: ["Filled by the planner, or placed by hand", "How full your breaks are, week by week"],
+    },
+    onAir: {
+      label: "On air",
+      title: "You are out in town, and the station is with you",
+      text: "What plays now, how long it has left and what comes next, on your phone or on a screen on the wall. Press play and listen along.",
+      points: ["Live, as the box tells it", "Every item of the hour with how it went"],
     },
     box: {
       label: "Box and studio",
-      title: "Alerts before your listeners notice",
-      text: "Tinbox listens to your public streams and keeps an eye on the box and the studio devices around it. When something is wrong, the right people get a mail.",
-      points: ["Silence and dead streams", "The box, its disk and its sound card", "Encoders and UPS read over SNMP"],
+      title: "Something goes quiet, and Tinbox mails you",
+      text: "Tinbox listens to your public stream the way a listener does, and watches the box and the devices around it. A power cut or a dead line? The box starts by itself and plays on from its own disk.",
+      points: [
+        "Silence and dead streams, noticed within minutes",
+        "The box, its disk and its sound card",
+        "Encoders and UPS read over SNMP",
+      ],
     },
     log: {
       label: "Log",
-      title: "Know what aired, and how well",
-      text: "The log has every play the box reported, with gaps and fallbacks marked. A quality report sums up each day.",
-      points: ["Search every play by title or artist", "Gaps in the log made plain", "Days to look at, at a glance"],
+      title: "The baker asks if it aired. You send the proof.",
+      text: "The log has every play the box reported, with the gaps marked. Each campaign has its proof of play, ready to send as a CSV.",
+      points: ["Search every play by title or artist", "A quality report for each day"],
     },
   },
   media: {
@@ -192,6 +193,10 @@ export const en = {
       {
         q: "What happens when the internet goes down?",
         a: "The box keeps playing what was planned, days ahead. When the line comes back, it sends what it played.",
+      },
+      {
+        q: "Can we go live?",
+        a: "Not yet. Tinbox plays what is planned, and a show you recorded is planned like anything else.",
       },
       {
         q: "Can I leave?",
