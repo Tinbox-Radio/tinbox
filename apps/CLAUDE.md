@@ -870,6 +870,12 @@
   Static pages, written by `scripts/build.ts` from React (`src/render.tsx`, `renderToStaticMarkup`)
   into `dist/`, which any static host can hand out; Vite builds only the style sheet (Tailwind
   on Grid, as the app) and one small script (`src/client.ts`). Nothing on a page needs the script.
+- The home page is a story, not a list of features (`src/pages/home.tsx`): the PC in the
+  corner every small station knows, then one day with Tinbox by the clock (`DAY`: each feature
+  at the hour it does its work, with its picture), what is left for the station itself, the
+  name, moving over, the price, the waitlist. It says only what the code does today: read the
+  code before you write a sentence that promises something, and change the sentence when the
+  code changes.
 - Styling: Grid, as the app, with the site's own scale for what is larger than the app ever
   is (`site` of `@tinbox/ui/tokens`: `text-site-hero|heading|price|lead|text`,
   `py-site-section`, `max-w-site-page|text`). What the site adds in `src/site.css` uses Grid's

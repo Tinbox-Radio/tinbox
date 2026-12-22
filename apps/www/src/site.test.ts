@@ -9,6 +9,7 @@ import { en } from "./locales/en.ts";
 import { APP_LANGS, LOCALES, localeOf, type Messages } from "./locales/index.ts";
 import { clipPath, MEDIA, MEDIA_NAMES, picturePath, readManifest, THEMES } from "./media.ts";
 import { hrefOf, PAGE_KEYS } from "./pages/site.ts";
+import { PRICES } from "./pricing.ts";
 import { renderSite } from "./render.tsx";
 
 const PUBLIC = join(import.meta.dir, "..", "public");
@@ -81,6 +82,10 @@ describe("the languages of the website", () => {
         }
       }
     }
+  });
+
+  test("the French never lets a line start with the sign that ends a phrase", () => {
+    for (const [path, text] of sentences(localeOf("fr").messages)) expect(text, path).not.toMatch(/ [:;?!»]/);
   });
 
   test("a price is written the way each language writes it", () => {
@@ -200,6 +205,18 @@ describe("the pages", () => {
     const spaced = (path: string) => (files.get(path) ?? "").replace(/\u00a0|\u202f/g, " ");
     expect(spaced("nl/pricing/index.html")).toContain("Of € 1.490 per jaar");
     expect(spaced("es/pricing/index.html")).toContain("149 €");
+  });
+
+  test("the home page tells its day in order, with the prices of the pricing page", () => {
+    const day = ["06:00", "06:55", "09:30", "11:00", "14:20", "03:12", "09:00"];
+    for (const locale of LOCALES) {
+      const html = files.get(`${locale.code}/index.html`) ?? "";
+      expect([...html.matchAll(/<time[^>]*>([^<]+)</g)].map((match) => match[1])).toEqual(day);
+      for (const price of [PRICES.station, PRICES.founding]) {
+        expect(html, `${locale.code} ${price}`).toContain(euros(price, locale.tag));
+      }
+      expect(html).not.toMatch(/\{\w+\}/);
+    }
   });
 
   test("the root sends a browser to a language of the site", () => {

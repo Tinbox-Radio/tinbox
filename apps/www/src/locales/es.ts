@@ -3,9 +3,8 @@ import type { Messages } from "./en.ts";
 /** La web en español, que tutea. */
 export const es: Messages = {
   meta: {
-    title: "Tinbox: automatización de radio para emisoras locales",
     description:
-      "Planifica la música, las noticias y la publicidad en el navegador. Una caja en el estudio lo emite día y noche, también cuando se cae internet. Código abierto.",
+      "Tinbox elige la música, llena las tandas publicitarias, recoge las noticias y lo emite todo, para emisoras locales.",
   },
   nav: {
     home: "Tinbox, inicio",
@@ -17,109 +16,99 @@ export const es: Messages = {
     menu: "Menú",
   },
   home: {
-    title: "Tinbox: automatización de radio para emisoras locales",
+    title: "Tinbox: automatización de radio que enseña lo que hace",
     eyebrow: "Automatización de radio para emisoras locales",
-    hero: "Tu emisora en antena día y noche, también cuando se cae internet.",
-    lead: "Planifica la música, las noticias y la publicidad en el navegador. Una pequeña caja en tu estudio lo emite, día y noche. De código abierto, y hecho junto a una emisora local de la costa belga.",
+    hero: { you: "Lo local lo pones tú.", tinbox: "Lo demás, Tinbox." },
+    lead: "Tinbox elige la música, llena las tandas publicitarias, recoge las noticias y lo emite todo, día y noche. Y enseña lo que hace: por qué eligió una canción, qué anuncios salieron y qué necesita tu atención.",
     primary: "Únete a la lista de espera",
     secondary: "Ver precios",
     facts: [
-      "Emite desde su propio disco cuando se cae la línea",
-      "Código abierto bajo la AGPL",
-      "En inglés y neerlandés, con más idiomas en camino",
+      "Hecho con una emisora en antena desde 1981",
+      "Un precio por emisora, todo incluido",
+      "Código abierto, para que nunca quedes atrapado",
     ],
-    featuresTitle: "Todo lo que necesita una emisora local",
-    featuresLead:
-      "Un solo lugar para la música, las noticias, la publicidad y la caja que lo emite. Estas imágenes salen directamente de Tinbox.",
-    boxTitle: "¿Por qué una caja en el estudio?",
-    boxLead:
-      "La radio no puede esperar a internet. Tinbox planifica en la nube y emite en el lugar: la caja guarda los próximos días y cada archivo que necesita.",
-    boxPoints: [
-      "Sigue emitiendo durante días sin internet, y cuenta lo que emitió en cuanto vuelve la conexión.",
-      "Arranca sola tras un corte de luz, y un vigilante reinicia lo que se cuelga.",
-      "Solo instala un sistema nuevo cuando tú lo dices, y vuelve al anterior si el nuevo falla.",
+    cornerTitle: "Ya conoces el PC del rincón",
+    cornerLead:
+      "Pone la música, así que nadie se atreve a tocarlo. Una sola persona sabe cómo funciona. Los demás se apañan como pueden.",
+    corner: [
+      "Las noticias son un archivo que alguien sobrescribe cada mañana. El día que se olvida, salen las noticias de ayer.",
+      "La publicidad está en otro programa. Cuando la panadería pregunta si salió su anuncio, alguien tiene que ir a buscarlo.",
+      "Esa canción ha vuelto a sonar esta mañana. Nadie sabe decir por qué.",
+      "Un domingo la emisora se queda en silencio. Te enteras porque llama un oyente.",
     ],
-    openTitle: "Código abierto, para que tu emisora nunca quede atrapada",
-    openLead:
-      "Todo Tinbox, la nube y la caja, es código abierto bajo la GNU AGPL. Léelo, ejecútalo tú mismo o deja que lo hagamos por ti.",
-    openMore: "Por qué código abierto",
-    stationTitle: "Hecho en antena",
-    stationLead:
-      "Tinbox se construye con Radio Beach, una emisora local de Nieuwpoort en antena desde 1981. Cada pantalla se prueba en el día de una emisora real antes de llegar a la tuya.",
+    dayTitle: "La misma emisora, un día con Tinbox",
+    dayLead: "Siete momentos, de la mañana a la mañana siguiente. Cada imagen sale directamente de Tinbox.",
+    yoursTitle: "Lo que queda es lo que solo tú puedes hacer",
+    yoursLead:
+      "El pleno del ayuntamiento, el partido del domingo, la tienda que quiere hacerse oír. Tinbox no tiene locutores sintéticos ni escribe noticias. Se ocupa de las horas que rodean tu propia voz.",
+    nameTitle: "Por qué se llama Tinbox",
+    nameLead:
+      "En 1981 seis personas montaron una radio en Nieuwpoort, en la costa belga. Su primer transmisor daba 1,5 vatios y cabía en una lata de galletas: a tin box, en inglés. La emisora se llama hoy Radio Beach y sigue en antena. Tinbox se construye con ellos, y allí saldrá en antena por primera vez.",
+    nameThen: { when: "1981", what: "Un transmisor de 1,5 vatios, en una lata de galletas." },
+    nameNow: { when: "Hoy", what: "Un PC pequeño, con los próximos días de radio en su propio disco." },
+    moveTitle: "Cámbiate sin una sola noche en vela",
+    moveLead: "Tu emisora sigue en antena con lo que tiene hasta que tú lo digas.",
+    moveSteps: [
+      "Trasladamos tu biblioteca, tus relojes, tus anunciantes y tus campañas. Si vienes de Caliope, lo hace un importador. Si vienes de otro sistema, lo miramos contigo.",
+      "La caja funciona junto al sistema que tienes ahora, todo el tiempo que necesites para confiar en ella.",
+      "Tú haces el cambio. Si algún día quieres irte, tu biblioteca es tuya y el código es abierto: puedes seguir ejecutándolo tú.",
+    ],
+    priceTitle: "Un solo precio, a la vista",
+    priceLead:
+      "{price} al mes por emisora, con todo incluido. Las diez primeras emisoras pagan {founding} durante tres años.",
     endTitle: "Sé de las primeras emisoras",
     endLead:
       "Tinbox acepta unas pocas emisoras cada vez. Déjanos tu correo y te avisaremos cuando sea tu turno. Las diez primeras emisoras tienen el precio fundador.",
   },
   features: {
-    onAir: {
-      label: "En antena",
-      title: "Mira lo que suena, al segundo",
-      text: "Lo que está en antena, cuánto le queda y lo que viene después, tal como lo cuenta la caja. Una pantalla de pared muestra lo mismo en todo el estudio.",
-      points: [
-        "El sonido de la canción mientras suena",
-        "Cada elemento de la hora y cómo fue",
-        "Escucha en directo desde cualquier pantalla",
-      ],
-    },
     schedule: {
       label: "Programación",
-      title: "Una programación que se explica sola",
-      text: "Relojes para cada hora de la semana y reglas para la rotación. Tinbox planifica con días de antelación y te dice por qué eligió cada canción.",
+      title: "El día ya está planificado",
+      text: "Tinbox planifica con una semana de antelación, a partir de tus relojes y tus reglas. Pregunta por qué está una canción y te lo dice: cuándo sonó por última vez, qué se descartó y qué habría sonado si no.",
       points: [
-        "Por qué esta canción, y cuál habría sonado si no",
         "Sustituye, mueve o fija cualquier elemento antes de que salga",
         "Días especiales además de la semana habitual",
       ],
     },
+    bulletins: {
+      label: "Noticias",
+      title: "Las noticias de hoy, o un correo que avisa de que faltan",
+      text: "Tinbox recoge cada boletín de su fuente. Si a la hora límite no hay uno al día, recibes un correo cuando aún hay tiempo, y la caja hace lo que tú elegiste para ese caso.",
+      points: ["Por FTP o en la web, o subidas desde el navegador", "Una hora límite por sección"],
+    },
     library: {
       label: "Biblioteca",
-      title: "Una biblioteca que revisa cada archivo",
-      text: "Cada archivo de audio se mide al llegar: su volumen, sus silencios, dónde empieza y dónde acaba. Lo que no va a sonar se avisa antes de emitirse.",
-      points: [
-        "Puntos de entrada y salida sobre la forma de onda",
-        "El mismo volumen de canción a canción",
-        "Trae tu biblioteca desde Caliope",
-      ],
+      title: "Llega una canción nueva y se revisa",
+      text: "Un hueco en medio, un lado que no suena, un archivo que no se puede reproducir: Tinbox mide cada archivo de audio al llegar, para que lo sepas antes de que salga.",
+      points: ["Todas las canciones al mismo volumen", "Puntos de entrada y salida sobre la forma de onda"],
     },
     ads: {
       label: "Publicidad",
-      title: "Publicidad planificada, emitida y demostrada",
-      text: "Anunciantes, campañas y sus planes de emisión. Tinbox llena las tandas, separa a la competencia y entrega el certificado de emisión.",
-      points: [
-        "Tandas llenadas por el planificador o a mano",
-        "Certificado de emisión por campaña, en CSV",
-        "La ocupación de las tandas semana a semana",
-      ],
+      title: "La panadería contrata una campaña",
+      text: "Pon los anuncios, las fechas y cuántas veces. Tinbox llena las tandas y no junta a dos panaderías en la misma.",
+      points: ["Llenadas por el planificador, o a mano", "La ocupación de tus tandas, semana a semana"],
     },
-    bulletins: {
-      label: "Noticias",
-      title: "Noticias y tiempo que nunca están pasados",
-      text: "Tinbox recoge cada boletín de su fuente, por FTP o en la web, o lo subes tú. Si un boletín no está al día a tiempo, la caja emite un sustituto.",
-      points: [
-        "Una hora límite por sección",
-        "Un aviso antes de que salga un boletín pasado",
-        "Subida desde el navegador",
-      ],
+    onAir: {
+      label: "En antena",
+      title: "Estás en la calle, y tu emisora va contigo",
+      text: "Lo que suena ahora, cuánto le queda y lo que viene después, en tu teléfono o en una pantalla en la pared. Dale a reproducir y escucha.",
+      points: ["En directo, tal como lo cuenta la caja", "Cada elemento de la hora y cómo fue"],
     },
     box: {
       label: "Caja y estudio",
-      title: "Avisos antes de que tus oyentes lo noten",
-      text: "Tinbox escucha tus emisiones públicas y vigila la caja y los equipos del estudio que la rodean. Cuando algo va mal, las personas adecuadas reciben un correo.",
+      title: "Algo se queda en silencio, y Tinbox te escribe",
+      text: "Tinbox escucha tu emisión pública como lo hace un oyente, y vigila la caja y los equipos que la rodean. ¿Se va la luz o se cae la línea? La caja arranca sola y sigue desde su propio disco.",
       points: [
-        "Silencios y emisiones caídas",
+        "Silencios y emisiones caídas, detectados en minutos",
         "La caja, su disco y su tarjeta de sonido",
         "Codificadores y SAI leídos por SNMP",
       ],
     },
     log: {
       label: "Registro",
-      title: "Sabe lo que se emitió, y cómo",
-      text: "El registro tiene cada emisión que la caja comunicó, con los huecos y sustituciones marcados. Un informe de calidad resume cada día.",
-      points: [
-        "Busca cada emisión por título o artista",
-        "Los huecos del registro, a la vista",
-        "Los días que revisar, de un vistazo",
-      ],
+      title: "La panadería pregunta si salió. Tú envías la prueba.",
+      text: "El registro tiene cada emisión que la caja comunicó, con los huecos marcados. Cada campaña tiene su certificado de emisión, listo para enviar en CSV.",
+      points: ["Busca cada emisión por título o artista", "Un informe de calidad para cada día"],
     },
   },
   media: {
@@ -195,6 +184,10 @@ export const es: Messages = {
       {
         q: "¿Qué pasa si se cae internet?",
         a: "La caja sigue emitiendo lo planificado, con días de antelación. Cuando vuelve la línea, envía lo que emitió.",
+      },
+      {
+        q: "¿Podemos emitir en directo?",
+        a: "Todavía no. Tinbox emite lo planificado, y un programa grabado se planifica como todo lo demás.",
       },
       {
         q: "¿Puedo darme de baja?",

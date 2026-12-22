@@ -1,11 +1,13 @@
 import type { Messages } from "./en.ts";
 
-/** Le site en français, qui vouvoie. */
+/**
+ * Le site en français, qui vouvoie. L'espace avant « : », « ? », « ! » et « ; » est insécable,
+ * pour qu'une ligne ne commence jamais par ce signe (`site.test.ts` le vérifie).
+ */
 export const fr: Messages = {
   meta: {
-    title: "Tinbox : l'automatisation radio pour les radios locales",
     description:
-      "Planifiez la musique, l'info et la pub dans le navigateur. Un boîtier au studio les diffuse jour et nuit, même quand internet tombe. Open source.",
+      "Tinbox choisit la musique, remplit les écrans publicitaires, va chercher l'info et diffuse le tout, pour les radios locales.",
   },
   nav: {
     home: "Tinbox, accueil",
@@ -17,120 +19,113 @@ export const fr: Messages = {
     menu: "Menu",
   },
   home: {
-    title: "Tinbox : l'automatisation radio pour les radios locales",
+    title: "Tinbox : l'automatisation radio qui montre ce qu'elle fait",
     eyebrow: "L'automatisation radio pour les radios locales",
-    hero: "Votre radio à l'antenne jour et nuit, même quand internet tombe.",
-    lead: "Planifiez la musique, l'info et la pub dans le navigateur. Un petit boîtier dans votre studio les diffuse, jour et nuit. Open source, et conçu avec une radio locale de la côte belge.",
+    hero: { you: "Le local, c'est vous.", tinbox: "Le reste, c'est Tinbox." },
+    lead: "Tinbox choisit la musique, remplit les écrans publicitaires, va chercher l'info et diffuse le tout, jour et nuit. Et il montre ce qu'il fait : pourquoi il a choisi un titre, quels spots sont passés et ce qui demande votre attention.",
     primary: "Rejoindre la liste d'attente",
     secondary: "Voir les tarifs",
     facts: [
-      "Diffuse depuis son propre disque quand la ligne tombe",
-      "Open source sous licence AGPL",
-      "En anglais et en néerlandais, d'autres langues suivront",
+      "Conçu avec une radio à l'antenne depuis 1981",
+      "Un prix par radio, tout compris",
+      "Open source, donc jamais captif",
     ],
-    featuresTitle: "Tout ce qui fait tourner une radio locale",
-    featuresLead:
-      "Un seul endroit pour la musique, l'info, la pub et le boîtier qui les diffuse. Ces images viennent directement de Tinbox.",
-    boxTitle: "Pourquoi un boîtier au studio ?",
-    boxLead:
-      "La radio ne peut pas attendre internet. Tinbox planifie dans le cloud et diffuse sur place : le boîtier garde les jours à venir et chaque fichier dont il a besoin.",
-    boxPoints: [
-      "Il continue de diffuser pendant des jours sans internet, et dit ce qu'il a diffusé dès qu'il est de retour.",
-      "Il redémarre seul après une coupure de courant, et un chien de garde relance ce qui se bloque.",
-      "Il ne prend un nouveau système que quand vous le décidez, et revient à l'ancien si le nouveau échoue.",
+    cornerTitle: "Vous connaissez le PC dans le coin",
+    cornerLead:
+      "Il diffuse la musique, alors personne n'ose y toucher. Une seule personne sait comment il marche. Les autres font avec.",
+    corner: [
+      "L'info est un fichier que quelqu'un écrase chaque matin. Le jour où on oublie, c'est l'info d'hier qui passe.",
+      "La pub vit dans un autre programme. Quand la boulangerie demande si son spot est passé, quelqu'un doit aller chercher.",
+      "Ce titre est encore passé ce matin. Personne ne peut dire pourquoi.",
+      "Un dimanche, la radio se tait. C'est un auditeur qui vous appelle pour vous le dire.",
     ],
-    openTitle: "Open source, pour que votre radio ne soit jamais captive",
-    openLead:
-      "Tout Tinbox, le cloud comme le boîtier, est open source sous la GNU AGPL. Lisez le code, faites-le tourner vous-même, ou laissez-nous le faire pour vous.",
-    openMore: "Pourquoi l'open source",
-    stationTitle: "Conçu à l'antenne",
-    stationLead:
-      "Tinbox est construit avec Radio Beach, une radio locale de Nieuport à l'antenne depuis 1981. Chaque écran est essayé sur la journée d'une vraie radio avant d'arriver chez vous.",
+    dayTitle: "La même radio, une journée avec Tinbox",
+    dayLead: "Sept moments, du matin au lendemain matin. Chaque image vient directement de Tinbox.",
+    yoursTitle: "Il reste ce que vous seul pouvez faire",
+    yoursLead:
+      "Le conseil communal, le match du dimanche, le commerce qui veut se faire entendre. Tinbox n'a pas de présentateurs de synthèse et n'écrit pas l'info. Il s'occupe des heures autour de votre voix.",
+    nameTitle: "Pourquoi le nom Tinbox",
+    nameLead:
+      "En 1981, six personnes ont lancé une radio à Nieuport. Leur premier émetteur faisait 1,5 watt et tenait dans une boîte à biscuits en fer-blanc (a tin box, en anglais). La radio s'appelle aujourd'hui Radio Beach, et elle est toujours à l'antenne. Tinbox est construit avec elle, et c'est là qu'il passera d'abord à l'antenne.",
+    nameThen: { when: "1981", what: "Un émetteur de 1,5 watt, dans une boîte à biscuits." },
+    nameNow: { when: "Aujourd'hui", what: "Un petit PC, avec les prochains jours de radio sur son propre disque." },
+    moveTitle: "Changer de système sans une seule nuit blanche",
+    moveLead: "Votre radio reste à l'antenne avec ce qu'elle a, jusqu'à ce que vous en décidiez.",
+    moveSteps: [
+      "Nous reprenons votre bibliothèque, vos horloges, vos annonceurs et vos campagnes. Si vous venez de Caliope, un outil d'import s'en charge. Si vous venez d'un autre système, nous regardons cela avec vous.",
+      "Le boîtier tourne à côté de votre système actuel, aussi longtemps qu'il vous faut pour lui faire confiance.",
+      "Vous basculez. Si un jour vous voulez partir, votre bibliothèque est à vous et le code est ouvert : vous pouvez continuer à l'héberger vous-même.",
+    ],
+    priceTitle: "Un seul prix, affiché",
+    priceLead:
+      "{price} par mois et par radio, tout compris. Les dix premières radios paient {founding} pendant trois ans.",
     endTitle: "Faites partie des premières radios",
     endLead:
       "Tinbox accueille quelques radios à la fois. Laissez votre adresse et nous vous dirons quand ce sera votre tour. Les dix premières radios ont le prix fondateur.",
   },
   features: {
-    onAir: {
-      label: "À l'antenne",
-      title: "Voyez ce qui passe, à la seconde près",
-      text: "Ce qui est à l'antenne, le temps qu'il reste et ce qui suit, tel que le boîtier le dit. Un écran mural montre la même chose dans tout le studio.",
-      points: [
-        "Le son du titre pendant qu'il passe",
-        "Chaque élément de l'heure et comment il s'est passé",
-        "Écoutez en direct depuis n'importe quel écran",
-      ],
-    },
     schedule: {
       label: "Programmation",
-      title: "Une programmation qui s'explique",
-      text: "Des horloges pour chaque heure de la semaine et des règles de rotation. Tinbox planifie des jours à l'avance et vous dit pourquoi il a choisi chaque titre.",
+      title: "La journée est déjà prête",
+      text: "Tinbox planifie une semaine à l'avance, avec vos horloges et vos règles. Demandez pourquoi un titre est là et il vous répond : quand il est passé pour la dernière fois, ce qui a été écarté et ce qui serait passé sinon.",
       points: [
-        "Pourquoi ce titre, et lequel serait passé sinon",
         "Remplacez, déplacez ou verrouillez un élément avant sa diffusion",
         "Des jours spéciaux en plus de la semaine habituelle",
       ],
     },
+    bulletins: {
+      label: "Info",
+      title: "L'info du jour, ou un mail qui dit qu'elle manque",
+      text: "Tinbox va chercher chaque bulletin à sa source. Si aucun bulletin frais n'est là à l'échéance, vous recevez un mail tant qu'il est encore temps, et le boîtier fait ce que vous avez prévu dans ce cas.",
+      points: ["Par FTP ou sur le web, ou téléversé depuis le navigateur", "Une échéance par rubrique"],
+    },
     library: {
       label: "Bibliothèque",
-      title: "Une bibliothèque qui vérifie chaque fichier",
-      text: "Chaque fichier audio est mesuré à son arrivée : son volume, ses silences, où il commence et finit. Ce qui ne passera pas est signalé avant la diffusion.",
-      points: [
-        "Les points de repère sur la forme d'onde",
-        "Le même volume d'un titre à l'autre",
-        "Reprenez votre bibliothèque de Caliope",
-      ],
+      title: "Un nouveau titre arrive, et il est vérifié",
+      text: "Un trou au milieu, un côté muet, un fichier illisible : Tinbox mesure chaque fichier audio à son arrivée, pour que vous le sachiez avant la diffusion.",
+      points: ["Le même volume pour chaque titre", "Les points de repère sur la forme d'onde"],
     },
     ads: {
       label: "Pub",
-      title: "Une pub planifiée, diffusée et prouvée",
-      text: "Annonceurs, campagnes et plans de diffusion. Tinbox remplit les écrans publicitaires, sépare les concurrents et fournit la preuve de diffusion.",
+      title: "La boulangerie réserve une campagne",
+      text: "Indiquez les spots, les dates et le nombre de passages. Tinbox remplit les écrans publicitaires et ne met pas deux boulangeries dans le même.",
       points: [
-        "Des écrans remplis par le planificateur ou à la main",
-        "La preuve de diffusion par campagne, en CSV",
-        "Le remplissage des écrans semaine par semaine",
+        "Remplis par le planificateur, ou placés à la main",
+        "Le remplissage de vos écrans, semaine par semaine",
       ],
     },
-    bulletins: {
-      label: "Info",
-      title: "Une info et une météo toujours fraîches",
-      text: "Tinbox va chercher chaque bulletin à sa source, par FTP ou sur le web, ou vous le téléversez. Si un bulletin n'est pas frais à temps, le boîtier diffuse un remplacement.",
-      points: [
-        "Une échéance par rubrique",
-        "Une alerte avant qu'un bulletin périmé passe",
-        "Téléversement depuis le navigateur",
-      ],
+    onAir: {
+      label: "À l'antenne",
+      title: "Vous êtes en ville, et votre radio vous suit",
+      text: "Ce qui passe, le temps qu'il reste et ce qui suit, sur votre téléphone ou sur un écran au mur. Appuyez sur lecture et écoutez.",
+      points: ["En direct, tel que le boîtier le dit", "Chaque élément de l'heure et comment il s'est passé"],
     },
     box: {
       label: "Boîtier et studio",
-      title: "Des alertes avant que vos auditeurs s'en aperçoivent",
-      text: "Tinbox écoute vos flux publics et surveille le boîtier et les appareils du studio autour de lui. Quand quelque chose ne va pas, les bonnes personnes reçoivent un mail.",
+      title: "Quelque chose se tait, et Tinbox vous écrit",
+      text: "Tinbox écoute votre flux public comme le fait un auditeur, et surveille le boîtier et les appareils qui l'entourent. Une coupure de courant ou de ligne ? Le boîtier démarre seul et continue depuis son propre disque.",
       points: [
-        "Les silences et les flux coupés",
+        "Les silences et les flux coupés, repérés en quelques minutes",
         "Le boîtier, son disque et sa carte son",
-        "Encodeurs et onduleurs lus en SNMP",
+        "Encodeurs et onduleurs lus par SNMP",
       ],
     },
     log: {
       label: "Journal",
-      title: "Sachez ce qui est passé, et comment",
-      text: "Le journal contient chaque diffusion signalée par le boîtier, avec les trous et les remplacements marqués. Un rapport de qualité résume chaque jour.",
-      points: [
-        "Cherchez chaque diffusion par titre ou artiste",
-        "Les trous du journal mis en évidence",
-        "Les jours à examiner, d'un coup d'œil",
-      ],
+      title: "La boulangerie demande si son spot est passé. Vous envoyez la preuve.",
+      text: "Le journal contient chaque diffusion que le boîtier a signalée, avec les trous marqués. Chaque campagne a sa preuve de diffusion, prête à envoyer en CSV.",
+      points: ["Cherchez chaque diffusion par titre ou par artiste", "Un rapport de qualité pour chaque jour"],
     },
   },
   media: {
-    onAir: "L'écran À l'antenne d'une radio : le titre qui passe avec son son, le temps qu'il lui reste et l'heure.",
+    onAir: "L'écran À l'antenne d'une radio : le titre qui passe avec son son, le temps qu'il lui reste et l'heure.",
     schedule: "La programmation d'une heure, avec pourquoi le planificateur a choisi un titre.",
     library: "Un élément de la bibliothèque avec sa forme d'onde et ses points de repère.",
     ads: "Les écrans publicitaires d'une journée, avec les spots de chaque écran.",
     bulletins: "Les rubriques info et météo d'une radio, avec la fraîcheur de chacune.",
     box: "Le boîtier, les flux publics et les appareils du studio d'une radio, avec ce que chacun mesure.",
     log: "Le journal d'une heure, diffusion par diffusion.",
-    wall: "L'écran mural : l'horloge de la radio, ce qui passe et le temps qu'il reste.",
+    wall: "L'écran mural : l'horloge de la radio, ce qui passe et le temps qu'il reste.",
     play: "Lire",
     pause: "Pause",
   },
@@ -192,31 +187,35 @@ export const fr: Messages = {
     faqTitle: "Questions",
     faq: [
       {
-        q: "Ai-je besoin de votre boîtier ?",
+        q: "Ai-je besoin de votre boîtier ?",
         a: "Non. Le boîtier est un PC avec Tinbox. Vous pouvez aussi installer Tinbox sur votre propre PC depuis une clé USB.",
       },
       {
-        q: "Que se passe-t-il quand internet tombe ?",
+        q: "Que se passe-t-il quand internet tombe ?",
         a: "Le boîtier continue de diffuser ce qui était prévu, des jours à l'avance. Quand la ligne revient, il envoie ce qu'il a diffusé.",
       },
       {
-        q: "Puis-je arrêter ?",
-        a: "Oui, chaque mois. Votre bibliothèque et votre journal vous appartiennent, et Tinbox est open source : vous pouvez même continuer à l'héberger vous-même.",
+        q: "Peut-on faire du direct ?",
+        a: "Pas encore. Tinbox diffuse ce qui est planifié, et une émission enregistrée se planifie comme le reste.",
       },
-      { q: "Où sont mes données ?", a: "Dans l'Union européenne, sur Google Cloud en Belgique." },
+      {
+        q: "Puis-je arrêter ?",
+        a: "Oui, chaque mois. Votre bibliothèque et votre journal vous appartiennent, et Tinbox est open source : vous pouvez même continuer à l'héberger vous-même.",
+      },
+      { q: "Où sont mes données ?", a: "Dans l'Union européenne, sur Google Cloud en Belgique." },
     ],
     note: "Ces prix valent pour les radios qui nous rejoignent maintenant. Prix hors TVA.",
   },
   openSource: {
     title: "Open source",
     hero: "Open source, du boîtier au cloud",
-    lead: "Chaque ligne de Tinbox est publique sous la GNU Affero General Public License, version 3. C'est une promesse faite à chaque radio : vous voyez ce qui fait tourner votre antenne, et vous n'êtes jamais captif.",
+    lead: "Chaque ligne de Tinbox est publique sous la GNU Affero General Public License, version 3. C'est une promesse faite à chaque radio : vous voyez ce qui fait tourner votre antenne, et vous n'êtes jamais captif.",
     code: "Voir le code sur GitHub",
     whyTitle: "Pourquoi Tinbox est open source",
     why: [
       {
         title: "Jamais captif",
-        text: "Si nous arrêtons un jour, votre radio, elle, continue. Le code est à vous : faites-le tourner, modifiez-le, transmettez-le.",
+        text: "Si nous arrêtons un jour, votre radio, elle, continue. Le code est à vous : faites-le tourner, modifiez-le, transmettez-le.",
       },
       {
         title: "Vos données restent à vous",
@@ -231,7 +230,7 @@ export const fr: Messages = {
     what: [
       "L'application web et son API",
       "Le planificateur de programmation et celui de la pub",
-      "Le boîtier : son lecteur, son agent et tout son disque",
+      "Le boîtier : son lecteur, son agent et tout son disque",
       "L'outil d'import pour Caliope OnAir",
     ],
     licenceTitle: "La licence",
@@ -249,7 +248,7 @@ export const fr: Messages = {
     next: [
       "Nous vous écrivons dès que Tinbox peut accueillir votre radio. Nous accueillons quelques radios à la fois.",
       "Les dix premières radios paient {founding} par mois pendant trois ans, et nous faisons la migration avec elles.",
-      "D'ici là, le code est ouvert : lisez-le, ou essayez-le sur votre propre machine.",
+      "D'ici là, le code est ouvert : lisez-le, ou essayez-le sur votre propre machine.",
     ],
     formTitle: "Vos coordonnées",
     email: "E-mail",

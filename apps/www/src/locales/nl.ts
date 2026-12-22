@@ -6,9 +6,8 @@ import type { Messages } from "./en.ts";
  */
 export const nl: Messages = {
   meta: {
-    title: "Tinbox: radio-automatisering voor lokale zenders",
     description:
-      "Plan muziek, nieuws en reclame in de browser. Een box in de studio speelt alles af, dag en nacht, ook als het internet wegvalt. Open source.",
+      "Tinbox kiest de muziek, vult de reclameblokken, haalt het nieuws op en speelt alles af, voor lokale zenders.",
   },
   nav: {
     home: "Tinbox, startpagina",
@@ -20,105 +19,99 @@ export const nl: Messages = {
     menu: "Menu",
   },
   home: {
-    title: "Tinbox: radio-automatisering voor lokale zenders",
+    title: "Tinbox: radio-automatisering die toont wat ze doet",
     eyebrow: "Radio-automatisering voor lokale zenders",
-    hero: "Je zender dag en nacht op antenne, ook als het internet wegvalt.",
-    lead: "Plan muziek, nieuws en reclame in de browser. Een kleine box in je studio speelt het af, dag en nacht. Open source, en samen gemaakt met een lokale zender aan de Belgische kust.",
+    hero: { you: "Jij maakt lokale radio.", tinbox: "Tinbox doet de rest." },
+    lead: "Tinbox kiest de muziek, vult de reclameblokken, haalt het nieuws op en speelt alles af, dag en nacht. En het toont wat het doet: waarom het een nummer koos, welke spots uitgezonden zijn en wat jouw aandacht vraagt.",
     primary: "Zet je op de wachtlijst",
     secondary: "Bekijk de prijzen",
     facts: [
-      "Speelt van zijn eigen schijf als de lijn wegvalt",
-      "Open source onder de AGPL",
-      "In het Nederlands en het Engels, meer talen volgen",
+      "Gebouwd met een zender die al sinds 1981 uitzendt",
+      "Eén prijs per zender, alles inbegrepen",
+      "Open source, dus je zit nooit vast",
     ],
-    featuresTitle: "Alles waar een lokale zender op draait",
-    featuresLead:
-      "Eén plek voor de muziek, het nieuws, de reclame en de box die ze afspeelt. Deze beelden komen rechtstreeks uit Tinbox zelf.",
-    boxTitle: "Waarom een box in de studio?",
-    boxLead:
-      "Radio kan niet wachten op het internet. Tinbox plant in de cloud en speelt ter plaatse: de box heeft de komende dagen en elk audiobestand dat hij nodig heeft.",
-    boxPoints: [
-      "Hij speelt dagenlang door zonder internet, en zegt wat hij speelde zodra het terug is.",
-      "Hij start vanzelf na een stroomonderbreking, en een waakhond herstart wat vastloopt.",
-      "Hij neemt een nieuw systeem pas als jij het zegt, en gaat terug naar het oude als het nieuwe faalt.",
+    cornerTitle: "Je kent de pc in de hoek",
+    cornerLead:
+      "Hij speelt de muziek, dus niemand durft eraan te komen. Eén iemand weet hoe hij werkt. Alle anderen werken eromheen.",
+    corner: [
+      "Het nieuws is een bestand dat iemand elke ochtend overschrijft. Wordt dat een keer vergeten, dan hoort iedereen het nieuws van gisteren.",
+      "De reclame zit in een ander programma. Vraagt de bakker of zijn spot gespeeld heeft, dan moet iemand dat gaan opzoeken.",
+      "Dat nummer was er vanochtend alweer. Niemand kan zeggen waarom.",
+      "Op een zondag valt de zender stil. Je hoort het van een luisteraar die belt.",
     ],
-    openTitle: "Open source, zodat je zender nooit vastzit",
-    openLead:
-      "Heel Tinbox, de cloud en de box, is open source onder de GNU AGPL. Lees de code, draai het zelf, of laat ons het voor je draaien.",
-    openMore: "Waarom open source",
-    stationTitle: "Gemaakt op antenne",
-    stationLead:
-      "Tinbox wordt gebouwd met Radio Beach, een lokale zender in Nieuwpoort die al sinds 1981 uitzendt. Elk scherm wordt uitgeprobeerd op de dag van een echte zender voor het bij de jouwe komt.",
+    dayTitle: "Dezelfde zender, één dag met Tinbox",
+    dayLead: "Zeven momenten, van de ochtend tot de ochtend erna. Elk beeld komt rechtstreeks uit Tinbox.",
+    yoursTitle: "Wat overblijft, kun alleen jij maken",
+    yoursLead:
+      "De gemeenteraad, de match van zondag, de winkel die gehoord wil worden. Tinbox heeft geen synthetische presentatoren en schrijft geen nieuws. Het zorgt voor de uren rond jouw eigen stem.",
+    nameTitle: "Waarom het Tinbox heet",
+    nameLead:
+      "In 1981 begonnen zes mensen in Nieuwpoort met een radio. Hun eerste zendtoestel gaf 1,5 watt en zat in een koekendoos van blik: a tin box. De zender heet nu Radio Beach en is nog altijd op antenne. Tinbox wordt met hen gebouwd en gaat daar het eerst op antenne.",
+    nameThen: { when: "1981", what: "Een zendtoestel van 1,5 watt, in een koekendoos." },
+    nameNow: { when: "Nu", what: "Een kleine pc, met de komende dagen radio op zijn eigen schijf." },
+    moveTitle: "Overstappen zonder één bange nacht",
+    moveLead: "Je zender blijft op antenne met wat hij nu heeft, tot jij het zegt.",
+    moveSteps: [
+      "We brengen je bibliotheek, klokken, adverteerders en campagnes over. Kom je van Caliope, dan doet een importprogramma dat. Kom je van een ander systeem, dan bekijken we het samen met jou.",
+      "De box draait naast het systeem dat je nu hebt, zolang je nodig hebt om hem te vertrouwen.",
+      "Jij schakelt over. Wil je ooit weg, dan is je bibliotheek van jou en is de code open: je kunt het zelf blijven draaien.",
+    ],
+    priceTitle: "Eén prijs, en hij staat er gewoon",
+    priceLead:
+      "{price} per maand per zender, met alles erin. De eerste tien zenders betalen drie jaar lang {founding}.",
     endTitle: "Hoor bij de eerste zenders",
     endLead:
       "Tinbox neemt telkens een paar zenders tegelijk. Laat je adres achter en we laten je weten wanneer het jouw beurt is. De eerste tien zenders krijgen de stichtersprijs.",
   },
   features: {
-    onAir: {
-      label: "Op antenne",
-      title: "Zie wat er speelt, tot op de seconde",
-      text: "Wat nu op antenne is, hoe lang het nog duurt en wat er volgt, zoals de box het vertelt. Een wandscherm toont hetzelfde in de hele studio.",
-      points: [
-        "Het geluid van het nummer terwijl het speelt",
-        "Elk item van het uur, met hoe het ging",
-        "Luister live vanaf elk scherm",
-      ],
-    },
     schedule: {
       label: "Planning",
-      title: "Een planning die zichzelf uitlegt",
-      text: "Klokken voor elk uur van de week en regels voor de rotatie. Tinbox plant dagen vooruit en vertelt je waarom het elk nummer koos.",
+      title: "De dag is al gepland",
+      text: "Tinbox plant een week vooruit, met jouw klokken en jouw regels. Vraag waarom een nummer er staat en je krijgt antwoord: wanneer het laatst speelde, wat overgeslagen werd en wat er anders gespeeld had.",
       points: [
-        "Waarom dit nummer, en wat er anders gespeeld had",
-        "Vervang, verplaats of zet elk item vast voor het uitgezonden wordt",
+        "Vervang of verplaats elk item, of zet het vast, voor het uitgezonden wordt",
         "Speciale dagen bovenop de gewone week",
-      ],
-    },
-    library: {
-      label: "Bibliotheek",
-      title: "Een bibliotheek die elk audiobestand nakijkt",
-      text: "Elk audiobestand wordt gemeten zodra het binnenkomt: de luidheid, de stiltes, waar het begint en eindigt. Wat niet zal spelen, wordt gemeld voor het uitgezonden wordt.",
-      points: ["Cuepunten op de golfvorm", "Even luid van nummer tot nummer", "Breng je bibliotheek mee uit Caliope"],
-    },
-    ads: {
-      label: "Reclame",
-      title: "Reclame die gepland, uitgezonden en bewezen is",
-      text: "Adverteerders, campagnes en hun uitzendplannen. Tinbox vult de reclameblokken, houdt concurrenten uit elkaar en geeft een uitzendbewijs.",
-      points: [
-        "Reclameblokken gevuld door de planner of met de hand",
-        "Uitzendbewijs per campagne, als CSV",
-        "Hoe vol de reclameblokken zitten, week per week",
       ],
     },
     bulletins: {
       label: "Nieuws",
-      title: "Nieuws en weer die altijd actueel zijn",
-      text: "Tinbox haalt elk bulletin op bij zijn bron, via FTP of het web, of je uploadt het. Is een bulletin niet op tijd actueel, dan speelt de box een vervanging.",
-      points: [
-        "Een deadline per rubriek",
-        "Een melding voor een verouderd bulletin uitgezonden wordt",
-        "Uploaden vanuit de browser",
-      ],
+      title: "Het nieuws van vandaag, of een mail dat het ontbreekt",
+      text: "Tinbox haalt elk bulletin op bij zijn bron. Is er tegen je deadline geen actueel bulletin, dan krijg je een mail terwijl er nog tijd is, en doet de box wat jij daarvoor koos.",
+      points: ["Opgehaald via FTP of het web, of geüpload in de browser", "Een deadline per rubriek"],
+    },
+    library: {
+      label: "Bibliotheek",
+      title: "Een nieuw nummer komt binnen en wordt nagekeken",
+      text: "Een gat in het midden, één kant die wegvalt, een bestand dat niet speelt: Tinbox meet elk audiobestand zodra het binnenkomt, zodat je het weet voor het uitgezonden wordt.",
+      points: ["Elk nummer even luid", "Cuepunten op de golfvorm"],
+    },
+    ads: {
+      label: "Reclame",
+      title: "De bakker boekt een campagne",
+      text: "Vul de spots in, de dagen en hoe vaak. Tinbox vult de reclameblokken en houdt twee bakkers uit hetzelfde reclameblok.",
+      points: ["Gevuld door de planner, of met de hand geplaatst", "Hoe vol je reclameblokken zitten, week per week"],
+    },
+    onAir: {
+      label: "Op antenne",
+      title: "Je bent op stap, en je zender is bij je",
+      text: "Wat er nu speelt, hoe lang het nog duurt en wat er volgt, op je telefoon of op een scherm aan de muur. Druk op afspelen en luister mee.",
+      points: ["Live, zoals de box het vertelt", "Elk item van het uur, met hoe het ging"],
     },
     box: {
       label: "Box en studio",
-      title: "Meldingen voor je luisteraars iets merken",
-      text: "Tinbox luistert naar je publieke streams en houdt de box en de studiotoestellen errond in het oog. Loopt er iets mis, dan krijgen de juiste mensen een mail.",
+      title: "Er valt iets stil, en Tinbox mailt je",
+      text: "Tinbox luistert naar je publieke stream zoals een luisteraar dat doet, en houdt de box en de toestellen errond in het oog. Valt de stroom of de lijn uit? De box start vanzelf en speelt door van zijn eigen schijf.",
       points: [
-        "Stilte en streams die wegvallen",
+        "Stilte en streams die wegvallen, binnen enkele minuten opgemerkt",
         "De box, zijn schijf en zijn geluidskaart",
         "Encoders en UPS uitgelezen via SNMP",
       ],
     },
     log: {
       label: "Logboek",
-      title: "Weet wat er uitgezonden is, en hoe goed",
-      text: "Het logboek heeft elke uitzending die de box meldde, met gaten en vervangingen aangeduid. Een kwaliteitsrapport vat elke dag samen.",
-      points: [
-        "Zoek elke uitzending op titel of artiest",
-        "Gaten in het logboek duidelijk gemaakt",
-        "In één oogopslag de dagen om na te kijken",
-      ],
+      title: "De bakker vraagt of zijn spot gespeeld heeft. Jij stuurt het bewijs.",
+      text: "Het logboek heeft elke uitzending die de box meldde, met de gaten aangeduid. Elke campagne heeft haar uitzendbewijs, klaar om als CSV te versturen.",
+      points: ["Zoek elke uitzending op titel of artiest", "Een kwaliteitsrapport voor elke dag"],
     },
   },
   media: {
@@ -202,6 +195,10 @@ export const nl: Messages = {
       {
         q: "Wat als het internet wegvalt?",
         a: "De box speelt door wat gepland was, dagen vooruit. Komt de lijn terug, dan stuurt hij wat hij speelde.",
+      },
+      {
+        q: "Kunnen we live uitzenden?",
+        a: "Nog niet. Tinbox speelt wat gepland is, en een programma dat je opnam, plan je zoals al het andere.",
       },
       {
         q: "Kan ik opzeggen?",
