@@ -9,8 +9,8 @@
 //!
 //! - [`identity`], [`enrol`]: who this box is, and how it became that.
 //! - [`cloud`], [`http`], [`session`]: the requests of `/box/v1`, over HTTPS, signed in.
-//! - [`plan`] (pure), [`store`], [`sync`]: what to fetch first, where it is kept, and the
-//!   work of keeping in step.
+//! - [`room`], [`plan`] (pure), [`store`], [`sync`]: what the disk is kept for, what to
+//!   fetch first, where it is kept, and the work of keeping in step.
 //! - [`journal`], [`outbox`], [`reports`]: reading what the engine played, keeping it
 //!   until the cloud has it, and the work of sending it.
 //! - [`vitals`]: the box's own disk, memory, heat, load and uptime, and which of those
@@ -34,6 +34,7 @@ pub mod os_release;
 pub mod outbox;
 pub mod plan;
 pub mod reports;
+pub mod room;
 pub mod session;
 pub mod snmp;
 pub mod store;

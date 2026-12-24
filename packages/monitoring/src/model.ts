@@ -109,6 +109,8 @@ export const AlertDetail = z.discriminatedUnion("code", [
     /** Of the disk the box keeps its audio on. */
     freeBytes: z.number().min(0),
     totalBytes: z.number().min(0),
+    /** So few whole days fit on it, when that is what is wrong. */
+    daysFit: z.number().min(0).optional(),
   }),
   z.strictObject({
     code: z.literal("box_memory_low"),

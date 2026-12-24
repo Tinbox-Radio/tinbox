@@ -180,6 +180,12 @@ real folder and tokio's paused clock.
 - `session.rs`: holds the token. Signs in when there is none, a tenth before it runs out (by the
   clock that only counts, so setting the clock changes nothing), and once more when the cloud
   refuses it. A token is kept between one minute and twelve hours whatever its expiry says.
+- `room.rs` (pure): what the disk is kept for when it cannot hold everything listed: whole days,
+  the nearest first. In this order: the bulletins and the day on air, the first day, the emergency
+  list (what fits of it), the days after up to the first that does not fit whole, and a new system
+  after two days and before the third. It goes by what the disk can give to audio (free above the
+  reserve, plus the audio on it), never by which files are there, so nothing is fetched and
+  removed in turns. A day gives up its room five minutes after it ended.
 - `plan.rs` (pure): what to fetch and in which order (bulletins, the first day listed, the
   emergency list, the days after) and what may go to the engine.
 - `store.rs`: the engine's two folders. Audio grows in `<media>/.part/<sha256>` and gets its place
@@ -195,9 +201,12 @@ real folder and tokio's paused clock.
     long catch-up is fetched next.
   - No line: said once, tried again after 2 s, 4 s ... 5 minutes (spread by a fifth), said once
     when it is back. A box the cloud no longer knows asks every 5 minutes and plays on.
-  - Room: `--reserve-mb` (2048) stays free. Audio that the manifest does not list and the engine
-    was not given is removed, oldest first, and only when room is needed. A bulletin may use the
-    reserve. A full disk is said once and looked at again with every manifest.
+  - Room: `--reserve-mb` (2048) stays free. Only what the disk is kept for (`room.rs`) is
+    fetched, and the box is in step when it has that. Other audio is removed only when room is
+    needed: first what the manifest does not list, oldest first, then what later days play, the
+    furthest first. A day the engine has is taken from it before its audio goes
+    (`Note::DayTakenBack`), never the one on air. A bulletin may use the reserve. How many days
+    fit is said when it changes (`Note::Room`).
   - Day files older than the day before the first one listed are removed.
   - Everything kept is bounded by the manifest: one manifest, its logs, a count per broken file.
 - `journal.rs`: reads the engine's journal from where the last look ended (`Cursor`: a file's
@@ -230,7 +239,7 @@ real folder and tokio's paused clock.
   The box measures and never judges: every limit is the cloud's (`@tinbox/monitoring`
   `health.ts`), so one can change without a box update. Names are the contract's `BoxMetric`.
   How much of the audio it plays is here (`AudioCount`: `audio_files_wanted`,
-  `audio_files_missing`) comes from the sync (`Sync::tell_audio`, a `watch` worked out at every
+  `audio_files_missing`) and how many whole days its disk has room for (`audio_days_fit`) comes from the sync (`Sync::tell_audio`, a `watch` worked out at every
   step of `work`) through `Health::with_audio`, looked at every step: it goes up when it moved
   and ten seconds passed (`AUDIO_EVERY`), at once when nothing is missing any more. A day plays
   only once all its files are here, so the web app tells from this why a new box is silent.

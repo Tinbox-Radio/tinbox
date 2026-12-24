@@ -64,6 +64,13 @@ export function audioFilesWords(wanted: number | null, missing: number | null, l
   });
 }
 
+/** How many whole days of audio a box's disk has room for: "7 days"; "Less than a day" for none. */
+export function daysFitWords(days: number, lang: Lang = "en"): string {
+  if (days < 1) return say(lang, { en: "Less than a day", nl: "Minder dan een dag" });
+  if (days === 1) return say(lang, { en: "1 day", nl: "1 dag" });
+  return say(lang, { en: `${String(days)} days`, nl: `${String(days)} dagen` });
+}
+
 /** A box that says nothing for this long while it puts a system on is taken to be starting again. */
 export const RESTART_AFTER_MS = 30_000;
 

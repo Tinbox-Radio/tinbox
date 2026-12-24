@@ -214,6 +214,7 @@ const BOX_NUMBERS: Readonly<Record<string, number>> = {
   usb_sound_cards: 1,
   audio_files_wanted: 840,
   audio_files_missing: 0,
+  audio_days_fit: 7,
 };
 
 /** What a UPS says on mains power, and when the power is out (the standard UPS-MIB's numbers). */

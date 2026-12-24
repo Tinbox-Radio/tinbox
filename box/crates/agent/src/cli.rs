@@ -76,7 +76,7 @@ transmitter, a UPS) over SNMP, as the cloud lists them, and reports what they sa
                 clip is reported to the cloud when it goes on air and when it has left
                 it, and waits in --data while the cloud cannot be reached. Without it
                 nothing that aired is reported
-  --reserve-mb  this much of the disk stays free; old audio that nothing plays makes way
+  --reserve-mb  this much of the disk stays free; audio the box does not need now makes way
                 for new. Without it 2048
   --systems     a new system the cloud offers is fetched into this folder once all the
                 audio is here, and at its moment root is asked there to install it and

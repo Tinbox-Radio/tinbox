@@ -326,7 +326,11 @@ async fn how_much_of_the_audio_is_here_is_told_as_it_comes() {
             break;
         }
     }
-    let count = |missing| crate::vitals::AudioCount { wanted: 5, missing };
+    let count = |missing| crate::vitals::AudioCount {
+        wanted: 5,
+        missing,
+        days: 2,
+    };
     // Five files listed; one fewer to fetch after each.
     assert_eq!(
         seen,
@@ -920,7 +924,7 @@ async fn old_audio_makes_room_oldest_first_and_nothing_in_use_is_ever_removed() 
     assert!(
         newest[2]
             .1
-            .contains(&"removed 1 old files (6000 bytes) to make room".to_owned())
+            .contains(&"removed 1 files (6000 bytes) to make room".to_owned())
     );
     assert_eq!(rig.media(&station.b.0), None);
     assert!(rig.media(&station.c.0).is_some());
@@ -936,29 +940,177 @@ async fn old_audio_makes_room_oldest_first_and_nothing_in_use_is_ever_removed() 
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_full_disk_with_nothing_to_remove_is_said_once_and_the_engine_keeps_what_it_has() {
-    // Room for the first day and the bulletin, and not for the emergency list.
+async fn a_disk_too_small_for_everything_holds_what_plays_first_and_is_at_rest() {
+    // Room for the bulletin and the first day (a and b), and for nothing more: of the
+    // emergency list only song a, which the day plays anyway.
     let mut rig = Rig::with("full", 15_000, 1_000);
+    let (tell, audio) = tokio::sync::watch::channel(None);
+    rig.sync.tell_audio(tell);
     let station = Station::on(&rig.cloud);
     let (notes, step) = rig.run().await;
-    // Looked at again when the manifest is, not sooner and not ever more seldom.
-    assert_eq!(step, Step::Waiting(Duration::from_secs(20)));
-    assert_eq!(
-        notes.last().unwrap(),
-        "the disk is full: 8000 bytes needed besides the 1000 kept free, 3100 free, \
-         nothing left to remove"
+    // Nothing is in the way: the box holds what it can.
+    assert_eq!(step, Step::Idle(Duration::from_secs(20)));
+    assert!(
+        notes.contains(
+            &"the disk has room for the first 1 of 2 days; the others come when it is their turn"
+                .to_owned()
+        ),
+        "{notes:?}"
     );
-    assert_eq!(rig.state().0, [("2027-01-11".into(), 1)]);
+    assert_eq!(
+        rig.state(),
+        (vec![("2027-01-11".into(), 1)], vec!["fe_1".into()], 1)
+    );
+    assert_eq!(
+        *audio.borrow(),
+        Some(crate::vitals::AudioCount {
+            wanted: 3,
+            missing: 0,
+            days: 1
+        })
+    );
     assert_eq!(rig.media(&station.spare.0), None);
+    assert_eq!(rig.media(&station.c.0), None);
     // Asked again and again, it says so once.
     for _ in 0..4 {
         let notes = rig.run_and_wait().await;
         assert_eq!(notes, Vec::<String>::new());
     }
-    // Nothing the engine plays was removed to make room.
-    for kept in [&station.a.0, &station.b.0, &station.news.0] {
-        assert!(rig.media(kept).is_some());
+}
+
+/// Song number `n` of a rotation: 1,000 bytes.
+fn rotation(cloud: &FakeCloud, n: u8) -> Sha256 {
+    song(cloud, 100 + n, 1000).0
+}
+
+/// The cloud lists four days from the `first`th of January: each plays the next three of
+/// twelve songs, so that every song is always listed for some day, as it is at a station
+/// that plays its songs again within the week.
+fn four_days_from(cloud: &FakeCloud, first: u8) -> Manifest {
+    let mut days = Vec::new();
+    for day in first..first + 4 {
+        let songs = [0, 1, 2].map(|n| rotation(cloud, (day * 3 + n) % 12));
+        let name = format!("2027-01-{day}");
+        let log = day_log(&name, 1, &songs.iter().collect::<Vec<_>>(), None);
+        cloud.inner().days.insert(date(&name), log);
+        days.push(name);
     }
+    let files: Vec<Sha256> = (0..12).map(|n| rotation(cloud, n)).collect();
+    manifest(
+        &days.iter().map(|day| (day.as_str(), 1)).collect::<Vec<_>>(),
+        &[],
+        &[],
+        &files.iter().map(|file| (file, 1000)).collect::<Vec<_>>(),
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_small_disk_has_today_whole_every_day_however_long_it_runs() {
+    // What happened to the test box: songs of later days filled its disk, were listed and so
+    // never made way, and on 22 and 24 December the day itself did not fit any more.
+    let mut rig = Rig::with("rolling", 8_500, 1_000);
+    for first in 11..25 {
+        rig.cloud.publish(four_days_from(&rig.cloud, first));
+        rig.run().await;
+        // Ten minutes into the day, yesterday's songs may go.
+        tokio::time::advance(Duration::from_mins(10)).await;
+        let (notes, step) = rig.run().await;
+        assert!(matches!(step, Step::Idle(_)), "{first}: {notes:?}");
+        let days: Vec<String> = rig.state().0.into_iter().map(|(day, _)| day).collect();
+        for day in [first, first + 1] {
+            assert!(
+                days.contains(&format!("2027-01-{day}")),
+                "{first}: {days:?}"
+            );
+            for n in 0..3 {
+                assert!(
+                    rig.media(&rotation(&rig.cloud, (day * 3 + n) % 12))
+                        .is_some()
+                );
+            }
+        }
+        assert!(folder_bytes(&rig.scratch.join("media")) <= 7_500);
+        // Every day the engine has and that is not over is whole.
+        for (day, log) in &rig.sync.live().days {
+            assert!(
+                room::is_over(log, rig.wall())
+                    || files_of(log).iter().all(|file| rig.media(file).is_some()),
+                "{first}: {day}"
+            );
+        }
+        // Fetched once a day at most: nothing is removed and fetched again.
+        let calls = rig.cloud.take_calls();
+        let fetched = calls.iter().filter(|call| call.starts_with("file")).count();
+        assert!(
+            fetched <= if first == 11 { 6 } else { 3 },
+            "{first}: {calls:?}"
+        );
+        tokio::time::advance(Duration::from_mins(24 * 60 - 10)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_day_ahead_is_taken_back_before_its_audio_makes_way_for_today() {
+    // All of it fits at first: 26,900 of 27,000.
+    let mut rig = Rig::with("back", 28_000, 1_000);
+    let station = Station::on(&rig.cloud);
+    rig.run_and_wait().await;
+    assert_eq!(rig.state().0.len(), 2);
+
+    // Today gets another song, and now tomorrow does not fit.
+    let extra = song(&rig.cloud, 31, 4000);
+    rig.cloud.inner().days.insert(
+        date("2027-01-11"),
+        day_log(
+            "2027-01-11",
+            2,
+            &[&station.a.0, &station.b.0, &extra.0],
+            None,
+        ),
+    );
+    let mut next = station.manifest(2, "fe_1");
+    next.files.push(FileRef {
+        sha256: extra.0.clone(),
+        size_bytes: 4000,
+    });
+    rig.cloud.publish(next);
+    let (notes, step) = rig.run().await;
+    assert!(matches!(step, Step::Idle(_)), "{notes:?}");
+    let place = |what: &str| notes.iter().position(|note| note.starts_with(what));
+    assert!(place("day 2027-01-12 was taken back").unwrap() < place("removed 1 files").unwrap());
+    assert_eq!(rig.state().0, [("2027-01-11".into(), 2)]);
+    assert_eq!(rig.media(&station.c.0), None);
+    assert!(rig.media(&station.b.0).is_some() && rig.media(&station.spare.0).is_some());
+
+    // With a larger disk tomorrow comes back by itself.
+    rig.sync.disk = Budget(ROOMY);
+    let notes = rig.run_and_wait().await;
+    let (more, _) = rig.run().await;
+    let notes = [notes, more].concat();
+    assert!(
+        notes.contains(&"the disk has room for all 2 days again".to_owned()),
+        "{notes:?}"
+    );
+    assert_eq!(rig.state().0.len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_small_disk_takes_a_new_system_before_its_third_day() {
+    let mut rig = Rig::with("small-system", 11_000, 1_000);
+    rig.take_systems("20261201.aaaaaaa");
+    let bundle = song(&rig.cloud, 7, 3_000);
+    let listed = four_days_from(&rig.cloud, 11);
+    rig.cloud
+        .publish(with_system(listed, &bundle, "20261218.bbbbbbb", None));
+    rig.run().await;
+    let files: Vec<String> = rig
+        .cloud
+        .take_calls()
+        .into_iter()
+        .filter(|call| call.starts_with("file"))
+        .collect();
+    // Three songs a day for two days, then the bundle.
+    assert_eq!(files[6], format!("file {} from 0", short(&bundle.0)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -970,11 +1122,9 @@ async fn a_bulletin_may_use_the_room_that_is_kept_free_and_a_song_may_not() {
     assert_eq!(
         &notes[1..],
         [
+            "the disk has no room for a whole day: only the emergency list is kept".into(),
             format!("fetched {} (900 bytes)", &station.news.0[..12]),
             "bulletins are live: 1".into(),
-            "the disk is full: 5000 bytes needed besides the 5000 kept free, 9100 free, \
-             nothing left to remove"
-                .into(),
         ]
     );
     assert_eq!(rig.state(), (vec![], vec!["fe_1".into()], 0));
@@ -1187,6 +1337,10 @@ fn every_note_reads_as_a_line_for_a_person() {
             given_up: false,
         },
         Note::Unlisted(2),
+        Note::Room { days: 0, of: 7 },
+        Note::Room { days: 3, of: 7 },
+        Note::Room { days: 7, of: 7 },
+        Note::DayTakenBack(date("2027-01-13")),
         Note::Removed {
             files: 3,
             bytes: 900,

@@ -15,6 +15,7 @@ import {
   sizeWords,
   soundCardWords,
   audioFilesWords,
+  daysFitWords,
   RESTART_AFTER_MS,
   standingOf,
   systemUpdateWords,
@@ -249,6 +250,11 @@ describe("how much of its audio a box has", () => {
     expect(audioFilesWords(840, 528)).toBe("312 of 840 files here");
     expect(audioFilesWords(840, 0)).toBe("All 840 files here");
     expect(audioFilesWords(null, 3)).toBeNull();
+  });
+
+  test("how many days its disk has room for", () => {
+    expect([0, 1, 7].map((days) => daysFitWords(days))).toEqual(["Less than a day", "1 day", "7 days"]);
+    expect(daysFitWords(3, "nl")).toBe("3 dagen");
   });
 });
 

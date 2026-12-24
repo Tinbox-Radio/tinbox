@@ -10,8 +10,12 @@
 //! logs of the days that changed, give the engine what is ready, fetch one file. Between
 //! files it looks at the manifest again, so a bulletin that comes in during a long catch-up
 //! is fetched next and not last.
+//!
+//! A disk that cannot hold all of it is kept for whole days, the nearest first ([`room`]).
+//! Only what those play is fetched, and everything else makes way for it when it must.
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
     fmt, io,
     time::Duration,
@@ -26,6 +30,7 @@ use crate::{
     cloud::{Body, Cloud, CloudError, FileReply, ManifestReply},
     devices::Plans,
     plan::{Have, Plan, files_of, plan},
+    room::{self, Room},
     session::Session,
     store::{Disk, Live, Media, StateFolder},
     systems::{NewSystems, SystemProgress},
@@ -37,7 +42,7 @@ use crate::{
 pub struct Settings {
     /// The manifest is asked for this often.
     pub poll_every: Duration,
-    /// This much of the disk stays free: old audio makes way before it is touched.
+    /// This much of the disk stays free: audio that is not kept makes way before it is touched.
     pub reserve_bytes: u64,
     /// A file that arrives broken this often is left until the manifest changes.
     pub tries: u32,
@@ -105,7 +110,12 @@ pub enum Note {
     },
     /// Something plays a file the manifest does not list.
     Unlisted(usize),
-    /// Old audio nothing plays any more was removed to make room.
+    /// The disk has room for so many of the listed days. Said when it is not all of them,
+    /// when that number changes, and when all of them fit again.
+    Room { days: usize, of: usize },
+    /// A day ahead was taken from the engine: its audio made way for what plays sooner.
+    DayTakenBack(NaiveDate),
+    /// Audio that nothing plays any more, or nothing for days, was removed to make room.
     Removed { files: usize, bytes: u64 },
     /// There is no room for a file, and nothing left to remove. `reserve` is what must stay
     /// free besides.
@@ -125,6 +135,7 @@ pub enum Note {
 }
 
 impl fmt::Display for Note {
+    #[allow(clippy::too_many_lines, reason = "one arm a note, each a sentence")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::SystemAsked { version } => {
@@ -196,8 +207,24 @@ impl fmt::Display for Note {
                 f,
                 "{count} files are played and not listed by the manifest; they cannot be fetched"
             ),
+            Self::Room { days: 0, .. } => {
+                f.write_str("the disk has no room for a whole day: only the emergency list is kept")
+            }
+            Self::Room { days, of } if days == of => {
+                write!(f, "the disk has room for all {of} days again")
+            }
+            Self::Room { days, of } => write!(
+                f,
+                "the disk has room for the first {days} of {of} days; the others come when it is their turn"
+            ),
+            Self::DayTakenBack(date) => {
+                write!(
+                    f,
+                    "day {date} was taken back: its audio makes way for what plays sooner"
+                )
+            }
             Self::Removed { files, bytes } => {
-                write!(f, "removed {files} old files ({bytes} bytes) to make room")
+                write!(f, "removed {files} files ({bytes} bytes) to make room")
             }
             Self::DiskFull {
                 needed,
@@ -296,6 +323,8 @@ pub struct Sync<C, D> {
     signed_out: bool,
     /// Said that the cloud sent another station's manifest.
     said_other_station: bool,
+    /// So many of the listed days had room when that was last said; `None` while all do.
+    said_room: Option<usize>,
     /// Who reads the station's devices, when anyone does: told what every manifest lists.
     devices: Option<watch::Sender<Plans>>,
     /// Where a new system is fetched to and asked for, on a box that can take one.
@@ -342,6 +371,7 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             outage: false,
             signed_out: false,
             said_other_station: false,
+            said_room: None,
             devices: None,
             systems: None,
             audio: None,
@@ -572,6 +602,19 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             return Ok(Step::Soon(wait));
         }
 
+        let room = self.share_out(wanted, wall)?;
+        self.say_room(room.days, wanted.manifest.days.len(), say);
+        // What is not kept is not wanted now: nothing further down knows of it.
+        let kept = Manifest {
+            station_id: wanted.manifest.station_id.clone(),
+            player_version: None,
+            days: wanted.manifest.days[..room.days].to_vec(),
+            editions: wanted.manifest.editions.clone(),
+            filler: room.filler.clone(),
+            files: Vec::new(),
+            devices: Vec::new(),
+            system: None,
+        };
         let plan = {
             let media = &self.media;
             let have = |sha256: &Sha256| {
@@ -587,7 +630,7 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
                 }
             };
             plan(
-                &wanted.manifest,
+                &kept,
                 &wanted.sizes,
                 &wanted.logs,
                 &self.live.editions,
@@ -596,9 +639,11 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         };
         if let Some(audio) = &self.audio {
             let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            let never = wanted.never.intersection(&room.keep).count();
             let now = Some(AudioCount {
-                wanted: count(wanted.sizes.len().saturating_sub(wanted.never.len())),
+                wanted: count(room.listed.saturating_sub(never)),
                 missing: count(plan.fetch.len()),
+                days: count(room.days),
             });
             audio.send_if_modified(|told| {
                 let moved = *told != now;
@@ -614,16 +659,75 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
 
         let Some(file) = plan.fetch.first() else {
             // Everything that plays is here: now a new system, if there is one.
-            return self.new_system(wanted, wall, say).await;
+            return self.new_system(wanted, &room, wall, say).await;
         };
-        self.fetch(wanted, file, Target::Media, wall, say).await?;
+        self.fetch(wanted, &room, file, Target::Media, wall, say)
+            .await?;
         Ok(Step::Again)
+    }
+
+    /// What the disk is kept for. Worked out from all it can give to audio: what is free
+    /// above the reserve, and what the audio on it takes.
+    fn share_out(&self, wanted: &Wanted, wall: DateTime<Utc>) -> Result<Room, Halt> {
+        let system = self
+            .systems
+            .as_ref()
+            .zip(wanted.manifest.system.as_ref())
+            .filter(|(systems, offer)| {
+                systems.wants(offer) && !wanted.never.contains(&offer.file.sha256)
+            })
+            .map_or(0, |(systems, offer)| {
+                let here = systems.bundles().bytes_here(&offer.file.sha256);
+                offer.file.size_bytes.saturating_sub(here)
+            });
+        let to_come = wanted
+            .sizes
+            .iter()
+            .filter(|(sha256, _)| !wanted.here.contains(*sha256))
+            .fold(system, |sum, (_, bytes)| sum.saturating_add(*bytes));
+        // A new box has no folder yet, and what is not there has no room to tell of.
+        self.media.make()?;
+        let free = self.disk.free_bytes(self.media.root())?;
+        let share = |sizes: &HashMap<Sha256, u64>, room: u64| {
+            room::share(
+                &wanted.manifest,
+                sizes,
+                &wanted.logs,
+                &self.live,
+                room,
+                system,
+                wall,
+            )
+        };
+        if to_come.saturating_add(self.settings.reserve_bytes) <= free {
+            // The usual box: all of it fits, and nobody has to look through the folder.
+            return Ok(share(&wanted.sizes, u64::MAX));
+        }
+        let mut sizes = wanted.sizes.clone();
+        let mut room = free.saturating_add(self.media.parts_bytes()?);
+        for held in self.media.held()? {
+            room = room.saturating_add(held.bytes);
+            sizes.entry(held.sha256).or_insert(held.bytes);
+        }
+        Ok(share(
+            &sizes,
+            room.saturating_sub(self.settings.reserve_bytes),
+        ))
+    }
+
+    fn say_room(&mut self, days: usize, of: usize, say: &mut dyn FnMut(Note)) {
+        let now = (days < of).then_some(days);
+        if now != self.said_room {
+            self.said_room = now;
+            say(Note::Room { days, of });
+        }
     }
 
     /// A new system: fetched once everything that plays is here, and asked for at its moment.
     async fn new_system(
         &mut self,
         wanted: &mut Wanted,
+        room: &Room,
         wall: DateTime<Utc>,
         say: &mut dyn FnMut(Note),
     ) -> Result<Step, Halt> {
@@ -649,7 +753,8 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             if wanted.never.contains(&file.sha256) {
                 return Ok(idle);
             }
-            self.fetch(wanted, file, Target::Systems, wall, say).await?;
+            self.fetch(wanted, room, file, Target::Systems, wall, say)
+                .await?;
             return Ok(Step::Again);
         }
         let Some(at) = offer.install_at.as_ref() else {
@@ -772,6 +877,7 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
     async fn fetch(
         &mut self,
         wanted: &mut Wanted,
+        room: &Room,
         file: &FileRef,
         into: Target,
         wall: DateTime<Utc>,
@@ -804,7 +910,7 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             .iter()
             .any(|edition| edition.clip.sha256 == *sha256);
         let reserve = if news { 0 } else { self.settings.reserve_bytes };
-        self.make_room(wanted, size - partial.len(), reserve, say)?;
+        self.make_room(wanted, room, size - partial.len(), reserve, say)?;
 
         let from = partial.len();
         let reply = self
@@ -907,11 +1013,13 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         });
     }
 
-    /// Makes sure `needed` bytes fit with `reserve` left over, by removing audio that
-    /// neither the manifest lists nor the engine has been given, oldest first.
+    /// Makes sure `needed` bytes fit with `reserve` left over, by removing audio the disk is
+    /// not kept for: first what the manifest does not list, oldest first, then what only
+    /// later days play, the furthest day first.
     fn make_room(
         &mut self,
         wanted: &mut Wanted,
+        room: &Room,
         needed: u64,
         reserve: u64,
         say: &mut dyn FnMut(Note),
@@ -921,35 +1029,42 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
         if free >= must_be_free {
             return Ok(());
         }
-        let in_use: HashSet<&Sha256> = self
-            .live
-            .days
-            .values()
-            .flat_map(files_of)
-            .chain(
-                self.live
-                    .editions
-                    .iter()
-                    .map(|edition| &edition.clip.sha256),
-            )
-            .chain(self.live.filler.iter().map(|clip| &clip.sha256))
-            .collect();
-        let mut old: Vec<_> = self
+        // Downloads that were begun for what is not kept now.
+        self.media.sweep_parts(&room.keep.iter().collect())?;
+        free = free.max(self.disk.free_bytes(self.media.root())?);
+
+        // When each file is first played, by the logs of the days listed.
+        let mut first_day: HashMap<&Sha256, NaiveDate> = HashMap::new();
+        for (date, log) in &wanted.logs {
+            for sha256 in files_of(log) {
+                first_day.entry(sha256).or_insert(*date);
+            }
+        }
+        let mut spare: Vec<_> = self
             .media
             .held()?
             .into_iter()
-            .filter(|held| {
-                !wanted.sizes.contains_key(&held.sha256) && !in_use.contains(&held.sha256)
+            .filter(|held| !room.keep.contains(&held.sha256))
+            .map(|held| {
+                let day = first_day.get(&held.sha256).copied();
+                (
+                    wanted.sizes.contains_key(&held.sha256),
+                    Reverse(day),
+                    held.since,
+                    held,
+                )
             })
             .collect();
-        old.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.sha256.cmp(&b.sha256)));
+        spare.sort_by(|a, b| (a.0, a.1, a.2, &a.3.sha256).cmp(&(b.0, b.1, b.2, &b.3.sha256)));
 
         let (mut files, mut bytes) = (0, 0);
-        for held in old {
+        for (_, _, _, held) in spare {
             if free >= must_be_free {
                 break;
             }
+            self.take_back_days_with(&held.sha256, say)?;
             self.media.remove(&held.sha256)?;
+            wanted.here.remove(&held.sha256);
             files += 1;
             bytes += held.bytes;
             free = self.disk.free_bytes(self.media.root())?;
@@ -970,6 +1085,28 @@ impl<C: Cloud, D: Disk> Sync<C, D> {
             });
         }
         Err(Halt::Full)
+    }
+
+    /// Takes the days that play a file from the engine, before the file goes: a day it has
+    /// is a whole one.
+    fn take_back_days_with(
+        &mut self,
+        sha256: &Sha256,
+        say: &mut dyn FnMut(Note),
+    ) -> Result<(), Halt> {
+        let days: Vec<NaiveDate> = self
+            .live
+            .days
+            .iter()
+            .filter(|(_, log)| files_of(log).contains(&sha256))
+            .map(|(date, _)| *date)
+            .collect();
+        for date in days {
+            self.state.remove_day(date)?;
+            self.live.days.remove(&date);
+            say(Note::DayTakenBack(date));
+        }
+        Ok(())
     }
 
     /// What the engine has now.

@@ -53,7 +53,8 @@
   are said like the alerts say them (`sizeWords` follows `amount` of `@tinbox/monitoring`,
   which the browser cannot import). A box's sound card is a fact like its disk ("On USB",
   "None", "2 on USB": `soundCardWords`); whether "None" is trouble is the alert's to say, since
-  a box that never had a card has lost none. A box whose access was taken away is not shown.
+  a box that never had a card has lost none. "Room for: 3 days" (`daysFitWords`) is how many
+  whole days its disk holds, today first; a box that does not tell shows no such line. A box whose access was taken away is not shown.
 - What a station plays (`src/routes/on-air.tsx`, `.../on-air`, where a station opens): the
   clip on air with the time it has left, up to three entries that come next, and the hour with
   how each entry went, for anyone who sees the station. The box says what plays and the API sets

@@ -155,6 +155,21 @@ describe("the disk", () => {
     const small = { disk_total_bytes: 32 * GIB, disk_free_bytes: 5 * GIB };
     expect(levelOf(box({ readings: readings(small) }), "box_disk_low")).toBe("ok");
   });
+
+  test("a box that keeps the days that fit is judged by those days, not by its full disk", () => {
+    const small = (days: number, free = 2 * GIB) =>
+      box({ readings: readings({ disk_total_bytes: 12 * GIB, disk_free_bytes: free, audio_days_fit: days }) });
+    expect(levelOf(small(7), "box_disk_low")).toBe("ok");
+    expect(levelOf(small(2), "box_disk_low")).toBe("ok");
+    expect(levelOf(small(1), "box_disk_low")).toBe("warning");
+    expect(found(small(0), "box_disk_low")).toMatchObject({
+      level: "error",
+      detail: { code: "box_disk_low", freeBytes: 2 * GIB, totalBytes: 12 * GIB, daysFit: 0 },
+    });
+    // It keeps two gigabytes free itself: under one, something else fills the disk.
+    expect(levelOf(small(2, GIB), "box_disk_low")).toBe("ok");
+    expect(levelOf(small(2, GIB - 1), "box_disk_low")).toBe("error");
+  });
 });
 
 describe("memory", () => {

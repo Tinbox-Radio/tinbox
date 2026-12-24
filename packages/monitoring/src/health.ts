@@ -23,8 +23,17 @@ export interface HealthLimits {
   /**
    * Error: fewer bytes than this are free. A box keeps two gigabytes free and fetches no more
    * audio when it gets there, so this is the last moment before days stop arriving whole.
+   * This and the share are for a box that does not tell how many days fit.
    */
   diskErrorBelowBytes: number;
+  /**
+   * A box that tells how many whole days its disk has room for keeps the nearest days and
+   * fills the disk on purpose, so its free room is judged by those days: fewer than this is a
+   * warning (a line that is down overnight ends in the emergency list), none at all an error.
+   */
+  daysWarnBelow: number;
+  /** Error on such a box: it keeps two gigabytes free, so something else is filling the disk. */
+  diskLostBelowBytes: number;
   /** Less than this share of memory is still to be had: a warning, an error. */
   memoryWarnBelowShare: number;
   memoryErrorBelowShare: number;
@@ -49,6 +58,8 @@ export const DEFAULT_HEALTH_LIMITS: HealthLimits = {
   staleAfterMs: 15 * 60_000,
   diskWarnBelowShare: 0.1,
   diskErrorBelowBytes: 4 * GIB,
+  daysWarnBelow: 2,
+  diskLostBelowBytes: GIB,
   memoryWarnBelowShare: 0.1,
   memoryErrorBelowShare: 0.04,
   hotWarnC: 85,
@@ -124,15 +135,16 @@ export function healthFindings(box: BoxHealth, now: number, limits: HealthLimits
   if (free === null || total === null || total.value <= 0) {
     findings.push(say("box_disk_low", "unknown", null, null));
   } else {
-    const level =
-      free.value < limits.diskErrorBelowBytes
-        ? "error"
-        : free.value < total.value * limits.diskWarnBelowShare
-          ? "warning"
-          : "ok";
-    findings.push(
-      say("box_disk_low", level, { code: "box_disk_low", freeBytes: free.value, totalBytes: total.value }, null),
-    );
+    const room = { code: "box_disk_low" as const, freeBytes: free.value, totalBytes: total.value };
+    const days = fresh("audio_days_fit");
+    if (days !== null && days.value < limits.daysWarnBelow) {
+      findings.push(say("box_disk_low", days.value < 1 ? "error" : "warning", { ...room, daysFit: days.value }, null));
+    } else {
+      const errorBelow = days === null ? limits.diskErrorBelowBytes : limits.diskLostBelowBytes;
+      const warnBelow = days === null ? total.value * limits.diskWarnBelowShare : 0;
+      const level = free.value < errorBelow ? "error" : free.value < warnBelow ? "warning" : "ok";
+      findings.push(say("box_disk_low", level, room, null));
+    }
   }
 
   const [available, memory] = [fresh("memory_available_bytes"), fresh("memory_total_bytes")];
