@@ -385,10 +385,48 @@ describe("when what is queued is expected", () => {
     const seen = view({ now: H + MIN, hour, started: started("long", H), startedLengthMs: 9 * MIN });
     expect(seen.current).toMatchObject({ endsAt: H + 5 * MIN, cut: true });
     expect(expected(seen.rows)).toEqual(["long -", "e1 -", "news 5:00"]);
-    // A fixed start that is already behind us and has not started is expected now.
-    const late = view({ now: H + 6 * MIN, hour, started: started("long", H), startedLengthMs: 9 * MIN });
-    expect(expected(late.next)).toEqual(["news 6:00"]);
-    expect(late.current).toMatchObject({ endsAt: H + 6 * MIN, cut: true });
+    // Just after it, the box may not have told of it yet: the cut stands, at its own time.
+    const late = view({
+      now: H + 5 * MIN + 10 * S,
+      heardAt: H + 5 * MIN + 2 * S,
+      hour,
+      started: started("long", H),
+      startedLengthMs: 9 * MIN,
+    });
+    expect(late.current).toMatchObject({ endsAt: H + 5 * MIN, cut: true });
+    expect(expected(late.next)).toEqual(["news 5:10"]);
+    // A box that is heard later and says nothing of it did not cut: the clip plays to its own end.
+    const passed = view({ now: H + 6 * MIN, hour, started: started("long", H), startedLengthMs: 9 * MIN });
+    expect(passed.current).toMatchObject({ endsAt: H + 9 * MIN, cut: false });
+  });
+
+  test("a fixed start from before the clip on air does not cut it: the end does not run along with the clock", () => {
+    // The emergency list plays: the box has no log, so nothing of the hour started at its time.
+    const hour = {
+      startsAt: H,
+      entries: [
+        entry("signal", "item", { start: { kind: "fixed", offsetMs: 0 }, durationMs: 14 * S }),
+        ...songs(9).map((song) => ({ ...song, offsetMs: (song.offsetMs ?? 0) + 14 * S })),
+        entry("half", "item", { start: { kind: "fixed", offsetMs: 30 * MIN }, offsetMs: 30 * MIN }),
+      ],
+    };
+    const told = { hour, started: started(null, H + 20 * MIN, { part: "filler" }), startedLengthMs: 174 * S };
+    for (const into of [1, 56, 152]) {
+      const seen = view({ now: H + 20 * MIN + into * S, ...told });
+      expect(seen.current).toMatchObject({ endsAt: H + 20 * MIN + 174 * S, cut: false });
+    }
+    // What the day has gone past does not come any more: a box that gets its log joins it where the day is.
+    const seen = view({ now: H + 20 * MIN + 56 * S, ...told });
+    expect(expected(seen.next)).toEqual(["e7 22:54", "e8 25:54", "half 30:00"]);
+    expect(seen.rows.find((row) => row.planned?.id === "signal")).toMatchObject({ state: "queued", expectedAt: null });
+    // A fixed start still to come cuts it as before.
+    const near = view({
+      now: H + 29 * MIN,
+      hour,
+      started: started(null, H + 28 * MIN, { part: "filler" }),
+      startedLengthMs: 174 * S,
+    });
+    expect(near.current).toMatchObject({ endsAt: H + 30 * MIN, cut: true });
   });
 
   test("a soft start waits for the entry on air at its time, and comes earlier when all before it has played", () => {

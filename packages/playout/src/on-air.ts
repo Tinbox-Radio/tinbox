@@ -25,6 +25,11 @@ import type { Start } from "@tinbox/scheduler";
  *   is on air (from now, when that is over or not known). A fixed start is its own time, and
  *   what was to start at or after it is not expected; a soft start waits for the entry on air at
  *   its time. A reserve entry is not expected.
+ * - A fixed start that has gone by without the box does not cut any more: the clip on air
+ *   started at or after it, or the box spoke well after it and named nothing new. That is a box
+ *   without its log (the emergency list plays), or one that plays another version of it. The clip
+ *   plays to its own end. What the plan has in the time gone by is not expected; as when a box
+ *   gets its log in the middle of a day, the entries go on from the one whose time is still to come.
  * - What follows a break or a bulletin waits for the length the plan gave it, counted from its
  *   first clip. Once the bulletin itself is on air (or what plays in its place) its own length
  *   is what counts.
@@ -38,6 +43,12 @@ import type { Start } from "@tinbox/scheduler";
 
 /** A box that was silent for longer than this is not heard: three of its polls. */
 export const ON_AIR_HEARD_MS = 60_000;
+
+/**
+ * A box that spoke this long after a fixed start would have told of it: it looks for what went
+ * on air every five seconds, and tells at once.
+ */
+const ON_AIR_TOLD_MS = 15_000;
 
 /** As many entries are named as coming next. */
 export const ON_AIR_NEXT = 3;
@@ -254,6 +265,13 @@ export function onAirView(input: OnAirInput): OnAirView {
   // The times the queued entries are expected at.
   let cutAt: number | null = null;
   let free = Math.max(entryEnd ?? now, now);
+  /** True for a fixed start that came and went while the box played something else. */
+  const wentBy = (time: number): boolean =>
+    live !== null &&
+    time <= now &&
+    (live.at >= time || (input.heardAt !== null && input.heardAt - time >= ON_AIR_TOLD_MS));
+  // Set after a fixed start that went by: where the plan is, entry by entry, until it is at now.
+  let place: number | null = null;
   let waiting: Waiting[] = live === null ? [] : [{ row: null, start: live.at, end: entryEnd ?? now }];
   for (const { hour, rows } of planned) {
     // The start of an entry that was left out, waiting for the next entry expected to play.
@@ -272,6 +290,21 @@ export function onAirView(input: OnAirInput): OnAirView {
       afterGap = false;
       if (row.state !== "queued") continue;
       const { durationMs } = row.planned;
+      if (start.kind === "fixed" && wentBy(hour.startsAt + start.offsetMs)) {
+        // Nothing before it comes any more either: only the clip on air is still to end.
+        for (const { row: before } of waiting) if (before !== null) before.expectedAt = null;
+        waiting = waiting.filter((one) => one.row === null);
+        free = Math.max(entryEnd ?? now, now);
+        place = hour.startsAt + start.offsetMs;
+      }
+      if (place !== null) {
+        if (start.kind !== "follow") place = Math.max(place, hour.startsAt + start.offsetMs);
+        if (place <= now) {
+          place += durationMs;
+          continue;
+        }
+        place = null;
+      }
       let at = free;
       if (start.kind !== "follow") {
         const time = hour.startsAt + start.offsetMs;
@@ -286,7 +319,7 @@ export function onAirView(input: OnAirInput): OnAirView {
           const spanning = waiting.at(-1);
           if (start.kind === "fixed") {
             // A fixed start cuts what is on air then.
-            if (spanning !== undefined && spanning.row === null && spanning.end > time) cutAt = Math.max(time, now);
+            if (spanning !== undefined && spanning.row === null && spanning.end > time) cutAt = time;
             at = Math.max(time, now);
           } else {
             at = Math.max(spanning?.end ?? time, now);
