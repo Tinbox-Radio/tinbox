@@ -32,12 +32,13 @@ pub const SAY_AGAIN_AFTER: Duration = Duration::from_mins(5);
 /// watching a new box fill sees it move, and a thousand files make no thousand readings.
 pub const AUDIO_EVERY: Duration = Duration::from_secs(10);
 
-/// How many files the box is to hold for what it plays, and how many of them it is still to
-/// fetch, as the sync last worked it out.
+/// How many files the box is to hold for what it plays, how many of them it is still to
+/// fetch, and how many whole days its disk has room for, as the sync last worked it out.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AudioCount {
     pub wanted: u32,
     pub missing: u32,
+    pub days: u32,
 }
 
 /// No file read here is longer than this; `/proc/meminfo` is under two kilobytes.
@@ -125,6 +126,7 @@ fn step_of(metric: BoxMetric) -> f64 {
         | BoxMetric::UsbSoundCards
         | BoxMetric::AudioFilesMissing
         | BoxMetric::AudioFilesWanted
+        | BoxMetric::AudioDaysFit
         | BoxMetric::SystemStep
         | BoxMetric::SystemBytes
         | BoxMetric::SystemBytesHere => 1.0,
@@ -213,6 +215,7 @@ impl Health {
             for (metric, value) in [
                 (BoxMetric::AudioFilesWanted, count.wanted),
                 (BoxMetric::AudioFilesMissing, count.missing),
+                (BoxMetric::AudioDaysFit, count.days),
             ] {
                 let value = f64::from(value);
                 let worth = last(metric).is_none_or(|(last, since)| {
@@ -703,15 +706,21 @@ pub(crate) mod tests {
         tell.send_replace(Some(AudioCount {
             wanted: 840,
             missing: 840,
+            days: 7,
         }));
         let at = |secs| start + Duration::from_secs(secs);
         assert_eq!(
             told(&mut health, at(1)),
-            ["audio_files_wanted", "audio_files_missing"]
+            [
+                "audio_files_wanted",
+                "audio_files_missing",
+                "audio_days_fit"
+            ]
         );
         tell.send_replace(Some(AudioCount {
             wanted: 840,
             missing: 800,
+            days: 7,
         }));
         // It moved, but ten seconds have not passed: it waits, and then goes alone.
         assert!(told(&mut health, at(5)).is_empty());
@@ -720,6 +729,7 @@ pub(crate) mod tests {
         tell.send_replace(Some(AudioCount {
             wanted: 840,
             missing: 0,
+            days: 7,
         }));
         assert_eq!(told(&mut health, at(12)), ["audio_files_missing"]);
         // And stands still like any number: told again every five minutes.

@@ -25,6 +25,8 @@ export const BoxHealth = z.object({
   /** How many files it is to hold for what it plays, and how many of them it is still to fetch. */
   audioFilesWanted: z.number().nullable(),
   audioFilesMissing: z.number().nullable(),
+  /** How many whole days its disk has room for, today first; null when the box does not tell. */
+  audioDaysFit: z.number().nullable(),
 });
 export type BoxHealth = z.infer<typeof BoxHealth>;
 

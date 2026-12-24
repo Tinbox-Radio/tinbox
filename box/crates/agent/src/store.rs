@@ -74,6 +74,11 @@ impl Media {
         &self.root
     }
 
+    /// Makes the folder when it is not there.
+    pub fn make(&self) -> io::Result<()> {
+        fs::create_dir_all(&self.root)
+    }
+
     /// Where a file is kept. A `Sha256` is 64 hex characters by its type, so nothing else
     /// ever becomes part of a path.
     #[must_use]
@@ -175,6 +180,20 @@ impl Media {
             }
         }
         Ok(swept)
+    }
+
+    /// How much the downloads that are not whole take together.
+    pub fn parts_bytes(&self) -> io::Result<u64> {
+        let entries = match fs::read_dir(self.root.join(PARTS)) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let mut bytes = 0_u64;
+        for entry in entries {
+            bytes = bytes.saturating_add(entry?.metadata()?.len());
+        }
+        Ok(bytes)
     }
 
     /// Every whole file in the folder. Anything that is not named like one is left alone

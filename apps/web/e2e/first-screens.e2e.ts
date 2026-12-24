@@ -511,6 +511,7 @@ test("what a station runs on: its box with what it measures, the stream as it wa
   const told = [
     "On USB",
     "All 840 files here",
+    "7 days",
     "182 GB free of 256 GB",
     "5.2 GB free of 8.0 GB",
     "48 °C",

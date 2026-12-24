@@ -170,6 +170,18 @@ export function describe(alert: AlertFacts, now: number, timeZone: string, lang:
       resolved,
     };
   }
+  if (detail.code === "box_disk_low" && detail.daysFit !== undefined) {
+    return {
+      title: `The disk of box "${name}" is too small`,
+      text:
+        detail.daysFit < 1
+          ? `Not one whole day of audio fits on its ${amount(detail.totalBytes)}, so it plays only its emergency list. ` +
+            `It needs a larger disk.`
+          : `Only today's audio fits on its ${amount(detail.totalBytes)}. If its internet line is down at midnight, ` +
+            `it plays its emergency list from then on. A larger disk holds more days.`,
+      resolved: `The disk of box "${name}" has room for the days ahead again`,
+    };
+  }
   if (detail.code === "box_disk_low") {
     return {
       title: `The disk of box "${name}" is nearly full`,
@@ -343,6 +355,18 @@ function describeNl(alert: AlertFacts, now: number, timeZone: string): AlertWord
       title: `De stream "${name}" is niet te horen`,
       text: `${downWords(detail.reason, "nl")} Wie ernaar probeert te luisteren, krijgt niets.`,
       resolved,
+    };
+  }
+  if (detail.code === "box_disk_low" && detail.daysFit !== undefined) {
+    return {
+      title: `De schijf van box "${name}" is te klein`,
+      text:
+        detail.daysFit < 1
+          ? `Er past geen hele dag audio op zijn ${amount(detail.totalBytes)}, dus speelt hij alleen zijn noodlijst. ` +
+            `Hij heeft een grotere schijf nodig.`
+          : `Alleen de audio van vandaag past op zijn ${amount(detail.totalBytes)}. Ligt zijn internetlijn er om middernacht uit, ` +
+            `dan speelt hij vanaf dan zijn noodlijst. Op een grotere schijf passen meer dagen.`,
+      resolved: `De schijf van box "${name}" heeft weer ruimte voor de komende dagen`,
     };
   }
   if (detail.code === "box_disk_low") {

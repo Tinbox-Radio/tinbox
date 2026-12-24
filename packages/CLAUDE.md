@@ -482,7 +482,9 @@ Listening to a public stream is the one thing with I/O, in `src/probe/` (below).
   is not a second mail.
 - `health.ts`: what a box's own numbers mean (`healthFindings`, one finding per code in
   `HEALTH_CODES` for every watched box). `DEFAULT_HEALTH_LIMITS`: disk under 10% free is a
-  warning and under 4 GiB an error (`box_disk_low`); memory under 10% and 4% (`box_memory_low`);
+  warning and under 4 GiB an error (`box_disk_low`), but a box that tells how many whole days
+  its disk has room for (`audio_days_fit`) fills its disk on purpose and is judged by those: one
+  day is a warning, none an error, and under 1 GiB free an error; memory under 10% and 4% (`box_memory_low`);
   85 and 95 degrees (`box_hot`); a clock 5 seconds and a minute off (`box_clock_off`); up for
   less than a quarter of an hour is `box_restarted`, a warning that is told once and ends by
   itself. Numbers older than a quarter of an hour, or from the future, are `unknown`: a box

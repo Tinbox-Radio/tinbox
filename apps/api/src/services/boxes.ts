@@ -109,6 +109,8 @@ export interface BoxHealthView {
   /** How many files it is to hold for what it plays, and how many of those it is still to fetch. */
   audioFilesWanted: number | null;
   audioFilesMissing: number | null;
+  /** How many whole days its disk has room for, today first. */
+  audioDaysFit: number | null;
 }
 
 /** The steps of `system_step`, by their number (the contract's `BoxMetric`). */
@@ -184,6 +186,7 @@ function healthOf(readings: readonly OwnReading[]): BoxHealthView | null {
     usbSoundCards: value("usb_sound_cards"),
     audioFilesWanted: value("audio_files_wanted"),
     audioFilesMissing: value("audio_files_missing"),
+    audioDaysFit: value("audio_days_fit"),
   };
 }
 

@@ -254,6 +254,16 @@ group("what a box measures about itself, in words", () => {
         "files missing, and those items are passed over on air.",
       resolved: 'The disk of box "Mast" has room again',
     });
+    expect(boxSays({ code: "box_disk_low", freeBytes: 2.1e9, totalBytes: 8e9, daysFit: 1 })).toEqual({
+      title: 'The disk of box "Mast" is too small',
+      text:
+        "Only today's audio fits on its 8.0 GB. If its internet line is down at midnight, it plays its emergency " +
+        "list from then on. A larger disk holds more days.",
+      resolved: 'The disk of box "Mast" has room for the days ahead again',
+    });
+    expect(boxSays({ code: "box_disk_low", freeBytes: 2.1e9, totalBytes: 4e9, daysFit: 0 }).text).toBe(
+      "Not one whole day of audio fits on its 4.0 GB, so it plays only its emergency list. It needs a larger disk.",
+    );
   });
 
   test("memory, heat and a restart each say what is known", () => {

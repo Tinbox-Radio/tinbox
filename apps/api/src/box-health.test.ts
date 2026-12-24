@@ -23,6 +23,7 @@ const Health = z.object({
   usbSoundCards: z.number().nullable(),
   audioFilesWanted: z.number().nullable(),
   audioFilesMissing: z.number().nullable(),
+  audioDaysFit: z.number().nullable(),
 });
 const Box = z.object({
   id: z.string(),
@@ -68,6 +69,7 @@ const WELL: Record<BoxMetric, number> = {
   usb_sound_cards: 1,
   audio_files_wanted: 840,
   audio_files_missing: 0,
+  audio_days_fit: 7,
   system_step: 0,
   system_bytes_here: 0,
   system_bytes: 0,
@@ -240,6 +242,7 @@ describe("how a box itself is doing", () => {
           usbSoundCards: 1,
           audioFilesWanted: 840,
           audioFilesMissing: 0,
+          audioDaysFit: 7,
         },
         clock: { offsetMs: 0, checkedAt: api.now().toISOString() },
       });
@@ -346,7 +349,7 @@ describe("how a box itself is doing", () => {
       const before = api.mails.length;
       api.advance(MINUTE);
       await allWell();
-      await tells(mast, { disk_free_bytes: 3.2e9 });
+      await tells(mast, { disk_free_bytes: 0.9e9 });
       expect(await watch()).toMatchObject({ opened: 1, notices: 2 });
       const state = await overview();
       expect(state).toMatchObject({
@@ -362,7 +365,7 @@ describe("how a box itself is doing", () => {
           },
         ],
       });
-      expect(state.alerts[0]?.text).toStartWith("3.2 GB of 256 GB is free.");
+      expect(state.alerts[0]?.text).toStartWith("900 MB of 256 GB is free.");
       expect(await sendDueNotices(api.watch)).toEqual({ sent: 2, waiting: 0, failed: 0 });
       expect(mailed(before)).toEqual(toBoth('[Radio Pier] Error: The disk of box "Mast" is nearly full'));
     });
@@ -371,11 +374,11 @@ describe("how a box itself is doing", () => {
       const before = api.mails.length;
       api.advance(MINUTE);
       await allWell();
-      await tells(mast, { disk_free_bytes: 2.1e9 });
+      await tells(mast, { disk_free_bytes: 0.8e9 });
       expect(await watch()).toMatchObject({ opened: 0, worse: 0, resolved: 0, notices: 0 });
       const state = await overview();
       expect(state.alerts.length).toBe(1);
-      expect(state.alerts[0]?.text).toStartWith("2.1 GB of 256 GB is free.");
+      expect(state.alerts[0]?.text).toStartWith("800 MB of 256 GB is free.");
       expect(api.mails.length).toBe(before);
     });
 
@@ -765,6 +768,23 @@ describe("how a box itself is doing", () => {
     test("a box that reports again after everything of its outbox went is answered as before", async () => {
       await tells(mast, { load_1m: 0.5 });
       expect(await kinds()).toEqual({ reading: 1 });
+    });
+  });
+
+  test("a small disk that is full of the days ahead is well, and one that holds only today is not", async () => {
+    api.advance(MINUTE);
+    const full = { ...WELL, disk_total_bytes: 12e9, disk_free_bytes: 2.1e9 };
+    await tells(mast, { ...full, audio_days_fit: 3 });
+    await watch();
+    expect((await seen(mast)).health).toMatchObject({ audioDaysFit: 3 });
+    expect((await overview()).alerts.map((alert) => alert.code)).not.toContain("box_disk_low");
+
+    api.advance(MINUTE);
+    await tells(mast, { ...full, audio_days_fit: 1 });
+    await watch();
+    expect((await overview()).alerts.find((alert) => alert.code === "box_disk_low")).toMatchObject({
+      severity: "warning",
+      title: 'The disk of box "Mast" is too small',
     });
   });
 
