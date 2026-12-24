@@ -310,7 +310,7 @@ export function gettingWords(box: OnAir["box"], lang: Lang = "en"): GettingWords
  * the file and where the intro ends. Null when there is no file to show.
  */
 export function clipStretch(
-  current: Pick<OnAirNow, "audio" | "introMs">,
+  current: Pick<OnAirNow, "audio" | "introMs" | "cut">,
   progress: Pick<Progress, "elapsedMs" | "totalMs">,
   fileMs: number,
 ): { fromMs: number; toMs: number; playedMs: number; introMs: number | null } | null {
@@ -318,7 +318,9 @@ export function clipStretch(
   if (audio === null || fileMs <= 0) return null;
   const fromMs = Math.min(Math.max(0, audio.fromMs), fileMs);
   const planned = progress.totalMs === null ? null : fromMs + progress.totalMs;
-  const toMs = Math.min(fileMs, audio.untilMs ?? planned ?? fileMs);
+  // The file says where the clip would end by itself; a cut comes before that.
+  const ends = current.cut ? (planned ?? audio.untilMs) : (audio.untilMs ?? planned);
+  const toMs = Math.min(fileMs, ends ?? fileMs);
   if (toMs <= fromMs) return null;
   const introMs = current.introMs === null ? null : fromMs + current.introMs;
   return {

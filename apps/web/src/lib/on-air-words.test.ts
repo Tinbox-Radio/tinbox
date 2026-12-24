@@ -335,6 +335,14 @@ describe("the stretch of the file on air", () => {
     });
   });
 
+  test("a clip that will be cut is drawn to the cut, so that the drawing and the times say the same", () => {
+    const cut = current({ cut: true, audio: { fileId: "med_01", fromMs: 0, untilMs: 174_000 } });
+    expect(clipStretch(cut, { elapsedMs: 30_000, totalMs: 60_000 }, 180_000)).toMatchObject({
+      toMs: 60_000,
+      playedMs: 30_000,
+    });
+  });
+
   test("an intro past the end is no mark, and a clip without a file shows nothing", () => {
     expect(clipStretch(current({ introMs: 300_000 }), playing, 230_000)?.introMs).toBeNull();
     expect(clipStretch(current({ audio: null }), playing, 230_000)).toBeNull();

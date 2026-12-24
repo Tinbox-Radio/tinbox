@@ -424,8 +424,9 @@ type; `testing.ts` has the builders the tests use.
   clips (`<entry>` or `<entry>:<part>`), `skipped` once a later entry was heard of, `queued`
   otherwise; what aired without being planned is a row where it aired. Queued entries get an
   expected time by the engine's own rules (follow, fixed, soft, reserve), with the day log's
-  rules for an entry that is left out and for an hour after a hole. Its rules are listed at
-  the top of the file; example tests in `on-air.test.ts`, invariants in
+  rules for an entry that is left out and for an hour after a hole. A fixed start that went by
+  while the box played something else (it has no log and plays the emergency list) cuts nothing
+  any more. Its rules are listed at the top of the file; example tests in `on-air.test.ts`, invariants in
   `on-air.property.test.ts`.
 - `airQuality(input)` (`quality.ts`) is how a station sounded over a number of days, for the
   on-air quality report: the box's plays (each with the entry it was a clip of) set against
